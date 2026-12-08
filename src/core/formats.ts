@@ -1,0 +1,183 @@
+import type { FormatFamily, SupportedFormat } from './types';
+
+const FAMILY: Record<SupportedFormat, FormatFamily> = {
+  dwg: 'cad',
+  dxf: 'cad',
+  pdf: 'pdf',
+  docx: 'word',
+  xlsx: 'spreadsheet',
+  xlsm: 'spreadsheet',
+  xlsb: 'spreadsheet',
+  xls: 'spreadsheet',
+  ods: 'spreadsheet',
+  csv: 'spreadsheet',
+  tsv: 'spreadsheet',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  gif: 'image',
+  webp: 'image',
+  bmp: 'image',
+  svg: 'image',
+  tiff: 'image',
+  eml: 'email',
+  msg: 'email',
+  html: 'html',
+  txt: 'text',
+  log: 'text',
+  md: 'text',
+  json: 'text',
+  xml: 'text',
+  config: 'text',
+  ini: 'text',
+  yaml: 'text',
+  dat: 'text',
+  rtf: 'text',
+};
+
+/** File extensions (lower case, no dot) mapped to formats. */
+const EXTENSIONS: Record<string, SupportedFormat> = {
+  ...(Object.fromEntries(Object.keys(FAMILY).map((f) => [f, f])) as Record<string, SupportedFormat>),
+  tif: 'tiff',
+  htm: 'html',
+  xhtml: 'html',
+  text: 'txt',
+  cfg: 'config',
+  conf: 'config',
+  yml: 'yaml',
+  markdown: 'md',
+};
+
+const MIME: Record<string, SupportedFormat> = {
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
+  'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+  'text/csv': 'csv',
+  'text/tab-separated-values': 'tsv',
+  'image/vnd.dxf': 'dxf',
+  'application/dxf': 'dxf',
+  'image/vnd.dwg': 'dwg',
+  'image/x-dwg': 'dwg',
+  'application/acad': 'dwg',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/bmp': 'bmp',
+  'image/svg+xml': 'svg',
+  'image/tiff': 'tiff',
+  'message/rfc822': 'eml',
+  'application/vnd.ms-outlook': 'msg',
+  'text/html': 'html',
+  'application/xhtml+xml': 'html',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+  'application/json': 'json',
+  'application/xml': 'xml',
+  'text/xml': 'xml',
+  'application/rtf': 'rtf',
+  'text/rtf': 'rtf',
+};
+
+/** Known formats UniView deliberately does not render, with a reason. */
+const UNSUPPORTED: Record<string, string> = {
+  doc: 'Legacy Word 97-2003 (.doc) files cannot be displayed. Save the file as .docx.',
+  ppt: 'PowerPoint files cannot be displayed yet.',
+  pptx: 'PowerPoint files cannot be displayed yet.',
+  pps: 'PowerPoint files cannot be displayed yet.',
+  ppsx: 'PowerPoint files cannot be displayed yet.',
+};
+
+export function formatFamily(format: SupportedFormat): FormatFamily {
+  return FAMILY[format];
+}
+
+export function isSupportedFormat(value: string): value is SupportedFormat {
+  return value in FAMILY;
+}
+
+/** Lower-case extension of a file name or URL path, without the dot. */
+export function extensionOf(name: string): string {
+  const path = name.split(/[?#]/)[0];
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 || (dot === 0 && base.length > 1) ? base.slice(dot + 1).toLowerCase() : '';
+}
+
+export function formatFromName(name: string): SupportedFormat | null {
+  return EXTENSIONS[extensionOf(name)] ?? null;
+}
+
+export function formatFromMime(mime: string | null | undefined): SupportedFormat | null {
+  if (!mime) return null;
+  return MIME[mime.split(';')[0].trim().toLowerCase()] ?? null;
+}
+
+/** Reason a known but unrenderable format is refused, or `null`. */
+export function unsupportedReason(name: string): string | null {
+  return UNSUPPORTED[extensionOf(name)] ?? null;
+}
+
+function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean {
+  if (bytes.length < offset + signature.length) return false;
+  return signature.every((value, i) => bytes[offset + i] === value);
+}
+
+/**
+ * Detect a format from the first bytes of a file. Used when the name and MIME
+ * type are missing or generic. Zip-based Office files cannot be told apart
+ * from the signature alone and return `null`.
+ */
+export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
+  const bytes = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
+  const ascii = String.fromCharCode(...bytes.subarray(0, 64));
+  if (ascii.startsWith('%PDF-')) return 'pdf';
+  if (/^AC10\d\d/.test(ascii)) return 'dwg';
+  if (ascii.startsWith('AutoCAD Binary DXF')) return 'dxf';
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) return 'png';
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'jpg';
+  if (ascii.startsWith('GIF8')) return 'gif';
+  if (ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP') return 'webp';
+  // BMP: "BM" plus the file size stored in the header, to avoid matching text.
+  if (ascii.startsWith('BM') && data.byteLength >= 6) {
+    if (new DataView(data).getUint32(2, true) === data.byteLength) return 'bmp';
+  }
+  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) {
+    return 'tiff';
+  }
+  if (ascii.startsWith('{\\rtf')) return 'rtf';
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes).trimStart();
+  if (/^0\s*\r?\n\s*SECTION/.test(text) || /^999\s*\r?\n/.test(text)) return 'dxf';
+  if (/^<svg[\s>]/i.test(text) || (/^<\?xml/i.test(text) && /<svg[\s>]/i.test(text))) return 'svg';
+  if (/^<!doctype html|^<html[\s>]/i.test(text)) return 'html';
+  if (/^<\?xml/i.test(text)) return 'xml';
+  if (/^(Return-Path|Received|From|MIME-Version|Message-ID|Date|Subject):/im.test(text.slice(0, 200))) {
+    return 'eml';
+  }
+  return null;
+}
+
+/** Extensions to offer in a file picker's `accept` attribute. */
+export const ACCEPTED_EXTENSIONS: readonly string[] = Object.keys(EXTENSIONS).map((ext) => `.${ext}`);
+
+export interface DetectInput {
+  name: string;
+  mime?: string | null;
+  data: ArrayBuffer;
+  explicit?: SupportedFormat;
+}
+
+/**
+ * Pick the format for a loaded file. Order: explicit prop, extension, MIME
+ * type, then content sniffing. The extension wins over the MIME type because
+ * browsers report generic or wrong types for CAD and CSV files (Windows labels
+ * `.csv` as `application/vnd.ms-excel`).
+ */
+export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
+  if (explicit) return explicit;
+  return formatFromName(name) ?? formatFromMime(mime) ?? formatFromBytes(data);
+}

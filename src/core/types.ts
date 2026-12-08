@@ -1,0 +1,135 @@
+import type { CSSProperties } from 'react';
+
+/** File formats UniView can display. */
+export type SupportedFormat =
+  | 'dwg'
+  | 'dxf'
+  | 'pdf'
+  | 'docx'
+  | 'xlsx'
+  | 'xlsm'
+  | 'xlsb'
+  | 'xls'
+  | 'ods'
+  | 'csv'
+  | 'tsv'
+  | 'png'
+  | 'jpg'
+  | 'jpeg'
+  | 'gif'
+  | 'webp'
+  | 'bmp'
+  | 'svg'
+  | 'tiff'
+  | 'eml'
+  | 'msg'
+  | 'html'
+  | 'txt'
+  | 'log'
+  | 'md'
+  | 'json'
+  | 'xml'
+  | 'config'
+  | 'ini'
+  | 'yaml'
+  | 'dat'
+  | 'rtf';
+
+/** Broad family a format belongs to; one renderer per family. */
+export type FormatFamily =
+  | 'cad'
+  | 'pdf'
+  | 'word'
+  | 'spreadsheet'
+  | 'image'
+  | 'email'
+  | 'html'
+  | 'text';
+
+export type ThemeMode = 'light' | 'dark' | 'auto';
+
+/** Anything UniView can open. URLs are fetched with `fetch()`. */
+export type FileSource = File | Blob | ArrayBuffer | Uint8Array | string;
+
+export interface UniViewProps {
+  /** The file to show: a File/Blob, raw bytes, or a URL. */
+  file: FileSource | null | undefined;
+  /** Force a format instead of detecting it from the name, MIME type or bytes. */
+  format?: SupportedFormat;
+  /** Display name, used for detection and downloads when `file` has no name of its own. */
+  fileName?: string;
+  /** Colour theme. `auto` follows the operating system. Default `light`. */
+  theme?: ThemeMode;
+  /** Show the top toolbar. Default `true`. */
+  toolbar?: boolean;
+  /** Show the download button in the toolbar. Default `true`. */
+  allowDownload?: boolean;
+  /** First page to show for paged documents (1-based). */
+  initialPage?: number;
+  /** Called once the document is displayed. */
+  onLoad?: (info: DocumentInfo) => void;
+  /** Called when the file cannot be loaded or displayed. */
+  onError?: (error: ViewerError) => void;
+  /** Called when the visible page (or sheet / layout) changes. */
+  onPageChange?: (page: number) => void;
+  /** Called when the zoom level changes. 1 = 100 %. */
+  onZoomChange?: (zoom: number) => void;
+  className?: string;
+  style?: CSSProperties;
+}
+
+export interface DocumentInfo {
+  format: SupportedFormat;
+  fileName: string;
+  fileSize: number;
+  /** Pages, sheets or CAD layouts. */
+  pageCount: number;
+  title?: string;
+  author?: string;
+  /** Spreadsheet sheet names or CAD layout names. */
+  pages?: string[];
+  /** CAD only. */
+  layers?: CADLayer[];
+  /** CAD only: file format version, for example `AC1032`. */
+  version?: string;
+  /** Milliseconds from the start of loading until the document was shown. */
+  loadTimeMs?: number;
+}
+
+export interface CADLayer {
+  name: string;
+  /** Hex colour, for example `#ff0000`. */
+  color: string;
+  visible: boolean;
+}
+
+export type ViewerErrorCode =
+  | 'FETCH_FAILED'
+  | 'UNKNOWN_FORMAT'
+  | 'UNSUPPORTED_FORMAT'
+  | 'PARSE_FAILED'
+  | 'RENDER_FAILED'
+  | 'WEBGL_UNAVAILABLE';
+
+export interface ViewerError {
+  code: ViewerErrorCode;
+  message: string;
+  format?: SupportedFormat;
+  cause?: unknown;
+}
+
+/** Props every renderer receives. */
+export interface RendererProps {
+  data: ArrayBuffer;
+  fileName: string;
+  format: SupportedFormat;
+  theme: 'light' | 'dark';
+  initialPage: number;
+  /** Report that the document is on screen. */
+  onReady: (info: Omit<DocumentInfo, 'fileName' | 'fileSize' | 'format'>) => void;
+  /** Report a fatal problem; the viewer shows an error panel. */
+  onFail: (error: ViewerError) => void;
+}
+
+/** Export formats for CAD drawings. */
+export type CadExportFormat = 'png' | 'svg' | 'pdf';
