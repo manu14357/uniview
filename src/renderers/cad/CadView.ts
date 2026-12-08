@@ -1,0 +1,812 @@
+import { FLAG_ADAPTIVE, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
+
+export interface CadPalette {
+  /** Canvas colour around the drawing (and the model-space background). */
+  background: string;
+  /** Sheet colour for layout tabs. */
+  paper: string;
+  /** Colour of ACI 7 ("white/black") entities. */
+  ink: string;
+}
+
+export interface ViewState {
+  /** CSS pixels per drawing unit. */
+  scale: number;
+  /** Scale that fits the drawing; zoom percentages are relative to it. */
+  fitScale: number;
+  centerX: number;
+  centerY: number;
+}
+
+type Listener<T> = (value: T) => void;
+
+const SEGMENT_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 aEnds;
+layout(location=1) in vec2 aDash;
+layout(location=2) in vec4 aColor;
+layout(location=3) in vec2 aLayerPattern;
+layout(location=4) in vec2 aFlagsWeight;
+uniform vec2 uCenter;
+uniform float uScale;
+uniform vec2 uViewport;
+uniform float uDpr;
+uniform float uLineweightScale;
+uniform sampler2D uLayers;
+uniform vec3 uInk;
+uniform vec3 uSurface;
+out vec4 vColor;
+out float vDash;
+out float vAcross;
+out float vHalf;
+flat out int vPattern;
+vec3 contrastColor(vec3 c, float flags) {
+  if (mod(flags, 2.0) >= 1.0) return uInk;
+  float lc = dot(c, vec3(0.299, 0.587, 0.114));
+  float ls = dot(uSurface, vec3(0.299, 0.587, 0.114));
+  return abs(lc - ls) < 0.18 ? mix(c, uInk, 0.65) : c;
+}
+void main() {
+  int layer = int(aLayerPattern.x);
+  if (texelFetch(uLayers, ivec2(layer % 256, layer / 256), 0).r < 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  int corner = gl_VertexID;
+  float t = float(corner & 1);
+  float side = (corner & 2) == 0 ? -1.0 : 1.0;
+  vec2 a = (aEnds.xy - uCenter) * uScale * uDpr;
+  vec2 b = (aEnds.zw - uCenter) * uScale * uDpr;
+  vec2 d = b - a;
+  float len = length(d);
+  vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
+  vec2 normal = vec2(-dir.y, dir.x);
+  float widthCss = 1.0;
+  if (aFlagsWeight.y > 0.0 && uLineweightScale > 0.0) {
+    widthCss = max(1.0, aFlagsWeight.y * 0.01 * uLineweightScale);
+  }
+  float halfWidth = 0.5 * widthCss * uDpr;
+  float reach = halfWidth + 1.0;
+  vec2 along = dir * (t * 2.0 - 1.0) * reach;
+  vec2 p = mix(a, b, t) + along + normal * side * reach;
+  gl_Position = vec4(p / (uViewport * uDpr) * 2.0, 0.0, 1.0);
+  float param = len > 1e-4 ? t + (t * 2.0 - 1.0) * reach / len : t;
+  vDash = mix(aDash.x, aDash.y, param);
+  vAcross = side * reach;
+  vHalf = halfWidth;
+  vPattern = int(aLayerPattern.y);
+  vColor = vec4(contrastColor(aColor.rgb, aFlagsWeight.x), aColor.a);
+}`;
+
+const SEGMENT_FS = `#version 300 es
+precision highp float;
+in vec4 vColor;
+in float vDash;
+in float vAcross;
+in float vHalf;
+flat in int vPattern;
+uniform highp sampler2D uPatterns;
+out vec4 outColor;
+void main() {
+  float coverage = clamp(vHalf + 0.5 - abs(vAcross), 0.0, 1.0);
+  if (coverage <= 0.0) discard;
+  if (vPattern > 0) {
+    int row = vPattern - 1;
+    float count = texelFetch(uPatterns, ivec2(0, row), 0).r;
+    float period = texelFetch(uPatterns, ivec2(1, row), 0).r;
+    float pixel = fwidth(vDash);
+    // Too dense to resolve on screen: draw continuous, as AutoCAD does.
+    if (count > 0.5 && period > pixel * 4.0) {
+      float u = mod(vDash, period);
+      float acc = 0.0;
+      bool on = true;
+      for (int i = 0; i < ${PATTERN_ROW - 2}; i++) {
+        if (float(i) >= count) break;
+        float e = texelFetch(uPatterns, ivec2(2 + i, row), 0).r;
+        if (e == 0.0) {
+          if (abs(u - acc) <= pixel) { on = true; break; }
+          on = false;
+          continue;
+        }
+        float span = abs(e);
+        if (u < acc + span) { on = e > 0.0; break; }
+        acc += span;
+      }
+      if (!on) discard;
+    }
+  }
+  outColor = vec4(vColor.rgb, vColor.a * coverage);
+}`;
+
+const VERTEX_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aPos;
+layout(location=1) in vec4 aColor;
+layout(location=2) in vec2 aLayerFlags;
+uniform vec2 uCenter;
+uniform float uScale;
+uniform vec2 uViewport;
+uniform float uDpr;
+uniform float uPointSize;
+uniform sampler2D uLayers;
+uniform vec3 uInk;
+uniform vec3 uSurface;
+out vec4 vColor;
+void main() {
+  int layer = int(aLayerFlags.x);
+  if (texelFetch(uLayers, ivec2(layer % 256, layer / 256), 0).r < 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  vec2 p = (aPos - uCenter) * uScale;
+  gl_Position = vec4(p / uViewport * 2.0, 0.0, 1.0);
+  gl_PointSize = uPointSize * uDpr;
+  float flags = aLayerFlags.y;
+  vec3 c = aColor.rgb;
+  if (mod(flags, 2.0) >= 1.0) c = uInk;
+  if (mod(floor(flags / 2.0), 2.0) >= 1.0) c = uSurface;
+  vColor = vec4(c, aColor.a);
+}`;
+
+const VERTEX_FS = `#version 300 es
+precision highp float;
+in vec4 vColor;
+uniform float uRound;
+out vec4 outColor;
+void main() {
+  if (uRound > 0.5 && length(gl_PointCoord - 0.5) > 0.5) discard;
+  outColor = vColor;
+}`;
+
+const RECT_VS = `#version 300 es
+precision highp float;
+uniform vec4 uRect;
+uniform vec2 uCenter;
+uniform float uScale;
+uniform vec2 uViewport;
+uniform vec2 uOffsetPx;
+void main() {
+  vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+  vec2 world = mix(uRect.xy, uRect.zw, corner);
+  vec2 p = (world - uCenter) * uScale + uOffsetPx;
+  gl_Position = vec4(p / uViewport * 2.0, 0.0, 1.0);
+}`;
+
+const RECT_FS = `#version 300 es
+precision highp float;
+uniform vec4 uColor;
+out vec4 outColor;
+void main() { outColor = uColor; }`;
+
+function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
+  const program = gl.createProgram();
+  for (const [type, source] of [
+    [gl.VERTEX_SHADER, vs],
+    [gl.FRAGMENT_SHADER, fs],
+  ] as const) {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(`Shader compile failed: ${gl.getShaderInfoLog(shader)}`);
+    }
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`Shader link failed: ${gl.getProgramInfoLog(program)}`);
+  }
+  return program;
+}
+
+function uniforms(gl: WebGL2RenderingContext, program: WebGLProgram, names: string[]) {
+  const out: Record<string, WebGLUniformLocation | null> = {};
+  for (const name of names) out[name] = gl.getUniformLocation(program, name);
+  return out;
+}
+
+/** Parse `#rgb`, `#rrggbb` or `rgb(r, g, b)` into 0..1 floats. */
+export function parseColor(value: string): [number, number, number] {
+  const hex = value.trim().replace('#', '');
+  if (/^[0-9a-f]{3}$/i.test(hex)) {
+    return [0, 1, 2].map((i) => parseInt(hex[i] + hex[i], 16) / 255) as [number, number, number];
+  }
+  if (/^[0-9a-f]{6}$/i.test(hex)) {
+    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  }
+  const rgb = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(value);
+  if (rgb) return [Number(rgb[1]) / 255, Number(rgb[2]) / 255, Number(rgb[3]) / 255];
+  return [1, 1, 1];
+}
+
+/** Scale that fits `bounds` into a viewport with a margin. */
+export function fitScale(
+  bounds: readonly [number, number, number, number],
+  width: number,
+  height: number,
+  margin = 0.06,
+): number {
+  const w = Math.max(bounds[2] - bounds[0], 1e-9);
+  const h = Math.max(bounds[3] - bounds[1], 1e-9);
+  const usableW = Math.max(width * (1 - 2 * margin), 1);
+  const usableH = Math.max(height * (1 - 2 * margin), 1);
+  return Math.min(usableW / w, usableH / h);
+}
+
+const MIN_ZOOM = 1 / 50;
+const MAX_ZOOM = 20000;
+
+/**
+ * WebGL2 renderer for compiled CAD scenes: instanced antialiased segments
+ * with lineweights and shader-side linetypes, plus fills, points and the
+ * paper sheet of layout tabs. Draws only when something changed.
+ */
+export class CadView {
+  readonly canvas: HTMLCanvasElement;
+  private readonly gl: WebGL2RenderingContext;
+  private segmentProgram!: WebGLProgram;
+  private vertexProgram!: WebGLProgram;
+  private rectProgram!: WebGLProgram;
+  private segU!: Record<string, WebGLUniformLocation | null>;
+  private vertU!: Record<string, WebGLUniformLocation | null>;
+  private rectU!: Record<string, WebGLUniformLocation | null>;
+  private segmentVao: WebGLVertexArrayObject | null = null;
+  private pointVao: WebGLVertexArrayObject | null = null;
+  private fillVao: WebGLVertexArrayObject | null = null;
+  private buffers: WebGLBuffer[] = [];
+  private layerTexture: WebGLTexture | null = null;
+  private patternTexture: WebGLTexture | null = null;
+  private scene: CadScene | null = null;
+  private layerVisibility = new Uint8Array(256);
+  private palette: CadPalette;
+  private colors = { background: [1, 1, 1], paper: [1, 1, 1], ink: [0, 0, 0] };
+  private lineweights = true;
+  private view: ViewState = { scale: 1, fitScale: 1, centerX: 0, centerY: 0 };
+  private cssWidth = 1;
+  private cssHeight = 1;
+  private dpr = 1;
+  private frame = 0;
+  private contextLost = false;
+  private readonly resizeObserver: ResizeObserver;
+  private readonly viewListeners = new Set<Listener<ViewState>>();
+  private readonly cursorListeners = new Set<Listener<{ x: number; y: number } | null>>();
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private pinchDistance = 0;
+  private destroyed = false;
+
+  constructor(container: HTMLElement, palette: CadPalette) {
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'uv-cad-canvas';
+    this.canvas.setAttribute('aria-hidden', 'true');
+    container.appendChild(this.canvas);
+    const gl = this.canvas.getContext('webgl2', {
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) {
+      this.canvas.remove();
+      throw new Error('WebGL2 is not available in this browser.');
+    }
+    this.gl = gl;
+    this.palette = palette;
+    this.setPalette(palette);
+    this.initGl();
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+    this.bindInput();
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+  }
+
+  private initGl() {
+    const gl = this.gl;
+    this.segmentProgram = compile(gl, SEGMENT_VS, SEGMENT_FS);
+    this.vertexProgram = compile(gl, VERTEX_VS, VERTEX_FS);
+    this.rectProgram = compile(gl, RECT_VS, RECT_FS);
+    this.segU = uniforms(gl, this.segmentProgram, [
+      'uCenter', 'uScale', 'uViewport', 'uDpr', 'uLineweightScale', 'uLayers', 'uPatterns', 'uInk', 'uSurface',
+    ]);
+    this.vertU = uniforms(gl, this.vertexProgram, [
+      'uCenter', 'uScale', 'uViewport', 'uDpr', 'uPointSize', 'uLayers', 'uInk', 'uSurface', 'uRound',
+    ]);
+    this.rectU = uniforms(gl, this.rectProgram, ['uRect', 'uCenter', 'uScale', 'uViewport', 'uOffsetPx', 'uColor']);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  }
+
+  // ── Scene ────────────────────────────────────────────────────────────────
+
+  setScene(scene: CadScene, layerVisible: (name: string) => boolean): void {
+    this.scene = scene;
+    this.layerVisibility = new Uint8Array(Math.max(256, Math.ceil(scene.layerNames.length / 256) * 256));
+    scene.layerNames.forEach((name, i) => {
+      this.layerVisibility[i] = layerVisible(name) ? 255 : 0;
+    });
+    this.upload();
+    this.fit();
+  }
+
+  /** Show or hide every layer whose name matches. */
+  setLayerVisible(name: string, visible: boolean): void {
+    if (!this.scene) return;
+    const key = name.toLowerCase();
+    this.scene.layerNames.forEach((layer, i) => {
+      if (layer.toLowerCase() === key) this.layerVisibility[i] = visible ? 255 : 0;
+    });
+    this.uploadLayers();
+    this.requestRender();
+  }
+
+  setPalette(palette: CadPalette): void {
+    this.palette = palette;
+    this.colors = {
+      background: parseColor(palette.background),
+      paper: parseColor(palette.paper),
+      ink: parseColor(palette.ink),
+    };
+    this.requestRender();
+  }
+
+  setLineweights(enabled: boolean): void {
+    this.lineweights = enabled;
+    this.requestRender();
+  }
+
+  getPalette(): CadPalette {
+    return this.palette;
+  }
+
+  getScene(): CadScene | null {
+    return this.scene;
+  }
+
+  isLayerIndexVisible(index: number): boolean {
+    return this.layerVisibility[index] > 0;
+  }
+
+  private releaseBuffers() {
+    const gl = this.gl;
+    for (const buffer of this.buffers) gl.deleteBuffer(buffer);
+    this.buffers = [];
+    for (const vao of [this.segmentVao, this.pointVao, this.fillVao]) if (vao) gl.deleteVertexArray(vao);
+    this.segmentVao = this.pointVao = this.fillVao = null;
+  }
+
+  private upload() {
+    const gl = this.gl;
+    const scene = this.scene;
+    if (!scene || this.contextLost) return;
+    this.releaseBuffers();
+
+    const makeBuffer = (data: ArrayBuffer) => {
+      const buffer = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      this.buffers.push(buffer);
+      return buffer;
+    };
+
+    if (scene.segmentCount > 0) {
+      this.segmentVao = gl.createVertexArray();
+      gl.bindVertexArray(this.segmentVao);
+      makeBuffer(scene.segments);
+      const s = SEGMENT_STRIDE;
+      const attr = (loc: number, size: number, type: number, normalized: boolean, offset: number) => {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, type, normalized, s, offset);
+        gl.vertexAttribDivisor(loc, 1);
+      };
+      attr(0, 4, gl.FLOAT, false, 0);
+      attr(1, 2, gl.FLOAT, false, 16);
+      attr(2, 4, gl.UNSIGNED_BYTE, true, 24);
+      attr(3, 2, gl.UNSIGNED_SHORT, false, 28);
+      attr(4, 2, gl.UNSIGNED_BYTE, false, 32);
+    }
+
+    const vertexVao = (data: ArrayBuffer, count: number) => {
+      if (count === 0) return null;
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      makeBuffer(data);
+      const s = VERTEX_STRIDE;
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, s, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, s, 8);
+      // Layer (u16 at 12) and flags (u8 at 14) read as two shorts: the flags
+      // byte is the low byte of the second short, padding the high byte.
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, false, s, 12);
+      return vao;
+    };
+    this.pointVao = vertexVao(scene.points, scene.pointCount);
+    this.fillVao = vertexVao(scene.fills, scene.fillCount);
+    gl.bindVertexArray(null);
+
+    // Pattern table.
+    if (this.patternTexture) gl.deleteTexture(this.patternTexture);
+    this.patternTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.patternTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const rows = Math.max(scene.patternCount, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, PATTERN_ROW, rows, 0, gl.RED, gl.FLOAT, scene.patterns.subarray(0, rows * PATTERN_ROW));
+
+    this.uploadLayers();
+  }
+
+  private uploadLayers() {
+    const gl = this.gl;
+    if (this.contextLost) return;
+    if (!this.layerTexture) {
+      this.layerTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.layerTexture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.layerTexture);
+    const rows = this.layerVisibility.length / 256;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, rows, 0, gl.RED, gl.UNSIGNED_BYTE, this.layerVisibility);
+  }
+
+  // ── View ─────────────────────────────────────────────────────────────────
+
+  getView(): ViewState {
+    return { ...this.view };
+  }
+
+  onViewChange(listener: Listener<ViewState>): () => void {
+    this.viewListeners.add(listener);
+    return () => this.viewListeners.delete(listener);
+  }
+
+  /** Cursor position in drawing coordinates (absolute), or null when outside. */
+  onCursor(listener: Listener<{ x: number; y: number } | null>): () => void {
+    this.cursorListeners.add(listener);
+    return () => this.cursorListeners.delete(listener);
+  }
+
+  private emitView() {
+    const view = this.getView();
+    for (const listener of this.viewListeners) listener(view);
+  }
+
+  fit(): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const scale = fitScale(scene.bounds, this.cssWidth, this.cssHeight);
+    this.view = {
+      scale,
+      fitScale: scale,
+      centerX: (scene.bounds[0] + scene.bounds[2]) / 2,
+      centerY: (scene.bounds[1] + scene.bounds[3]) / 2,
+    };
+    this.requestRender();
+    this.emitView();
+  }
+
+  /** Multiply the scale, keeping the drawing point under (px, py) in place. */
+  zoomBy(factor: number, px = this.cssWidth / 2, py = this.cssHeight / 2): void {
+    const { scale, fitScale: fit } = this.view;
+    const next = Math.min(Math.max(scale * factor, fit * MIN_ZOOM), fit * MAX_ZOOM);
+    if (next === scale) return;
+    const before = this.screenToScene(px, py);
+    this.view.scale = next;
+    const after = this.screenToScene(px, py);
+    this.view.centerX += before.x - after.x;
+    this.view.centerY += before.y - after.y;
+    this.requestRender();
+    this.emitView();
+  }
+
+  /** Set zoom relative to fit (1 = fit). */
+  setZoom(zoom: number): void {
+    this.zoomBy((this.view.fitScale * zoom) / this.view.scale);
+  }
+
+  panBy(dx: number, dy: number): void {
+    this.view.centerX -= dx / this.view.scale;
+    this.view.centerY += dy / this.view.scale;
+    this.requestRender();
+    this.emitView();
+  }
+
+  /** Centre the view on an absolute drawing coordinate. */
+  centerOn(x: number, y: number): void {
+    if (!this.scene) return;
+    this.view.centerX = x - this.scene.origin[0];
+    this.view.centerY = y - this.scene.origin[1];
+    this.requestRender();
+    this.emitView();
+  }
+
+  /** CSS pixel position (relative to the canvas) to scene-relative coordinates. */
+  screenToScene(px: number, py: number): { x: number; y: number } {
+    return {
+      x: this.view.centerX + (px - this.cssWidth / 2) / this.view.scale,
+      y: this.view.centerY - (py - this.cssHeight / 2) / this.view.scale,
+    };
+  }
+
+  // ── Rendering ────────────────────────────────────────────────────────────
+
+  private resize() {
+    const rect = this.canvas.parentElement?.getBoundingClientRect();
+    if (!rect) return;
+    const firstSize = this.cssWidth <= 1;
+    const oldFit = this.view.fitScale;
+    this.cssWidth = Math.max(1, rect.width);
+    this.cssHeight = Math.max(1, rect.height);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(this.cssWidth * this.dpr);
+    this.canvas.height = Math.round(this.cssHeight * this.dpr);
+    this.canvas.style.width = `${this.cssWidth}px`;
+    this.canvas.style.height = `${this.cssHeight}px`;
+    if (this.scene) {
+      const newFit = fitScale(this.scene.bounds, this.cssWidth, this.cssHeight);
+      if (firstSize) {
+        this.fit();
+      } else {
+        // Keep the relative zoom when the container changes size.
+        this.view.scale *= newFit / oldFit;
+        this.view.fitScale = newFit;
+        this.emitView();
+      }
+    }
+    this.renderNow();
+  }
+
+  requestRender(): void {
+    if (this.frame || this.destroyed) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.renderNow();
+    });
+  }
+
+  /** Draw immediately into the current framebuffer at the given size. */
+  private draw(widthPx: number, heightPx: number, cssW: number, cssH: number, dpr: number, view: ViewState) {
+    const gl = this.gl;
+    const scene = this.scene;
+    const { background, paper, ink } = this.colors;
+    gl.viewport(0, 0, widthPx, heightPx);
+    gl.clearColor(background[0], background[1], background[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!scene) return;
+    const center = [view.centerX, view.centerY];
+    const surface = scene.paper ? paper : background;
+
+    if (scene.paper) {
+      gl.useProgram(this.rectProgram);
+      gl.uniform4f(this.rectU.uRect, scene.paper[0], scene.paper[1], scene.paper[2], scene.paper[3]);
+      gl.uniform2f(this.rectU.uCenter, center[0], center[1]);
+      gl.uniform1f(this.rectU.uScale, view.scale);
+      gl.uniform2f(this.rectU.uViewport, cssW, cssH);
+      const dark = background[0] + background[1] + background[2] < 1.5;
+      gl.uniform2f(this.rectU.uOffsetPx, 3, -4);
+      gl.uniform4f(this.rectU.uColor, 0, 0, 0, dark ? 0.45 : 0.14);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.uniform2f(this.rectU.uOffsetPx, 0, 0);
+      gl.uniform4f(this.rectU.uColor, paper[0], paper[1], paper[2], 1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.layerTexture);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.patternTexture);
+
+    const vertexPass = (vao: WebGLVertexArrayObject | null, mode: number, count: number) => {
+      if (!vao || count === 0) return;
+      gl.useProgram(this.vertexProgram);
+      gl.uniform2f(this.vertU.uCenter, center[0], center[1]);
+      gl.uniform1f(this.vertU.uScale, view.scale);
+      gl.uniform2f(this.vertU.uViewport, cssW, cssH);
+      gl.uniform1f(this.vertU.uDpr, dpr);
+      gl.uniform1f(this.vertU.uPointSize, 3);
+      gl.uniform1f(this.vertU.uRound, mode === gl.POINTS ? 1 : 0);
+      gl.uniform1i(this.vertU.uLayers, 0);
+      gl.uniform3f(this.vertU.uInk, ink[0], ink[1], ink[2]);
+      gl.uniform3f(this.vertU.uSurface, surface[0], surface[1], surface[2]);
+      gl.bindVertexArray(vao);
+      gl.drawArrays(mode, 0, count);
+    };
+    vertexPass(this.fillVao, gl.TRIANGLES, scene.fillCount);
+
+    if (this.segmentVao && scene.segmentCount > 0) {
+      gl.useProgram(this.segmentProgram);
+      gl.uniform2f(this.segU.uCenter, center[0], center[1]);
+      gl.uniform1f(this.segU.uScale, view.scale);
+      gl.uniform2f(this.segU.uViewport, cssW, cssH);
+      gl.uniform1f(this.segU.uDpr, dpr);
+      // Lineweights only mean something on sheets; AutoCAD's display maps
+      // 0.25 mm to about one pixel.
+      gl.uniform1f(this.segU.uLineweightScale, this.lineweights && scene.paper ? 4 : 0);
+      gl.uniform1i(this.segU.uLayers, 0);
+      gl.uniform1i(this.segU.uPatterns, 1);
+      gl.uniform3f(this.segU.uInk, ink[0], ink[1], ink[2]);
+      gl.uniform3f(this.segU.uSurface, surface[0], surface[1], surface[2]);
+      gl.bindVertexArray(this.segmentVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.segmentCount);
+    }
+    vertexPass(this.pointVao, gl.POINTS, scene.pointCount);
+    gl.bindVertexArray(null);
+  }
+
+  renderNow(): void {
+    if (this.contextLost || this.destroyed) return;
+    this.draw(this.canvas.width, this.canvas.height, this.cssWidth, this.cssHeight, this.dpr, this.view);
+  }
+
+  /**
+   * Render the whole drawing off screen at `width` x `height` pixels and
+   * return the pixels as a canvas. The live view is not disturbed.
+   */
+  renderImage(width: number, height: number, palette?: CadPalette): HTMLCanvasElement {
+    const gl = this.gl;
+    const scene = this.scene;
+    if (!scene) throw new Error('Nothing to export.');
+    const max = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number;
+    const shrink = Math.min(1, max / Math.max(width, height));
+    const w = Math.max(1, Math.floor(width * shrink));
+    const h = Math.max(1, Math.floor(height * shrink));
+    const savedColors = this.colors;
+    if (palette) {
+      this.colors = {
+        background: parseColor(palette.background),
+        paper: parseColor(palette.paper),
+        ink: parseColor(palette.ink),
+      };
+    }
+    const renderbuffer = gl.createRenderbuffer();
+    const framebuffer = gl.createFramebuffer();
+    try {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, renderbuffer);
+      const scale = fitScale(scene.bounds, w, h, 0.03);
+      this.draw(w, h, w, h, 1, {
+        scale,
+        fitScale: scale,
+        centerX: (scene.bounds[0] + scene.bounds[2]) / 2,
+        centerY: (scene.bounds[1] + scene.bounds[3]) / 2,
+      });
+      const pixels = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const out = document.createElement('canvas');
+      out.width = w;
+      out.height = h;
+      const ctx = out.getContext('2d')!;
+      const image = ctx.createImageData(w, h);
+      const row = w * 4;
+      for (let y = 0; y < h; y++) {
+        image.data.set(pixels.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+      }
+      ctx.putImageData(image, 0, 0);
+      return out;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteRenderbuffer(renderbuffer);
+      this.colors = savedColors;
+      this.renderNow();
+    }
+  }
+
+  // ── Input ────────────────────────────────────────────────────────────────
+
+  private localPoint(event: { clientX: number; clientY: number }) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  private bindInput() {
+    const canvas = this.canvas;
+    canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
+    canvas.addEventListener('dblclick', this.onDoubleClick);
+    canvas.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  private onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    const { x, y } = this.localPoint(event);
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.cssHeight : 1;
+    const delta = Math.max(-300, Math.min(300, event.deltaY * unit));
+    this.zoomBy(Math.exp(-delta * 0.0022), x, y);
+  };
+
+  private onPointerDown = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return;
+    if (event.button === 1) event.preventDefault();
+    this.canvas.setPointerCapture(event.pointerId);
+    this.pointers.set(event.pointerId, this.localPoint(event));
+    if (this.pointers.size === 2) this.pinchDistance = this.currentPinch().distance;
+    this.canvas.classList.add('uv-dragging');
+  };
+
+  private currentPinch() {
+    const [a, b] = [...this.pointers.values()];
+    return { distance: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  private onPointerMove = (event: PointerEvent) => {
+    const point = this.localPoint(event);
+    const previous = this.pointers.get(event.pointerId);
+    if (previous) {
+      if (this.pointers.size === 1) {
+        this.panBy(point.x - previous.x, point.y - previous.y);
+      } else if (this.pointers.size === 2) {
+        const before = this.currentPinch();
+        this.pointers.set(event.pointerId, point);
+        const after = this.currentPinch();
+        if (this.pinchDistance > 0 && after.distance > 0) {
+          this.zoomBy(after.distance / before.distance, after.x, after.y);
+          this.panBy(after.x - before.x, after.y - before.y);
+        }
+        return;
+      }
+      this.pointers.set(event.pointerId, point);
+    }
+    if (this.cursorListeners.size && this.scene) {
+      const scenePoint = this.screenToScene(point.x, point.y);
+      const absolute = { x: scenePoint.x + this.scene.origin[0], y: scenePoint.y + this.scene.origin[1] };
+      for (const listener of this.cursorListeners) listener(absolute);
+    }
+  };
+
+  private onPointerUp = (event: PointerEvent) => {
+    this.pointers.delete(event.pointerId);
+    if (this.pointers.size < 2) this.pinchDistance = 0;
+    if (this.pointers.size === 0) this.canvas.classList.remove('uv-dragging');
+  };
+
+  private onPointerLeave = () => {
+    if (this.pointers.size === 0) for (const listener of this.cursorListeners) listener(null);
+  };
+
+  private onDoubleClick = () => this.fit();
+
+  private onContextMenu = (event: Event) => event.preventDefault();
+
+  private onContextLost = (event: Event) => {
+    event.preventDefault();
+    this.contextLost = true;
+    this.segmentVao = this.pointVao = this.fillVao = null;
+    this.buffers = [];
+    this.layerTexture = this.patternTexture = null;
+  };
+
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.initGl();
+    this.upload();
+    this.renderNow();
+  };
+
+  destroy(): void {
+    this.destroyed = true;
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.resizeObserver.disconnect();
+    this.releaseBuffers();
+    const gl = this.gl;
+    for (const texture of [this.layerTexture, this.patternTexture]) if (texture) gl.deleteTexture(texture);
+    for (const program of [this.segmentProgram, this.vertexProgram, this.rectProgram]) gl.deleteProgram(program);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    this.canvas.remove();
+    this.viewListeners.clear();
+    this.cursorListeners.clear();
+  }
+}
