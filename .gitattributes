@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.wasm binary
+*.png binary
+*.pdf binary
+*.dwg binary
+*.docx binary
+*.xlsx binary
