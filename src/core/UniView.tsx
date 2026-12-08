@@ -1,0 +1,261 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type KeyboardEvent,
+} from 'react';
+import { ControlsContext, createControlsStore } from './controls';
+import { detectFormat, formatFamily, unsupportedReason } from './formats';
+import { useLatest, useResolvedTheme } from './hooks';
+import { FetchError, loadSource, type LoadedSource } from './loadSource';
+import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
+import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
+import { Toolbar } from '../ui/Toolbar';
+import { downloadBlob } from '../utils/download';
+
+const RENDERERS: Record<FormatFamily, ComponentType<RendererProps>> = {
+  cad: lazy(() => import('../renderers/cad/CadRenderer')),
+  pdf: lazy(() => import('../renderers/pdf/PdfRenderer')),
+  word: lazy(() => import('../renderers/docx/DocxRenderer')),
+  spreadsheet: lazy(() => import('../renderers/sheet/SheetRenderer')),
+  image: lazy(() => import('../renderers/image/ImageRenderer')),
+  email: lazy(() => import('../renderers/email/EmailRenderer')),
+  html: lazy(() => import('../renderers/text/HtmlRenderer')),
+  text: lazy(() => import('../renderers/text/TextRenderer')),
+};
+
+type State =
+  | { phase: 'idle' }
+  | { phase: 'loading'; progress?: number }
+  | { phase: 'ready'; source: LoadedSource; format: SupportedFormat; startedAt: number; loadId: number }
+  | { phase: 'error'; error: ViewerError; source?: LoadedSource };
+
+function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
+  if (cause instanceof FetchError || (cause instanceof TypeError && /fetch/i.test(cause.message))) {
+    return { code: 'FETCH_FAILED', message: cause.message, cause };
+  }
+  return {
+    code: 'PARSE_FAILED',
+    message: cause instanceof Error ? cause.message : 'The file could not be read.',
+    format,
+    cause,
+  };
+}
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+}
+
+/**
+ * Displays a document, spreadsheet, image or CAD drawing. The format is
+ * detected automatically; each family's renderer is loaded on demand.
+ */
+export function UniView({
+  file,
+  format: explicitFormat,
+  fileName,
+  theme = 'light',
+  toolbar = true,
+  allowDownload = true,
+  initialPage = 1,
+  onLoad,
+  onError,
+  onPageChange,
+  onZoomChange,
+  className,
+  style,
+}: UniViewProps) {
+  const resolvedTheme = useResolvedTheme(theme);
+  const [state, setState] = useState<State>({ phase: 'idle' });
+  const [fullscreen, setFullscreen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const store = useMemo(createControlsStore, []);
+  const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
+  const loadCounter = useRef(0);
+
+  const fail = useCallback(
+    (error: ViewerError, source?: LoadedSource) => {
+      setState({ phase: 'error', error, source });
+      callbacks.current.onError?.(error);
+    },
+    [callbacks],
+  );
+
+  // Load the source whenever it changes.
+  useEffect(() => {
+    if (!file) {
+      setState({ phase: 'idle' });
+      return;
+    }
+    const controller = new AbortController();
+    const startedAt = performance.now();
+    setState({ phase: 'loading' });
+    loadSource(file, {
+      fileName,
+      signal: controller.signal,
+      onProgress: (progress) => setState({ phase: 'loading', progress }),
+    })
+      .then((source) => {
+        if (controller.signal.aborted) return;
+        const reason = explicitFormat ? null : unsupportedReason(source.name);
+        if (reason) {
+          fail({ code: 'UNSUPPORTED_FORMAT', message: reason }, source);
+          return;
+        }
+        const format = detectFormat({ ...source, explicit: explicitFormat });
+        if (!format) {
+          fail(
+            {
+              code: 'UNKNOWN_FORMAT',
+              message: `"${source.name}" is not a file type UniView recognises. Pass the format prop to choose one.`,
+            },
+            source,
+          );
+          return;
+        }
+        setState({ phase: 'ready', source, format, startedAt, loadId: ++loadCounter.current });
+      })
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        fail(toViewerError(cause));
+      });
+    return () => controller.abort();
+  }, [file, fileName, explicitFormat, fail]);
+
+  // Report page and zoom changes published by the active renderer.
+  useEffect(() => {
+    let page: number | undefined;
+    let zoom: number | undefined;
+    return store.subscribe(() => {
+      const controls = store.get();
+      if (controls.page !== undefined && controls.page !== page) {
+        page = controls.page;
+        callbacks.current.onPageChange?.(page);
+      }
+      if (controls.zoom !== undefined && controls.zoom !== zoom) {
+        zoom = controls.zoom;
+        callbacks.current.onZoomChange?.(zoom);
+      }
+    });
+  }, [store, callbacks]);
+
+  useEffect(() => {
+    const update = () => setFullscreen(document.fullscreenElement === rootRef.current);
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+
+  const source = state.phase === 'ready' || state.phase === 'error' ? state.source : undefined;
+  const download = useCallback(() => {
+    if (source) downloadBlob(new Blob([source.data], { type: source.mime ?? undefined }), source.name);
+  }, [source]);
+
+  const toggleFullscreen = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void root.requestFullscreen?.().catch(() => undefined);
+  }, []);
+
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (isEditable(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
+      const c = store.get();
+      const actions: Record<string, (() => void) | undefined> = {
+        '+': c.zoomIn,
+        '=': c.zoomIn,
+        '-': c.zoomOut,
+        '0': c.fit,
+        PageDown: c.goToPage && c.page && c.pageCount && c.page < c.pageCount ? () => c.goToPage!(c.page! + 1) : undefined,
+        PageUp: c.goToPage && c.page && c.page > 1 ? () => c.goToPage!(c.page! - 1) : undefined,
+      };
+      const action = actions[event.key];
+      if (action) {
+        event.preventDefault();
+        action();
+      }
+    },
+    [store],
+  );
+
+  const ready = state.phase === 'ready' ? state : null;
+  const onReady = useCallback(
+    (info: Omit<DocumentInfo, 'fileName' | 'fileSize' | 'format'>) => {
+      if (!ready) return;
+      callbacks.current.onLoad?.({
+        ...info,
+        format: ready.format,
+        fileName: ready.source.name,
+        fileSize: ready.source.data.byteLength,
+        loadTimeMs: Math.round(performance.now() - ready.startedAt),
+      });
+    },
+    [ready, callbacks],
+  );
+  const onFail = useCallback((error: ViewerError) => fail(error, ready?.source), [fail, ready]);
+
+  let body;
+  if (state.phase === 'idle') {
+    body = <div className="uv-panel uv-muted">No file selected</div>;
+  } else if (state.phase === 'loading') {
+    body = <LoadingPanel label="Opening file…" progress={state.progress} />;
+  } else if (state.phase === 'error') {
+    body = <ErrorPanel error={state.error} onDownload={allowDownload && state.source ? download : undefined} />;
+  } else {
+    const Renderer = RENDERERS[formatFamily(state.format)];
+    body = (
+      <RendererBoundary
+        key={state.loadId}
+        onError={onFail}
+        fallback={(error) => <ErrorPanel error={error} onDownload={allowDownload ? download : undefined} />}
+      >
+        <Suspense fallback={<LoadingPanel label="Loading viewer…" />}>
+          <Renderer
+            data={state.source.data}
+            fileName={state.source.name}
+            format={state.format}
+            theme={resolvedTheme}
+            initialPage={initialPage}
+            onReady={onReady}
+            onFail={onFail}
+          />
+        </Suspense>
+      </RendererBoundary>
+    );
+  }
+
+  const displayName = source?.name ?? fileName ?? (typeof file === 'string' ? file : '');
+  return (
+    <ControlsContext.Provider value={store}>
+      <div
+        ref={rootRef}
+        className={`uv-root${className ? ` ${className}` : ''}`}
+        data-theme={resolvedTheme}
+        style={style}
+        onKeyDown={onKeyDown}
+        role="region"
+        aria-label={displayName ? `Viewer: ${displayName}` : 'File viewer'}
+      >
+        {toolbar && state.phase !== 'idle' && (
+          <Toolbar
+            store={store}
+            fileName={displayName}
+            formatLabel={ready ? ready.format.toUpperCase() : ''}
+            onDownload={allowDownload && source ? download : undefined}
+            onFullscreen={toggleFullscreen}
+            fullscreen={fullscreen}
+          />
+        )}
+        <div className="uv-body">{body}</div>
+      </div>
+    </ControlsContext.Provider>
+  );
+}
+
+export default UniView;
