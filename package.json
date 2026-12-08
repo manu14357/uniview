@@ -1,44 +1,43 @@
 {
   "name": "univiewer",
-  "version": "1.0.2",
-  "description": "Open-source React viewer for PDF, DOCX, DWG, DXF, XLSX, images and more",
-  "main": "dist/uniview.cjs.js",
-  "module": "dist/uniview.esm.js",
+  "version": "2.0.0",
+  "description": "React viewer for DWG, DXF, PDF, DOCX, spreadsheets, images, email and text files. CAD drawings render with a WebAssembly engine and WebGL2.",
+  "type": "module",
+  "main": "dist/uniview.cjs",
+  "module": "dist/uniview.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist/**/*.js",
-    "dist/**/*.mjs",
-    "dist/**/*.css",
-    "dist/**/*.d.ts",
-    "dist/index.d.ts",
-    "workers/**",
-    "scripts/postinstall.mjs",
+    "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "exports": {
     ".": {
-      "import": "./dist/uniview.esm.js",
-      "require": "./dist/uniview.cjs.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/uniview.js",
+      "require": "./dist/uniview.cjs"
     },
-    "./style.css": "./dist/style.css"
+    "./style.css": "./dist/uniview.css"
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "publishConfig": {
     "access": "public"
   },
   "keywords": [
-    "pdf viewer",
     "dwg viewer",
     "dxf viewer",
-    "docx viewer",
     "cad viewer",
-    "file viewer",
+    "pdf viewer",
+    "docx viewer",
     "xlsx viewer",
+    "file viewer",
     "document viewer",
     "webgl",
-    "threejs"
+    "webassembly",
+    "react"
   ],
   "license": "MIT",
   "author": "manu14357",
@@ -50,76 +49,56 @@
     "type": "git",
     "url": "git+https://github.com/manu14357/uniview.git"
   },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite --config vite.demo.config.ts",
     "build": "vite build",
-    "build:lib": "vite build && npm pack --dry-run",
-    "build:types": "tsc --emitDeclarationOnly --outDir dist",
-    "build:workers": "WORKER_INDEX=0 vite build --config vite.workers.config.ts && WORKER_INDEX=1 vite build --config vite.workers.config.ts && WORKER_INDEX=2 vite build --config vite.workers.config.ts && cp src/vendor/uniview-dwg/uniview-dwg-wasm/libredwg-web.wasm demo/public/workers/",
-    "preview": "vite preview",
-    "lint": "eslint src --ext .ts,.tsx",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
+    "build:demo": "vite build --config vite.demo.config.ts",
+    "build:engine": "node scripts/build-engine.mjs",
+    "samples": "node scripts/make-samples.mjs",
+    "preview": "vite preview --config vite.demo.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src demo tests",
+    "format": "prettier --write \"{src,demo,tests,scripts}/**/*.{ts,tsx,css,mjs}\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "build:demo": "npm run build:workers && vite build --config vite.demo.config.ts",
-    "build:docs": "npm run build:demo",
-    "postinstall": "node scripts/postinstall.mjs",
-    "prepublishOnly": "npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "prepublishOnly": "npm run check && npm run build"
   },
   "peerDependencies": {
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0"
   },
   "dependencies": {
-    "@fxts/core": "^1.0.1",
-    "@velipso/polybool": "^2.0.11",
-    "buffer": "^6.0.3",
-    "dxf-viewer": "^1.0.20",
-    "events": "^3.3.0",
-    "iconv-lite": "^0.7.0",
-    "idb": "^8.0.3",
-    "jspdf": "^4.2.0",
-    "lodash-es": "^4.17.21",
-    "loglevel": "^1.9.1",
-    "mammoth": "^1.8.0",
-    "mitt": "^3.0.1",
-    "opentype.js": "^1.3.4",
-    "pdfjs-dist": "^4.9.155",
-    "rbush": "^4.0.1",
-    "stream-browserify": "^3.0.0",
-    "three": "^0.172.0",
-    "uid": "^2.0.2",
-    "util": "^0.12.5",
-    "verb-nurbs-web": "^2.1.3",
-    "xlsx": "^0.18.5",
-    "zustand": "^4.5.5"
+    "@kenjiuno/msgreader": "^1.29.0",
+    "docx-preview": "^0.4.1",
+    "jspdf": "^4.2.1",
+    "jszip": "^3.10.1",
+    "pdfjs-dist": "^4.10.38",
+    "postal-mime": "^4.2.1",
+    "utif": "^3.1.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@playwright/test": "^1.49.1",
-    "@testing-library/react": "^14.3.1",
-    "@types/lodash-es": "^4.17.12",
+    "@eslint/js": "^9.20.0",
+    "@playwright/test": "^1.66.0",
+    "@testing-library/react": "^16.3.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@types/three": "^0.172.0",
-    "@typescript-eslint/eslint-plugin": "^7.18.0",
-    "@typescript-eslint/parser": "^7.18.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "autoprefixer": "^10.4.20",
-    "eslint": "^8.57.1",
-    "eslint-plugin-react": "^7.37.2",
-    "eslint-plugin-react-hooks": "^4.6.2",
-    "jsdom": "^24.1.3",
-    "postcss": "^8.4.49",
+    "@vitejs/plugin-react": "^5.2.0",
+    "eslint": "^9.20.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "jsdom": "^26.1.0",
     "prettier": "^3.4.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "rollup-plugin-peer-deps-external": "^2.2.4",
-    "tailwindcss": "^3.4.17",
-    "terser": "^5.46.0",
-    "typescript": "^5.7.2",
-    "vite": "^5.4.11",
-    "vite-plugin-dts": "^3.9.1",
-    "vitest": "^1.6.0"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.24.0",
+    "vite": "^7.3.8",
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "^4.1.12"
   }
 }
