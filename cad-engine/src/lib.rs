@@ -1,0 +1,478 @@
+//! WebAssembly bridge between [acadrust] and the UniView WebGL renderer.
+//!
+//! acadrust reads the DWG/DXF file and compiles one space (model space or a
+//! layout) into a camera-independent display list. This crate flattens that
+//! display list into typed arrays the browser can upload to the GPU as-is:
+//!
+//! * line vertices (position, colour, flags, layer, dash coordinate) plus an
+//!   index buffer of segment pairs,
+//! * point vertices (dots),
+//! * fill triangles,
+//! * the linetype pattern table used by the fragment shader.
+//!
+//! Positions are made relative to the centre of the drawing before they are
+//! narrowed to `f32`, so drawings far from the origin keep their precision.
+
+use std::collections::HashMap;
+use std::io::Cursor;
+
+use acadrust::objects::ObjectType;
+use acadrust::render::{
+    compile, glyph_run_strokes, CompileOptions, DisplaySpace, DrawPath, LinetypeMode, Scene,
+    Stroke, Style,
+};
+use acadrust::{CadDocument, DwgReader, DxfReader};
+use wasm_bindgen::prelude::*;
+
+/// Vertex flag: the colour follows the background (ACI 7: black on light
+/// backgrounds, white on dark ones).
+const FLAG_ADAPTIVE: u8 = 1;
+/// Vertex flag: a background fill (wipeout) painted in the background colour.
+const FLAG_BACKGROUND: u8 = 2;
+
+/// Upper bound on compiled vertices, so a pathological file cannot exhaust
+/// the 4 GiB wasm address space. Entities past it are reported as skipped.
+const MAX_VERTICES: usize = 40_000_000;
+
+fn js_error(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&error.to_string())
+}
+
+/// An opened drawing. Kept alive in the worker so switching layouts only
+/// recompiles instead of re-reading the file.
+#[wasm_bindgen]
+pub struct Drawing {
+    doc: CadDocument,
+}
+
+#[wasm_bindgen]
+impl Drawing {
+    /// Read a DWG (`is_dxf == false`) or DXF (ASCII or binary) file.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>, is_dxf: bool) -> Result<Drawing, JsValue> {
+        let doc = if is_dxf {
+            DxfReader::from_reader(Cursor::new(bytes))
+                .and_then(|reader| reader.read())
+                .map_err(js_error)?
+        } else {
+            DwgReader::from_stream(Cursor::new(bytes))
+                .read()
+                .map_err(js_error)?
+        };
+        Ok(Drawing { doc })
+    }
+
+    /// Drawing metadata as JSON: file version, units, layout tabs and layers.
+    pub fn info(&self) -> String {
+        let mut layouts: Vec<(i16, String)> = self
+            .doc
+            .objects
+            .values()
+            .filter_map(|object| match object {
+                ObjectType::Layout(layout)
+                    if !layout.name.is_empty() && !layout.name.eq_ignore_ascii_case("Model") =>
+                {
+                    Some((layout.tab_order, layout.name.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        layouts.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        layouts.dedup_by(|a, b| a.1.eq_ignore_ascii_case(&b.1));
+
+        let mut json = String::with_capacity(4096);
+        json.push_str("{\"version\":");
+        push_json_string(&mut json, self.doc.version.as_str());
+        json.push_str(",\"units\":");
+        json.push_str(&self.doc.header.insertion_units.to_string());
+        json.push_str(",\"entityCount\":");
+        json.push_str(&self.doc.entities().count().to_string());
+        json.push_str(",\"layouts\":[\"Model\"");
+        for (_, name) in &layouts {
+            json.push(',');
+            push_json_string(&mut json, name);
+        }
+        json.push_str("],\"layers\":[");
+        for (index, layer) in self.doc.layers.iter().enumerate() {
+            if index > 0 {
+                json.push(',');
+            }
+            let (r, g, b) = layer.color.rgb().unwrap_or((255, 255, 255));
+            json.push_str("{\"name\":");
+            push_json_string(&mut json, &layer.name);
+            json.push_str(&format!(
+                ",\"color\":\"#{r:02x}{g:02x}{b:02x}\",\"off\":{},\"frozen\":{}}}",
+                layer.is_off(),
+                layer.is_frozen()
+            ));
+        }
+        json.push_str("]}");
+        json
+    }
+
+    /// Compile model space (`"Model"` or an empty name) or a layout tab.
+    pub fn compile(&self, layout: &str) -> CompiledScene {
+        let trimmed = layout.trim();
+        let space = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("model") {
+            DisplaySpace::Model
+        } else {
+            DisplaySpace::Layout(trimmed.to_string())
+        };
+        let options = CompileOptions {
+            space,
+            // Hidden layers are compiled too, tagged with their layer, so the
+            // viewer can toggle them without compiling again.
+            include_hidden_layers: true,
+            // Patterned curves stay whole; the fragment shader draws dashes.
+            // This is several times faster than cutting every dash.
+            linetype_mode: LinetypeMode::Pattern,
+            max_vertices: Some(MAX_VERTICES),
+            ..CompileOptions::default()
+        };
+        let scene = compile(&self.doc, &options);
+        CompiledScene::flatten(&self.doc, scene)
+    }
+}
+
+/// Typed-array form of a compiled [`Scene`].
+#[wasm_bindgen]
+pub struct CompiledScene {
+    origin: [f64; 2],
+    bounds: [f32; 4],
+    line_positions: Vec<f32>,
+    line_colors: Vec<u8>,
+    line_flags: Vec<u8>,
+    line_layers: Vec<u16>,
+    line_dash: Vec<f32>,
+    line_patterns: Vec<u16>,
+    line_indices: Vec<u32>,
+    point_positions: Vec<f32>,
+    point_colors: Vec<u8>,
+    point_flags: Vec<u8>,
+    point_layers: Vec<u16>,
+    fill_positions: Vec<f32>,
+    fill_colors: Vec<u8>,
+    fill_flags: Vec<u8>,
+    fill_layers: Vec<u16>,
+    pattern_elements: Vec<f32>,
+    pattern_offsets: Vec<u32>,
+    layer_names: Vec<String>,
+    stats: String,
+}
+
+struct LayerIndex {
+    by_name: HashMap<String, u16>,
+    names: Vec<String>,
+}
+
+impl LayerIndex {
+    fn new(doc: &CadDocument) -> Self {
+        let mut index = LayerIndex {
+            by_name: HashMap::new(),
+            names: Vec::new(),
+        };
+        for layer in doc.layers.iter() {
+            index.get(&layer.name);
+        }
+        index
+    }
+
+    fn get(&mut self, name: &str) -> u16 {
+        let key = name.to_ascii_lowercase();
+        if let Some(&id) = self.by_name.get(&key) {
+            return id;
+        }
+        let id = u16::try_from(self.names.len()).unwrap_or(u16::MAX);
+        self.by_name.insert(key, id);
+        self.names.push(name.to_string());
+        id
+    }
+}
+
+fn style_flags(style: &Style) -> u8 {
+    if style.aci7 {
+        FLAG_ADAPTIVE
+    } else {
+        0
+    }
+}
+
+fn style_rgba(style: &Style) -> [u8; 4] {
+    let alpha = (style.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [style.rgb[0], style.rgb[1], style.rgb[2], alpha]
+}
+
+impl CompiledScene {
+    fn flatten(doc: &CadDocument, mut scene: Scene) -> Self {
+        // TrueType text without a supplied font: draw it with the stroke font.
+        let glyphs = std::mem::take(&mut scene.glyphs);
+        for run in &glyphs {
+            scene.strokes.extend(glyph_run_strokes(run));
+        }
+
+        let (min, max) = scene
+            .bounds_min_max()
+            .map(|(min, max)| ([min.x, min.y], [max.x, max.y]))
+            .unwrap_or(([0.0, 0.0], [0.0, 0.0]));
+        let origin = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+        let bounds = [
+            (min[0] - origin[0]) as f32,
+            (min[1] - origin[1]) as f32,
+            (max[0] - origin[0]) as f32,
+            (max[1] - origin[1]) as f32,
+        ];
+
+        let mut layers = LayerIndex::new(doc);
+        let point_count: usize = scene.strokes.iter().map(|s| s.points.len()).sum();
+        let mut out = CompiledScene {
+            origin,
+            bounds,
+            line_positions: Vec::with_capacity(point_count * 2),
+            line_colors: Vec::with_capacity(point_count * 4),
+            line_flags: Vec::with_capacity(point_count),
+            line_layers: Vec::with_capacity(point_count),
+            line_dash: Vec::with_capacity(point_count),
+            line_patterns: Vec::with_capacity(point_count),
+            line_indices: Vec::with_capacity(point_count * 2),
+            point_positions: Vec::new(),
+            point_colors: Vec::new(),
+            point_flags: Vec::new(),
+            point_layers: Vec::new(),
+            fill_positions: Vec::new(),
+            fill_colors: Vec::new(),
+            fill_flags: Vec::new(),
+            fill_layers: Vec::new(),
+            pattern_elements: Vec::new(),
+            pattern_offsets: Vec::new(),
+            layer_names: Vec::new(),
+            stats: String::new(),
+        };
+
+        for stroke in &scene.strokes {
+            out.push_stroke(stroke, &mut layers);
+        }
+
+        for fill in &scene.fills {
+            if fill.triangles.len() < 3 || (!fill.background && fill.style.opacity <= 0.0) {
+                continue;
+            }
+            let layer = layers.get(&fill.style.layer);
+            let mut flags = style_flags(&fill.style);
+            if fill.background {
+                flags |= FLAG_BACKGROUND;
+            }
+            let base = style_rgba(&fill.style);
+            let usable = fill.triangles.len() - fill.triangles.len() % 3;
+            for (i, point) in fill.triangles[..usable].iter().enumerate() {
+                out.fill_positions.push((point.x - origin[0]) as f32);
+                out.fill_positions.push((point.y - origin[1]) as f32);
+                let rgb = fill.vertex_rgb.get(i).copied().unwrap_or([base[0], base[1], base[2]]);
+                out.fill_colors.extend_from_slice(&[rgb[0], rgb[1], rgb[2], base[3]]);
+                out.fill_flags.push(flags);
+                out.fill_layers.push(layer);
+            }
+        }
+
+        for pattern in &scene.patterns {
+            out.pattern_offsets.push(out.pattern_elements.len() as u32);
+            out.pattern_offsets.push(pattern.len() as u32);
+            out.pattern_elements
+                .extend(pattern.iter().map(|&element| element as f32));
+        }
+
+        let budget_hit = scene
+            .skipped
+            .iter()
+            .any(|entry| entry.reason == acadrust::render::VERTEX_BUDGET_EXCEEDED);
+        out.stats = format!(
+            "{{\"strokes\":{},\"fills\":{},\"pictures\":{},\"skipped\":{},\"truncated\":{}}}",
+            scene.strokes.len(),
+            scene.fills.len(),
+            scene.pictures.len(),
+            scene.skipped.len(),
+            budget_hit
+        );
+        out.layer_names = layers.names;
+        out
+    }
+
+    fn push_stroke(&mut self, stroke: &Stroke, layers: &mut LayerIndex) {
+        let points = &stroke.points;
+        if points.is_empty() {
+            return;
+        }
+        let layer = layers.get(&stroke.style.layer);
+        let flags = style_flags(&stroke.style);
+        let rgba = style_rgba(&stroke.style);
+        if rgba[3] == 0 {
+            return;
+        }
+        let origin = self.origin;
+
+        if stroke.dot || points.len() == 1 {
+            let point = points[0];
+            self.point_positions.push((point.x - origin[0]) as f32);
+            self.point_positions.push((point.y - origin[1]) as f32);
+            self.point_colors.extend_from_slice(&rgba);
+            self.point_flags.push(flags);
+            self.point_layers.push(layer);
+            return;
+        }
+
+        // Dash coordinate: distance along the stroke in pattern units, so the
+        // shader can take it modulo the unscaled pattern period.
+        let (pattern_id, stretch, phase) = match stroke.pattern.as_deref() {
+            Some(pattern) if pattern.stretch > 0.0 => (
+                u16::try_from(pattern.pattern + 1).unwrap_or(0),
+                pattern.stretch,
+                pattern.phase,
+            ),
+            _ => (0, 1.0, 0.0),
+        };
+        let infinite = stroke.path == DrawPath::Infinite;
+
+        let first = (self.line_positions.len() / 2) as u32;
+        let mut distance = 0.0f64;
+        for (i, point) in points.iter().enumerate() {
+            if i > 0 && pattern_id != 0 {
+                let prev = points[i - 1];
+                distance += ((point.x - prev.x).powi(2) + (point.y - prev.y).powi(2)).sqrt();
+            }
+            self.line_positions.push((point.x - origin[0]) as f32);
+            self.line_positions.push((point.y - origin[1]) as f32);
+            self.line_colors.extend_from_slice(&rgba);
+            self.line_flags.push(flags);
+            self.line_layers.push(layer);
+            self.line_dash.push(if pattern_id != 0 {
+                ((distance + phase) / stretch) as f32
+            } else {
+                0.0
+            });
+            self.line_patterns.push(if infinite { 0 } else { pattern_id });
+        }
+        let count = points.len() as u32;
+        for i in 0..count - 1 {
+            self.line_indices.push(first + i);
+            self.line_indices.push(first + i + 1);
+        }
+        if stroke.closed && count > 2 {
+            // Closing segment gets its own vertex so the dash coordinate
+            // keeps increasing instead of jumping back to zero.
+            let start = points[0];
+            let last = points[points.len() - 1];
+            distance += ((start.x - last.x).powi(2) + (start.y - last.y).powi(2)).sqrt();
+            let closing = (self.line_positions.len() / 2) as u32;
+            self.line_positions.push((start.x - origin[0]) as f32);
+            self.line_positions.push((start.y - origin[1]) as f32);
+            self.line_colors.extend_from_slice(&rgba);
+            self.line_flags.push(flags);
+            self.line_layers.push(layer);
+            self.line_dash.push(if pattern_id != 0 {
+                ((distance + phase) / stretch) as f32
+            } else {
+                0.0
+            });
+            self.line_patterns.push(pattern_id);
+            self.line_indices.push(first + count - 1);
+            self.line_indices.push(closing);
+        }
+    }
+}
+
+/// Buffer getters move their data out: each may be read once.
+#[wasm_bindgen]
+impl CompiledScene {
+    /// Drawing-space point that the relative positions are measured from.
+    pub fn origin(&self) -> Vec<f64> {
+        self.origin.to_vec()
+    }
+    /// `[minX, minY, maxX, maxY]` relative to [`Self::origin`].
+    pub fn bounds(&self) -> Vec<f32> {
+        self.bounds.to_vec()
+    }
+    pub fn line_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.line_positions)
+    }
+    pub fn line_colors(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.line_colors)
+    }
+    pub fn line_flags(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.line_flags)
+    }
+    pub fn line_layers(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.line_layers)
+    }
+    pub fn line_dash(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.line_dash)
+    }
+    pub fn line_patterns(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.line_patterns)
+    }
+    pub fn line_indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.line_indices)
+    }
+    pub fn point_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.point_positions)
+    }
+    pub fn point_colors(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.point_colors)
+    }
+    pub fn point_flags(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.point_flags)
+    }
+    pub fn point_layers(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.point_layers)
+    }
+    pub fn fill_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.fill_positions)
+    }
+    pub fn fill_colors(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.fill_colors)
+    }
+    pub fn fill_flags(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.fill_flags)
+    }
+    pub fn fill_layers(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.fill_layers)
+    }
+    /// Unscaled pattern element lengths, all patterns back to back.
+    pub fn pattern_elements(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.pattern_elements)
+    }
+    /// `[start, length]` pairs into [`Self::pattern_elements`], one per pattern.
+    pub fn pattern_offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.pattern_offsets)
+    }
+    /// Layer names as JSON, indexed by the `*_layers` arrays.
+    pub fn layer_names(&self) -> String {
+        let mut json = String::from("[");
+        for (i, name) in self.layer_names.iter().enumerate() {
+            if i > 0 {
+                json.push(',');
+            }
+            push_json_string(&mut json, name);
+        }
+        json.push(']');
+        json
+    }
+    /// Compile statistics as JSON.
+    pub fn stats(&self) -> String {
+        self.stats.clone()
+    }
+}
+
+fn push_json_string(out: &mut String, value: &str) {
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
