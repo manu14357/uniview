@@ -1,3 +1,5 @@
+/* @ts-self-types="./cad_engine.d.ts" */
+
 /**
  * Typed-array form of a compiled [`Scene`].
  */
@@ -144,6 +146,16 @@ export class CompiledScene {
         return v1;
     }
     /**
+     * Lineweight per line vertex in hundredths of a millimetre (0 = hairline).
+     * @returns {Uint8Array}
+     */
+    line_weights() {
+        const ret = wasm.compiledscene_line_weights(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
      * Drawing-space point that the relative positions are measured from.
      * @returns {Float64Array}
      */
@@ -151,6 +163,16 @@ export class CompiledScene {
         const ret = wasm.compiledscene_origin(this.__wbg_ptr);
         var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * Paper rectangle of a layout tab, relative to the origin; empty for model space.
+     * @returns {Float32Array}
+     */
+    paper() {
+        const ret = wasm.compiledscene_paper(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
     }
     /**

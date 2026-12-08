@@ -129,8 +129,29 @@ impl Drawing {
             max_vertices: Some(MAX_VERTICES),
             ..CompileOptions::default()
         };
+        let paper = match &options.space {
+            DisplaySpace::Layout(name) => self.paper_limits(name),
+            DisplaySpace::Model => None,
+        };
         let scene = compile(&self.doc, &options);
-        CompiledScene::flatten(&self.doc, scene)
+        CompiledScene::flatten(&self.doc, scene, paper)
+    }
+}
+
+impl Drawing {
+    /// Paper limits `[minX, minY, maxX, maxY]` of a layout tab, if it has any.
+    fn paper_limits(&self, name: &str) -> Option<[f64; 4]> {
+        self.doc.objects.values().find_map(|object| match object {
+            ObjectType::Layout(layout) if layout.name.eq_ignore_ascii_case(name) => {
+                let (x0, y0) = layout.min_limits;
+                let (x1, y1) = layout.max_limits;
+                let valid = [x0, y0, x1, y1].iter().all(|v| v.is_finite())
+                    && x1 - x0 > 1e-6
+                    && y1 - y0 > 1e-6;
+                valid.then_some([x0, y0, x1, y1])
+            }
+            _ => None,
+        })
     }
 }
 
@@ -139,9 +160,11 @@ impl Drawing {
 pub struct CompiledScene {
     origin: [f64; 2],
     bounds: [f32; 4],
+    paper: Vec<f32>,
     line_positions: Vec<f32>,
     line_colors: Vec<u8>,
     line_flags: Vec<u8>,
+    line_weights: Vec<u8>,
     line_layers: Vec<u16>,
     line_dash: Vec<f32>,
     line_patterns: Vec<u16>,
@@ -203,17 +226,22 @@ fn style_rgba(style: &Style) -> [u8; 4] {
 }
 
 impl CompiledScene {
-    fn flatten(doc: &CadDocument, mut scene: Scene) -> Self {
+    fn flatten(doc: &CadDocument, mut scene: Scene, paper: Option<[f64; 4]>) -> Self {
         // TrueType text without a supplied font: draw it with the stroke font.
         let glyphs = std::mem::take(&mut scene.glyphs);
         for run in &glyphs {
             scene.strokes.extend(glyph_run_strokes(run));
         }
 
-        let (min, max) = scene
+        let (mut min, mut max) = scene
             .bounds_min_max()
             .map(|(min, max)| ([min.x, min.y], [max.x, max.y]))
             .unwrap_or(([0.0, 0.0], [0.0, 0.0]));
+        if let Some([x0, y0, x1, y1]) = paper {
+            // A sheet is framed by its paper, not only by what is drawn on it.
+            min = [min[0].min(x0), min[1].min(y0)];
+            max = [max[0].max(x1), max[1].max(y1)];
+        }
         let origin = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
         let bounds = [
             (min[0] - origin[0]) as f32,
@@ -227,9 +255,20 @@ impl CompiledScene {
         let mut out = CompiledScene {
             origin,
             bounds,
+            paper: paper
+                .map(|[x0, y0, x1, y1]| {
+                    vec![
+                        (x0 - origin[0]) as f32,
+                        (y0 - origin[1]) as f32,
+                        (x1 - origin[0]) as f32,
+                        (y1 - origin[1]) as f32,
+                    ]
+                })
+                .unwrap_or_default(),
             line_positions: Vec::with_capacity(point_count * 2),
             line_colors: Vec::with_capacity(point_count * 4),
             line_flags: Vec::with_capacity(point_count),
+            line_weights: Vec::with_capacity(point_count),
             line_layers: Vec::with_capacity(point_count),
             line_dash: Vec::with_capacity(point_count),
             line_patterns: Vec::with_capacity(point_count),
@@ -304,6 +343,12 @@ impl CompiledScene {
         let layer = layers.get(&stroke.style.layer);
         let flags = style_flags(&stroke.style);
         let rgba = style_rgba(&stroke.style);
+        // Hundredths of a millimetre, capped at the 2.11 mm AutoCAD maximum.
+        let weight = if stroke.style.cosmetic {
+            0
+        } else {
+            (stroke.style.lineweight_mm * 100.0).round().clamp(0.0, 211.0) as u8
+        };
         if rgba[3] == 0 {
             return;
         }
@@ -342,6 +387,7 @@ impl CompiledScene {
             self.line_positions.push((point.y - origin[1]) as f32);
             self.line_colors.extend_from_slice(&rgba);
             self.line_flags.push(flags);
+            self.line_weights.push(weight);
             self.line_layers.push(layer);
             self.line_dash.push(if pattern_id != 0 {
                 ((distance + phase) / stretch) as f32
@@ -366,6 +412,7 @@ impl CompiledScene {
             self.line_positions.push((start.y - origin[1]) as f32);
             self.line_colors.extend_from_slice(&rgba);
             self.line_flags.push(flags);
+            self.line_weights.push(weight);
             self.line_layers.push(layer);
             self.line_dash.push(if pattern_id != 0 {
                 ((distance + phase) / stretch) as f32
@@ -395,6 +442,14 @@ impl CompiledScene {
     }
     pub fn line_colors(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.line_colors)
+    }
+    /// Lineweight per line vertex in hundredths of a millimetre (0 = hairline).
+    pub fn line_weights(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.line_weights)
+    }
+    /// Paper rectangle of a layout tab, relative to the origin; empty for model space.
+    pub fn paper(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.paper)
     }
     pub fn line_flags(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.line_flags)
