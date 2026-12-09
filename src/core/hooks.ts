@@ -30,7 +30,7 @@ export function useResolvedTheme(theme: ThemeMode): 'light' | 'dark' {
   return theme;
 }
 
-/** Size of an element's content box, updated with a ResizeObserver. */
+/** Inner size of an element (without scrollbars), updated with a ResizeObserver. */
 export function useElementSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -38,10 +38,9 @@ export function useElementSize<T extends HTMLElement>() {
     const element = ref.current;
     if (!element) return;
     const update = () => {
-      const rect = element.getBoundingClientRect();
-      setSize((prev) =>
-        prev.width === rect.width && prev.height === rect.height ? prev : { width: rect.width, height: rect.height },
-      );
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
     };
     update();
     const observer = new ResizeObserver(update);
