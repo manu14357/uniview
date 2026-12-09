@@ -31,7 +31,7 @@ export function scenePolylines(scene: CadScene, visible: (layerIndex: number) =>
   const u8 = new Uint8Array(scene.segments);
   const u16 = new Uint16Array(scene.segments);
   const lines: Polyline[] = [];
-  let current: Polyline | null = null;
+  let current = null as Polyline | null;
   let key = '';
   for (let s = 0; s < scene.segmentCount; s++) {
     const byte = s * SEGMENT_STRIDE;
@@ -49,11 +49,9 @@ export function scenePolylines(scene: CadScene, visible: (layerIndex: number) =>
     const pattern = u16[(byte + 30) >> 1];
     const weight = u8[byte + 33];
     const segmentKey = `${color}|${pattern}|${weight}`;
-    const points = current?.points;
-    const joins =
-      current && segmentKey === key && points![points!.length - 2] === x0 && points![points!.length - 1] === y0;
-    if (joins) {
-      points!.push(x1, y1);
+    const points = current ? current.points : null;
+    if (points && segmentKey === key && points[points.length - 2] === x0 && points[points.length - 1] === y0) {
+      points.push(x1, y1);
       continue;
     }
     const length = Math.hypot(x1 - x0, y1 - y0);

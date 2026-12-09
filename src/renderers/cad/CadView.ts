@@ -1,4 +1,4 @@
-import { FLAG_ADAPTIVE, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
+import { PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
 
 export interface CadPalette {
   /** Canvas colour around the drawing (and the model-space background). */
