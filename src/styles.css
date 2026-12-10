@@ -1,12 +1,1238 @@
 /*
- * UniView library styles — Tailwind utility classes used by components.
- * This file is processed during the library build so that consumers
- * get all required styles via `import 'univiewer/style.css'`.
- *
- * NOTE: Do NOT include @tailwind base — the consumer app provides its own reset.
+ * UniView styles. Everything is scoped under .uv-root, so the viewer neither
+ * changes nor depends on the host page's CSS. Override the --uv-* variables
+ * on .uv-root (or a parent class) to theme it.
  */
-@tailwind components;
-@tailwind utilities;
 
-/* Suppress the vendor's built-in loading spinner — UniView uses its own React loading UI */
-.ml-ccl-overlay { display: none !important; }
+.uv-root {
+  --uv-font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --uv-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --uv-bg: #ffffff;
+  --uv-canvas: #eef0f3;
+  --uv-surface: #ffffff;
+  --uv-surface-2: #f5f6f8;
+  --uv-hover: rgb(15 23 42 / 0.06);
+  --uv-border: #e2e5ea;
+  --uv-border-strong: #cdd2da;
+  --uv-text: #161a21;
+  --uv-muted: #667085;
+  --uv-accent: #2563eb;
+  --uv-accent-soft: rgb(37 99 235 / 0.12);
+  --uv-accent-text: #ffffff;
+  --uv-danger: #dc2626;
+  --uv-mark: #fde68a;
+  --uv-mark-active: #f59e0b;
+  --uv-shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 4px 12px rgb(16 24 40 / 0.08);
+  --uv-shadow-lg: 0 12px 32px rgb(16 24 40 / 0.18);
+  --uv-page-shadow: 0 1px 3px rgb(16 24 40 / 0.12), 0 6px 18px rgb(16 24 40 / 0.08);
+  --uv-radius: 8px;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--uv-bg);
+  color: var(--uv-text);
+  font-family: var(--uv-font);
+  font-size: 14px;
+  line-height: 1.4;
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+}
+
+.uv-root[data-theme='dark'] {
+  --uv-bg: #12161d;
+  --uv-canvas: #0b0e14;
+  --uv-surface: #1a1f29;
+  --uv-surface-2: #222835;
+  --uv-hover: rgb(255 255 255 / 0.07);
+  --uv-border: #2a313e;
+  --uv-border-strong: #3a4352;
+  --uv-text: #e8eaee;
+  --uv-muted: #98a2b3;
+  --uv-accent: #6b9bff;
+  --uv-accent-soft: rgb(107 155 255 / 0.16);
+  --uv-accent-text: #0b0e14;
+  --uv-danger: #f87171;
+  --uv-mark: rgb(250 204 21 / 0.35);
+  --uv-mark-active: rgb(245 158 11 / 0.85);
+  --uv-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.35);
+  --uv-shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5);
+  --uv-page-shadow: 0 1px 3px rgb(0 0 0 / 0.5), 0 6px 18px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+
+.uv-root *,
+.uv-root *::before,
+.uv-root *::after {
+  box-sizing: border-box;
+}
+
+.uv-root:fullscreen {
+  width: 100vw;
+  height: 100vh;
+}
+
+.uv-root :focus-visible {
+  outline: 2px solid var(--uv-accent);
+  outline-offset: -2px;
+}
+
+.uv-root button,
+.uv-root input {
+  font: inherit;
+  color: inherit;
+}
+
+.uv-muted {
+  color: var(--uv-muted);
+}
+
+/* ---------- Toolbar ---------- */
+
+.uv-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 48px;
+  padding: 6px 10px;
+  background: var(--uv-surface);
+  border-bottom: 1px solid var(--uv-border);
+}
+
+.uv-toolbar-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.uv-file-icon {
+  flex: none;
+  color: var(--uv-muted);
+}
+
+.uv-file-name {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--uv-accent-soft);
+  color: var(--uv-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.uv-toolbar-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.uv-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.uv-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--uv-radius);
+  background: var(--uv-surface-2);
+}
+
+.uv-divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: var(--uv-border);
+}
+
+.uv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--uv-text);
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+
+.uv-btn:hover:not(:disabled) {
+  background: var(--uv-hover);
+}
+
+.uv-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.uv-btn-active,
+.uv-btn-active:hover:not(:disabled) {
+  background: var(--uv-accent-soft);
+  color: var(--uv-accent);
+}
+
+.uv-zoom-readout {
+  min-width: 56px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.uv-zoom-readout:hover {
+  background: var(--uv-hover);
+}
+
+.uv-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.uv-page-input {
+  min-width: 2.2em;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--uv-border);
+  border-radius: 5px;
+  background: var(--uv-surface);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .uv-toolbar {
+    flex-wrap: wrap;
+  }
+  .uv-toolbar-file {
+    flex-basis: 100%;
+  }
+  .uv-toolbar-actions {
+    flex-basis: auto;
+  }
+}
+
+/* ---------- Body, panels and overlays ---------- */
+
+.uv-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--uv-canvas);
+}
+
+.uv-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.uv-panel-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.uv-panel-detail {
+  max-width: 460px;
+  color: var(--uv-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.uv-panel-icon-error {
+  color: var(--uv-danger);
+}
+
+.uv-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--uv-border);
+  border-top-color: var(--uv-accent);
+  border-radius: 50%;
+  animation: uv-spin 0.8s linear infinite;
+}
+
+@keyframes uv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uv-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.uv-progress {
+  width: 220px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--uv-border);
+}
+
+.uv-progress-bar {
+  height: 100%;
+  background: var(--uv-accent);
+  transition: width 0.15s;
+}
+
+.uv-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--uv-accent);
+  color: var(--uv-accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.uv-button:hover {
+  filter: brightness(1.08);
+}
+
+.uv-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--uv-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.uv-link:hover {
+  text-decoration: underline;
+}
+
+.uv-error-text {
+  color: var(--uv-danger);
+  font-size: 13px;
+}
+
+.uv-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  background: color-mix(in srgb, var(--uv-canvas) 82%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.uv-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--uv-border);
+  background: var(--uv-surface-2);
+  font-size: 13px;
+}
+
+.uv-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--uv-border);
+  border-radius: 6px;
+  background: var(--uv-surface);
+  color: var(--uv-muted);
+}
+
+.uv-search:focus-within {
+  border-color: var(--uv-accent);
+}
+
+.uv-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--uv-text);
+  font-size: 13px;
+}
+
+.uv-search-inline {
+  width: 200px;
+  margin-right: 2px;
+}
+
+.uv-search-count {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.uv-password {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.uv-password input {
+  width: 240px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--uv-border-strong);
+  border-radius: 6px;
+  background: var(--uv-surface);
+}
+
+/* ---------- Tabs and status bar ---------- */
+
+.uv-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 34px;
+  padding: 0 8px;
+  border-top: 1px solid var(--uv-border);
+  background: var(--uv-surface);
+  font-size: 12px;
+}
+
+.uv-tabs {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.uv-tab {
+  flex: none;
+  max-width: 220px;
+  height: 26px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--uv-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.uv-tab:hover:not(:disabled) {
+  background: var(--uv-hover);
+  color: var(--uv-text);
+}
+
+.uv-tab-active,
+.uv-tab-active:hover:not(:disabled) {
+  background: var(--uv-accent-soft);
+  color: var(--uv-accent);
+  font-weight: 600;
+}
+
+.uv-tab-hidden {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+.uv-status-info {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.uv-coords {
+  font-family: var(--uv-mono);
+}
+
+/* ---------- CAD ---------- */
+
+.uv-cad {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.uv-cad-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.uv-cad-host {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.uv-cad-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.uv-cad-canvas.uv-dragging {
+  cursor: grabbing;
+}
+
+.uv-popover {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  width: 280px;
+  padding: 8px;
+  border: 1px solid var(--uv-border);
+  border-radius: 10px;
+  background: var(--uv-surface);
+  box-shadow: var(--uv-shadow-lg);
+}
+
+.uv-popover-title {
+  padding: 4px 8px 8px;
+  color: var(--uv-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.uv-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.uv-menu-item:hover:not(:disabled) {
+  background: var(--uv-hover);
+}
+
+.uv-menu-item:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.uv-menu-label {
+  font-weight: 600;
+}
+
+.uv-menu-hint,
+.uv-menu-note {
+  color: var(--uv-muted);
+  font-size: 12px;
+}
+
+.uv-menu-note {
+  padding: 6px 10px 2px;
+}
+
+.uv-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  width: 280px;
+  min-height: 0;
+  padding: 10px;
+  border-left: 1px solid var(--uv-border);
+  background: var(--uv-surface);
+}
+
+.uv-side-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.uv-side-title {
+  font-weight: 600;
+}
+
+.uv-side-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.uv-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  cursor: pointer;
+}
+
+.uv-layer-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.uv-layer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.uv-layer:hover {
+  background: var(--uv-hover);
+}
+
+.uv-layer svg {
+  flex: none;
+  color: var(--uv-muted);
+}
+
+.uv-layer-hidden .uv-layer-name,
+.uv-layer-hidden .uv-swatch {
+  opacity: 0.4;
+}
+
+.uv-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--uv-border-strong);
+  border-radius: 3px;
+}
+
+.uv-layer-name {
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-empty {
+  padding: 12px 8px;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .uv-side-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 6;
+    width: min(300px, 90%);
+    box-shadow: var(--uv-shadow-lg);
+  }
+}
+
+/* ---------- PDF ---------- */
+
+.uv-pdf {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+.uv-pdf-content {
+  position: relative;
+}
+
+.uv-pdf-page {
+  position: absolute;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: var(--uv-page-shadow);
+}
+
+.uv-pdf-page-pending {
+  background:
+    linear-gradient(90deg, transparent, rgb(0 0 0 / 0.03), transparent) 0 0 / 200% 100%,
+    #ffffff;
+  animation: uv-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes uv-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.uv-pdf-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* pdf.js text layer: transparent text placed over the canvas for selection. */
+.uv-pdf-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+}
+
+.uv-pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.uv-pdf-text span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.uv-pdf-text ::selection {
+  background: rgb(37 99 235 / 0.3);
+}
+
+.uv-pdf-text br::selection {
+  background: transparent;
+}
+
+.uv-pdf-text .endOfContent {
+  position: absolute;
+  inset: 100% 0 0;
+  display: block;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.uv-pdf-text.selecting .endOfContent {
+  top: 0;
+}
+
+.uv-pdf-text[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.uv-pdf-text[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.uv-pdf-text[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.uv-pdf-links {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.uv-pdf-links a {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 2px;
+}
+
+.uv-pdf-links a:hover {
+  background: rgb(37 99 235 / 0.12);
+}
+
+/* ---------- Word ---------- */
+
+.uv-docx-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+.uv-docx-body .uv-docx-wrapper {
+  padding: 24px;
+  background: transparent;
+}
+
+.uv-docx-body .uv-docx-wrapper > section.uv-docx {
+  margin-bottom: 24px;
+  box-shadow: var(--uv-page-shadow);
+}
+
+.uv-docx-body a {
+  color: #1d4ed8;
+}
+
+/* ---------- Spreadsheet ---------- */
+
+.uv-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--uv-surface);
+}
+
+.uv-sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--uv-border);
+  font-size: 13px;
+}
+
+.uv-sheet-address {
+  flex: none;
+  min-width: 64px;
+  padding-right: 10px;
+  border-right: 1px solid var(--uv-border);
+  color: var(--uv-muted);
+  font-family: var(--uv-mono);
+  font-size: 12px;
+}
+
+.uv-sheet-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-sheet-size {
+  flex: none;
+  font-size: 12px;
+}
+
+.uv-sheet-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.uv-grid {
+  --uv-grid-line: var(--uv-border);
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  outline: none;
+  background: var(--uv-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.uv-grid-sizer {
+  position: relative;
+}
+
+.uv-grid-colhead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  background: var(--uv-surface-2);
+  border-bottom: 1px solid var(--uv-border-strong);
+}
+
+.uv-grid-corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  background: var(--uv-surface-2);
+  border-right: 1px solid var(--uv-border-strong);
+}
+
+.uv-grid-rowhead {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--uv-surface-2);
+  border-right: 1px solid var(--uv-border-strong);
+}
+
+.uv-grid-colhead > .uv-grid-head {
+  top: 0;
+  bottom: 0;
+  border-right: 1px solid var(--uv-grid-line);
+}
+
+.uv-grid-rowhead > .uv-grid-head {
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--uv-grid-line);
+}
+
+.uv-grid-head {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--uv-muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.uv-grid-head-active {
+  background: var(--uv-accent-soft);
+  color: var(--uv-accent);
+  font-weight: 600;
+}
+
+.uv-grid-cells {
+  position: absolute;
+}
+
+.uv-cell {
+  position: absolute;
+  padding: 0 6px;
+  overflow: hidden;
+  border-right: 1px solid var(--uv-grid-line);
+  border-bottom: 1px solid var(--uv-grid-line);
+  background: var(--uv-surface);
+  white-space: pre;
+  text-overflow: ellipsis;
+  line-height: calc(1.65em);
+  cursor: cell;
+}
+
+.uv-cell-num {
+  text-align: right;
+}
+
+.uv-cell-merged {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: pre-wrap;
+  text-align: center;
+}
+
+.uv-cell a {
+  color: var(--uv-accent);
+}
+
+.uv-cell-selection {
+  position: absolute;
+  z-index: 2;
+  margin: -1px 0 0 -1px;
+  border: 2px solid var(--uv-accent);
+  pointer-events: none;
+}
+
+/* ---------- Images ---------- */
+
+.uv-image {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--uv-canvas);
+  background-image:
+    linear-gradient(45deg, var(--uv-surface-2) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--uv-surface-2) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--uv-surface-2) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--uv-surface-2) 75%);
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  background-size: 16px 16px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.uv-image:active {
+  cursor: grabbing;
+}
+
+.uv-image-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  box-shadow: var(--uv-page-shadow);
+  will-change: transform;
+}
+
+.uv-pixelated {
+  image-rendering: pixelated;
+}
+
+.uv-image-info {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--uv-surface) 85%, transparent);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* ---------- Text ---------- */
+
+.uv-text {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--uv-surface);
+}
+
+.uv-text-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  outline: none;
+  font-family: var(--uv-mono);
+  tab-size: 4;
+}
+
+.uv-text-sizer {
+  position: relative;
+}
+
+.uv-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  white-space: pre;
+}
+
+.uv-wline {
+  display: flex;
+}
+
+.uv-text-wrap .uv-line-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.uv-text-chunk {
+  content-visibility: auto;
+}
+
+.uv-line-no {
+  position: sticky;
+  left: 0;
+  flex: none;
+  padding: 0 12px 0 8px;
+  margin-right: 12px;
+  border-right: 1px solid var(--uv-border);
+  background: var(--uv-surface-2);
+  color: var(--uv-muted);
+  text-align: right;
+  user-select: none;
+  box-sizing: content-box;
+}
+
+.uv-line-text {
+  flex: 1;
+  min-width: 0;
+  padding-right: 16px;
+}
+
+.uv-mark {
+  border-radius: 2px;
+  background: var(--uv-mark);
+  color: inherit;
+}
+
+.uv-mark-active {
+  background: var(--uv-mark-active);
+}
+
+/* ---------- HTML and email ---------- */
+
+.uv-html {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.uv-frame {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #ffffff;
+}
+
+.uv-email {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--uv-surface);
+}
+
+.uv-email-head {
+  flex: none;
+  max-height: 45%;
+  padding: 16px 20px 12px;
+  overflow: auto;
+  border-bottom: 1px solid var(--uv-border);
+}
+
+.uv-email-subject {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.uv-email-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.uv-email-meta dt {
+  color: var(--uv-muted);
+}
+
+.uv-email-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.uv-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uv-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--uv-border);
+  border-radius: 6px;
+  background: var(--uv-surface-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.uv-attachment:hover {
+  border-color: var(--uv-accent);
+}
+
+.uv-attachment-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-email-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.uv-email-text {
+  flex: 1;
+  margin: 0;
+  padding: 16px 20px;
+  overflow: auto;
+  font-family: var(--uv-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
