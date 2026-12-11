@@ -23,7 +23,12 @@ export function contentPolicy(allowRemote: boolean): string {
 
 /** Whether HTML refers to anything on the web that the policy would block. */
 export function hasRemoteContent(html: string): boolean {
-  return /(src|background|href)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?\s*(https?:)?\/\//i.test(html);
+  // Links are fine; only things the page would fetch by itself count.
+  return (
+    /\b(src|srcset|background|poster)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) ||
+    /url\(\s*["']?\s*(https?:)?\/\//i.test(html) ||
+    /<link\b[^>]*\bhref\s*=\s*["']?\s*(https?:)?\/\//i.test(html)
+  );
 }
 
 /** Put untrusted HTML in a document of its own with a strict policy. */
@@ -32,7 +37,10 @@ export function wrapUntrustedHtml(html: string, allowRemote: boolean): string {
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${contentPolicy(allowRemote)}">` +
     '<base target="_blank"><meta name="referrer" content="no-referrer">';
   // A refresh would let the frame navigate itself to any address.
-  const body = html.replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '');
+  // Scripts could not run anyway; removing them keeps the console quiet.
+  const body = html
+    .replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
   return /<head(\s[^>]*)?>/i.test(body)
     ? body.replace(/<head(\s[^>]*)?>/i, (m) => m + head)
     : `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`;
