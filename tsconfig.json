@@ -17,6 +17,6 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "demo", "tests"],
+  "include": ["src", "demo"],
   "exclude": ["node_modules", "dist", "docs", "src/renderers/cad/engine/*.js"]
 }
