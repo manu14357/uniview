@@ -1036,7 +1036,6 @@
   top: 0;
   left: 0;
   max-width: none;
-  box-shadow: var(--uv-page-shadow);
   will-change: transform;
 }
 
