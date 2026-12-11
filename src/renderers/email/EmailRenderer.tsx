@@ -14,6 +14,14 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 const toBlob = (a: EmailAttachment) => new Blob([a.data as Uint8Array<ArrayBuffer>], { type: a.mime });
 
 export default function EmailRenderer({ data, format, fileName, onReady, onFail }: RendererProps) {
@@ -44,17 +52,17 @@ export default function EmailRenderer({ data, format, fileName, onReady, onFail 
     };
   }, [data, format, callbacks]);
 
-  // Inline images referenced from the HTML body by Content-ID.
+  // Inline images referenced from the HTML body by Content-ID. They become
+  // data: URLs, because the sandboxed frame cannot read this page's blob: URLs.
   const inline = useMemo(() => {
     const urls = new Map<string, string>();
     for (const attachment of email?.attachments ?? []) {
       if (attachment.contentId && attachment.mime.startsWith('image/') && email?.html?.includes(attachment.contentId)) {
-        urls.set(attachment.contentId, URL.createObjectURL(toBlob(attachment)));
+        urls.set(attachment.contentId, `data:${attachment.mime};base64,${toBase64(attachment.data)}`);
       }
     }
     return urls;
   }, [email]);
-  useEffect(() => () => inline.forEach((url) => URL.revokeObjectURL(url)), [inline]);
 
   const html = useMemo(() => (email?.html ? replaceContentIds(email.html, inline) : null), [email, inline]);
   const remote = useMemo(() => !!html && hasRemoteContent(html), [html]);
