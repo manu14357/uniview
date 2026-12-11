@@ -293,7 +293,7 @@ export default function PdfRenderer({ data, initialPage, onReady, onFail }: Rend
                 scale={scale}
                 rotation={rotation}
                 top={layout.tops[index]}
-                left={Math.max(PADDING, (layout.contentWidth - layout.widths[index]) / 2)}
+                left={Math.max(PADDING, (size.width - layout.widths[index]) / 2)}
                 width={layout.widths[index]}
                 height={layout.heights[index]}
                 deferred={zooming}
