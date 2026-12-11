@@ -1,237 +1,297 @@
-import { useState, useCallback } from 'react';
-import { UniView } from '../src';
-import type { DocumentInfo, SupportedFormat, ViewerError } from '../src';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { ACCEPTED_EXTENSIONS, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { SAMPLES, sampleUrl, type Sample } from './samples';
 
-/**
- * UniView Demo App — showcases all supported renderers.
- */
+const GROUPS: Sample['group'][] = ['CAD', 'Documents', 'Data', 'Media', 'Text'];
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function initialTheme(): ThemeMode {
+  const saved = localStorage.getItem('uniview-demo-theme');
+  return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
+}
+
+function useDarkPreference(theme: ThemeMode) {
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return theme === 'dark' || (theme === 'auto' && systemDark);
+}
+
 export default function App() {
-  const [file, setFile] = useState<File | null>(null);
+  const [source, setSource] = useState<{ file: FileSource; name?: string; sample?: string } | null>(null);
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  const [info, setInfo] = useState<DocumentInfo | null>(null);
+  const [error, setError] = useState<ViewerError | null>(null);
   const [url, setUrl] = useState('');
-  const [activeSource, setActiveSource] = useState<'file' | 'url' | null>(null);
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [docInfo, setDocInfo] = useState<DocumentInfo | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dark = useDarkPreference(theme);
 
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (f) {
-      setFile(f);
-      setActiveSource('file');
-      setDocInfo(null);
-    }
+  useEffect(() => {
+    localStorage.setItem('uniview-demo-theme', theme);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }, [theme, dark]);
+
+  const open = useCallback((file: FileSource, name?: string, sample?: string) => {
+    setSource({ file, name, sample });
+    setInfo(null);
+    setError(null);
+    setMenuOpen(false);
   }, []);
 
-  const handleUrlSubmit = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      if (url.trim()) {
-        setActiveSource('url');
-        setDocInfo(null);
-      }
-    },
-    [url],
-  );
+  // Open ?file=<sample> links directly.
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('file');
+    const sample = SAMPLES.find((s) => s.file === requested);
+    if (sample) open(sampleUrl(sample.file), sample.file, sample.file);
+  }, [open]);
 
-  const handleLoad = useCallback((info: DocumentInfo) => {
-    setDocInfo(info);
-    console.log('[UniView Demo] Document loaded:', info);
-  }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (source?.sample) params.set('file', source.sample);
+    else params.delete('file');
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+  }, [source]);
 
-  const handleError = useCallback((err: ViewerError) => {
-    console.error('[UniView Demo] Error:', err.code, err.message);
-  }, []);
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    const file = event.dataTransfer.files[0];
+    if (file) open(file);
+  };
 
-  const isDark = theme === 'dark';
-  const themeClass = isDark ? 'bg-gray-950 text-gray-100' : 'bg-gray-50 text-gray-900';
+  const onUrl = (event: FormEvent) => {
+    event.preventDefault();
+    const value = url.trim();
+    if (value) open(value);
+  };
 
-  const isCAD =
-    docInfo?.format === 'dxf' ||
-    docInfo?.format === 'dwg' ||
-    (file && /\.(dxf|dwg)$/i.test(file.name)) ||
-    (url && /\.(dxf|dwg)$/i.test(url));
+  const onLoad = useCallback((loaded: DocumentInfo) => setInfo(loaded), []);
+  const onError = useCallback((failure: ViewerError) => setError(failure), []);
 
   return (
-    <div className={`flex h-full flex-col ${themeClass}`}>
-      {/* Header */}
-      <header className={`flex items-center justify-between border-b px-5 py-2.5 ${isDark ? 'border-gray-800 bg-gray-900' : 'border-gray-200 bg-white'}`}>
-        <div className="flex items-center gap-3">
-          {/* Logo */}
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-600">
-              <svg className="h-4 w-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-            </div>
-            <h1 className="text-base font-bold tracking-tight">
-              UniView
-            </h1>
+    <div
+      className={`app${dragging ? ' app-dragging' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={onDrop}
+    >
+      <header className="app-header">
+        <button className="icon-button menu-button" aria-label="Samples and file info" onClick={() => setMenuOpen((v) => !v)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a className="brand" href="./" onClick={(e) => (e.preventDefault(), setSource(null))}>
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <path d="M14 3v5h5M9 13h6M9 17h4" />
+            </svg>
+          </span>
+          <span className="brand-name">UniView</span>
+          <span className="brand-tag">v2</span>
+        </a>
+        <span className="header-note">DWG · DXF · PDF · Word · Excel · images · email · text, in one React component</span>
+        <div className="header-actions">
+          <div className="segmented" role="radiogroup" aria-label="Theme">
+            {(['light', 'auto', 'dark'] as const).map((mode) => (
+              <button key={mode} role="radio" aria-checked={theme === mode} className={theme === mode ? 'active' : ''} onClick={() => setTheme(mode)}>
+                {mode === 'auto' ? 'Auto' : mode === 'light' ? 'Light' : 'Dark'}
+              </button>
+            ))}
           </div>
-
-          {/* Document info badge */}
-          {docInfo && (
-            <div className={`flex items-center gap-2 rounded-full px-3 py-0.5 text-xs ${isDark ? 'bg-gray-800 text-gray-400' : 'bg-gray-100 text-gray-500'}`}>
-              <span className="font-semibold uppercase text-blue-500">{docInfo.format}</span>
-              <span className={`h-3 w-px ${isDark ? 'bg-gray-700' : 'bg-gray-300'}`} />
-              <span className="max-w-[200px] truncate">{docInfo.fileName}</span>
-              <span className={`h-3 w-px ${isDark ? 'bg-gray-700' : 'bg-gray-300'}`} />
-              <span>{(docInfo.fileSize / 1024).toFixed(1)} KB</span>
-              {docInfo.layers && docInfo.layers.length > 0 && (
-                <>
-                  <span className={`h-3 w-px ${isDark ? 'bg-gray-700' : 'bg-gray-300'}`} />
-                  <span>{docInfo.layers.length} layers</span>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Theme toggle */}
-          <button
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              isDark
-                ? 'border-gray-700 text-gray-300 hover:bg-gray-800'
-                : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-            }`}
-            aria-label="Toggle theme"
-          >
-            {isDark ? (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="5" />
-                <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-              </svg>
-            ) : (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-              </svg>
-            )}
-            {isDark ? 'Light' : 'Dark'}
-          </button>
-
-          {/* File input */}
-          <label className="cursor-pointer rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700">
-            Open File
-            <input type="file" className="hidden" onChange={handleFileChange} accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.dxf,.dwg,.png,.jpg,.jpeg,.svg,.tiff,.bmp,.webp,.txt,.rtf" />
-          </label>
+          <a className="icon-button" href="https://github.com/manu14357/uniview" target="_blank" rel="noreferrer" aria-label="GitHub repository">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z" />
+            </svg>
+          </a>
         </div>
       </header>
 
-      {/* URL input bar */}
-      <div className={`border-b px-5 py-2 ${isDark ? 'border-gray-800 bg-gray-900/50' : 'border-gray-200 bg-gray-50'}`}>
-        <form onSubmit={handleUrlSubmit} className="flex gap-2">
-          <input
-            type="text"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Enter a file URL to load..."
-            className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${
-              isDark
-                ? 'border-gray-700 bg-gray-800 text-gray-200 placeholder-gray-500 focus:border-blue-500'
-                : 'border-gray-300 bg-white text-gray-800 placeholder-gray-400 focus:border-blue-500'
-            } focus:outline-none focus:ring-1 focus:ring-blue-500`}
-          />
-          <button
-            type="submit"
-            className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
-              isDark
-                ? 'bg-gray-700 text-gray-200 hover:bg-gray-600'
-                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            Load URL
-          </button>
-        </form>
-      </div>
-
-      {/* Viewer */}
-      <div className="flex-1 overflow-hidden">
-        {activeSource === 'file' && file ? (
-          <UniView
-            file={file}
-            theme={theme}
-            toolbar={!isCAD}
-            sidebar={true}
-            annotations={!isCAD}
-            initialZoom="fit"
-            onLoad={handleLoad}
-            onError={handleError}
-          />
-        ) : activeSource === 'url' && url ? (
-          <UniView
-            file={url}
-            theme={theme}
-            toolbar={!isCAD}
-            sidebar={true}
-            annotations={!isCAD}
-            initialZoom="fit"
-            onLoad={handleLoad}
-            onError={handleError}
-          />
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-8 p-8">
-            {/* Hero icon */}
-            <div className={`flex h-20 w-20 items-center justify-center rounded-2xl ${isDark ? 'bg-gray-800' : 'bg-gray-100'}`}>
-              <svg className={`h-10 w-10 ${isDark ? 'text-blue-400' : 'text-blue-500'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-                <polyline points="10 9 9 9 8 9" />
+      <div className="app-main">
+        <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`}>
+          <section className="panel">
+            <h2>Open a file</h2>
+            <button className="dropzone" onClick={() => inputRef.current?.click()}>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
               </svg>
-            </div>
+              <span>
+                <strong>Choose a file</strong> or drop it anywhere
+              </span>
+              <small>Files stay in your browser; nothing is uploaded.</small>
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              hidden
+              accept={ACCEPTED_EXTENSIONS.join(',')}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) open(file);
+                e.target.value = '';
+              }}
+            />
+            <form className="url-form" onSubmit={onUrl}>
+              <input type="url" placeholder="…or paste a file URL" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="File URL" />
+              <button type="submit" disabled={!url.trim()}>
+                Open
+              </button>
+            </form>
+          </section>
 
-            <div className="text-center">
-              <h2 className="text-2xl font-bold tracking-tight">Welcome to UniView</h2>
-              <p className={`mt-2 max-w-md text-sm ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-                Open a file or enter a URL to preview. Supports CAD drawings (DWG, DXF),
-                documents (PDF, DOCX), spreadsheets (XLSX, CSV), images, and more.
-              </p>
-            </div>
-
-            {/* Format badges */}
-            <div className="flex flex-wrap justify-center gap-2">
-              {[
-                { fmt: 'DWG', color: 'bg-orange-500/10 text-orange-500 border-orange-500/20' },
-                { fmt: 'DXF', color: 'bg-orange-500/10 text-orange-500 border-orange-500/20' },
-                { fmt: 'PDF', color: 'bg-red-500/10 text-red-500 border-red-500/20' },
-                { fmt: 'DOCX', color: 'bg-blue-500/10 text-blue-500 border-blue-500/20' },
-                { fmt: 'XLSX', color: 'bg-green-500/10 text-green-500 border-green-500/20' },
-                { fmt: 'PNG', color: 'bg-purple-500/10 text-purple-500 border-purple-500/20' },
-                { fmt: 'SVG', color: 'bg-purple-500/10 text-purple-500 border-purple-500/20' },
-                { fmt: 'CSV', color: 'bg-green-500/10 text-green-500 border-green-500/20' },
-                { fmt: 'TIFF', color: 'bg-purple-500/10 text-purple-500 border-purple-500/20' },
-              ].map(({ fmt, color }) => (
-                <span
-                  key={fmt}
-                  className={`rounded-full border px-3 py-1 text-xs font-semibold ${color}`}
-                >
-                  {fmt}
-                </span>
-              ))}
-            </div>
-
-            {/* Quick action */}
-            <label className="group cursor-pointer">
-              <div className={`flex items-center gap-2 rounded-xl border-2 border-dashed px-8 py-4 transition-colors ${
-                isDark
-                  ? 'border-gray-700 hover:border-blue-500/50 hover:bg-blue-500/5'
-                  : 'border-gray-300 hover:border-blue-400 hover:bg-blue-50'
-              }`}>
-                <svg className={`h-5 w-5 ${isDark ? 'text-gray-500' : 'text-gray-400'} group-hover:text-blue-500`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
-                </svg>
-                <span className={`text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-500'} group-hover:text-blue-500`}>
-                  Drop a file here or click to browse
-                </span>
+          <section className="panel">
+            <h2>Samples</h2>
+            {GROUPS.map((group) => (
+              <div key={group} className="sample-group">
+                <h3>{group}</h3>
+                <ul>
+                  {SAMPLES.filter((s) => s.group === group).map((sample) => (
+                    <li key={sample.file}>
+                      <button
+                        className={`sample${source?.sample === sample.file ? ' sample-active' : ''}`}
+                        onClick={() => open(sampleUrl(sample.file), sample.file, sample.file)}
+                      >
+                        <span className="sample-ext">{sample.file.split('.').pop()}</span>
+                        <span className="sample-text">
+                          <span className="sample-title">{sample.title}</span>
+                          <span className="sample-detail">{sample.detail}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <input type="file" className="hidden" onChange={handleFileChange} accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.dxf,.dwg,.png,.jpg,.jpeg,.svg,.tiff,.bmp,.webp,.txt,.rtf" />
-            </label>
-          </div>
-        )}
+            ))}
+          </section>
+
+          {(info || error) && (
+            <section className="panel">
+              <h2>{error ? 'Could not open' : 'File info'}</h2>
+              {error ? (
+                <p className="error-text">
+                  <code>{error.code}</code> {error.message}
+                </p>
+              ) : (
+                info && (
+                  <dl className="info">
+                    <dt>Format</dt>
+                    <dd>{info.format.toUpperCase()}</dd>
+                    <dt>Size</dt>
+                    <dd>{formatBytes(info.fileSize)}</dd>
+                    <dt>Opened in</dt>
+                    <dd>{(info.loadTimeMs ?? 0).toLocaleString()} ms</dd>
+                    {info.pageCount > 1 && (
+                      <>
+                        <dt>{info.format === 'dwg' || info.format === 'dxf' ? 'Layouts' : info.pages ? 'Sheets' : 'Pages'}</dt>
+                        <dd>{info.pageCount}</dd>
+                      </>
+                    )}
+                    {info.layers && (
+                      <>
+                        <dt>Layers</dt>
+                        <dd>{info.layers.length}</dd>
+                      </>
+                    )}
+                    {info.version && (
+                      <>
+                        <dt>{info.format === 'dwg' || info.format === 'dxf' ? 'Version' : 'Encoding'}</dt>
+                        <dd>{info.version}</dd>
+                      </>
+                    )}
+                    {info.title && (
+                      <>
+                        <dt>Title</dt>
+                        <dd>{info.title}</dd>
+                      </>
+                    )}
+                  </dl>
+                )
+              )}
+            </section>
+          )}
+        </aside>
+
+        <main className="stage">
+          {source ? (
+            <UniView
+              key={typeof source.file === 'string' ? source.file : undefined}
+              file={source.file}
+              fileName={source.name}
+              theme={theme}
+              onLoad={onLoad}
+              onError={onError}
+              className="viewer"
+            />
+          ) : (
+            <Welcome onOpen={(sample) => open(sampleUrl(sample.file), sample.file, sample.file)} onBrowse={() => inputRef.current?.click()} />
+          )}
+        </main>
+      </div>
+      {dragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div>Drop to open</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBrowse: () => void }) {
+  const features = [
+    ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. A 26 MB sheet opens in about a third of a second.'],
+    ['Layers, layouts, export', 'Toggle layers, switch between model space and paper layouts, and export to vector PDF, SVG or PNG.'],
+    ['Big files stay smooth', 'PDF pages, spreadsheet cells and text lines are virtualised: only what is on screen is drawn.'],
+    ['Safe by default', 'HTML and email bodies render in a sandbox with scripts and remote content blocked.'],
+  ];
+  return (
+    <div className="welcome">
+      <div className="welcome-inner">
+        <h1>Every file, one viewer.</h1>
+        <p className="lead">
+          UniView is a React component for viewing CAD drawings, documents, spreadsheets, images, email and text, right in the browser. Pick a sample or open your own file.
+        </p>
+        <div className="welcome-actions">
+          <button className="primary" onClick={() => onOpen(SAMPLES[0])}>
+            Open the sample DWG
+          </button>
+          <button className="secondary" onClick={onBrowse}>
+            Open your own file
+          </button>
+        </div>
+        <pre className="snippet">
+          <code>{`npm install univiewer
+
+import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+<UniView file={fileOrUrl} theme="auto" />`}</code>
+        </pre>
+        <div className="features">
+          {features.map(([title, text]) => (
+            <div key={title} className="feature">
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
