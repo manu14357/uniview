@@ -203,6 +203,8 @@ pub struct CompiledScene {
     fill_layers: Vec<u16>,
     pattern_elements: Vec<f32>,
     pattern_offsets: Vec<u32>,
+    /// Scene pattern index -> 1-based id in the de-duplicated table (0 = solid).
+    pattern_ids: Vec<u16>,
     layer_names: Vec<String>,
     stats: String,
 }
@@ -308,9 +310,32 @@ impl CompiledScene {
             fill_layers: Vec::new(),
             pattern_elements: Vec::new(),
             pattern_offsets: Vec::new(),
+            pattern_ids: Vec::new(),
             layer_names: Vec::new(),
             stats: String::new(),
         };
+
+        // Sheets repeat the same linetype at many scales: keep one entry per
+        // distinct element list, so the table stays small and ids fit in u16.
+        let mut unique: HashMap<Vec<u32>, u16> = HashMap::new();
+        for pattern in &scene.patterns {
+            let elements: Vec<f32> = pattern.iter().map(|&element| element as f32).collect();
+            let key: Vec<u32> = elements.iter().map(|e| e.to_bits()).collect();
+            let next = unique.len() + 1;
+            let id = match unique.get(&key) {
+                Some(&id) => id,
+                None if next <= u16::MAX as usize => {
+                    let id = next as u16;
+                    unique.insert(key, id);
+                    out.pattern_offsets.push(out.pattern_elements.len() as u32);
+                    out.pattern_offsets.push(elements.len() as u32);
+                    out.pattern_elements.extend_from_slice(&elements);
+                    id
+                }
+                None => 0,
+            };
+            out.pattern_ids.push(id);
+        }
 
         for stroke in &scene.strokes {
             out.push_stroke(stroke, &mut layers);
@@ -335,13 +360,6 @@ impl CompiledScene {
                 out.fill_flags.push(flags);
                 out.fill_layers.push(layer);
             }
-        }
-
-        for pattern in &scene.patterns {
-            out.pattern_offsets.push(out.pattern_elements.len() as u32);
-            out.pattern_offsets.push(pattern.len() as u32);
-            out.pattern_elements
-                .extend(pattern.iter().map(|&element| element as f32));
         }
 
         let budget_hit = scene
@@ -393,7 +411,7 @@ impl CompiledScene {
         // shader can take it modulo the unscaled pattern period.
         let (pattern_id, stretch, phase) = match stroke.pattern.as_deref() {
             Some(pattern) if pattern.stretch > 0.0 => (
-                u16::try_from(pattern.pattern + 1).unwrap_or(0),
+                self.pattern_ids.get(pattern.pattern as usize).copied().unwrap_or(0),
                 pattern.stretch,
                 pattern.phase,
             ),
