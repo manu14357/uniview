@@ -5,3 +5,6 @@
 *.dwg binary
 *.docx binary
 *.xlsx binary
+*.dxf -text
+*.eml -text
+*.msg binary
