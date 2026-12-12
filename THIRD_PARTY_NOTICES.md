@@ -1,0 +1,73 @@
+# Third-party notices
+
+UniView is MIT licensed (see `LICENSE`). It ships or loads the following
+third-party software, each under its own license.
+
+## CAD engine (`src/renderers/cad/engine`, built from `cad-engine/`)
+
+The DWG and DXF engine is a WebAssembly build of a small bridge crate
+(`cad-engine/`, MPL-2.0) around **acadrust**.
+
+### acadrust
+
+- Source: https://github.com/hakanaktt/acadrust (pinned in `cad-engine/Cargo.toml`)
+- Copyright: Hakan AK and contributors
+- License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
+
+The MPL-2.0 applies to acadrust's files. Their source is available at the
+address above, at the revision pinned in `cad-engine/Cargo.toml`.
+
+acadrust's DWG reader and writer include code ported from **ACadSharp**:
+
+> Copyright (c) 2021 Albert Domenech
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+### Rust crates compiled into the engine
+
+| Crate | License |
+| --- | --- |
+| wasm-bindgen, js-sys, image, png, gif, flate2, fdeflate, crc32fast, earcut, half, hashbrown, indexmap, bitflags, bumpalo, ttf-parser, fontdue, thiserror, anyhow, once_cell, num-traits, itoa, weezl, web-time, futures-* | MIT or Apache-2.0 |
+| encoding_rs | (Apache-2.0 or MIT) and BSD-3-Clause |
+| tiff, nom, phf, oem_cp, libm, color_quant, core_maths, simd-adler32, slab, fax | MIT |
+| miniz_oxide, zune-core, zune-jpeg, bytemuck | MIT, Apache-2.0 or Zlib |
+| foldhash, zlib-rs | Zlib |
+| moxcms, pxfm | BSD-3-Clause or Apache-2.0 |
+| zerocopy | BSD-2-Clause, Apache-2.0 or MIT |
+| memchr, byteorder | Unlicense or MIT |
+| ryu | Apache-2.0 or BSL-1.0 |
+| adler2 | 0BSD, MIT or Apache-2.0 |
+
+`cargo metadata` in `cad-engine/` lists the exact versions.
+
+## JavaScript dependencies
+
+These are installed from npm alongside UniView and loaded on demand.
+
+| Package | Used for | License |
+| --- | --- | --- |
+| pdfjs-dist (Mozilla PDF.js) | PDF rendering | Apache-2.0 |
+| docx-preview | Word documents | Apache-2.0 |
+| xlsx (SheetJS Community Edition) | Spreadsheets | Apache-2.0 |
+| @kenjiuno/msgreader | Outlook `.msg` email | Apache-2.0 |
+| postal-mime | `.eml` email | MIT-0 |
+| jspdf | Vector PDF export of drawings | MIT |
+| utif | TIFF images | MIT |
+
+Their license texts ship with the packages in `node_modules`.
