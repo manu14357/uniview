@@ -1,4 +1,4 @@
-import { PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
+import { PATTERN_ROW, PATTERNS_PER_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
 
 export interface CadPalette {
   /** Canvas colour around the drawing (and the model-space background). */
@@ -91,9 +91,10 @@ void main() {
   float coverage = clamp(vHalf + 0.5 - abs(vAcross), 0.0, 1.0);
   if (coverage <= 0.0) discard;
   if (vPattern > 0) {
-    int row = vPattern - 1;
-    float count = texelFetch(uPatterns, ivec2(0, row), 0).r;
-    float period = texelFetch(uPatterns, ivec2(1, row), 0).r;
+    int index = vPattern - 1;
+    ivec2 base = ivec2((index % ${PATTERNS_PER_ROW}) * ${PATTERN_ROW}, index / ${PATTERNS_PER_ROW});
+    float count = texelFetch(uPatterns, base, 0).r;
+    float period = texelFetch(uPatterns, base + ivec2(1, 0), 0).r;
     float pixel = fwidth(vDash);
     // Too dense to resolve on screen: draw continuous, as AutoCAD does.
     if (count > 0.5 && period > pixel * 4.0) {
@@ -102,7 +103,7 @@ void main() {
       bool on = true;
       for (int i = 0; i < ${PATTERN_ROW - 2}; i++) {
         if (float(i) >= count) break;
-        float e = texelFetch(uPatterns, ivec2(2 + i, row), 0).r;
+        float e = texelFetch(uPatterns, base + ivec2(2 + i, 0), 0).r;
         if (e == 0.0) {
           if (abs(u - acc) <= pixel) { on = true; break; }
           on = false;
@@ -436,8 +437,13 @@ export class CadView {
     gl.bindTexture(gl.TEXTURE_2D, this.patternTexture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    const rows = Math.max(scene.patternCount, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, PATTERN_ROW, rows, 0, gl.RED, gl.FLOAT, scene.patterns.subarray(0, rows * PATTERN_ROW));
+    // Pattern p lives at texel ((p % PATTERNS_PER_ROW) * PATTERN_ROW, p / PATTERNS_PER_ROW):
+    // the flat table, padded to whole texture rows, already has that layout.
+    const width = PATTERN_ROW * PATTERNS_PER_ROW;
+    const rows = Math.max(1, Math.ceil(scene.patternCount / PATTERNS_PER_ROW));
+    const table = new Float32Array(width * rows);
+    table.set(scene.patterns.subarray(0, Math.min(scene.patterns.length, table.length)));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, rows, 0, gl.RED, gl.FLOAT, table);
 
     this.uploadLayers();
   }

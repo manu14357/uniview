@@ -23,6 +23,8 @@ export const VERTEX_STRIDE = 16;
 /** Pattern texture row: [element count, period, ...elements]. */
 export const PATTERN_ROW = 32;
 export const PATTERN_MAX_ELEMENTS = PATTERN_ROW - 2;
+/** Patterns side by side in one texture row, to stay under the texture height limit. */
+export const PATTERNS_PER_ROW = 64;
 
 export const FLAG_ADAPTIVE = 1;
 export const FLAG_BACKGROUND = 2;
