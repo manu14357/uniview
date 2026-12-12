@@ -139,20 +139,44 @@ impl Drawing {
 }
 
 impl Drawing {
-    /// Paper limits `[minX, minY, maxX, maxY]` of a layout tab, if it has any.
+    /// Paper `[minX, minY, maxX, maxY]` of a layout tab, if it can be known.
+    ///
+    /// The layout limits are used unless they are AutoCAD's untouched default
+    /// of 12 x 9; otherwise the plot paper size, turned for rotated plots.
+    /// Inventor sheets, for example, keep the default limits and an A1 paper.
     fn paper_limits(&self, name: &str) -> Option<[f64; 4]> {
         self.doc.objects.values().find_map(|object| match object {
             ObjectType::Layout(layout) if layout.name.eq_ignore_ascii_case(name) => {
                 let (x0, y0) = layout.min_limits;
                 let (x1, y1) = layout.max_limits;
-                let valid = [x0, y0, x1, y1].iter().all(|v| v.is_finite())
-                    && x1 - x0 > 1e-6
-                    && y1 - y0 > 1e-6;
-                valid.then_some([x0, y0, x1, y1])
+                let finite = [x0, y0, x1, y1].iter().all(|v| v.is_finite());
+                let default = x0 == 0.0 && y0 == 0.0 && x1 == 12.0 && y1 == 9.0;
+                if finite && !default && x1 - x0 > 1e-6 && y1 - y0 > 1e-6 {
+                    return Some([x0, y0, x1, y1]);
+                }
+                let (mut w, mut h) = (layout.paper_width, layout.paper_height);
+                if layout.plot_rotation % 2 == 1 {
+                    std::mem::swap(&mut w, &mut h);
+                }
+                (w.is_finite() && h.is_finite() && w > 1e-6 && h > 1e-6).then_some([0.0, 0.0, w, h])
             }
             _ => None,
         })
     }
+}
+
+/// Whether a paper rectangle really frames the drawing: it must cover most of
+/// what is drawn, or it would only add a misleading white box.
+fn paper_fits(paper: [f64; 4], min: [f64; 2], max: [f64; 2]) -> bool {
+    let area = (max[0] - min[0]) * (max[1] - min[1]);
+    if !(area > 0.0) {
+        return true;
+    }
+    let ix = (max[0].min(paper[2]) - min[0].max(paper[0])).max(0.0);
+    let iy = (max[1].min(paper[3]) - min[1].max(paper[1])).max(0.0);
+    let paper_area = (paper[2] - paper[0]) * (paper[3] - paper[1]);
+    // Most of the drawing on the paper, and the paper not absurdly larger.
+    ix * iy >= 0.6 * area && paper_area <= 400.0 * area
 }
 
 /// Typed-array form of a compiled [`Scene`].
@@ -237,6 +261,7 @@ impl CompiledScene {
             .bounds_min_max()
             .map(|(min, max)| ([min.x, min.y], [max.x, max.y]))
             .unwrap_or(([0.0, 0.0], [0.0, 0.0]));
+        let paper = paper.filter(|&p| paper_fits(p, min, max));
         if let Some([x0, y0, x1, y1]) = paper {
             // A sheet is framed by its paper, not only by what is drawn on it.
             min = [min[0].min(x0), min[1].min(y0)];
