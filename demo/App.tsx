@@ -256,7 +256,7 @@ export default function App() {
 
 function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBrowse: () => void }) {
   const features = [
-    ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. A 26 MB sheet opens in about a third of a second.'],
+    ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. Most production sheets open in one to two seconds, 26 MB ones included.'],
     ['Layers, layouts, export', 'Toggle layers, switch between model space and paper layouts, and export to vector PDF, SVG or PNG.'],
     ['Big files stay smooth', 'PDF pages, spreadsheet cells and text lines are virtualised: only what is on screen is drawn.'],
     ['Safe by default', 'HTML and email bodies render in a sandbox with scripts and remote content blocked.'],
