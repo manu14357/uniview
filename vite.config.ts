@@ -22,6 +22,9 @@ export default defineConfig({
       entryRoot: 'src',
     }),
   ],
+  // Workers and the engine are found relative to the chunk that loads them,
+  // wherever the consumer's bundler puts the package.
+  base: './',
   build: {
     lib: {
       entry: resolve(root, 'src/index.ts'),
