@@ -13,14 +13,17 @@
 //! Positions are made relative to the centre of the drawing before they are
 //! narrowed to `f32`, so drawings far from the origin keep their precision.
 
-use std::collections::HashMap;
+mod labels;
+
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 use acadrust::objects::ObjectType;
 use acadrust::render::{
-    compile, glyph_run_strokes, CompileOptions, DisplaySpace, DrawPath, LinetypeMode, Scene,
-    Stroke, Style,
+    compile, glyph_run_strokes, CompileOptions, DisplaySpace, DrawPath, EntityRef, GlyphRun,
+    LinetypeMode, Scene, Stroke, Style,
 };
+use acadrust::entities::EntityType;
 use acadrust::{CadDocument, DwgReader, DxfReader};
 use wasm_bindgen::prelude::*;
 
@@ -43,6 +46,8 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 #[wasm_bindgen]
 pub struct Drawing {
     doc: CadDocument,
+    /// Some text needs characters the stroke font lacks; see [`labels`].
+    needs_labels: bool,
 }
 
 #[wasm_bindgen]
@@ -59,7 +64,11 @@ impl Drawing {
                 .read()
                 .map_err(js_error)?
         };
-        Ok(Drawing { doc })
+        let mut doc = doc;
+        expand_mtext_symbols(&mut doc);
+        labels::fit_stroke_text(&mut doc);
+        let needs_labels = labels::drawing_needs_labels(&doc);
+        Ok(Drawing { doc, needs_labels })
     }
 
     /// Drawing metadata as JSON: file version, units, layout tabs and layers.
@@ -111,7 +120,7 @@ impl Drawing {
     }
 
     /// Compile model space (`"Model"` or an empty name) or a layout tab.
-    pub fn compile(&self, layout: &str) -> CompiledScene {
+    pub fn compile(&mut self, layout: &str) -> CompiledScene {
         let trimmed = layout.trim();
         let space = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("model") {
             DisplaySpace::Model
@@ -119,7 +128,7 @@ impl Drawing {
             DisplaySpace::Layout(trimmed.to_string())
         };
         let options = CompileOptions {
-            space,
+            space: space.clone(),
             // Hidden layers are compiled too, tagged with their layer, so the
             // viewer can toggle them without compiling again.
             include_hidden_layers: true,
@@ -134,7 +143,25 @@ impl Drawing {
             DisplaySpace::Model => None,
         };
         let scene = compile(&self.doc, &options);
-        CompiledScene::flatten(&self.doc, scene, paper)
+        // Text the stroke font cannot draw: compile again with SHX styles on
+        // the metrics font, to get it as runs the browser can draw.
+        let runs = if self.needs_labels {
+            let swap = labels::StyleSwap::apply(&mut self.doc);
+            let with_metrics = CompileOptions {
+                space,
+                include_hidden_layers: true,
+                linetype_mode: LinetypeMode::Pattern,
+                max_vertices: Some(MAX_VERTICES),
+                font_files: vec![(labels::METRICS_FONT.to_string(), labels::METRICS_FONT_BYTES.to_vec())],
+                ..CompileOptions::default()
+            };
+            let runs = compile(&self.doc, &with_metrics).glyphs;
+            swap.restore(&mut self.doc);
+            runs
+        } else {
+            Vec::new()
+        };
+        CompiledScene::flatten(&self.doc, scene, paper, runs)
     }
 }
 
@@ -205,6 +232,8 @@ pub struct CompiledScene {
     pattern_offsets: Vec<u32>,
     /// Scene pattern index -> 1-based id in the de-duplicated table (0 = solid).
     pattern_ids: Vec<u16>,
+    /// JSON array of text runs the browser draws; see [`labels`].
+    labels: String,
     layer_names: Vec<String>,
     stats: String,
 }
@@ -252,17 +281,39 @@ fn style_rgba(style: &Style) -> [u8; 4] {
 }
 
 impl CompiledScene {
-    fn flatten(doc: &CadDocument, mut scene: Scene, paper: Option<[f64; 4]>) -> Self {
-        // TrueType text without a supplied font: draw it with the stroke font.
+    fn flatten(doc: &CadDocument, mut scene: Scene, paper: Option<[f64; 4]>, metric_runs: Vec<GlyphRun>) -> Self {
+        // Entities with text the stroke font cannot draw become labels, all
+        // their runs together so one entity is never drawn half and half.
+        let mut label_runs: Vec<GlyphRun> = Vec::new();
+        let from_metrics = sources_needing_labels(metric_runs.iter().filter(|run| run.font == labels::METRICS_FONT));
+        label_runs.extend(
+            metric_runs
+                .into_iter()
+                .filter(|run| run.font == labels::METRICS_FONT && from_metrics.contains(&source_key(&run.source))),
+        );
+        if !from_metrics.is_empty() {
+            scene.strokes.retain(|stroke| !from_metrics.contains(&source_key(&stroke.source)));
+        }
+        // TrueType text: runs that need a label stay runs, the rest is drawn
+        // with the stroke font as no font file is available.
         let glyphs = std::mem::take(&mut scene.glyphs);
-        for run in &glyphs {
-            scene.strokes.extend(glyph_run_strokes(run));
+        let true_type = sources_needing_labels(glyphs.iter());
+        for run in glyphs {
+            if true_type.contains(&source_key(&run.source)) {
+                label_runs.push(run);
+            } else {
+                scene.strokes.extend(glyph_run_strokes(&run));
+            }
         }
 
         let (mut min, mut max) = scene
             .bounds_min_max()
             .map(|(min, max)| ([min.x, min.y], [max.x, max.y]))
             .unwrap_or(([0.0, 0.0], [0.0, 0.0]));
+        for run in &label_runs {
+            min = [min[0].min(run.anchor.x), min[1].min(run.anchor.y)];
+            max = [max[0].max(run.anchor.x), max[1].max(run.anchor.y)];
+        }
         let paper = paper.filter(|&p| paper_fits(p, min, max));
         if let Some([x0, y0, x1, y1]) = paper {
             // A sheet is framed by its paper, not only by what is drawn on it.
@@ -311,6 +362,7 @@ impl CompiledScene {
             pattern_elements: Vec::new(),
             pattern_offsets: Vec::new(),
             pattern_ids: Vec::new(),
+            labels: String::new(),
             layer_names: Vec::new(),
             stats: String::new(),
         };
@@ -374,6 +426,14 @@ impl CompiledScene {
             scene.skipped.len(),
             budget_hit
         );
+        let mut labels_json = String::from("[");
+        for run in &label_runs {
+            let layer = layers.get(labels::run_layer(doc, &run.source));
+            let fit = labels::run_fit(doc, run, origin);
+            labels::push_label_json(&mut labels_json, run, origin, layer, fit);
+        }
+        labels_json.push(']');
+        out.labels = labels_json;
         out.layer_names = layers.names;
         out
     }
@@ -553,10 +613,77 @@ impl CompiledScene {
         json.push(']');
         json
     }
+    /// JSON array of text runs for the browser to draw with a system font:
+    /// `{t, x, y, ax, ay, h, w, ha, va, ob, bk, ud, c, a7, op, l}`, plus
+    /// `fx, fy, fl` (start and length) for fit and aligned text.
+    pub fn labels(&mut self) -> String {
+        std::mem::take(&mut self.labels)
+    }
+
     /// Compile statistics as JSON.
     pub fn stats(&self) -> String {
         self.stats.clone()
     }
+}
+
+/// Identity of the entity a primitive came from, insert path included.
+type SourceKey = (u64, Vec<u64>);
+
+fn source_key(source: &EntityRef) -> SourceKey {
+    (
+        source.handle.value(),
+        source.insert_path.iter().map(|handle| handle.value()).collect(),
+    )
+}
+
+/// Entities that have at least one run the stroke font cannot draw.
+fn sources_needing_labels<'a>(runs: impl Iterator<Item = &'a GlyphRun>) -> HashSet<SourceKey> {
+    runs.filter(|run| labels::needs_label(&run.text))
+        .map(|run| source_key(&run.source))
+        .collect()
+}
+
+/// Expand `%%p`, `%%d` and `%%c` in MTEXT. AutoCAD reads them there too, and
+/// acadrust leaves them as typed inside stacked tolerances (`\S%%p0.1^;`).
+fn expand_mtext_symbols(doc: &mut CadDocument) {
+    let needs = doc.entities().any(|entity| matches!(entity, EntityType::MText(text) if text.value.contains("%%")));
+    if !needs {
+        return;
+    }
+    for entity in doc.entities_mut() {
+        if let EntityType::MText(text) = entity {
+            if text.value.contains("%%") {
+                text.value = replace_percent_codes(&text.value);
+            }
+        }
+    }
+}
+
+fn replace_percent_codes(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find("%%") {
+        out.push_str(&rest[..at]);
+        let code = rest[at + 2..].chars().next();
+        let symbol = match code {
+            Some('p' | 'P') => Some('\u{00B1}'),
+            Some('d' | 'D') => Some('\u{00B0}'),
+            Some('c' | 'C') => Some('\u{2300}'),
+            _ => None,
+        };
+        match symbol {
+            Some(symbol) => {
+                out.push(symbol);
+                rest = &rest[at + 3..];
+            }
+            None => {
+                out.push_str("%%");
+                rest = &rest[at + 2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn push_json_string(out: &mut String, value: &str) {
