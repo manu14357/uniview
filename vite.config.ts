@@ -34,6 +34,8 @@ export default defineConfig({
     },
     rollupOptions: {
       external: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client'],
+      // require('univiewer') gives { UniView, default: UniView, ... }.
+      output: { exports: 'named' },
     },
     // Keep the 7 MB CAD engine and the workers as files, not base64.
     assetsInlineLimit: 0,
