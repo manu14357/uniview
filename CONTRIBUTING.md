@@ -31,25 +31,22 @@ This runs the demo app at `http://localhost:3000` with hot reload.
 
 ### Project Structure
 
-- `src/core/` â€” Main component, plugin system, types, event bus
-- `src/renderers/` â€” Format-specific renderers (PDF, DOCX, DXF, DWG, XLSX, Image)
-- `src/hooks/` â€” React hooks (useViewer, useZoom, usePan, useFileLoader, useAnnotations)
-- `src/store/` â€” Zustand state stores
-- `src/ui/` â€” Toolbar, sidebar, annotations, common UI components
-- `src/utils/` â€” Utilities (file detection, export, colors, units)
-- `src/workers/` â€” Web Worker files for off-thread parsing
-- `src/vendor/` â€” Vendored DWG/DXF engine
-- `demo/` â€” Demo application
-- `tests/` â€” Unit and e2e tests
+- `src/core/` — the `UniView` component, format detection, loading, types
+- `src/renderers/` — one renderer per format family: `cad`, `pdf`, `docx`, `sheet`, `image`, `email`, `text`
+- `src/ui/` — toolbar, loading and error panels, icons
+- `src/utils/` — sanitising, text decoding, downloads
+- `cad-engine/` — the Rust bridge to acadrust, built to WebAssembly with `npm run build:engine`
+- `demo/` — the demo site
+- `tests/unit/` — Vitest tests; `tests/e2e/` — Playwright tests
 
 ## Code Style
 
-- **TypeScript strict mode** â€” no `any` types, all values fully typed
-- **Prettier** for formatting â€” run `npm run format`
-- **ESLint** for linting â€” run `npm run lint`
-- Renderers are lazy-loaded via `React.lazy()` + `Suspense`
-- File parsing runs in Web Workers, never on the main thread
-- Each renderer registers as a plugin through `PluginSystem`
+- **TypeScript strict mode** — no `any`; type every value
+- **Prettier** for formatting — run `npm run format`
+- **ESLint** for linting — run `npm run lint`
+- Renderers are lazy-loaded with `React.lazy()`, one chunk per format family
+- Heavy parsing (CAD, PDF, spreadsheets) runs in Web Workers
+- Styles are plain CSS scoped under `.uv-root` in `src/styles.css`, themed with `--uv-*` variables
 
 ## Branch Naming
 
@@ -87,13 +84,12 @@ docs: update props table with new annotations options
 
 To add support for a new file format:
 
-1. Create a new directory under `src/renderers/<format>/`
-2. Implement the renderer component (see existing renderers for patterns)
-3. Register it in `src/core/PluginSystem.ts`
-4. Add the format to `SupportedFormat` in `src/core/types.ts`
-5. Update file detection in `src/utils/fileDetector.ts`
-6. Add lazy import in `src/core/UniView.tsx`
-7. Update the README and docs
+1. Add the format to `SupportedFormat` in `src/core/types.ts`
+2. Map it to a family, extensions and MIME types in `src/core/formats.ts`
+3. For a new family, create `src/renderers/<family>/` with a component taking
+   `RendererProps`, and add it to the lazy renderer table in `src/core/UniView.tsx`
+4. Add a unit test, and a sample to the demo if it helps
+5. Update the README
 
 ## Reporting Issues
 
