@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
 import { defineConfig } from 'vitest/config';
+import { cadEngineAsset } from './scripts/vite-cad-engine';
 
 const root = import.meta.dirname;
 
@@ -14,6 +15,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    cadEngineAsset(root),
     dts({
       tsconfigPath: resolve(root, 'tsconfig.json'),
       include: ['src'],
@@ -44,6 +46,7 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    plugins: () => [cadEngineAsset(root)],
   },
   test: {
     include: ['tests/unit/**/*.test.{ts,tsx}'],
