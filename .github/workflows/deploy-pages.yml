@@ -3,6 +3,7 @@ name: Deploy Docs & Demo to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -11,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,41 +25,41 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build library
+        run: npm run build
+
+      # The CAD engine (src/renderers/cad/engine) is committed prebuilt, so
+      # CI needs no Rust toolchain. Rebuild it locally with npm run build:engine.
       - name: Build demo
         run: npm run build:demo
 
-      - name: Prepare pages artifact
-        run: |
-          # docs/ already contains index.html (docs site)
-          # docs/demo/ was built by build:demo (includes workers)
-          # Copy font files into the demo output
-          mkdir -p docs/demo/fonts
-          if [ -d demo/public/fonts ]; then
-            cp -r demo/public/fonts/* docs/demo/fonts/ 2>/dev/null || true
-          fi
-          # Copy vendor worker files into the demo output
-          mkdir -p docs/demo/workers
-          if [ -d demo/public/workers ]; then
-            cp -r demo/public/workers/* docs/demo/workers/ 2>/dev/null || true
-          fi
-          # Prevent GitHub Pages from ignoring files starting with _
-          touch docs/.nojekyll
-
       - name: Setup Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v4
 
       - name: Upload artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
