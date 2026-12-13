@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>UniView — Universal Document & CAD Viewer for React</title>
-  <meta name="description" content="Open-source React library to view PDFs, DOCX, XLSX, DWG, DXF, images and more in the browser. No backend needed." />
+  <meta name="description" content="Open-source React component to view DWG, DXF, PDF, Word, Excel, images, email and text files in the browser. No backend needed." />
   <meta name="theme-color" content="#2563eb" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -216,10 +216,10 @@
 
 <!-- HERO -->
 <section class="hero">
-  <div class="hero-badge">v1.0.2 — Open Source</div>
+  <div class="hero-badge">v2.0 — Open Source</div>
   <h1>View Any File in the <span>Browser</span></h1>
   <p class="hero-desc">
-    A single React component to render PDFs, DOCX, XLSX, DWG, DXF, images and more. No server required.
+    One React component for DWG, DXF, PDF, Word, Excel, images, email and text. Everything runs in the browser.
   </p>
   <div class="hero-actions">
     <a href="#get-started" class="btn-primary">Get Started</a>
@@ -234,12 +234,14 @@
     <span class="format-badge fmt-doc">PDF</span>
     <span class="format-badge fmt-doc">DOCX</span>
     <span class="format-badge fmt-sheet">XLSX</span>
+    <span class="format-badge fmt-sheet">XLSB</span>
     <span class="format-badge fmt-sheet">CSV</span>
     <span class="format-badge fmt-img">PNG</span>
-    <span class="format-badge fmt-img">JPG</span>
     <span class="format-badge fmt-img">SVG</span>
     <span class="format-badge fmt-img">TIFF</span>
-    <span class="format-badge fmt-img">WebP</span>
+    <span class="format-badge fmt-doc">EML</span>
+    <span class="format-badge fmt-doc">MSG</span>
+    <span class="format-badge fmt-text">HTML</span>
     <span class="format-badge fmt-text">TXT</span>
   </div>
 </section>
@@ -251,34 +253,34 @@
     <p class="section-sub">One component. Every file type. Zero backend.</p>
     <div class="features-grid">
       <div class="feature-card">
-        <div class="feature-icon" style="background:#eff6ff;color:var(--blue-600)">&#x1f9e9;</div>
-        <h3>Plugin Architecture</h3>
-        <p>Each format is a lazy-loaded plugin. Only loads the renderer you need. Extend with custom plugins.</p>
+        <div class="feature-icon" style="background:#faf5ff;color:var(--purple-500)">&#x26a1;</div>
+        <h3>Fast CAD</h3>
+        <p>DWG and DXF are read by a Rust engine (acadrust) compiled to WebAssembly and drawn with WebGL2. Production sheets open in one to two seconds.</p>
       </div>
       <div class="feature-card">
-        <div class="feature-icon" style="background:#faf5ff;color:var(--purple-500)">&#x26a1;</div>
-        <h3>GPU-Accelerated CAD</h3>
-        <p>DWG &amp; DXF render with Three.js WebGL. Geometry batching, instanced rendering, smooth controls.</p>
+        <div class="feature-icon" style="background:#eff6ff;color:var(--blue-600)">&#x1f4d0;</div>
+        <h3>Layers, Layouts, Export</h3>
+        <p>Toggle layers, switch between model space and paper layouts, and export drawings to vector PDF, SVG or PNG.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon" style="background:#f0fdf4;color:var(--green-500)">&#x1f9f5;</div>
-        <h3>Web Workers &amp; WASM</h3>
-        <p>File parsing runs off the main thread. DWG uses bundled WebAssembly. UI never freezes.</p>
+        <h3>Workers &amp; Lazy Loading</h3>
+        <p>CAD, PDF and spreadsheet parsing run in workers. Each renderer loads the first time its format is opened.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon" style="background:#fff7ed;color:var(--orange-500)">&#x1f4c4;</div>
         <h3>Virtual Rendering</h3>
-        <p>PDFs load pages on demand. XLSX uses virtual rows. Handles 1000+ page documents smoothly.</p>
+        <p>PDF pages, spreadsheet cells and text lines are virtualised, so large files stay smooth.</p>
       </div>
       <div class="feature-card">
-        <div class="feature-icon" style="background:#fef2f2;color:var(--red-500)">&#x1f3a8;</div>
-        <h3>Annotations</h3>
-        <p>Built-in pen, highlight, arrow, rectangle, and text tools. Export annotations as JSON.</p>
+        <div class="feature-icon" style="background:#fef2f2;color:var(--red-500)">&#x1f512;</div>
+        <h3>Safe by Default</h3>
+        <p>HTML and email bodies render in a sandboxed frame with scripts and remote content blocked.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon" style="background:#eff6ff;color:var(--blue-600)">&#x1f319;</div>
         <h3>Themes &amp; TypeScript</h3>
-        <p>Light, dark, and auto themes. Fully typed with strict TypeScript. IntelliSense for every prop.</p>
+        <p>Light, dark and auto themes. Fully typed with strict TypeScript.</p>
       </div>
     </div>
   </div>
@@ -292,12 +294,13 @@
     <table class="format-table">
       <thead><tr><th>Category</th><th>Formats</th><th>Engine</th></tr></thead>
       <tbody>
-        <tr><td><span class="dot" style="background:var(--orange-500)"></span>CAD</td><td>DWG, DXF</td><td>Three.js WebGL + libredwg WASM</td></tr>
-        <tr><td><span class="dot" style="background:var(--red-500)"></span>Documents</td><td>PDF</td><td>Mozilla PDF.js (canvas)</td></tr>
-        <tr><td><span class="dot" style="background:var(--blue-600)"></span>Documents</td><td>DOCX, DOC</td><td>mammoth.js (HTML conversion)</td></tr>
-        <tr><td><span class="dot" style="background:var(--green-500)"></span>Spreadsheets</td><td>XLSX, XLS, CSV</td><td>SheetJS (virtual table)</td></tr>
-        <tr><td><span class="dot" style="background:var(--purple-500)"></span>Images</td><td>PNG, JPG, SVG, WebP, TIFF, BMP</td><td>HTML5 Canvas / Inline SVG</td></tr>
-        <tr><td><span class="dot" style="background:var(--gray-400)"></span>Text</td><td>TXT, RTF</td><td>Monospace with line numbers</td></tr>
+        <tr><td><span class="dot" style="background:var(--orange-500)"></span>CAD</td><td>DWG, DXF</td><td>acadrust (Rust → WebAssembly) + WebGL2</td></tr>
+        <tr><td><span class="dot" style="background:var(--red-500)"></span>Documents</td><td>PDF</td><td>Mozilla PDF.js, with selectable text and links</td></tr>
+        <tr><td><span class="dot" style="background:var(--blue-600)"></span>Documents</td><td>DOCX</td><td>docx-preview</td></tr>
+        <tr><td><span class="dot" style="background:var(--green-500)"></span>Spreadsheets</td><td>XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV</td><td>SheetJS in a worker, virtualised grid</td></tr>
+        <tr><td><span class="dot" style="background:var(--purple-500)"></span>Images</td><td>PNG, JPG, GIF, WebP, BMP, SVG, TIFF</td><td>Browser decoding, UTIF for TIFF</td></tr>
+        <tr><td><span class="dot" style="background:var(--blue-600)"></span>Email</td><td>EML, MSG</td><td>postal-mime, msgreader</td></tr>
+        <tr><td><span class="dot" style="background:var(--gray-400)"></span>Web &amp; Text</td><td>HTML, TXT, LOG, MD, JSON, XML, YAML, RTF</td><td>Sandboxed frame / virtualised text with search</td></tr>
       </tbody>
     </table>
   </div>
@@ -326,9 +329,8 @@ function App() {
   file={myFile}
   theme="dark"
   toolbar={true}
-  sidebar={true}
-  annotations={true}
-  initialZoom="fit"
+  allowDownload={false}
+  initialPage={2}
   onLoad={(info) =&gt; console.log(info)}
   onError={(err) =&gt; console.error(err)}
 /&gt;</code></pre>
@@ -348,44 +350,39 @@ function App() {
         <span class="export-kind">Component</span>
       </div>
       <div class="export-item">
-        <code>useViewer</code>
-        <span class="export-desc">Page, zoom, layer control</span>
-        <span class="export-kind">Hook</span>
-      </div>
-      <div class="export-item">
-        <code>useFileLoader</code>
-        <span class="export-desc">Load files with progress</span>
-        <span class="export-kind">Hook</span>
-      </div>
-      <div class="export-item">
-        <code>useAnnotations</code>
-        <span class="export-desc">Annotation CRUD + export</span>
-        <span class="export-kind">Hook</span>
-      </div>
-      <div class="export-item">
-        <code>PluginSystem</code>
-        <span class="export-desc">Register custom renderers</span>
-        <span class="export-kind">Class</span>
-      </div>
-      <div class="export-item">
         <code>detectFormat</code>
-        <span class="export-desc">Detect format from filename</span>
+        <span class="export-desc">Format from name, MIME type and bytes</span>
         <span class="export-kind">Function</span>
       </div>
       <div class="export-item">
-        <code>exportToImage</code>
-        <span class="export-desc">Export view as PNG</span>
+        <code>isSupportedFormat</code>
+        <span class="export-desc">Type guard for supported formats</span>
         <span class="export-kind">Function</span>
       </div>
       <div class="export-item">
-        <code>exportToPDF</code>
-        <span class="export-desc">Export view as PDF</span>
+        <code>formatFamily</code>
+        <span class="export-desc">The renderer family of a format</span>
         <span class="export-kind">Function</span>
       </div>
       <div class="export-item">
-        <code>useLayerStore</code>
-        <span class="export-desc">CAD layer visibility</span>
-        <span class="export-kind">Store</span>
+        <code>ACCEPTED_EXTENSIONS</code>
+        <span class="export-desc">Extensions for a file input</span>
+        <span class="export-kind">Constant</span>
+      </div>
+      <div class="export-item">
+        <code>setCadEngineUrl</code>
+        <span class="export-desc">Serve the CAD engine from your own URL</span>
+        <span class="export-kind">Function</span>
+      </div>
+      <div class="export-item">
+        <code>DocumentInfo</code>
+        <span class="export-desc">Pages, layouts, layers, load time</span>
+        <span class="export-kind">Type</span>
+      </div>
+      <div class="export-item">
+        <code>ViewerError</code>
+        <span class="export-desc">Error code and message</span>
+        <span class="export-kind">Type</span>
       </div>
     </div>
   </div>
@@ -393,7 +390,7 @@ function App() {
 
 <!-- FOOTER -->
 <footer>
-  <p><strong>UniView</strong> v1.0.2 &mdash; Open source under the <a href="https://github.com/manu14357/uniview/blob/main/LICENSE">MIT License</a></p>
+  <p><strong>UniView</strong> v2.0 &mdash; Open source under the <a href="https://github.com/manu14357/uniview/blob/main/LICENSE">MIT License</a></p>
   <div class="footer-links">
     <a href="https://github.com/manu14357/uniview">GitHub</a>
     <a href="https://www.npmjs.com/package/univiewer">NPM</a>
