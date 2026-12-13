@@ -8,6 +8,10 @@ const root = import.meta.dirname;
 // Library build: dist/uniview.js (ESM), dist/uniview.cjs, dist/uniview.css,
 // with workers and the CAD engine emitted as separate files.
 export default defineConfig({
+  resolve: {
+    // msgreader's iconv-lite needs Node's Buffer; use the TextDecoder version.
+    alias: { 'iconv-lite': resolve(root, 'src/renderers/email/iconv-lite.ts') },
+  },
   plugins: [
     react(),
     dts({

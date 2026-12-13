@@ -32,3 +32,11 @@ describe('replaceContentIds', () => {
     );
   });
 });
+
+describe('iconv-lite stand-in', () => {
+  it('decodes code-page strings with TextDecoder', async () => {
+    const { decode } = await import('../../src/renderers/email/iconv-lite');
+    expect(decode(new Uint8Array([0x63, 0x61, 0x66, 0xe9]), 'windows-1252')).toBe('café');
+    expect(decode(new Uint8Array([0x41]), 'not-an-encoding')).toBe('A');
+  });
+});

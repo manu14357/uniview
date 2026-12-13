@@ -7,6 +7,10 @@ const root = import.meta.dirname;
 // The demo site, published to GitHub Pages under /uniview/demo/.
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    // msgreader's iconv-lite needs Node's Buffer; use the TextDecoder version.
+    alias: { 'iconv-lite': resolve(root, 'src/renderers/email/iconv-lite.ts') },
+  },
   root: resolve(root, 'demo'),
   base: process.env.DEMO_BASE ?? './',
   publicDir: resolve(root, 'demo/public'),
