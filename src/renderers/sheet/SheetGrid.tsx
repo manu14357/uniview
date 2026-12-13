@@ -16,6 +16,18 @@ interface SheetGridProps {
 
 const HEADER_HEIGHT = 24;
 const OVERSCAN_PX = 200;
+const CELL_PADDING = 12;
+/** Furthest an overflowing text may run, in columns. */
+const MAX_OVERFLOW_COLS = 40;
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+/** Width of `text` in `font`, or an estimate when canvas is unavailable. */
+function textWidth(text: string, font: string): number {
+  if (measureContext === undefined) measureContext = document.createElement('canvas').getContext('2d');
+  if (!measureContext) return text.length * 7;
+  measureContext.font = font;
+  return measureContext.measureText(text).width;
+}
 
 /** A virtualised spreadsheet grid: only the cells in view are in the DOM. */
 export function SheetGrid({ sheet, zoom, selected, onSelect }: SheetGridProps) {
@@ -50,14 +62,20 @@ export function SheetGrid({ sheet, zoom, selected, onSelect }: SheetGridProps) {
   const merges = sheet.merges.filter((m) => m.r1 >= r0 && m.r0 <= r1 && m.c1 >= c0 && m.c0 <= c1);
   const mergeAt = (r: number, c: number) => merges.find((m) => r >= m.r0 && r <= m.r1 && c >= m.c0 && c <= m.c1);
 
+  const fontSize = 13 * zoom;
+  const font = `${fontSize}px ${scrollRef.current ? getComputedStyle(scrollRef.current).fontFamily : 'sans-serif'}`;
+  const isEmpty = (r: number, c: number) => !sheet.cells[r]?.[c] && !links.has(r * sheet.colCount + c) && !mergeAt(r, c);
+
   const cells = [];
   const drawn = new Set<number>();
   for (let r = r0; r <= r1; r++) {
     if (sheet.rowHeights[r] === 0) continue;
     const texts = sheet.cells[r];
     const numeric = sheet.numeric[r];
+    // Text runs on over empty neighbours, as in Excel; the cells it covers are not drawn.
+    let coveredTo = -1;
     for (let c = c0; c <= c1; c++) {
-      if (sheet.colWidths[c] === 0) continue;
+      if (sheet.colWidths[c] === 0 || c <= coveredTo) continue;
       let rr = r;
       let cc = c;
       let width = cols[c + 1] - cols[c];
@@ -75,6 +93,15 @@ export function SheetGrid({ sheet, zoom, selected, onSelect }: SheetGridProps) {
       const text = (rr === r ? texts : sheet.cells[rr])?.[cc] ?? '';
       const isNumber = (rr === r ? numeric : sheet.numeric[rr])?.includes(cc) ?? false;
       const url = links.get(rr * sheet.colCount + cc);
+      if (!merge && !isNumber && !url && text && text.length * fontSize > width - CELL_PADDING) {
+        const needed = textWidth(text, font) + CELL_PADDING;
+        let end = cc;
+        while (width < needed && end + 1 < sheet.colCount && end - cc < MAX_OVERFLOW_COLS && isEmpty(r, end + 1)) {
+          end++;
+          width += cols[end + 1] - cols[end];
+        }
+        coveredTo = end;
+      }
       cells.push(
         <div
           key={`${rr}:${cc}`}
