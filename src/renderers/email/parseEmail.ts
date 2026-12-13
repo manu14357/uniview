@@ -73,7 +73,7 @@ export async function parseMsg(data: ArrayBuffer): Promise<ParsedEmail> {
   const pick = (type: 'to' | 'cc') =>
     recipients
       .filter((r) => (r.recipType ?? 'to') === type)
-      .map((r) => person(r.name, r.smtpAddress ?? r.email));
+      .map((r) => person(r.name, r.smtpAddress ?? smtpOnly(r.email)));
   const attachments: EmailAttachment[] = [];
   for (const attachment of info.attachments ?? []) {
     try {
@@ -91,7 +91,13 @@ export async function parseMsg(data: ArrayBuffer): Promise<ParsedEmail> {
   const html = info.bodyHtml ?? (info.html ? new TextDecoder('utf-8').decode(info.html) : undefined);
   return {
     subject: info.subject ?? '',
-    from: person(info.senderName, info.senderSmtpAddress ?? info.senderEmail),
+    from: person(
+      info.senderName,
+      info.senderSmtpAddress ??
+        info.sentRepresentingSmtpAddress ??
+        info.creatorSMTPAddress ??
+        smtpOnly(info.senderEmail),
+    ),
     to: pick('to'),
     cc: pick('cc'),
     date: parseDate(info.messageDeliveryTime ?? info.clientSubmitTime),
@@ -99,6 +105,11 @@ export async function parseMsg(data: ArrayBuffer): Promise<ParsedEmail> {
     text: info.body,
     attachments,
   };
+}
+
+/** An address unless it is an Exchange directory name such as /O=EXCHANGELABS/... */
+function smtpOnly(address?: string): string | undefined {
+  return address && !address.startsWith('/') ? address : undefined;
 }
 
 /** Swap cid: references for the URLs of the matching inline attachments. */
