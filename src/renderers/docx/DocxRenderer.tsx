@@ -4,6 +4,7 @@ import { useElementSize, useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { LoadingPanel } from '../../ui/Panels';
 import { sanitizeTree } from '../../utils/sanitize';
+import { normalizeDocxUnits } from './normalizeUnits';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
@@ -28,7 +29,9 @@ export default function DocxRenderer({ data, initialPage, onReady, onFail }: Ren
     let cancelled = false;
     (async () => {
       const { renderAsync } = await import('docx-preview');
-      await renderAsync(data.slice(0), body, styles, {
+      const docx = await normalizeDocxUnits(data.slice(0));
+      if (cancelled) return;
+      await renderAsync(docx, body, styles, {
         className: 'uv-docx',
         inWrapper: true,
         breakPages: true,
