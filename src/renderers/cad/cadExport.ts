@@ -1,5 +1,6 @@
 import { FLAG_ADAPTIVE, FLAG_BACKGROUND, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
 import type { CadView } from './CadView';
+import { labelsImage, labelsToSvg } from './labels';
 import { EXPORT_PALETTE } from './palette';
 import type { CadExportFormat } from '../../core/types';
 
@@ -147,6 +148,8 @@ export function sceneToSvg(scene: CadScene, visible: (layerIndex: number) => boo
       `<path d="${d}" stroke="${line.color}" stroke-width="${fmt(widthPx)}" vector-effect="non-scaling-stroke"${dashAttr}/>`,
     );
   }
+  const labels = labelsToSvg(scene.labels, visible);
+  if (labels) parts.push(labels);
   parts.push('</g></svg>');
   return parts.join('\n');
 }
@@ -206,6 +209,10 @@ async function sceneToPdf(view: CadView, scene: CadScene, visible: (layerIndex: 
     }
     pdf.lines(deltas, sx, sy, [1, 1], 'S', false);
   }
+  // About 300 dpi; the canvas size limit caps it for huge sheets.
+  const pxPerMm = Math.min(12, 8000 / Math.max(width * scale, height * scale));
+  const labels = labelsImage(scene.labels, visible, [minX, minY, maxX, maxY], width * scale * pxPerMm, height * scale * pxPerMm);
+  if (labels) pdf.addImage(labels, 'PNG', offsetX, offsetY, width * scale, height * scale, undefined, 'FAST');
   return pdf.output('blob');
 }
 
