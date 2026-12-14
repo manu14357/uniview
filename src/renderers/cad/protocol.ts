@@ -30,6 +30,42 @@ export const FLAG_ADAPTIVE = 1;
 export const FLAG_BACKGROUND = 2;
 
 /**
+ * Text the engine's stroke font cannot draw (Japanese, Chinese, Korean,
+ * full-width Latin), drawn by the browser with a system font. Positions are
+ * relative to the scene origin; see `cad-engine/src/labels.rs`.
+ */
+export interface CadLabel {
+  t: string;
+  /** Anchor point. */
+  x: number;
+  y: number;
+  /** Unit vectors of the text's x and y axes. */
+  ax: [number, number];
+  ay: [number, number];
+  /** Text height and width factor. */
+  h: number;
+  w: number;
+  /** Horizontal alignment: 0 left, 1 center, 2 right, 3 aligned, 4 middle, 5 fit. */
+  ha: number;
+  /** Vertical alignment: 0 baseline, 1 bottom, 2 middle, 3 top. */
+  va: number;
+  /** Oblique angle in radians. */
+  ob: number;
+  bk: boolean;
+  ud: boolean;
+  c: [number, number, number];
+  /** Colour follows the background (ACI 7). */
+  a7: boolean;
+  op: number;
+  /** Layer index. */
+  l: number;
+  /** Aligned and fit text: start point and length of the span it fills. */
+  fx?: number;
+  fy?: number;
+  fl?: number;
+}
+
+/**
  * A compiled layout ready for the GPU. Segment instance layout (36 bytes):
  *   0  f32 x0, f32 y0, f32 x1, f32 y1   positions relative to `origin`
  *   16 f32 dash0, f32 dash1             pattern coordinate at each end
@@ -55,6 +91,7 @@ export interface CadScene {
   /** PATTERN_ROW floats per pattern. */
   patterns: Float32Array;
   patternCount: number;
+  labels: CadLabel[];
   layerNames: string[];
   stats: { strokes: number; fills: number; pictures: number; skipped: number; truncated: boolean };
   compileMs: number;

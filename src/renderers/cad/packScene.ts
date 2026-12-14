@@ -1,5 +1,5 @@
 import type { CompiledScene, Drawing } from './engine/cad_engine.js';
-import { PATTERN_MAX_ELEMENTS, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
+import { PATTERN_MAX_ELEMENTS, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadLabel, type CadScene } from './protocol';
 
 // Interleaves the engine's parallel arrays into the layouts protocol.ts
 // documents, so a scene crosses to the main thread as a few transfers.
@@ -120,6 +120,7 @@ export function compileScene(drawing: Drawing, layout: string): CadScene {
       fillCount: fills.count,
       patterns: patterns.rows,
       patternCount: patterns.count,
+      labels: JSON.parse(compiled.labels()) as CadLabel[],
       layerNames: JSON.parse(compiled.layer_names()) as string[],
       stats: JSON.parse(compiled.stats()),
       compileMs,
