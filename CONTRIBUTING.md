@@ -31,19 +31,19 @@ This runs the demo app at `http://localhost:3000` with hot reload.
 
 ### Project Structure
 
-- `src/core/` — the `UniView` component, format detection, loading, types
-- `src/renderers/` — one renderer per format family: `cad`, `pdf`, `docx`, `sheet`, `image`, `email`, `text`
-- `src/ui/` — toolbar, loading and error panels, icons
-- `src/utils/` — sanitising, text decoding, downloads
-- `cad-engine/` — the Rust bridge to acadrust, built to WebAssembly with `npm run build:engine`
-- `demo/` — the demo site
-- `tests/unit/` — Vitest tests; `tests/e2e/` — Playwright tests
+- `src/core/` â€” the `UniView` component, format detection, loading, types
+- `src/renderers/` â€” one renderer per format family: `cad`, `pdf`, `docx`, `sheet`, `image`, `email`, `text`
+- `src/ui/` â€” toolbar, loading and error panels, icons
+- `src/utils/` â€” sanitising, text decoding, downloads
+- `cad-engine/` â€” the Rust bridge to acadrust, built to WebAssembly with `npm run build:engine`
+- `demo/` â€” the demo site
+- `tests/unit/` â€” Vitest tests; `tests/e2e/` â€” Playwright tests
 
 ## Code Style
 
-- **TypeScript strict mode** — no `any`; type every value
-- **Prettier** for formatting — run `npm run format`
-- **ESLint** for linting — run `npm run lint`
+- **TypeScript strict mode** â€” no `any`; type every value
+- **Prettier** for formatting â€” run `npm run format`
+- **ESLint** for linting â€” run `npm run lint`
 - Renderers are lazy-loaded with `React.lazy()`, one chunk per format family
 - Heavy parsing (CAD, PDF, spreadsheets) runs in Web Workers
 - Styles are plain CSS scoped under `.uv-root` in `src/styles.css`, themed with `--uv-*` variables
