@@ -29,6 +29,9 @@ npm run dev
 
 This runs the demo app at `http://localhost:3000` with hot reload.
 
+You need Node.js 20.19 or later (CI uses 22). Rust is needed only to change
+the CAD engine; see below.
+
 ### Project Structure
 
 - `src/core/` — the `UniView` component, format detection, loading, types
@@ -38,6 +41,39 @@ This runs the demo app at `http://localhost:3000` with hot reload.
 - `cad-engine/` — the Rust bridge to acadrust, built to WebAssembly with `npm run build:engine`
 - `demo/` — the demo site
 - `tests/unit/` — Vitest tests; `tests/e2e/` — Playwright tests
+
+### The CAD engine
+
+The engine in `cad-engine/` is Rust: a thin bridge from
+[acadrust](https://github.com/hakanaktt/acadrust) to the viewer, built to
+WebAssembly. Its build output is committed in `src/renderers/cad/engine/`, so
+everyone else, CI and npm users included, gets it without Rust.
+
+To change it:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.121
+npm run build:engine                    # rebuilds src/renderers/cad/engine/
+cd cad-engine && cargo test --release   # the engine's own tests
+```
+
+Set `UNIVIEW_RUST_TOOLCHAIN` to pick a toolchain, for example
+`stable-x86_64-pc-windows-gnu` on Windows without Visual Studio. Commit the
+rebuilt files in `src/renderers/cad/engine/` with the Rust change.
+
+Text the built-in stroke font cannot draw (Japanese, Chinese, Korean,
+full-width) is laid out with `cad-engine/fonts/uv-metrics.ttf` and drawn by
+the browser (`src/renderers/cad/labels.ts`). That font is generated:
+`python scripts/make-metrics-font.py` (needs `pip install fonttools`).
+
+### Samples
+
+The demo samples in `demo/public/samples/` are generated: `npm run samples`
+writes the documents, and
+`cargo run --release --example sample_drawing -- ../demo/public/samples` in
+`cad-engine/` writes the floor plan DWG and DXF. Do not add real customer
+drawings or documents; generate what a test needs.
 
 ## Code Style
 
@@ -65,15 +101,15 @@ Use clear, descriptive commit messages:
 ```
 feat: add STEP file renderer plugin
 fix: resolve DWG layer toggle crash on empty layers
-docs: update props table with new annotations options
+docs: add the onZoomChange prop to the props table
 ```
 
 ## Pull Requests
 
-1. Ensure your code passes linting and type checking:
+1. Ensure your code passes type checking, linting and the tests:
    ```bash
-   npm run lint
-   npx tsc --noEmit
+   npm run check      # typecheck, lint, unit tests
+   npm run test:e2e   # opens every demo sample in Chromium
    ```
 2. Add or update tests for your changes
 3. Update documentation if you changed the public API
