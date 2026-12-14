@@ -24,6 +24,8 @@
   and drawn with WebGL2. Production sheets open in one to two seconds.
 - **CAD tools.** Layer panel, model space and paper layouts, linetypes and
   lineweights, cursor coordinates, export to vector PDF, SVG or PNG.
+- **CAD text in any script.** Japanese, Chinese, Korean and full-width text,
+  which drawings draw with bigfonts, is shown with the system's fonts.
 - **Big files stay smooth.** PDF pages, spreadsheet cells and text lines are
   virtualised; only what is on screen is drawn.
 - **Off the main thread.** CAD, PDF and spreadsheet parsing run in workers.
