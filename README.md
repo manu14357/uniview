@@ -45,34 +45,97 @@ React 18 or later is a peer dependency.
 
 ## Usage
 
+UniView is one React component. Give it a file and a parent with a height;
+it detects the format and shows the right viewer.
+
+### A file the user picks
+
 ```tsx
-import { UniView } from 'univiewer';
+import { useState } from 'react';
+import { UniView, ACCEPTED_EXTENSIONS } from 'univiewer';
 import 'univiewer/style.css';
 
-export function Viewer({ file }: { file: File }) {
+export function FileViewer() {
+  const [file, setFile] = useState<File | null>(null);
+
   return (
-    <div style={{ height: 600 }}>
-      <UniView
-        file={file}
-        theme="auto"
-        onLoad={(info) => console.log(`${info.fileName}: ${info.pageCount} pages in ${info.loadTimeMs} ms`)}
-        onError={(error) => console.error(error.code, error.message)}
+    <div>
+      <input
+        type="file"
+        accept={ACCEPTED_EXTENSIONS.join(',')}
+        onChange={(event) => setFile(event.target.files?.[0] ?? null)}
       />
+      {/* The viewer fills its parent, so the parent needs a height. */}
+      <div style={{ height: 600 }}>
+        <UniView file={file} />
+      </div>
     </div>
   );
 }
 ```
 
-`file` can be a `File`, a `Blob`, an `ArrayBuffer`, a `Uint8Array` or a URL:
+Import `univiewer/style.css` once, anywhere in your app; the viewer has no
+styles without it. Until a file is chosen, the viewer shows "No file selected".
+
+### A file at a URL
 
 ```tsx
-<UniView file="https://example.com/plans/level-2.dwg" />
-
-const bytes = await fetch('/data/report').then((r) => r.arrayBuffer());
-<UniView file={bytes} fileName="report.xlsx" />
+<div style={{ height: 600 }}>
+  <UniView file="https://example.com/plans/level-2.dwg" />
+</div>
 ```
 
-The viewer fills its parent, so give the parent a height.
+The browser downloads the file with `fetch`, so it must be on the same site as
+your app or served with CORS headers. When the URL does not end in the file's
+name, as with an API route, pass `fileName`; it names downloads and helps
+detect the format:
+
+```tsx
+<UniView file="/api/files/42" fileName="report.xlsx" />
+```
+
+### Bytes you already have
+
+`file` also takes a `Blob`, an `ArrayBuffer` or a `Uint8Array`. Use it when
+the request needs headers, such as a login token:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+export function PrivateReport({ token }: { token: string }) {
+  const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
+
+  useEffect(() => {
+    fetch('/api/reports/7', { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => response.arrayBuffer())
+      .then(setBytes);
+  }, [token]);
+
+  return (
+    <div style={{ height: 600 }}>
+      <UniView file={bytes} fileName="report.pdf" />
+    </div>
+  );
+}
+```
+
+### Options
+
+```tsx
+<UniView
+  file={file}
+  theme="auto" // 'light' (default), 'dark', or 'auto' to follow the system
+  toolbar // show the toolbar (default true)
+  allowDownload={false} // hide the download button
+  initialPage={3} // open a PDF, Word file or multi-page TIFF at page 3
+  onLoad={(info) => console.log(`${info.fileName}: ${info.pageCount} pages in ${info.loadTimeMs} ms`)}
+  onError={(error) => console.error(error.code, error.message)}
+/>
+```
+
+Every prop is listed under [Props](#props).
 
 ## Supported formats
 
@@ -100,10 +163,10 @@ file's first bytes. Pass `format` to override it.
 | `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Colour theme |
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
-| `initialPage` | `number` | `1` | First page, sheet or layout to show |
+| `initialPage` | `number` | `1` | First page to show, for PDF, Word and multi-page TIFF |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
 | `onError` | `(error: ViewerError) => void` | | It could not be loaded |
-| `onPageChange` | `(page: number) => void` | | The visible page, sheet or layout changed |
+| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, TIFF) or sheet changed; 1-based |
 | `onZoomChange` | `(zoom: number) => void` | | The zoom changed; 1 is 100 % |
 | `className`, `style` | | | Applied to the root element |
 
@@ -142,7 +205,7 @@ interface ViewerError {
 | `detectFormat({ name, mime?, data, explicit? })` | The format UniView would pick, or `null` |
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
 | `formatFamily(format)` | `'cad'`, `'pdf'`, `'word'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
-| `ACCEPTED_EXTENSIONS` | For an `<input type="file" accept>` |
+| `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN |
 
 ## Keyboard and mouse
