@@ -8,6 +8,7 @@ export const compiledscene_fill_colors: (a: number) => [number, number];
 export const compiledscene_fill_flags: (a: number) => [number, number];
 export const compiledscene_fill_layers: (a: number) => [number, number];
 export const compiledscene_fill_positions: (a: number) => [number, number];
+export const compiledscene_labels: (a: number) => [number, number];
 export const compiledscene_layer_names: (a: number) => [number, number];
 export const compiledscene_line_colors: (a: number) => [number, number];
 export const compiledscene_line_dash: (a: number) => [number, number];

@@ -67,6 +67,24 @@ export class CompiledScene {
         return v1;
     }
     /**
+     * JSON array of text runs for the browser to draw with a system font:
+     * `{t, x, y, ax, ay, h, w, ha, va, ob, bk, ud, c, a7, op, l}`, plus
+     * `fx, fy, fl` (start and length) for fit and aligned text.
+     * @returns {string}
+     */
+    labels() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.compiledscene_labels(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * Layer names as JSON, indexed by the `*_layers` arrays.
      * @returns {string}
      */

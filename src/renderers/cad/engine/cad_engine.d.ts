@@ -17,6 +17,12 @@ export class CompiledScene {
     fill_layers(): Uint16Array;
     fill_positions(): Float32Array;
     /**
+     * JSON array of text runs for the browser to draw with a system font:
+     * `{t, x, y, ax, ay, h, w, ha, va, ob, bk, ud, c, a7, op, l}`, plus
+     * `fx, fy, fl` (start and length) for fit and aligned text.
+     */
+    labels(): string;
+    /**
      * Layer names as JSON, indexed by the `*_layers` arrays.
      */
     layer_names(): string;
@@ -89,6 +95,7 @@ export interface InitOutput {
     readonly compiledscene_fill_flags: (a: number) => [number, number];
     readonly compiledscene_fill_layers: (a: number) => [number, number];
     readonly compiledscene_fill_positions: (a: number) => [number, number];
+    readonly compiledscene_labels: (a: number) => [number, number];
     readonly compiledscene_layer_names: (a: number) => [number, number];
     readonly compiledscene_line_colors: (a: number) => [number, number];
     readonly compiledscene_line_dash: (a: number) => [number, number];
