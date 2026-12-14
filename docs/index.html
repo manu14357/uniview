@@ -263,14 +263,14 @@
         <p>Toggle layers, switch between model space and paper layouts, and export drawings to vector PDF, SVG or PNG.</p>
       </div>
       <div class="feature-card">
-        <div class="feature-icon" style="background:#f0fdf4;color:var(--green-500)">&#x1f9f5;</div>
-        <h3>Workers &amp; Lazy Loading</h3>
-        <p>CAD, PDF and spreadsheet parsing run in workers. Each renderer loads the first time its format is opened.</p>
+        <div class="feature-icon" style="background:#fff7ed;color:var(--orange-500)">&#x6587;</div>
+        <h3>CAD Text in Any Script</h3>
+        <p>Japanese, Chinese, Korean and full-width text, which AutoCAD draws with SHX bigfonts, shows with the system's fonts, on screen and in exports.</p>
       </div>
       <div class="feature-card">
-        <div class="feature-icon" style="background:#fff7ed;color:var(--orange-500)">&#x1f4c4;</div>
-        <h3>Virtual Rendering</h3>
-        <p>PDF pages, spreadsheet cells and text lines are virtualised, so large files stay smooth.</p>
+        <div class="feature-icon" style="background:#f0fdf4;color:var(--green-500)">&#x1f9f5;</div>
+        <h3>Smooth on Big Files</h3>
+        <p>Parsing runs in workers, PDF pages and spreadsheet cells are virtualised, and each renderer loads the first time its format is opened.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon" style="background:#fef2f2;color:var(--red-500)">&#x1f512;</div>
@@ -314,26 +314,54 @@
     <div class="quickstart">
       <h3>1. Install</h3>
 <pre><code>npm install univiewer</code></pre>
-      <p>Peer dependencies: <code>react</code> and <code>react-dom</code> 18+.</p>
+      <p>That is all: the CAD engine ships prebuilt as WebAssembly, so there is no Rust or other build tool to install. Your app needs <code>react</code> and <code>react-dom</code> 18 or later.</p>
 
-      <h3>2. Use the component</h3>
-<pre><code>import { UniView } from 'univiewer';
+      <h3>2. Show a file the user picks</h3>
+<pre><code>import { useState } from 'react';
+import { UniView, ACCEPTED_EXTENSIONS } from 'univiewer';
 import 'univiewer/style.css';
 
-function App() {
-  return &lt;UniView file="./plan.pdf" /&gt;;
-}</code></pre>
+export function FileViewer() {
+  const [file, setFile] = useState&lt;File | null&gt;(null);
 
-      <h3>3. Customize (optional)</h3>
+  return (
+    &lt;div&gt;
+      &lt;input
+        type="file"
+        accept={ACCEPTED_EXTENSIONS.join(',')}
+        onChange={(event) =&gt; setFile(event.target.files?.[0] ?? null)}
+      /&gt;
+      {/* The viewer fills its parent, so the parent needs a height. */}
+      &lt;div style={{ height: 600 }}&gt;
+        &lt;UniView file={file} /&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+      <p>Import <code>univiewer/style.css</code> once, anywhere in your app; the viewer has no styles without it. Until a file is chosen, the viewer shows &ldquo;No file selected&rdquo;.</p>
+
+      <h3>3. Or show a file from a URL</h3>
+<pre><code>&lt;div style={{ height: 600 }}&gt;
+  &lt;UniView file="https://example.com/plans/level-2.dwg" /&gt;
+&lt;/div&gt;</code></pre>
+      <p>The browser downloads the file with <code>fetch</code>, so it must be on the same site as your app or served with CORS headers. When the URL does not end in the file's name, as with an API route, pass <code>fileName</code>; it names downloads and helps detect the format:</p>
+<pre><code>&lt;UniView file="/api/files/42" fileName="report.xlsx" /&gt;</code></pre>
+      <p><code>file</code> also takes a <code>Blob</code>, an <code>ArrayBuffer</code> or a <code>Uint8Array</code>, for requests that need headers such as a login token.</p>
+
+      <h3>4. Options</h3>
 <pre><code>&lt;UniView
-  file={myFile}
-  theme="dark"
-  toolbar={true}
-  allowDownload={false}
-  initialPage={2}
-  onLoad={(info) =&gt; console.log(info)}
-  onError={(err) =&gt; console.error(err)}
+  file={file}
+  theme="auto"           // 'light' (default), 'dark', or 'auto' to follow the system
+  toolbar                // show the toolbar (default true)
+  allowDownload={false}  // hide the download button
+  initialPage={3}        // open a PDF, Word file or multi-page TIFF at page 3
+  onLoad={(info) =&gt; console.log(info.fileName, info.pageCount, info.loadTimeMs)}
+  onError={(error) =&gt; console.error(error.code, error.message)}
 /&gt;</code></pre>
+      <p>Every prop is described in the <a href="https://github.com/manu14357/uniview#props">README</a>.</p>
+
+      <h3>5. Bundling</h3>
+      <p>Vite, webpack 5, Rollup and esbuild pick up the workers and the CAD engine with no configuration. The 7 MB engine is fetched only when a DWG or DXF is opened; <code>setCadEngineUrl</code> serves it from your own URL, such as a CDN.</p>
     </div>
   </div>
 </section>
