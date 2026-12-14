@@ -1,3 +1,4 @@
+import { drawLabels, type LabelView } from './labels';
 import { PATTERN_ROW, PATTERNS_PER_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
 
 export interface CadPalette {
@@ -245,6 +246,8 @@ const MAX_ZOOM = 20000;
  */
 export class CadView {
   readonly canvas: HTMLCanvasElement;
+  /** 2D overlay for text the engine hands over as labels; made when needed. */
+  private labelCanvas: HTMLCanvasElement | null = null;
   private readonly gl: WebGL2RenderingContext;
   private segmentProgram!: WebGLProgram;
   private vertexProgram!: WebGLProgram;
@@ -330,6 +333,13 @@ export class CadView {
     scene.layerNames.forEach((name, i) => {
       this.layerVisibility[i] = layerVisible(name) ? 255 : 0;
     });
+    if (scene.labels.length && !this.labelCanvas) {
+      this.labelCanvas = document.createElement('canvas');
+      this.labelCanvas.className = 'uv-cad-labels';
+      this.labelCanvas.setAttribute('aria-hidden', 'true');
+      this.canvas.after(this.labelCanvas);
+      this.sizeLabelCanvas();
+    }
     this.upload();
     this.fit();
   }
@@ -555,6 +565,7 @@ export class CadView {
     this.canvas.height = Math.round(this.cssHeight * this.dpr);
     this.canvas.style.width = `${this.cssWidth}px`;
     this.canvas.style.height = `${this.cssHeight}px`;
+    this.sizeLabelCanvas();
     if (this.scene) {
       const newFit = fitScale(this.scene.bounds, this.cssWidth, this.cssHeight);
       if (firstSize) {
@@ -567,6 +578,31 @@ export class CadView {
       }
     }
     this.renderNow();
+  }
+
+  private sizeLabelCanvas() {
+    const labels = this.labelCanvas;
+    if (!labels) return;
+    labels.width = this.canvas.width;
+    labels.height = this.canvas.height;
+    labels.style.width = this.canvas.style.width;
+    labels.style.height = this.canvas.style.height;
+  }
+
+  /** Draw the scene's labels onto a 2D canvas, in the current colours. */
+  private paintLabels(ctx: CanvasRenderingContext2D, view: LabelView) {
+    const scene = this.scene;
+    if (!scene?.labels.length) return;
+    const { background, paper, ink } = this.colors;
+    const to255 = (c: number[]) => c.map((v) => v * 255);
+    drawLabels(
+      ctx,
+      scene.labels,
+      view,
+      (layer) => this.isLayerIndexVisible(layer),
+      to255(ink),
+      to255(scene.paper ? paper : background),
+    );
   }
 
   requestRender(): void {
@@ -649,6 +685,18 @@ export class CadView {
   renderNow(): void {
     if (this.contextLost || this.destroyed) return;
     this.draw(this.canvas.width, this.canvas.height, this.cssWidth, this.cssHeight, this.dpr, this.view);
+    const ctx = this.labelCanvas?.getContext('2d');
+    if (ctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.paintLabels(ctx, {
+        centerX: this.view.centerX,
+        centerY: this.view.centerY,
+        scale: this.view.scale * this.dpr,
+        width: this.canvas.width,
+        height: this.canvas.height,
+      });
+    }
   }
 
   /**
@@ -679,12 +727,13 @@ export class CadView {
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, renderbuffer);
       const scale = fitScale(scene.bounds, w, h, 0.03);
-      this.draw(w, h, w, h, 1, {
+      const view = {
         scale,
         fitScale: scale,
         centerX: (scene.bounds[0] + scene.bounds[2]) / 2,
         centerY: (scene.bounds[1] + scene.bounds[3]) / 2,
-      });
+      };
+      this.draw(w, h, w, h, 1, view);
       const pixels = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       const out = document.createElement('canvas');
@@ -697,6 +746,7 @@ export class CadView {
         image.data.set(pixels.subarray((h - 1 - y) * row, (h - y) * row), y * row);
       }
       ctx.putImageData(image, 0, 0);
+      this.paintLabels(ctx, { centerX: view.centerX, centerY: view.centerY, scale, width: w, height: h });
       return out;
     } finally {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -812,6 +862,7 @@ export class CadView {
     for (const program of [this.segmentProgram, this.vertexProgram, this.rectProgram]) gl.deleteProgram(program);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     this.canvas.remove();
+    this.labelCanvas?.remove();
     this.viewListeners.clear();
     this.cursorListeners.clear();
   }

@@ -530,6 +530,13 @@
   cursor: grabbing;
 }
 
+.uv-cad-labels {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
 .uv-popover {
   position: absolute;
   top: 10px;
