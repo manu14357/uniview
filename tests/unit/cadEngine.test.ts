@@ -39,6 +39,8 @@ describe.each([
     expect(scene.paper).toBeNull();
     expect(scene.stats.skipped).toBe(0);
     expect(scene.layerNames).toContain('A-WALL');
+    // Plain Latin text is all strokes.
+    expect(scene.labels).toEqual([]);
     // The grid uses the dashed CENTER linetype.
     expect(scene.patternCount).toBeGreaterThan(0);
     const [minX, minY, maxX, maxY] = scene.bounds;
@@ -86,4 +88,57 @@ describe('CAD export', () => {
     expect(svg).not.toMatch(/stroke="#ffffff"/i);
     expect((svg.match(/<(polyline|path|line)\b/g) ?? []).length).toBeGreaterThan(50);
   });
+});
+
+describe('CAD text the stroke font cannot draw', () => {
+  const text = (value: string, x: number, y: number, height: number, extra: (string | number)[] = []) => [
+    '0', 'TEXT', '8', 'NOTES', '10', x, '20', y, '30', 0, '40', height, '1', value, ...extra,
+  ];
+  const dxf = [
+    '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1021', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    ...text('熱処理：真空焼き入れ', 0, 0, 5),
+    ...text('%%p０．１', 0, 10, 3),
+    // Fit text, stretched between (0,20) and (30,20).
+    ...text('FIT', 0, 20, 2, ['72', 5, '11', 30, '21', 20, '31', 0]),
+    '0', 'LINE', '8', '0', '10', 0, '20', 0, '30', 0, '11', 10, '21', 0, '31', 0,
+    '0', 'ENDSEC', '0', 'EOF',
+  ].join('\n');
+  const compile = () => {
+    const d = new Drawing(new TextEncoder().encode(dxf), true);
+    const scene = compileScene(d, 'Model');
+    d.free();
+    return scene;
+  };
+
+  it('hands Japanese and full-width text over as labels, control codes decoded', () => {
+    const scene = compile();
+    expect(scene.labels.map((l) => l.t)).toEqual(['熱処理：真空焼き入れ', '±０．１']);
+    const [first] = scene.labels;
+    expect(first.h).toBe(5);
+    expect(scene.layerNames[first.l]).toBe('NOTES');
+    // Left-aligned on the insertion point, relative to the scene origin.
+    expect(first.x - scene.labels[1].x).toBeCloseTo(0, 6);
+    expect(scene.labels[1].y - first.y).toBeCloseTo(10, 6);
+  });
+
+  it('stretches fit text between its two points', () => {
+    const scene = compile();
+    const [minX, , maxX] = scene.bounds;
+    const origin = scene.labels[0].x; // the scene x of drawing x = 0
+    expect(minX).toBeCloseTo(origin, 1);
+    expect(maxX - origin).toBeCloseTo(30, 0);
+  });
+
+  it('writes labels into the SVG export', () => {
+    const svg = sceneToSvg(compile(), () => true);
+    expect(svg).toContain('>熱処理：真空焼き入れ</text>');
+    expect(svg).toContain('>±０．１</text>');
+    expect(svgWithoutNotes(compile())).not.toContain('</text>');
+  });
+
+  const svgWithoutNotes = (scene: ReturnType<typeof compile>) => {
+    const notes = scene.layerNames.indexOf('NOTES');
+    return sceneToSvg(scene, (layer) => layer !== notes);
+  };
 });
