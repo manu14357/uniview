@@ -12,6 +12,8 @@
 
 <p align="center">
   <a href="https://manu14357.github.io/uniview/demo/">Live demo</a> ·
+  <a href="https://manu14357.github.io/uniview/">Documentation</a> ·
+  <a href="https://www.npmjs.com/package/univiewer">npm</a> ·
   <a href="https://github.com/manu14357/uniview/issues">Report a bug</a>
 </p>
 
