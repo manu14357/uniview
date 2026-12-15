@@ -40,3 +40,10 @@ test('reports formats it cannot show', async ({ page }) => {
   });
   await expect(page.locator('.error-text')).toContainText(/PowerPoint/);
 });
+
+// The build drops the stylesheet import in src/index.ts, as nothing marks that
+// module as having side effects; the demo has to import it itself.
+test('ships the viewer styles', async ({ page }) => {
+  await page.goto('./?file=floor-plan.dwg');
+  await expect(page.locator('.uv-toolbar')).toHaveCSS('display', 'flex');
+});
