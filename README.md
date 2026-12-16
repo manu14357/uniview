@@ -22,8 +22,9 @@
 ## Features
 
 - **Fast CAD.** DWG (AutoCAD 2000 to 2018+) and DXF are read by a Rust engine compiled to
-  WebAssembly (caddyrust), in a worker, and drawn with WebGL2. Once the engine
-  is loaded, most drawings open in well under a tenth of a second.
+  WebAssembly ([caddyrust](https://github.com/manu14357/caddyrust)), in a worker,
+  and drawn with WebGL2. Once the engine is loaded, most drawings open in well
+  under a tenth of a second.
 - **CAD tools.** Layer panel, model space and paper layouts, linetypes and
   lineweights, cursor coordinates, export to vector PDF, SVG or PNG.
 - **CAD text in any script.** Japanese, Chinese, Korean and full-width text,
@@ -293,7 +294,8 @@ npm run build:demo   # demo into docs/demo/
 ```
 
 The CAD engine is committed prebuilt in `src/renderers/cad/engine/`, so only
-people who change it need Rust. It is built on caddyrust, which has its own
+people who change it need Rust. It is built on
+[caddyrust](https://github.com/manu14357/caddyrust), which has its own
 repository, checked out next to this one as `../caddyrust`. To change the engine,
 edit `cad-engine/` and run
 `npm run build:engine`; this needs the `wasm32-unknown-unknown` target and

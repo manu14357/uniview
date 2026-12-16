@@ -45,8 +45,8 @@ the CAD engine; see below.
 ### The CAD engine
 
 The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the
-viewer, built to WebAssembly. caddyrust is a git repository of its own, which
-the build expects next to this one, in `../caddyrust`. The engine's build
+viewer, built to WebAssembly. [caddyrust](https://github.com/manu14357/caddyrust)
+is a git repository of its own, which the build expects next to this one, in `../caddyrust`. The engine's build
 output is committed in `src/renderers/cad/engine/`, so everyone else, CI and npm
 users included, gets it without Rust.
 

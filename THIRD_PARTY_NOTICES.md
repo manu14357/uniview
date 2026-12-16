@@ -10,6 +10,7 @@ The DWG and DXF engine is a WebAssembly build of a small bridge crate
 
 ### caddyrust
 
+- Source of the version built into the engine: https://github.com/manu14357/caddyrust
 - Original source: https://github.com/hakanaktt/acadrust, commit `249d4d01f82db17e2d9f24886eb4cdb770e63ad8`
 - Copyright: Hakan AK and contributors
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
