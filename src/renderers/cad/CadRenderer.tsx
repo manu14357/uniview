@@ -15,8 +15,6 @@ import type { CadDrawingInfo, CadScene } from './protocol';
 
 type Stage = 'reading' | 'building' | 'ready';
 
-const isEmpty = (scene: CadScene) => scene.segmentCount + scene.fillCount + scene.pointCount === 0;
-
 function formatCoordinate(value: number): string {
   const abs = Math.abs(value);
   const digits = abs >= 1e5 ? 1 : abs >= 100 ? 2 : 3;
@@ -49,10 +47,13 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
+    // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
+    const opening = CadDocumentHandle.open(data.slice(0), format === 'dxf');
     let cadView: CadView;
     try {
       cadView = new CadView(host, cadPalette(themeRef.current, false));
     } catch (cause) {
+      opening.then((doc) => doc.close(), () => undefined);
       callbacks.current.onFail({
         code: 'WEBGL_UNAVAILABLE',
         message: 'This drawing needs WebGL2, which is turned off or not supported in this browser.',
@@ -76,7 +77,7 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     });
 
     (async () => {
-      const doc = await CadDocumentHandle.open(data.slice(0), format === 'dxf');
+      const doc = await opening;
       if (cancelled) {
         doc.close();
         return;
@@ -88,19 +89,11 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
       setHidden(initialHidden);
       setInfo(doc.info);
       setStage('building');
-      // Model space first; drawings whose model space only holds view
-      // references (Inventor, Revit sheets) open on their first layout.
-      let chosen = doc.info.layouts[0];
-      let compiled = await doc.compile(chosen);
-      for (const candidate of doc.info.layouts.slice(1)) {
-        if (!isEmpty(compiled) || cancelled) break;
-        chosen = candidate;
-        compiled = await doc.compile(candidate);
-      }
+      const compiled = await doc.firstScene;
       if (cancelled) return;
       cadView.setPalette(cadPalette(themeRef.current, !!compiled.paper));
       cadView.setScene(compiled, (name) => !initialHidden.has(name.toLowerCase()));
-      setLayout(chosen);
+      setLayout(compiled.layout);
       setScene(compiled);
       setStage('ready');
       const layers: CADLayer[] = doc.info.layers.map((l) => ({
@@ -300,34 +293,33 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
           />
         )}
       </div>
-      {info && (
-        <div className="uv-statusbar">
-          <div className="uv-tabs" role="tablist" aria-label="Layouts">
-            {info.layouts.map((name) => (
-              <button
-                key={name}
-                type="button"
-                role="tab"
-                aria-selected={name === layout}
-                className={`uv-tab${name === layout ? ' uv-tab-active' : ''}`}
-                onClick={() => switchLayout(name)}
-                disabled={stage !== 'ready'}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-          <div className="uv-status-info" aria-live="off">
-            {cursor ? (
-              <span className="uv-coords">
-                X {formatCoordinate(cursor.x)} &nbsp; Y {formatCoordinate(cursor.y)}
-              </span>
-            ) : (
-              scene && <span className="uv-muted">{scene.segmentCount.toLocaleString()} segments</span>
-            )}
-          </div>
+      {/* Always there, so that the canvas keeps its size when the drawing arrives. */}
+      <div className="uv-statusbar">
+        <div className="uv-tabs" role="tablist" aria-label="Layouts">
+          {info?.layouts.map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={name === layout}
+              className={`uv-tab${name === layout ? ' uv-tab-active' : ''}`}
+              onClick={() => switchLayout(name)}
+              disabled={stage !== 'ready'}
+            >
+              {name}
+            </button>
+          ))}
         </div>
-      )}
+        <div className="uv-status-info" aria-live="off">
+          {cursor ? (
+            <span className="uv-coords">
+              X {formatCoordinate(cursor.x)} &nbsp; Y {formatCoordinate(cursor.y)}
+            </span>
+          ) : (
+            scene && <span className="uv-muted">{scene.segmentCount.toLocaleString()} segments</span>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

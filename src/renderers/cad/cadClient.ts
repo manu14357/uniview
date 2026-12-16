@@ -53,15 +53,20 @@ function getWorker(): Worker {
   return created;
 }
 
-type Request = WorkerRequest extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never;
+/** The answer to the request sent under `id`. */
+function answer(id: number): Promise<WorkerResponse> {
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
 
-function request(message: Request, transfer: Transferable[] = []): Promise<WorkerResponse> {
-  const target = getWorker();
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    target.postMessage({ ...message, id } as WorkerRequest, transfer);
-  });
+async function sceneAnswer(id: number): Promise<CadScene> {
+  const response = await answer(id);
+  if (response.type !== 'scene') throw new Error('Unexpected CAD engine response.');
+  return response.scene;
+}
+
+/** Start the worker and load the engine, so that a file only has to be read. */
+export function prepareCadEngine(): void {
+  getWorker().postMessage({ type: 'prepare', wasmUrl: wasmUrl() } satisfies WorkerRequest);
 }
 
 /** A drawing opened in the shared CAD worker. */
@@ -72,20 +77,40 @@ export class CadDocumentHandle {
     private readonly docId: number,
     readonly info: CadDrawingInfo,
     readonly readMs: number,
+    /** Model space, or the first layout that shows something. */
+    readonly firstScene: Promise<CadScene>,
   ) {}
 
   /** Read a DWG or DXF file. `bytes` is transferred to the worker. */
   static async open(bytes: ArrayBuffer, isDxf: boolean): Promise<CadDocumentHandle> {
-    const response = await request({ type: 'open', bytes, isDxf, wasmUrl: wasmUrl() }, [bytes]);
-    if (response.type !== 'opened') throw new Error('Unexpected CAD engine response.');
-    return new CadDocumentHandle(response.docId, response.info, response.readMs);
+    const target = getWorker();
+    const id = nextId++;
+    const sceneId = nextId++;
+    const opened = answer(id);
+    const firstScene = sceneAnswer(sceneId);
+    // Whoever awaits it sees a failure; one nobody awaits is no error.
+    firstScene.catch(() => undefined);
+    target.postMessage(
+      { type: 'open', id, sceneId, bytes, isDxf, wasmUrl: wasmUrl() } satisfies WorkerRequest,
+      [bytes],
+    );
+    try {
+      const response = await opened;
+      if (response.type !== 'opened') throw new Error('Unexpected CAD engine response.');
+      return new CadDocumentHandle(response.docId, response.info, response.readMs, firstScene);
+    } catch (error) {
+      pending.delete(sceneId); // the file was not read, so no scene follows
+      throw error;
+    }
   }
 
   async compile(layout: string): Promise<CadScene> {
     if (this.closed) throw new Error('The drawing is closed.');
-    const response = await request({ type: 'compile', docId: this.docId, layout });
-    if (response.type !== 'scene') throw new Error('Unexpected CAD engine response.');
-    return response.scene;
+    const target = getWorker();
+    const id = nextId++;
+    const scene = sceneAnswer(id);
+    target.postMessage({ type: 'compile', id, docId: this.docId, layout } satisfies WorkerRequest);
+    return scene;
   }
 
   close(): void {

@@ -98,7 +98,13 @@ export interface CadScene {
 }
 
 export type WorkerRequest =
-  | { type: 'open'; id: number; bytes: ArrayBuffer; isDxf: boolean; wasmUrl: string }
+  /** Load the engine, and run it on a built-in drawing while there is nothing else to do. */
+  | { type: 'prepare'; wasmUrl: string }
+  /**
+   * Read a file. Answered with `opened`, then without another request with the
+   * first layout that shows something, as a `scene` under `sceneId`.
+   */
+  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer; isDxf: boolean; wasmUrl: string }
   | { type: 'compile'; id: number; docId: number; layout: string }
   | { type: 'close'; docId: number };
 

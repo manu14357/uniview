@@ -236,6 +236,85 @@ export function fitScale(
   return Math.min(usableW / w, usableH / h);
 }
 
+type Uniforms = Record<string, WebGLUniformLocation | null>;
+
+/** The shader programs of a context. */
+interface Programs {
+  segment: WebGLProgram;
+  segU: Uniforms;
+  vertex: WebGLProgram;
+  vertU: Uniforms;
+  rect: WebGLProgram;
+  rectU: Uniforms;
+}
+
+function createPrograms(gl: WebGL2RenderingContext): Programs {
+  const segment = compile(gl, SEGMENT_VS, SEGMENT_FS);
+  const vertex = compile(gl, VERTEX_VS, VERTEX_FS);
+  const rect = compile(gl, RECT_VS, RECT_FS);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  return {
+    segment,
+    segU: uniforms(gl, segment, [
+      'uCenter', 'uScale', 'uViewport', 'uDpr', 'uLineweightScale', 'uLayers', 'uPatterns', 'uInk', 'uSurface',
+    ]),
+    vertex,
+    vertU: uniforms(gl, vertex, [
+      'uCenter', 'uScale', 'uViewport', 'uDpr', 'uPointSize', 'uLayers', 'uInk', 'uSurface', 'uRound',
+    ]),
+    rect,
+    rectU: uniforms(gl, rect, ['uRect', 'uCenter', 'uScale', 'uViewport', 'uOffsetPx', 'uColor']),
+  };
+}
+
+/** A canvas with its context and compiled shaders. */
+interface GlSurface {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  programs: Programs;
+}
+
+function createSurface(): GlSurface {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'uv-cad-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.width = canvas.height = 1; // sized when there is a drawing to show
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: false,
+    depth: false,
+    stencil: false,
+    preserveDrawingBuffer: false,
+    powerPreference: 'high-performance',
+  });
+  if (!gl) throw new Error('WebGL2 is not available in this browser.');
+  return { canvas, gl, programs: createPrograms(gl) };
+}
+
+/**
+ * The surface of the last closed view, for the next one. Making a context and
+ * compiling the shaders takes longer than drawing most files.
+ */
+let spare: GlSurface | null = null;
+
+function takeSurface(): GlSurface {
+  const surface = spare;
+  spare = null;
+  return surface && !surface.gl.isContextLost() ? surface : createSurface();
+}
+
+function returnSurface(surface: GlSurface) {
+  if (spare || surface.gl.isContextLost()) {
+    surface.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return;
+  }
+  // The smallest drawing buffer: a spare should not hold on to memory.
+  surface.canvas.width = surface.canvas.height = 1;
+  spare = surface;
+}
+
 const MIN_ZOOM = 1 / 50;
 const MAX_ZOOM = 20000;
 
@@ -249,12 +328,9 @@ export class CadView {
   /** 2D overlay for text the engine hands over as labels; made when needed. */
   private labelCanvas: HTMLCanvasElement | null = null;
   private readonly gl: WebGL2RenderingContext;
-  private segmentProgram!: WebGLProgram;
-  private vertexProgram!: WebGLProgram;
-  private rectProgram!: WebGLProgram;
-  private segU!: Record<string, WebGLUniformLocation | null>;
-  private vertU!: Record<string, WebGLUniformLocation | null>;
-  private rectU!: Record<string, WebGLUniformLocation | null>;
+  private readonly surface: GlSurface;
+  /** Ends all canvas listeners: the canvas outlives the view. */
+  private readonly listening = new AbortController();
   private segmentVao: WebGLVertexArrayObject | null = null;
   private pointVao: WebGLVertexArrayObject | null = null;
   private fillVao: WebGLVertexArrayObject | null = null;
@@ -280,55 +356,26 @@ export class CadView {
   private destroyed = false;
 
   constructor(container: HTMLElement, palette: CadPalette) {
-    this.canvas = document.createElement('canvas');
-    this.canvas.className = 'uv-cad-canvas';
-    this.canvas.setAttribute('aria-hidden', 'true');
+    this.surface = takeSurface();
+    this.canvas = this.surface.canvas;
+    this.gl = this.surface.gl;
     container.appendChild(this.canvas);
-    const gl = this.canvas.getContext('webgl2', {
-      antialias: false,
-      alpha: false,
-      depth: false,
-      stencil: false,
-      preserveDrawingBuffer: false,
-      powerPreference: 'high-performance',
-    });
-    if (!gl) {
-      this.canvas.remove();
-      throw new Error('WebGL2 is not available in this browser.');
-    }
-    this.gl = gl;
     this.palette = palette;
     this.setPalette(palette);
-    this.initGl();
-    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
-    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+    const { signal } = this.listening;
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost, { signal });
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored, { signal });
     this.bindInput();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
   }
 
-  private initGl() {
-    const gl = this.gl;
-    this.segmentProgram = compile(gl, SEGMENT_VS, SEGMENT_FS);
-    this.vertexProgram = compile(gl, VERTEX_VS, VERTEX_FS);
-    this.rectProgram = compile(gl, RECT_VS, RECT_FS);
-    this.segU = uniforms(gl, this.segmentProgram, [
-      'uCenter', 'uScale', 'uViewport', 'uDpr', 'uLineweightScale', 'uLayers', 'uPatterns', 'uInk', 'uSurface',
-    ]);
-    this.vertU = uniforms(gl, this.vertexProgram, [
-      'uCenter', 'uScale', 'uViewport', 'uDpr', 'uPointSize', 'uLayers', 'uInk', 'uSurface', 'uRound',
-    ]);
-    this.rectU = uniforms(gl, this.rectProgram, ['uRect', 'uCenter', 'uScale', 'uViewport', 'uOffsetPx', 'uColor']);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  }
-
   // ── Scene ────────────────────────────────────────────────────────────────
 
   setScene(scene: CadScene, layerVisible: (name: string) => boolean): void {
     this.scene = scene;
+    this.sizeCanvas();
     this.layerVisibility = new Uint8Array(Math.max(256, Math.ceil(scene.layerNames.length / 256) * 256));
     scene.layerNames.forEach((name, i) => {
       this.layerVisibility[i] = layerVisible(name) ? 255 : 0;
@@ -342,6 +389,8 @@ export class CadView {
     }
     this.upload();
     this.fit();
+    // Now rather than in the next frame: the drawing then shows one earlier.
+    this.renderNow();
   }
 
   /** Show or hide every layer whose name matches. */
@@ -561,12 +610,10 @@ export class CadView {
     this.cssWidth = Math.max(1, rect.width);
     this.cssHeight = Math.max(1, rect.height);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(this.cssWidth * this.dpr);
-    this.canvas.height = Math.round(this.cssHeight * this.dpr);
     this.canvas.style.width = `${this.cssWidth}px`;
     this.canvas.style.height = `${this.cssHeight}px`;
-    this.sizeLabelCanvas();
     if (this.scene) {
+      this.sizeCanvas();
       const newFit = fitScale(this.scene.bounds, this.cssWidth, this.cssHeight);
       if (firstSize) {
         this.fit();
@@ -578,6 +625,18 @@ export class CadView {
       }
     }
     this.renderNow();
+  }
+
+  /**
+   * Give the canvas its full resolution. Before there is a scene, one pixel
+   * shows the background: new drawing buffers make the page wait for the GPU.
+   */
+  private sizeCanvas() {
+    const width = Math.round(this.cssWidth * this.dpr);
+    const height = Math.round(this.cssHeight * this.dpr);
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+    this.sizeLabelCanvas();
   }
 
   private sizeLabelCanvas() {
@@ -616,6 +675,7 @@ export class CadView {
   /** Draw immediately into the current framebuffer at the given size. */
   private draw(widthPx: number, heightPx: number, cssW: number, cssH: number, dpr: number, view: ViewState) {
     const gl = this.gl;
+    const { programs } = this.surface;
     const scene = this.scene;
     const { background, paper, ink } = this.colors;
     gl.viewport(0, 0, widthPx, heightPx);
@@ -626,17 +686,17 @@ export class CadView {
     const surface = scene.paper ? paper : background;
 
     if (scene.paper) {
-      gl.useProgram(this.rectProgram);
-      gl.uniform4f(this.rectU.uRect, scene.paper[0], scene.paper[1], scene.paper[2], scene.paper[3]);
-      gl.uniform2f(this.rectU.uCenter, center[0], center[1]);
-      gl.uniform1f(this.rectU.uScale, view.scale);
-      gl.uniform2f(this.rectU.uViewport, cssW, cssH);
+      gl.useProgram(programs.rect);
+      gl.uniform4f(programs.rectU.uRect, scene.paper[0], scene.paper[1], scene.paper[2], scene.paper[3]);
+      gl.uniform2f(programs.rectU.uCenter, center[0], center[1]);
+      gl.uniform1f(programs.rectU.uScale, view.scale);
+      gl.uniform2f(programs.rectU.uViewport, cssW, cssH);
       const dark = background[0] + background[1] + background[2] < 1.5;
-      gl.uniform2f(this.rectU.uOffsetPx, 3, -4);
-      gl.uniform4f(this.rectU.uColor, 0, 0, 0, dark ? 0.45 : 0.14);
+      gl.uniform2f(programs.rectU.uOffsetPx, 3, -4);
+      gl.uniform4f(programs.rectU.uColor, 0, 0, 0, dark ? 0.45 : 0.14);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      gl.uniform2f(this.rectU.uOffsetPx, 0, 0);
-      gl.uniform4f(this.rectU.uColor, paper[0], paper[1], paper[2], 1);
+      gl.uniform2f(programs.rectU.uOffsetPx, 0, 0);
+      gl.uniform4f(programs.rectU.uColor, paper[0], paper[1], paper[2], 1);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
@@ -647,34 +707,34 @@ export class CadView {
 
     const vertexPass = (vao: WebGLVertexArrayObject | null, mode: number, count: number) => {
       if (!vao || count === 0) return;
-      gl.useProgram(this.vertexProgram);
-      gl.uniform2f(this.vertU.uCenter, center[0], center[1]);
-      gl.uniform1f(this.vertU.uScale, view.scale);
-      gl.uniform2f(this.vertU.uViewport, cssW, cssH);
-      gl.uniform1f(this.vertU.uDpr, dpr);
-      gl.uniform1f(this.vertU.uPointSize, 3);
-      gl.uniform1f(this.vertU.uRound, mode === gl.POINTS ? 1 : 0);
-      gl.uniform1i(this.vertU.uLayers, 0);
-      gl.uniform3f(this.vertU.uInk, ink[0], ink[1], ink[2]);
-      gl.uniform3f(this.vertU.uSurface, surface[0], surface[1], surface[2]);
+      gl.useProgram(programs.vertex);
+      gl.uniform2f(programs.vertU.uCenter, center[0], center[1]);
+      gl.uniform1f(programs.vertU.uScale, view.scale);
+      gl.uniform2f(programs.vertU.uViewport, cssW, cssH);
+      gl.uniform1f(programs.vertU.uDpr, dpr);
+      gl.uniform1f(programs.vertU.uPointSize, 3);
+      gl.uniform1f(programs.vertU.uRound, mode === gl.POINTS ? 1 : 0);
+      gl.uniform1i(programs.vertU.uLayers, 0);
+      gl.uniform3f(programs.vertU.uInk, ink[0], ink[1], ink[2]);
+      gl.uniform3f(programs.vertU.uSurface, surface[0], surface[1], surface[2]);
       gl.bindVertexArray(vao);
       gl.drawArrays(mode, 0, count);
     };
     vertexPass(this.fillVao, gl.TRIANGLES, scene.fillCount);
 
     if (this.segmentVao && scene.segmentCount > 0) {
-      gl.useProgram(this.segmentProgram);
-      gl.uniform2f(this.segU.uCenter, center[0], center[1]);
-      gl.uniform1f(this.segU.uScale, view.scale);
-      gl.uniform2f(this.segU.uViewport, cssW, cssH);
-      gl.uniform1f(this.segU.uDpr, dpr);
+      gl.useProgram(programs.segment);
+      gl.uniform2f(programs.segU.uCenter, center[0], center[1]);
+      gl.uniform1f(programs.segU.uScale, view.scale);
+      gl.uniform2f(programs.segU.uViewport, cssW, cssH);
+      gl.uniform1f(programs.segU.uDpr, dpr);
       // Lineweights only mean something on sheets; AutoCAD's display maps
       // 0.25 mm to about one pixel.
-      gl.uniform1f(this.segU.uLineweightScale, this.lineweights && scene.paper ? 4 : 0);
-      gl.uniform1i(this.segU.uLayers, 0);
-      gl.uniform1i(this.segU.uPatterns, 1);
-      gl.uniform3f(this.segU.uInk, ink[0], ink[1], ink[2]);
-      gl.uniform3f(this.segU.uSurface, surface[0], surface[1], surface[2]);
+      gl.uniform1f(programs.segU.uLineweightScale, this.lineweights && scene.paper ? 4 : 0);
+      gl.uniform1i(programs.segU.uLayers, 0);
+      gl.uniform1i(programs.segU.uPatterns, 1);
+      gl.uniform3f(programs.segU.uInk, ink[0], ink[1], ink[2]);
+      gl.uniform3f(programs.segU.uSurface, surface[0], surface[1], surface[2]);
       gl.bindVertexArray(this.segmentVao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.segmentCount);
     }
@@ -766,14 +826,15 @@ export class CadView {
 
   private bindInput() {
     const canvas = this.canvas;
-    canvas.addEventListener('wheel', this.onWheel, { passive: false });
-    canvas.addEventListener('pointerdown', this.onPointerDown);
-    canvas.addEventListener('pointermove', this.onPointerMove);
-    canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('pointercancel', this.onPointerUp);
-    canvas.addEventListener('pointerleave', this.onPointerLeave);
-    canvas.addEventListener('dblclick', this.onDoubleClick);
-    canvas.addEventListener('contextmenu', this.onContextMenu);
+    const { signal } = this.listening;
+    canvas.addEventListener('wheel', this.onWheel, { passive: false, signal });
+    canvas.addEventListener('pointerdown', this.onPointerDown, { signal });
+    canvas.addEventListener('pointermove', this.onPointerMove, { signal });
+    canvas.addEventListener('pointerup', this.onPointerUp, { signal });
+    canvas.addEventListener('pointercancel', this.onPointerUp, { signal });
+    canvas.addEventListener('pointerleave', this.onPointerLeave, { signal });
+    canvas.addEventListener('dblclick', this.onDoubleClick, { signal });
+    canvas.addEventListener('contextmenu', this.onContextMenu, { signal });
   }
 
   private onWheel = (event: WheelEvent) => {
@@ -847,7 +908,7 @@ export class CadView {
 
   private onContextRestored = () => {
     this.contextLost = false;
-    this.initGl();
+    this.surface.programs = createPrograms(this.gl);
     this.upload();
     this.renderNow();
   };
@@ -859,9 +920,10 @@ export class CadView {
     this.releaseBuffers();
     const gl = this.gl;
     for (const texture of [this.layerTexture, this.patternTexture]) if (texture) gl.deleteTexture(texture);
-    for (const program of [this.segmentProgram, this.vertexProgram, this.rectProgram]) gl.deleteProgram(program);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    this.listening.abort();
+    this.canvas.classList.remove('uv-dragging');
     this.canvas.remove();
+    returnSurface(this.surface);
     this.labelCanvas?.remove();
     this.viewListeners.clear();
     this.cursorListeners.clear();
