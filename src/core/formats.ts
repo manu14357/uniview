@@ -1,4 +1,4 @@
-import type { FormatFamily, SupportedFormat } from './types';
+import type { FileSource, FormatFamily, SupportedFormat } from './types';
 
 const FAMILY: Record<SupportedFormat, FormatFamily> = {
   dwg: 'cad',
@@ -115,6 +115,14 @@ export function formatFromName(name: string): SupportedFormat | null {
 export function formatFromMime(mime: string | null | undefined): SupportedFormat | null {
   if (!mime) return null;
   return MIME[mime.split(';')[0].trim().toLowerCase()] ?? null;
+}
+
+/** The format a source most likely has, judged before any of it is read. */
+export function expectedFormat(source: FileSource, fileName?: string): SupportedFormat | null {
+  if (fileName !== undefined) return formatFromName(fileName);
+  if (typeof source === 'string') return formatFromName(source);
+  if (!(source instanceof Blob)) return source instanceof ArrayBuffer ? formatFromBytes(source) : null;
+  return (source instanceof File ? formatFromName(source.name) : null) ?? formatFromMime(source.type);
 }
 
 /** Reason a known but unrenderable format is refused, or `null`. */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACCEPTED_EXTENSIONS,
   detectFormat,
+  expectedFormat,
   extensionOf,
   formatFamily,
   formatFromBytes,
@@ -75,6 +76,17 @@ describe('detectFormat', () => {
     expect(detectFormat({ name: 'x.csv', mime: 'application/vnd.ms-excel', data })).toBe('csv');
     expect(detectFormat({ name: 'download', mime: 'image/png', data })).toBe('png');
     expect(detectFormat({ name: 'download', mime: 'application/octet-stream', data })).toBe('pdf');
+  });
+});
+
+describe('expectedFormat', () => {
+  it('goes by the name, URL or type, before the file is read', () => {
+    expect(expectedFormat('https://example.com/plans/level-2.DWG?token=a.pdf')).toBe('dwg');
+    expect(expectedFormat('/api/files/42', 'plan.dxf')).toBe('dxf');
+    expect(expectedFormat('/api/files/42')).toBeNull();
+    expect(expectedFormat(new File([], 'plan.dwg'))).toBe('dwg');
+    expect(expectedFormat(new Blob([], { type: 'application/pdf' }))).toBe('pdf');
+    expect(expectedFormat(bytes('AC1032'))).toBe('dwg');
   });
 });
 

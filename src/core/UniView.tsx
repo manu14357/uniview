@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -10,29 +8,50 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ControlsContext, createControlsStore } from './controls';
-import { detectFormat, formatFamily, unsupportedReason } from './formats';
+import { detectFormat, expectedFormat, formatFamily, unsupportedReason } from './formats';
 import { useLatest, useResolvedTheme } from './hooks';
 import { FetchError, loadSource, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
+import { preloadCad } from '../renderers/cad/preload';
 import { downloadBlob } from '../utils/download';
 
-const RENDERERS: Record<FormatFamily, ComponentType<RendererProps>> = {
-  cad: lazy(() => import('../renderers/cad/CadRenderer')),
-  pdf: lazy(() => import('../renderers/pdf/PdfRenderer')),
-  word: lazy(() => import('../renderers/docx/DocxRenderer')),
-  spreadsheet: lazy(() => import('../renderers/sheet/SheetRenderer')),
-  image: lazy(() => import('../renderers/image/ImageRenderer')),
-  email: lazy(() => import('../renderers/email/EmailRenderer')),
-  html: lazy(() => import('../renderers/text/HtmlRenderer')),
-  text: lazy(() => import('../renderers/text/TextRenderer')),
+type Renderer = ComponentType<RendererProps>;
+
+const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
+  cad: () => import('../renderers/cad/CadRenderer'),
+  pdf: () => import('../renderers/pdf/PdfRenderer'),
+  word: () => import('../renderers/docx/DocxRenderer'),
+  spreadsheet: () => import('../renderers/sheet/SheetRenderer'),
+  image: () => import('../renderers/image/ImageRenderer'),
+  email: () => import('../renderers/email/EmailRenderer'),
+  html: () => import('../renderers/text/HtmlRenderer'),
+  text: () => import('../renderers/text/TextRenderer'),
 };
+
+/**
+ * Start loading what the file probably needs while the file itself loads.
+ * Failures are ignored here: they show up again when the renderer is used.
+ */
+function preloadRenderer(format: SupportedFormat | null) {
+  if (!format) return;
+  const family = formatFamily(format);
+  const loading = family === 'cad' ? preloadCad() : RENDERERS[family]();
+  loading.catch(() => undefined);
+}
 
 type State =
   | { phase: 'idle' }
   | { phase: 'loading'; progress?: number }
-  | { phase: 'ready'; source: LoadedSource; format: SupportedFormat; startedAt: number; loadId: number }
+  | {
+      phase: 'ready';
+      source: LoadedSource;
+      format: SupportedFormat;
+      Renderer: Renderer;
+      startedAt: number;
+      loadId: number;
+    }
   | { phase: 'error'; error: ViewerError; source?: LoadedSource };
 
 function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
@@ -96,12 +115,13 @@ export function UniView({
     const controller = new AbortController();
     const startedAt = performance.now();
     setState({ phase: 'loading' });
+    preloadRenderer(explicitFormat ?? expectedFormat(file, fileName));
     loadSource(file, {
       fileName,
       signal: controller.signal,
       onProgress: (progress) => setState({ phase: 'loading', progress }),
     })
-      .then((source) => {
+      .then(async (source) => {
         if (controller.signal.aborted) return;
         const reason = explicitFormat ? null : unsupportedReason(source.name);
         if (reason) {
@@ -119,7 +139,17 @@ export function UniView({
           );
           return;
         }
-        setState({ phase: 'ready', source, format, startedAt, loadId: ++loadCounter.current });
+        // Awaited here rather than with Suspense, which holds back content that
+        // arrives soon after its fallback was shown.
+        try {
+          const { default: Renderer } = await RENDERERS[formatFamily(format)]();
+          if (controller.signal.aborted) return;
+          setState({ phase: 'ready', source, format, Renderer, startedAt, loadId: ++loadCounter.current });
+        } catch (cause) {
+          if (controller.signal.aborted) return;
+          const message = cause instanceof Error ? cause.message : 'The viewer could not be loaded.';
+          fail({ code: 'RENDER_FAILED', message, format, cause }, source);
+        }
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
@@ -208,24 +238,22 @@ export function UniView({
   } else if (state.phase === 'error') {
     body = <ErrorPanel error={state.error} onDownload={allowDownload && state.source ? download : undefined} />;
   } else {
-    const Renderer = RENDERERS[formatFamily(state.format)];
+    const { Renderer } = state;
     body = (
       <RendererBoundary
         key={state.loadId}
         onError={onFail}
         fallback={(error) => <ErrorPanel error={error} onDownload={allowDownload ? download : undefined} />}
       >
-        <Suspense fallback={<LoadingPanel label="Loading viewer…" />}>
-          <Renderer
-            data={state.source.data}
-            fileName={state.source.name}
-            format={state.format}
-            theme={resolvedTheme}
-            initialPage={initialPage}
-            onReady={onReady}
-            onFail={onFail}
-          />
-        </Suspense>
+        <Renderer
+          data={state.source.data}
+          fileName={state.source.name}
+          format={state.format}
+          theme={resolvedTheme}
+          initialPage={initialPage}
+          onReady={onReady}
+          onFail={onFail}
+        />
       </RendererBoundary>
     );
   }
