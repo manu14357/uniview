@@ -2,11 +2,11 @@
 //!
 //! cargo run --release --example sample_drawing -- <output directory>
 
-use acadrust::entities::hatch::{BoundaryEdge, BoundaryPath, PolylineEdge};
-use acadrust::entities::*;
-use acadrust::tables::{Layer, LineType};
-use acadrust::types::{Color, DxfVersion, LineWeight, Vector2, Vector3};
-use acadrust::{BlockRecord, CadDocument, DwgWriter, DxfWriter, TableEntry};
+use caddyrust::entities::hatch::{BoundaryEdge, BoundaryPath, PolylineEdge};
+use caddyrust::entities::*;
+use caddyrust::tables::{Layer, LineType};
+use caddyrust::types::{Color, DxfVersion, LineWeight, Vector2, Vector3};
+use caddyrust::{BlockRecord, CadDocument, DwgWriter, DxfWriter, TableEntry};
 use std::f64::consts::PI;
 use std::path::PathBuf;
 
@@ -103,10 +103,10 @@ fn build() -> Result<CadDocument> {
     center.name = "CENTER".to_string();
     center.description = "Center ____ _ ____ _ ____".to_string();
     center.elements.clear();
-    center.add_element(acadrust::tables::LineTypeElement::dash(600.0));
-    center.add_element(acadrust::tables::LineTypeElement::space(150.0));
-    center.add_element(acadrust::tables::LineTypeElement::dash(150.0));
-    center.add_element(acadrust::tables::LineTypeElement::space(150.0));
+    center.add_element(caddyrust::tables::LineTypeElement::dash(600.0));
+    center.add_element(caddyrust::tables::LineTypeElement::space(150.0));
+    center.add_element(caddyrust::tables::LineTypeElement::dash(150.0));
+    center.add_element(caddyrust::tables::LineTypeElement::space(150.0));
     center.pattern_length = 1050.0;
     doc.line_types.add(center)?;
     for l in [

@@ -1,6 +1,6 @@
-//! WebAssembly bridge between [acadrust] and the UniView WebGL renderer.
+//! WebAssembly bridge between [caddyrust] and the UniView WebGL renderer.
 //!
-//! acadrust reads the DWG/DXF file and compiles one space (model space or a
+//! caddyrust reads the DWG/DXF file and compiles one space (model space or a
 //! layout) into a camera-independent display list. This crate flattens that
 //! display list into typed arrays the browser can upload to the GPU as-is:
 //!
@@ -13,19 +13,25 @@
 //! Positions are made relative to the centre of the drawing before they are
 //! narrowed to `f32`, so drawings far from the origin keep their precision.
 
+#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
+mod alloc;
 mod labels;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
-use acadrust::objects::ObjectType;
-use acadrust::render::{
+use caddyrust::objects::ObjectType;
+use caddyrust::render::{
     compile, glyph_run_strokes, CompileOptions, DisplaySpace, DrawPath, EntityRef, GlyphRun,
     LinetypeMode, Scene, Stroke, Style,
 };
-use acadrust::entities::EntityType;
-use acadrust::{CadDocument, DwgReader, DxfReader};
+use caddyrust::entities::EntityType;
+use caddyrust::{CadDocument, DwgReader, DxfReader};
 use wasm_bindgen::prelude::*;
+
+#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
+#[global_allocator]
+static ALLOCATOR: alloc::SmallBlocks = alloc::SmallBlocks::new();
 
 /// Vertex flag: the colour follows the background (ACI 7: black on light
 /// backgrounds, white on dark ones).
@@ -417,7 +423,7 @@ impl CompiledScene {
         let budget_hit = scene
             .skipped
             .iter()
-            .any(|entry| entry.reason == acadrust::render::VERTEX_BUDGET_EXCEEDED);
+            .any(|entry| entry.reason == caddyrust::render::VERTEX_BUDGET_EXCEEDED);
         out.stats = format!(
             "{{\"strokes\":{},\"fills\":{},\"pictures\":{},\"skipped\":{},\"truncated\":{}}}",
             scene.strokes.len(),
@@ -644,7 +650,7 @@ fn sources_needing_labels<'a>(runs: impl Iterator<Item = &'a GlyphRun>) -> HashS
 }
 
 /// Expand `%%p`, `%%d` and `%%c` in MTEXT. AutoCAD reads them there too, and
-/// acadrust leaves them as typed inside stacked tolerances (`\S%%p0.1^;`).
+/// caddyrust leaves them as typed inside stacked tolerances (`\S%%p0.1^;`).
 fn expand_mtext_symbols(doc: &mut CadDocument) {
     let needs = doc.entities().any(|entity| matches!(entity, EntityType::MText(text) if text.value.contains("%%")));
     if !needs {

@@ -3,33 +3,6 @@
 version = 4
 
 [[package]]
-name = "acadrust"
-version = "0.6.9"
-source = "git+https://github.com/storytold/acadrust?rev=249d4d01f82db17e2d9f24886eb4cdb770e63ad8#249d4d01f82db17e2d9f24886eb4cdb770e63ad8"
-dependencies = [
- "anyhow",
- "bitflags",
- "byteorder",
- "earcut",
- "encoding_rs",
- "flate2",
- "foldhash 0.2.0",
- "fontdue",
- "image",
- "indexmap",
- "itoa",
- "memchr",
- "memmap2",
- "nom",
- "oem_cp",
- "once_cell",
- "ryu",
- "thiserror",
- "web-time",
- "whichever",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -84,6 +57,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
+name = "caddyrust"
+version = "0.6.9"
+dependencies = [
+ "anyhow",
+ "bitflags",
+ "byteorder",
+ "earcut",
+ "encoding_rs",
+ "flate2",
+ "foldhash 0.2.0",
+ "fontdue",
+ "image",
+ "indexmap",
+ "itoa",
+ "memchr",
+ "memmap2",
+ "nom",
+ "oem_cp",
+ "once_cell",
+ "ryu",
+ "thiserror",
+ "web-time",
+ "whichever",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -124,6 +123,17 @@ name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
+
+[[package]]
+name = "dlmalloc"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys",
+]
 
 [[package]]
 name = "earcut"
@@ -597,7 +607,8 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "uniview-cad-engine"
 version = "0.1.0"
 dependencies = [
- "acadrust",
+ "caddyrust",
+ "dlmalloc",
  "wasm-bindgen",
 ]
 
@@ -680,6 +691,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
 ]
 
 [[package]]

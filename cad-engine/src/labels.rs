@@ -1,13 +1,13 @@
 //! Text the stroke font cannot draw, handed to the browser as labels.
 //!
-//! acadrust draws SHX text with its own stroke font when the drawing's SHX
+//! caddyrust draws SHX text with its own stroke font when the drawing's SHX
 //! files are not available, which is always the case in a browser. That font
 //! covers Latin, Greek and common symbols; Japanese, Chinese, Korean and
 //! full-width Latin (`ＳＫＤ１１`) come out empty. AutoCAD draws those with
 //! the style's bigfont.
 //!
 //! For such text the drawing is compiled a second time with every SHX style
-//! pointed at `uv-metrics.ttf`, a font that only carries cell widths. acadrust
+//! pointed at `uv-metrics.ttf`, a font that only carries cell widths. caddyrust
 //! then lays the text out as TrueType runs, and the browser draws each run
 //! with a system font. The stroke-font version of the same entities is left
 //! out, so nothing is drawn twice.
@@ -15,10 +15,10 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use acadrust::entities::{EntityType, Text, TextHorizontalAlignment, TextVerticalAlignment};
-use acadrust::render::{acadrust_shp, glyph_run_strokes, EntityRef, GlyphRun};
-use acadrust::types::{Handle, Vector3};
-use acadrust::CadDocument;
+use caddyrust::entities::{EntityType, Text, TextHorizontalAlignment, TextVerticalAlignment};
+use caddyrust::render::{caddyrust_shp, glyph_run_strokes, EntityRef, GlyphRun};
+use caddyrust::types::{Handle, Vector3};
+use caddyrust::CadDocument;
 
 /// File name the metrics font is registered under.
 pub const METRICS_FONT: &str = "uv-metrics.ttf";
@@ -30,7 +30,7 @@ fn stroke_font_chars() -> &'static HashSet<char> {
     static CHARS: OnceLock<HashSet<char>> = OnceLock::new();
     CHARS.get_or_init(|| {
         // Shape headers in the SHP source read `*<code>,<bytes>,<name>`.
-        acadrust_shp()
+        caddyrust_shp()
             .lines()
             .filter_map(|line| line.strip_prefix('*'))
             .filter_map(|rest| rest.split(',').next())
@@ -166,7 +166,7 @@ fn stroke_width(text: &str) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// Fit and aligned TEXT stretch between two points. acadrust places them like
+/// Fit and aligned TEXT stretch between two points. caddyrust places them like
 /// left-aligned text at the second point, so turn them into left-aligned text
 /// at the first point with the width factor (fit) or height (aligned) that
 /// fills the span in the stroke font. Text that becomes a label keeps its
