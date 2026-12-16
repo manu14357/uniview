@@ -6,17 +6,18 @@ third-party software, each under its own license.
 ## CAD engine (`src/renderers/cad/engine`, built from `cad-engine/`)
 
 The DWG and DXF engine is a WebAssembly build of a small bridge crate
-(`cad-engine/`, MPL-2.0) around **caddyrust**, a modified copy of **acadrust**.
+(`cad-engine/`, MPL-2.0) around **caddyrust**.
 
 ### caddyrust
 
-- Source of the version built into the engine: https://github.com/manu14357/caddyrust
-- Original source: https://github.com/hakanaktt/acadrust, commit `249d4d01f82db17e2d9f24886eb4cdb770e63ad8`
-- Copyright: Hakan AK and contributors
+- Source of the version built into the engine: https://crates.io/crates/caddyrust/0.1.0
+  (repository: https://github.com/manu14357/caddyrust)
+- Copyright: Hakan AK and contributors (original library), Manohar Choppa (changes)
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
 
-caddyrust is renamed and changed to open drawings faster. The MPL-2.0 applies to
-its files, changed ones included.
+caddyrust is a modified version of a library written by Hakan AK and
+contributors, changed to open drawings faster. The MPL-2.0 applies to its files,
+changed ones included.
 
 The DWG reader and writer include code ported from **ACadSharp**:
 
