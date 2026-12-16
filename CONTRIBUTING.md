@@ -45,8 +45,9 @@ the CAD engine; see below.
 ### The CAD engine
 
 The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the
-viewer, built to WebAssembly. [caddyrust](https://github.com/manu14357/caddyrust)
-has a repository of its own; Cargo downloads it at the commit named in
+viewer, built to WebAssembly. caddyrust has a
+[repository](https://github.com/manu14357/caddyrust) of its own; Cargo downloads
+it from [crates.io](https://crates.io/crates/caddyrust), in the version named in
 `cad-engine/Cargo.toml`. The engine's build output is committed in
 `src/renderers/cad/engine/`, so everyone else, CI and npm users included, gets
 it without Rust.
@@ -64,20 +65,21 @@ Set `UNIVIEW_RUST_TOOLCHAIN` to pick a toolchain, for example
 `stable-x86_64-pc-windows-gnu` on Windows without Visual Studio. Commit the
 rebuilt files in `src/renderers/cad/engine/` with the Rust change.
 
-To move to a newer caddyrust, push it to GitHub, put the new commit's full hash
-in `rev` in `cad-engine/Cargo.toml`, run `npm run build:engine`, and commit
-`Cargo.toml`, `Cargo.lock` and the rebuilt engine together.
+To move to a newer caddyrust, publish it, put its version in
+`cad-engine/Cargo.toml`, run `npm run build:engine`, and commit `Cargo.toml`,
+`Cargo.lock` and the rebuilt engine together.
 
-To try caddyrust changes before pushing them, point the build at a local
+To try caddyrust changes before publishing them, point the build at a local
 checkout next to this repository with `cad-engine/.cargo/config.toml`, which git
 ignores:
 
 ```toml
-[patch."https://github.com/manu14357/caddyrust"]
+[patch.crates-io]
 caddyrust = { path = "../../caddyrust" }
 ```
 
-While that file exists, Cargo drops caddyrust's `source` line from `Cargo.lock`.
+The local version number has to match the one in `cad-engine/Cargo.toml`. While
+that file exists, Cargo drops caddyrust's `source` line from `Cargo.lock`.
 Delete the file and run `git checkout cad-engine/Cargo.lock` before committing.
 
 Text the built-in stroke font cannot draw (Japanese, Chinese, Korean,
