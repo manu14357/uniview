@@ -43,9 +43,10 @@ fn stroke_font_chars() -> &'static HashSet<char> {
 
 /// Whether `text` has a visible character the stroke font cannot draw.
 pub fn needs_label(text: &str) -> bool {
-    let covered = stroke_font_chars();
+    // The font has all of printable ASCII, so most text needs no look-up.
     text.chars()
-        .any(|ch| !ch.is_control() && !ch.is_whitespace() && !covered.contains(&ch))
+        .filter(|ch| !ch.is_ascii() && !ch.is_control() && !ch.is_whitespace())
+        .any(|ch| !stroke_font_chars().contains(&ch))
 }
 
 /// Whether any text in the drawing, block definitions included, needs a label.
@@ -362,6 +363,15 @@ mod tests {
     fn latin_text_needs_no_label() {
         assert!(!needs_label("R72 %%p0.1 Ø12 ±0.05 50°"));
         assert!(!needs_label("   "));
+    }
+
+    /// `needs_label` skips ASCII without a look-up.
+    #[test]
+    fn the_stroke_font_has_all_of_ascii() {
+        let missing: Vec<char> = ('!'..='~')
+            .filter(|ch| !stroke_font_chars().contains(ch))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

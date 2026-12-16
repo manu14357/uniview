@@ -2,12 +2,10 @@
 //!
 //! caddyrust reads the DWG/DXF file and compiles one space (model space or a
 //! layout) into a camera-independent display list. This crate flattens that
-//! display list into typed arrays the browser can upload to the GPU as-is:
+//! display list into buffers the browser can upload to the GPU as-is:
 //!
-//! * line vertices (position, colour, flags, layer, dash coordinate) plus an
-//!   index buffer of segment pairs,
-//! * point vertices (dots),
-//! * fill triangles,
+//! * line segments, one [`Segment`] each,
+//! * points (dots) and fill triangles, one [`Vertex`] per point or corner,
 //! * the linetype pattern table used by the fragment shader.
 //!
 //! Positions are made relative to the centre of the drawing before they are
@@ -19,6 +17,7 @@ mod labels;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
+use std::sync::Arc;
 
 use caddyrust::objects::ObjectType;
 use caddyrust::render::{
@@ -26,7 +25,8 @@ use caddyrust::render::{
     LinetypeMode, Scene, Stroke, Style,
 };
 use caddyrust::entities::EntityType;
-use caddyrust::{CadDocument, DwgReader, DxfReader};
+use caddyrust::types::Vector3;
+use caddyrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader};
 use wasm_bindgen::prelude::*;
 
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
@@ -45,6 +45,34 @@ const MAX_VERTICES: usize = 40_000_000;
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
+}
+
+/// Some of every common entity in each family of DWG file formats, written by
+/// `examples/warm_up_drawing.rs`.
+const WARM_UP_DRAWINGS: [&[u8]; 3] = [
+    include_bytes!("../assets/warm-up-2000.dwg"),
+    include_bytes!("../assets/warm-up-2007.dwg"),
+    include_bytes!("../assets/warm-up-2010.dwg"),
+];
+
+/// Read and compile a small built-in drawing, a different one for each `run`.
+///
+/// Browsers compile WebAssembly functions when they first run, and optimise
+/// the busy ones later. A worker that does this while it waits for a file
+/// opens that file several times faster.
+#[wasm_bindgen]
+pub fn warm_up(run: usize) {
+    let bytes = WARM_UP_DRAWINGS[run % WARM_UP_DRAWINGS.len()].to_vec();
+    if let Ok(mut drawing) = Drawing::new(bytes, false) {
+        drawing.info();
+        for layout in ["Model", "Layout1"] {
+            let mut scene = drawing.compile(layout);
+            scene.segments();
+            scene.points();
+            scene.fills();
+            scene.labels();
+        }
+    }
 }
 
 /// An opened drawing. Kept alive in the worker so switching layouts only
@@ -66,7 +94,7 @@ impl Drawing {
                 .and_then(|reader| reader.read())
                 .map_err(js_error)?
         } else {
-            DwgReader::from_stream(Cursor::new(bytes))
+            DwgReader::from_stream_with_options(Cursor::new(bytes), DwgReadOptions::display())
                 .read()
                 .map_err(js_error)?
         };
@@ -141,6 +169,8 @@ impl Drawing {
             // Patterned curves stay whole; the fragment shader draws dashes.
             // This is several times faster than cutting every dash.
             linetype_mode: LinetypeMode::Pattern,
+            // Only the polylines are drawn, so the exact curves are not built.
+            curves: false,
             max_vertices: Some(MAX_VERTICES),
             ..CompileOptions::default()
         };
@@ -157,6 +187,7 @@ impl Drawing {
                 space,
                 include_hidden_layers: true,
                 linetype_mode: LinetypeMode::Pattern,
+                curves: false,
                 max_vertices: Some(MAX_VERTICES),
                 font_files: vec![(labels::METRICS_FONT.to_string(), labels::METRICS_FONT_BYTES.to_vec())],
                 ..CompileOptions::default()
@@ -212,28 +243,62 @@ fn paper_fits(paper: [f64; 4], min: [f64; 2], max: [f64; 2]) -> bool {
     ix * iy >= 0.6 * area && paper_area <= 400.0 * area
 }
 
-/// Typed-array form of a compiled [`Scene`].
+/// One line segment as the GPU reads it. The layout is documented at
+/// `CadScene` in `src/renderers/cad/protocol.ts`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Segment {
+    start: [f32; 2],
+    end: [f32; 2],
+    /// Distance along the stroke at each end, in pattern units.
+    dash: [f32; 2],
+    rgba: [u8; 4],
+    layer: u16,
+    /// 1-based row of the pattern table, 0 for a solid line.
+    pattern: u16,
+    flags: u8,
+    /// Hundredths of a millimetre, 0 for a hairline.
+    weight: u8,
+    padding: [u8; 2],
+}
+
+/// One point, or one corner of a fill triangle, as the GPU reads it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Vertex {
+    position: [f32; 2],
+    rgba: [u8; 4],
+    layer: u16,
+    flags: u8,
+    padding: u8,
+}
+
+/// Plain data without implicit padding: every byte is initialised.
+trait Packed: Copy {}
+impl Packed for Segment {}
+impl Packed for Vertex {}
+
+const _: () = assert!(size_of::<Segment>() == 36 && size_of::<Vertex>() == 16);
+
+/// Copy `items` to a JavaScript array with a buffer of its own, which the
+/// worker then transfers, and free them.
+fn to_js<T: Packed>(items: Vec<T>) -> js_sys::Uint8Array {
+    // SAFETY: `Packed` types have no padding, so all the bytes are initialised.
+    let bytes = unsafe {
+        std::slice::from_raw_parts(items.as_ptr().cast::<u8>(), std::mem::size_of_val(&items[..]))
+    };
+    js_sys::Uint8Array::from(bytes)
+}
+
+/// GPU buffers of a compiled [`Scene`].
 #[wasm_bindgen]
 pub struct CompiledScene {
     origin: [f64; 2],
     bounds: [f32; 4],
     paper: Vec<f32>,
-    line_positions: Vec<f32>,
-    line_colors: Vec<u8>,
-    line_flags: Vec<u8>,
-    line_weights: Vec<u8>,
-    line_layers: Vec<u16>,
-    line_dash: Vec<f32>,
-    line_patterns: Vec<u16>,
-    line_indices: Vec<u32>,
-    point_positions: Vec<f32>,
-    point_colors: Vec<u8>,
-    point_flags: Vec<u8>,
-    point_layers: Vec<u16>,
-    fill_positions: Vec<f32>,
-    fill_colors: Vec<u8>,
-    fill_flags: Vec<u8>,
-    fill_layers: Vec<u16>,
+    segments: Vec<Segment>,
+    points: Vec<Vertex>,
+    fills: Vec<Vertex>,
     pattern_elements: Vec<f32>,
     pattern_offsets: Vec<u32>,
     /// Scene pattern index -> 1-based id in the de-duplicated table (0 = solid).
@@ -242,6 +307,33 @@ pub struct CompiledScene {
     labels: String,
     layer_names: Vec<String>,
     stats: String,
+}
+
+/// What all primitives of one [`Style`] share. The compiler hands out one
+/// `Arc` per style, so consecutive strokes usually find theirs at once.
+struct Look {
+    style: Arc<Style>,
+    layer: u16,
+    flags: u8,
+    rgba: [u8; 4],
+    weight: u8,
+}
+
+impl Look {
+    fn new(style: &Arc<Style>, layers: &mut LayerIndex) -> Self {
+        Look {
+            layer: layers.get(&style.layer),
+            flags: style_flags(style),
+            rgba: style_rgba(style),
+            // Capped at the 2.11 mm AutoCAD maximum.
+            weight: if style.cosmetic {
+                0
+            } else {
+                (style.lineweight_mm * 100.0).round().clamp(0.0, 211.0) as u8
+            },
+            style: Arc::clone(style),
+        }
+    }
 }
 
 struct LayerIndex {
@@ -335,7 +427,11 @@ impl CompiledScene {
         ];
 
         let mut layers = LayerIndex::new(doc);
-        let point_count: usize = scene.strokes.iter().map(|s| s.points.len()).sum();
+        let segment_count: usize = scene
+            .strokes
+            .iter()
+            .map(|s| s.points.len().saturating_sub(usize::from(!s.closed)))
+            .sum();
         let mut out = CompiledScene {
             origin,
             bounds,
@@ -349,22 +445,9 @@ impl CompiledScene {
                     ]
                 })
                 .unwrap_or_default(),
-            line_positions: Vec::with_capacity(point_count * 2),
-            line_colors: Vec::with_capacity(point_count * 4),
-            line_flags: Vec::with_capacity(point_count),
-            line_weights: Vec::with_capacity(point_count),
-            line_layers: Vec::with_capacity(point_count),
-            line_dash: Vec::with_capacity(point_count),
-            line_patterns: Vec::with_capacity(point_count),
-            line_indices: Vec::with_capacity(point_count * 2),
-            point_positions: Vec::new(),
-            point_colors: Vec::new(),
-            point_flags: Vec::new(),
-            point_layers: Vec::new(),
-            fill_positions: Vec::new(),
-            fill_colors: Vec::new(),
-            fill_flags: Vec::new(),
-            fill_layers: Vec::new(),
+            segments: Vec::with_capacity(segment_count),
+            points: Vec::new(),
+            fills: Vec::new(),
             pattern_elements: Vec::new(),
             pattern_offsets: Vec::new(),
             pattern_ids: Vec::new(),
@@ -395,8 +478,13 @@ impl CompiledScene {
             out.pattern_ids.push(id);
         }
 
+        let mut look: Option<Look> = None;
         for stroke in &scene.strokes {
-            out.push_stroke(stroke, &mut layers);
+            let look = match &mut look {
+                Some(look) if Arc::ptr_eq(&look.style, &stroke.style) => &*look,
+                other => &*other.insert(Look::new(&stroke.style, &mut layers)),
+            };
+            out.push_stroke(stroke, look);
         }
 
         for fill in &scene.fills {
@@ -410,14 +498,16 @@ impl CompiledScene {
             }
             let base = style_rgba(&fill.style);
             let usable = fill.triangles.len() - fill.triangles.len() % 3;
-            for (i, point) in fill.triangles[..usable].iter().enumerate() {
-                out.fill_positions.push((point.x - origin[0]) as f32);
-                out.fill_positions.push((point.y - origin[1]) as f32);
+            out.fills.extend(fill.triangles[..usable].iter().enumerate().map(|(i, point)| {
                 let rgb = fill.vertex_rgb.get(i).copied().unwrap_or([base[0], base[1], base[2]]);
-                out.fill_colors.extend_from_slice(&[rgb[0], rgb[1], rgb[2], base[3]]);
-                out.fill_flags.push(flags);
-                out.fill_layers.push(layer);
-            }
+                Vertex {
+                    position: relative(point, origin),
+                    rgba: [rgb[0], rgb[1], rgb[2], base[3]],
+                    layer,
+                    flags,
+                    padding: 0,
+                }
+            }));
         }
 
         let budget_hit = scene
@@ -444,95 +534,75 @@ impl CompiledScene {
         out
     }
 
-    fn push_stroke(&mut self, stroke: &Stroke, layers: &mut LayerIndex) {
+    fn push_stroke(&mut self, stroke: &Stroke, look: &Look) {
         let points = &stroke.points;
-        if points.is_empty() {
-            return;
-        }
-        let layer = layers.get(&stroke.style.layer);
-        let flags = style_flags(&stroke.style);
-        let rgba = style_rgba(&stroke.style);
-        // Hundredths of a millimetre, capped at the 2.11 mm AutoCAD maximum.
-        let weight = if stroke.style.cosmetic {
-            0
-        } else {
-            (stroke.style.lineweight_mm * 100.0).round().clamp(0.0, 211.0) as u8
-        };
-        if rgba[3] == 0 {
+        if points.is_empty() || look.rgba[3] == 0 {
             return;
         }
         let origin = self.origin;
-
         if stroke.dot || points.len() == 1 {
-            let point = points[0];
-            self.point_positions.push((point.x - origin[0]) as f32);
-            self.point_positions.push((point.y - origin[1]) as f32);
-            self.point_colors.extend_from_slice(&rgba);
-            self.point_flags.push(flags);
-            self.point_layers.push(layer);
+            self.points.push(Vertex {
+                position: relative(&points[0], origin),
+                rgba: look.rgba,
+                layer: look.layer,
+                flags: look.flags,
+                padding: 0,
+            });
             return;
         }
 
-        // Dash coordinate: distance along the stroke in pattern units, so the
-        // shader can take it modulo the unscaled pattern period.
-        let (pattern_id, stretch, phase) = match stroke.pattern.as_deref() {
-            Some(pattern) if pattern.stretch > 0.0 => (
-                self.pattern_ids.get(pattern.pattern as usize).copied().unwrap_or(0),
-                pattern.stretch,
-                pattern.phase,
-            ),
-            _ => (0, 1.0, 0.0),
+        let pattern = stroke
+            .pattern
+            .as_deref()
+            .filter(|pattern| pattern.stretch > 0.0 && stroke.path != DrawPath::Infinite);
+        let pattern_id = pattern
+            .and_then(|pattern| self.pattern_ids.get(pattern.pattern as usize).copied())
+            .unwrap_or(0);
+        let mut segment = Segment {
+            start: relative(&points[0], origin),
+            end: [0.0; 2],
+            dash: [0.0; 2],
+            rgba: look.rgba,
+            layer: look.layer,
+            pattern: pattern_id,
+            flags: look.flags,
+            weight: look.weight,
+            padding: [0; 2],
         };
-        let infinite = stroke.path == DrawPath::Infinite;
-
-        let first = (self.line_positions.len() / 2) as u32;
-        let mut distance = 0.0f64;
-        for (i, point) in points.iter().enumerate() {
-            if i > 0 && pattern_id != 0 {
-                let prev = points[i - 1];
-                distance += ((point.x - prev.x).powi(2) + (point.y - prev.y).powi(2)).sqrt();
+        let closing = (stroke.closed && points.len() > 2).then(|| &points[0]);
+        let ends = points[1..].iter().chain(closing);
+        match pattern {
+            Some(pattern) if pattern_id != 0 => {
+                // Dash coordinate: distance along the stroke in pattern units,
+                // so the shader can take it modulo the unscaled period.
+                let mut distance = 0.0f64;
+                let mut previous = &points[0];
+                let dash_at = |distance: f64| ((distance + pattern.phase) / pattern.stretch) as f32;
+                segment.dash[0] = dash_at(0.0);
+                for end in ends {
+                    distance += ((end.x - previous.x).powi(2) + (end.y - previous.y).powi(2)).sqrt();
+                    previous = end;
+                    segment.end = relative(end, origin);
+                    segment.dash[1] = dash_at(distance);
+                    self.segments.push(segment);
+                    segment.start = segment.end;
+                    segment.dash[0] = segment.dash[1];
+                }
             }
-            self.line_positions.push((point.x - origin[0]) as f32);
-            self.line_positions.push((point.y - origin[1]) as f32);
-            self.line_colors.extend_from_slice(&rgba);
-            self.line_flags.push(flags);
-            self.line_weights.push(weight);
-            self.line_layers.push(layer);
-            self.line_dash.push(if pattern_id != 0 {
-                ((distance + phase) / stretch) as f32
-            } else {
-                0.0
-            });
-            self.line_patterns.push(if infinite { 0 } else { pattern_id });
-        }
-        let count = points.len() as u32;
-        for i in 0..count - 1 {
-            self.line_indices.push(first + i);
-            self.line_indices.push(first + i + 1);
-        }
-        if stroke.closed && count > 2 {
-            // Closing segment gets its own vertex so the dash coordinate
-            // keeps increasing instead of jumping back to zero.
-            let start = points[0];
-            let last = points[points.len() - 1];
-            distance += ((start.x - last.x).powi(2) + (start.y - last.y).powi(2)).sqrt();
-            let closing = (self.line_positions.len() / 2) as u32;
-            self.line_positions.push((start.x - origin[0]) as f32);
-            self.line_positions.push((start.y - origin[1]) as f32);
-            self.line_colors.extend_from_slice(&rgba);
-            self.line_flags.push(flags);
-            self.line_weights.push(weight);
-            self.line_layers.push(layer);
-            self.line_dash.push(if pattern_id != 0 {
-                ((distance + phase) / stretch) as f32
-            } else {
-                0.0
-            });
-            self.line_patterns.push(pattern_id);
-            self.line_indices.push(first + count - 1);
-            self.line_indices.push(closing);
+            _ => {
+                for end in ends {
+                    segment.end = relative(end, origin);
+                    self.segments.push(segment);
+                    segment.start = segment.end;
+                }
+            }
         }
     }
+}
+
+/// A point measured from `origin`, narrowed to `f32`.
+fn relative(point: &Vector3, origin: [f64; 2]) -> [f32; 2] {
+    [(point.x - origin[0]) as f32, (point.y - origin[1]) as f32]
 }
 
 /// Buffer getters move their data out: each may be read once.
@@ -546,58 +616,21 @@ impl CompiledScene {
     pub fn bounds(&self) -> Vec<f32> {
         self.bounds.to_vec()
     }
-    pub fn line_positions(&mut self) -> Vec<f32> {
-        std::mem::take(&mut self.line_positions)
+    /// Line segments, 36 bytes each.
+    pub fn segments(&mut self) -> js_sys::Uint8Array {
+        to_js(std::mem::take(&mut self.segments))
     }
-    pub fn line_colors(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.line_colors)
+    /// Dots, 16 bytes each.
+    pub fn points(&mut self) -> js_sys::Uint8Array {
+        to_js(std::mem::take(&mut self.points))
     }
-    /// Lineweight per line vertex in hundredths of a millimetre (0 = hairline).
-    pub fn line_weights(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.line_weights)
+    /// Corners of the fill triangles, 16 bytes each.
+    pub fn fills(&mut self) -> js_sys::Uint8Array {
+        to_js(std::mem::take(&mut self.fills))
     }
     /// Paper rectangle of a layout tab, relative to the origin; empty for model space.
     pub fn paper(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.paper)
-    }
-    pub fn line_flags(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.line_flags)
-    }
-    pub fn line_layers(&mut self) -> Vec<u16> {
-        std::mem::take(&mut self.line_layers)
-    }
-    pub fn line_dash(&mut self) -> Vec<f32> {
-        std::mem::take(&mut self.line_dash)
-    }
-    pub fn line_patterns(&mut self) -> Vec<u16> {
-        std::mem::take(&mut self.line_patterns)
-    }
-    pub fn line_indices(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.line_indices)
-    }
-    pub fn point_positions(&mut self) -> Vec<f32> {
-        std::mem::take(&mut self.point_positions)
-    }
-    pub fn point_colors(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.point_colors)
-    }
-    pub fn point_flags(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.point_flags)
-    }
-    pub fn point_layers(&mut self) -> Vec<u16> {
-        std::mem::take(&mut self.point_layers)
-    }
-    pub fn fill_positions(&mut self) -> Vec<f32> {
-        std::mem::take(&mut self.fill_positions)
-    }
-    pub fn fill_colors(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.fill_colors)
-    }
-    pub fn fill_flags(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.fill_flags)
-    }
-    pub fn fill_layers(&mut self) -> Vec<u16> {
-        std::mem::take(&mut self.fill_layers)
     }
     /// Unscaled pattern element lengths, all patterns back to back.
     pub fn pattern_elements(&mut self) -> Vec<f32> {

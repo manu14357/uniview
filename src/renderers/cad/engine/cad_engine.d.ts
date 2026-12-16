@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 /**
- * Typed-array form of a compiled [`Scene`].
+ * GPU buffers of a compiled [`Scene`].
  */
 export class CompiledScene {
     private constructor();
@@ -12,10 +12,10 @@ export class CompiledScene {
      * `[minX, minY, maxX, maxY]` relative to [`Self::origin`].
      */
     bounds(): Float32Array;
-    fill_colors(): Uint8Array;
-    fill_flags(): Uint8Array;
-    fill_layers(): Uint16Array;
-    fill_positions(): Float32Array;
+    /**
+     * Corners of the fill triangles, 16 bytes each.
+     */
+    fills(): Uint8Array;
     /**
      * JSON array of text runs for the browser to draw with a system font:
      * `{t, x, y, ax, ay, h, w, ha, va, ob, bk, ud, c, a7, op, l}`, plus
@@ -26,17 +26,6 @@ export class CompiledScene {
      * Layer names as JSON, indexed by the `*_layers` arrays.
      */
     layer_names(): string;
-    line_colors(): Uint8Array;
-    line_dash(): Float32Array;
-    line_flags(): Uint8Array;
-    line_indices(): Uint32Array;
-    line_layers(): Uint16Array;
-    line_patterns(): Uint16Array;
-    line_positions(): Float32Array;
-    /**
-     * Lineweight per line vertex in hundredths of a millimetre (0 = hairline).
-     */
-    line_weights(): Uint8Array;
     /**
      * Drawing-space point that the relative positions are measured from.
      */
@@ -53,10 +42,14 @@ export class CompiledScene {
      * `[start, length]` pairs into [`Self::pattern_elements`], one per pattern.
      */
     pattern_offsets(): Uint32Array;
-    point_colors(): Uint8Array;
-    point_flags(): Uint8Array;
-    point_layers(): Uint16Array;
-    point_positions(): Float32Array;
+    /**
+     * Dots, 16 bytes each.
+     */
+    points(): Uint8Array;
+    /**
+     * Line segments, 36 bytes each.
+     */
+    segments(): Uint8Array;
     /**
      * Compile statistics as JSON.
      */
@@ -84,6 +77,15 @@ export class Drawing {
     constructor(bytes: Uint8Array, is_dxf: boolean);
 }
 
+/**
+ * Read and compile a small built-in drawing, a different one for each `run`.
+ *
+ * Browsers compile WebAssembly functions when they first run, and optimise
+ * the busy ones later. A worker that does this while it waits for a file
+ * opens that file several times faster.
+ */
+export function warm_up(run: number): void;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -91,32 +93,20 @@ export interface InitOutput {
     readonly __wbg_compiledscene_free: (a: number, b: number) => void;
     readonly __wbg_drawing_free: (a: number, b: number) => void;
     readonly compiledscene_bounds: (a: number) => [number, number];
-    readonly compiledscene_fill_colors: (a: number) => [number, number];
-    readonly compiledscene_fill_flags: (a: number) => [number, number];
-    readonly compiledscene_fill_layers: (a: number) => [number, number];
-    readonly compiledscene_fill_positions: (a: number) => [number, number];
+    readonly compiledscene_fills: (a: number) => any;
     readonly compiledscene_labels: (a: number) => [number, number];
     readonly compiledscene_layer_names: (a: number) => [number, number];
-    readonly compiledscene_line_colors: (a: number) => [number, number];
-    readonly compiledscene_line_dash: (a: number) => [number, number];
-    readonly compiledscene_line_flags: (a: number) => [number, number];
-    readonly compiledscene_line_indices: (a: number) => [number, number];
-    readonly compiledscene_line_layers: (a: number) => [number, number];
-    readonly compiledscene_line_patterns: (a: number) => [number, number];
-    readonly compiledscene_line_positions: (a: number) => [number, number];
-    readonly compiledscene_line_weights: (a: number) => [number, number];
     readonly compiledscene_origin: (a: number) => [number, number];
     readonly compiledscene_paper: (a: number) => [number, number];
     readonly compiledscene_pattern_elements: (a: number) => [number, number];
     readonly compiledscene_pattern_offsets: (a: number) => [number, number];
-    readonly compiledscene_point_colors: (a: number) => [number, number];
-    readonly compiledscene_point_flags: (a: number) => [number, number];
-    readonly compiledscene_point_layers: (a: number) => [number, number];
-    readonly compiledscene_point_positions: (a: number) => [number, number];
+    readonly compiledscene_points: (a: number) => any;
+    readonly compiledscene_segments: (a: number) => any;
     readonly compiledscene_stats: (a: number) => [number, number];
     readonly drawing_compile: (a: number, b: number, c: number) => number;
     readonly drawing_info: (a: number) => [number, number];
     readonly drawing_new: (a: number, b: number, c: number) => [number, number, number];
+    readonly warm_up: (a: number) => void;
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

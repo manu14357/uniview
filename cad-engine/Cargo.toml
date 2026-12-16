@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 # Pure-Rust DWG/DXF reader and display compiler (MPL-2.0).
 # Our own copy, made faster for viewing; see ../caddyrust/README.md.
 caddyrust = { path = "../caddyrust", default-features = false, features = ["render"] }
+js-sys = "=0.3.98"
 wasm-bindgen = "=0.2.121"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

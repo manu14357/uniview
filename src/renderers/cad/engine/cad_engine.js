@@ -1,7 +1,7 @@
 /* @ts-self-types="./cad_engine.d.ts" */
 
 /**
- * Typed-array form of a compiled [`Scene`].
+ * GPU buffers of a compiled [`Scene`].
  */
 export class CompiledScene {
     static __wrap(ptr) {
@@ -31,40 +31,12 @@ export class CompiledScene {
         return v1;
     }
     /**
+     * Corners of the fill triangles, 16 bytes each.
      * @returns {Uint8Array}
      */
-    fill_colors() {
-        const ret = wasm.compiledscene_fill_colors(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
-    }
-    /**
-     * @returns {Uint8Array}
-     */
-    fill_flags() {
-        const ret = wasm.compiledscene_fill_flags(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
-    }
-    /**
-     * @returns {Uint16Array}
-     */
-    fill_layers() {
-        const ret = wasm.compiledscene_fill_layers(this.__wbg_ptr);
-        var v1 = getArrayU16FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 2, 2);
-        return v1;
-    }
-    /**
-     * @returns {Float32Array}
-     */
-    fill_positions() {
-        const ret = wasm.compiledscene_fill_positions(this.__wbg_ptr);
-        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
+    fills() {
+        const ret = wasm.compiledscene_fills(this.__wbg_ptr);
+        return ret;
     }
     /**
      * JSON array of text runs for the browser to draw with a system font:
@@ -99,79 +71,6 @@ export class CompiledScene {
         } finally {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
-    }
-    /**
-     * @returns {Uint8Array}
-     */
-    line_colors() {
-        const ret = wasm.compiledscene_line_colors(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
-    }
-    /**
-     * @returns {Float32Array}
-     */
-    line_dash() {
-        const ret = wasm.compiledscene_line_dash(this.__wbg_ptr);
-        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
-    }
-    /**
-     * @returns {Uint8Array}
-     */
-    line_flags() {
-        const ret = wasm.compiledscene_line_flags(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
-    }
-    /**
-     * @returns {Uint32Array}
-     */
-    line_indices() {
-        const ret = wasm.compiledscene_line_indices(this.__wbg_ptr);
-        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
-    }
-    /**
-     * @returns {Uint16Array}
-     */
-    line_layers() {
-        const ret = wasm.compiledscene_line_layers(this.__wbg_ptr);
-        var v1 = getArrayU16FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 2, 2);
-        return v1;
-    }
-    /**
-     * @returns {Uint16Array}
-     */
-    line_patterns() {
-        const ret = wasm.compiledscene_line_patterns(this.__wbg_ptr);
-        var v1 = getArrayU16FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 2, 2);
-        return v1;
-    }
-    /**
-     * @returns {Float32Array}
-     */
-    line_positions() {
-        const ret = wasm.compiledscene_line_positions(this.__wbg_ptr);
-        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
-    }
-    /**
-     * Lineweight per line vertex in hundredths of a millimetre (0 = hairline).
-     * @returns {Uint8Array}
-     */
-    line_weights() {
-        const ret = wasm.compiledscene_line_weights(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
     }
     /**
      * Drawing-space point that the relative positions are measured from.
@@ -214,40 +113,20 @@ export class CompiledScene {
         return v1;
     }
     /**
+     * Dots, 16 bytes each.
      * @returns {Uint8Array}
      */
-    point_colors() {
-        const ret = wasm.compiledscene_point_colors(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
+    points() {
+        const ret = wasm.compiledscene_points(this.__wbg_ptr);
+        return ret;
     }
     /**
+     * Line segments, 36 bytes each.
      * @returns {Uint8Array}
      */
-    point_flags() {
-        const ret = wasm.compiledscene_point_flags(this.__wbg_ptr);
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
-    }
-    /**
-     * @returns {Uint16Array}
-     */
-    point_layers() {
-        const ret = wasm.compiledscene_point_layers(this.__wbg_ptr);
-        var v1 = getArrayU16FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 2, 2);
-        return v1;
-    }
-    /**
-     * @returns {Float32Array}
-     */
-    point_positions() {
-        const ret = wasm.compiledscene_point_positions(this.__wbg_ptr);
-        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
+    segments() {
+        const ret = wasm.compiledscene_segments(this.__wbg_ptr);
+        return ret;
     }
     /**
      * Compile statistics as JSON.
@@ -328,6 +207,18 @@ export class Drawing {
     }
 }
 if (Symbol.dispose) Drawing.prototype[Symbol.dispose] = Drawing.prototype.free;
+
+/**
+ * Read and compile a small built-in drawing, a different one for each `run`.
+ *
+ * Browsers compile WebAssembly functions when they first run, and optimise
+ * the busy ones later. A worker that does this while it waits for a file
+ * opens that file several times faster.
+ * @param {number} run
+ */
+export function warm_up(run) {
+    wasm.warm_up(run);
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -337,6 +228,10 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_throw_9c31b086c2b26051: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_new_from_slice_269e35316ed2d061: function(arg0, arg1) {
+            const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
+            return ret;
         },
         __wbg_now_e7c6795a7f81e10f: function(arg0) {
             const ret = arg0.now();
@@ -406,11 +301,6 @@ function getArrayF64FromWasm0(ptr, len) {
     return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
 }
 
-function getArrayU16FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getUint16ArrayMemory0().subarray(ptr / 2, ptr / 2 + len);
-}
-
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
@@ -439,14 +329,6 @@ function getFloat64ArrayMemory0() {
 
 function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
-}
-
-let cachedUint16ArrayMemory0 = null;
-function getUint16ArrayMemory0() {
-    if (cachedUint16ArrayMemory0 === null || cachedUint16ArrayMemory0.byteLength === 0) {
-        cachedUint16ArrayMemory0 = new Uint16Array(wasm.memory.buffer);
-    }
-    return cachedUint16ArrayMemory0;
 }
 
 let cachedUint32ArrayMemory0 = null;
@@ -555,7 +437,6 @@ function __wbg_finalize_init(instance, module) {
     wasmModule = module;
     cachedFloat32ArrayMemory0 = null;
     cachedFloat64ArrayMemory0 = null;
-    cachedUint16ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();

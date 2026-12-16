@@ -1,7 +1,7 @@
 """Write cad-engine/fonts/uv-metrics.ttf, a TrueType font with widths only.
 
 The CAD engine draws text whose characters its stroke font lacks (Japanese,
-Chinese, Korean, full-width Latin) in the browser instead. acadrust lays that
+Chinese, Korean, full-width Latin) in the browser instead. caddyrust lays that
 text out with TrueType advances, so it gets this font: no outlines, half-width
 advances (0.5 em) for Latin and half-width katakana, full width (1 em) for
 everything else. Those are the cell widths of Japanese bigfont drawings and

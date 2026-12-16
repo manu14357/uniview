@@ -34,7 +34,12 @@ run(
 const wasm = resolve(crate, 'target/wasm32-unknown-unknown/release/uniview_cad_engine.wasm');
 run(
   'wasm-bindgen',
-  ['--target', 'web', '--out-dir', outDir, '--out-name', 'cad_engine', wasm],
+  [
+    ...['--target', 'web', '--out-dir', outDir, '--out-name', 'cad_engine'],
+    // Function names are only for debugging, and half a megabyte.
+    ...['--remove-name-section', '--remove-producers-section'],
+    wasm,
+  ],
   root,
 );
 
