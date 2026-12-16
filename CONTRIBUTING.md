@@ -38,16 +38,17 @@ the CAD engine; see below.
 - `src/renderers/` — one renderer per format family: `cad`, `pdf`, `docx`, `sheet`, `image`, `email`, `text`
 - `src/ui/` — toolbar, loading and error panels, icons
 - `src/utils/` — sanitising, text decoding, downloads
-- `cad-engine/` — the Rust bridge to acadrust, built to WebAssembly with `npm run build:engine`
+- `cad-engine/` — the Rust bridge to caddyrust, built to WebAssembly with `npm run build:engine`
 - `demo/` — the demo site
 - `tests/unit/` — Vitest tests; `tests/e2e/` — Playwright tests
 
 ### The CAD engine
 
-The engine in `cad-engine/` is Rust: a thin bridge from
-[acadrust](https://github.com/hakanaktt/acadrust) to the viewer, built to
-WebAssembly. Its build output is committed in `src/renderers/cad/engine/`, so
-everyone else, CI and npm users included, gets it without Rust.
+The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the
+viewer, built to WebAssembly. caddyrust is a git repository of its own, which
+the build expects in `caddyrust/`, next to `cad-engine/`. The engine's build
+output is committed in `src/renderers/cad/engine/`, so everyone else, CI and npm
+users included, gets it without Rust.
 
 To change it:
 
@@ -67,6 +68,10 @@ full-width) is laid out with `cad-engine/fonts/uv-metrics.ttf` and drawn by
 the browser (`src/renderers/cad/labels.ts`). That font is generated:
 `python scripts/make-metrics-font.py` (needs `pip install fonttools`).
 
+`cad-engine/assets/` holds the small drawings the engine warms up on before
+the first file is opened. They are generated too:
+`cargo run --release --example warm_up_drawing -- assets` in `cad-engine/`.
+
 ### Samples
 
 The demo samples in `demo/public/samples/` are generated: `npm run samples`
@@ -80,7 +85,7 @@ drawings or documents; generate what a test needs.
 - **TypeScript strict mode** — no `any`; type every value
 - **Prettier** for formatting — run `npm run format`
 - **ESLint** for linting — run `npm run lint`
-- Renderers are lazy-loaded with `React.lazy()`, one chunk per format family
+- Renderers are loaded with `import()`, one chunk per format family, at the same time as the file
 - Heavy parsing (CAD, PDF, spreadsheets) runs in Web Workers
 - Styles are plain CSS scoped under `.uv-root` in `src/styles.css`, themed with `--uv-*` variables
 
@@ -123,7 +128,7 @@ To add support for a new file format:
 1. Add the format to `SupportedFormat` in `src/core/types.ts`
 2. Map it to a family, extensions and MIME types in `src/core/formats.ts`
 3. For a new family, create `src/renderers/<family>/` with a component taking
-   `RendererProps`, and add it to the lazy renderer table in `src/core/UniView.tsx`
+   `RendererProps`, and add it to the renderer table in `src/core/UniView.tsx`
 4. Add a unit test, and a sample to the demo if it helps
 5. Update the README
 

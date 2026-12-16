@@ -262,7 +262,7 @@
       <div class="feature-card">
         <div class="feature-icon" style="background:#faf5ff;color:var(--purple-500)">&#x26a1;</div>
         <h3>Fast CAD</h3>
-        <p>DWG and DXF are read by a Rust engine (acadrust) compiled to WebAssembly and drawn with WebGL2. Production sheets open in one to two seconds.</p>
+        <p>DWG and DXF are read by a Rust engine (caddyrust) compiled to WebAssembly and drawn with WebGL2. Once the engine is loaded, most drawings open in well under a tenth of a second.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon" style="background:#eff6ff;color:var(--blue-600)">&#x1f4d0;</div>
@@ -301,7 +301,7 @@
     <table class="format-table">
       <thead><tr><th>Category</th><th>Formats</th><th>Engine</th></tr></thead>
       <tbody>
-        <tr><td><span class="dot" style="background:var(--orange-500)"></span>CAD</td><td>DWG, DXF</td><td>acadrust (Rust → WebAssembly) + WebGL2</td></tr>
+        <tr><td><span class="dot" style="background:var(--orange-500)"></span>CAD</td><td>DWG, DXF</td><td>caddyrust (Rust → WebAssembly) + WebGL2</td></tr>
         <tr><td><span class="dot" style="background:var(--red-500)"></span>Documents</td><td>PDF</td><td>Mozilla PDF.js, with selectable text and links</td></tr>
         <tr><td><span class="dot" style="background:var(--blue-600)"></span>Documents</td><td>DOCX</td><td>docx-preview</td></tr>
         <tr><td><span class="dot" style="background:var(--green-500)"></span>Spreadsheets</td><td>XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV</td><td>SheetJS in a worker, virtualised grid</td></tr>
@@ -368,7 +368,7 @@ export function FileViewer() {
       <p>Every prop is described in the <a href="https://github.com/manu14357/uniview#props">README</a>.</p>
 
       <h3>5. Bundling</h3>
-      <p>Vite, webpack 5, Rollup and esbuild pick up the workers and the CAD engine with no configuration. The 7 MB engine is fetched only when a DWG or DXF is opened; <code>setCadEngineUrl</code> serves it from your own URL, such as a CDN.</p>
+      <p>Vite, webpack 5, Rollup and esbuild pick up the workers and the CAD engine with no configuration. The 7 MB engine is fetched only when a DWG or DXF is opened; call <code>preloadCad()</code> to have it ready before that. <code>setCadEngineUrl</code> serves it from your own URL, such as a CDN.</p>
     </div>
   </div>
 </section>
@@ -403,6 +403,11 @@ export function FileViewer() {
         <code>ACCEPTED_EXTENSIONS</code>
         <span class="export-desc">Extensions for a file input</span>
         <span class="export-kind">Constant</span>
+      </div>
+      <div class="export-item">
+        <code>preloadCad</code>
+        <span class="export-desc">Load the CAD engine before a drawing is opened</span>
+        <span class="export-kind">Function</span>
       </div>
       <div class="export-item">
         <code>setCadEngineUrl</code>

@@ -6,18 +6,18 @@ third-party software, each under its own license.
 ## CAD engine (`src/renderers/cad/engine`, built from `cad-engine/`)
 
 The DWG and DXF engine is a WebAssembly build of a small bridge crate
-(`cad-engine/`, MPL-2.0) around **acadrust**.
+(`cad-engine/`, MPL-2.0) around **caddyrust**, a modified copy of **acadrust**.
 
-### acadrust
+### caddyrust
 
-- Source: https://github.com/hakanaktt/acadrust (pinned in `cad-engine/Cargo.toml`)
+- Original source: https://github.com/hakanaktt/acadrust, commit `249d4d01f82db17e2d9f24886eb4cdb770e63ad8`
 - Copyright: Hakan AK and contributors
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
 
-The MPL-2.0 applies to acadrust's files. Their source is available at the
-address above, at the revision pinned in `cad-engine/Cargo.toml`.
+caddyrust is renamed and changed to open drawings faster. The MPL-2.0 applies to
+its files, changed ones included.
 
-acadrust's DWG reader and writer include code ported from **ACadSharp**:
+The DWG reader and writer include code ported from **ACadSharp**:
 
 > Copyright (c) 2021 Albert Domenech
 >
@@ -43,7 +43,7 @@ acadrust's DWG reader and writer include code ported from **ACadSharp**:
 
 | Crate | License |
 | --- | --- |
-| wasm-bindgen, js-sys, image, png, gif, flate2, fdeflate, crc32fast, earcut, half, hashbrown, indexmap, bitflags, bumpalo, ttf-parser, fontdue, thiserror, anyhow, once_cell, num-traits, itoa, weezl, web-time, futures-* | MIT or Apache-2.0 |
+| wasm-bindgen, js-sys, image, png, gif, flate2, fdeflate, dlmalloc, crc32fast, earcut, half, hashbrown, indexmap, bitflags, bumpalo, ttf-parser, fontdue, thiserror, anyhow, once_cell, num-traits, itoa, weezl, web-time, futures-* | MIT or Apache-2.0 |
 | encoding_rs | (Apache-2.0 or MIT) and BSD-3-Clause |
 | tiff, nom, phf, oem_cp, libm, color_quant, core_maths, simd-adler32, slab, fax | MIT |
 | miniz_oxide, zune-core, zune-jpeg, bytemuck | MIT, Apache-2.0 or Zlib |
