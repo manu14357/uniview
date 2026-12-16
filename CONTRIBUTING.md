@@ -46,9 +46,10 @@ the CAD engine; see below.
 
 The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the
 viewer, built to WebAssembly. [caddyrust](https://github.com/manu14357/caddyrust)
-is a git repository of its own, which the build expects next to this one, in `../caddyrust`. The engine's build
-output is committed in `src/renderers/cad/engine/`, so everyone else, CI and npm
-users included, gets it without Rust.
+has a repository of its own; Cargo downloads it at the commit named in
+`cad-engine/Cargo.toml`. The engine's build output is committed in
+`src/renderers/cad/engine/`, so everyone else, CI and npm users included, gets
+it without Rust.
 
 To change it:
 
@@ -62,6 +63,22 @@ cd cad-engine && cargo test --release   # the engine's own tests
 Set `UNIVIEW_RUST_TOOLCHAIN` to pick a toolchain, for example
 `stable-x86_64-pc-windows-gnu` on Windows without Visual Studio. Commit the
 rebuilt files in `src/renderers/cad/engine/` with the Rust change.
+
+To move to a newer caddyrust, push it to GitHub, put the new commit's full hash
+in `rev` in `cad-engine/Cargo.toml`, run `npm run build:engine`, and commit
+`Cargo.toml`, `Cargo.lock` and the rebuilt engine together.
+
+To try caddyrust changes before pushing them, point the build at a local
+checkout next to this repository with `cad-engine/.cargo/config.toml`, which git
+ignores:
+
+```toml
+[patch."https://github.com/manu14357/caddyrust"]
+caddyrust = { path = "../../caddyrust" }
+```
+
+While that file exists, Cargo drops caddyrust's `source` line from `Cargo.lock`.
+Delete the file and run `git checkout cad-engine/Cargo.lock` before committing.
 
 Text the built-in stroke font cannot draw (Japanese, Chinese, Korean,
 full-width) is laid out with `cad-engine/fonts/uv-metrics.ttf` and drawn by
