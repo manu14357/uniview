@@ -59,6 +59,7 @@ checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 [[package]]
 name = "caddyrust"
 version = "0.1.0"
+source = "git+https://github.com/manu14357/caddyrust?rev=fe1f323fc05e2da31c25c061af8888942169785b#fe1f323fc05e2da31c25c061af8888942169785b"
 dependencies = [
  "anyhow",
  "bitflags",
