@@ -8,6 +8,3 @@ playwright-report/
 demo-1/
 .github/copilot-instructions.md
 docs/demo/
-
-# The CAD library is its own git repository; see cad-engine/Cargo.toml.
-/caddyrust/

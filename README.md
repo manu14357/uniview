@@ -294,7 +294,7 @@ npm run build:demo   # demo into docs/demo/
 
 The CAD engine is committed prebuilt in `src/renderers/cad/engine/`, so only
 people who change it need Rust. It is built on caddyrust, which has its own
-repository, checked out as `caddyrust/` in this folder. To change the engine,
+repository, checked out next to this one as `../caddyrust`. To change the engine,
 edit `cad-engine/` and run
 `npm run build:engine`; this needs the `wasm32-unknown-unknown` target and
 `wasm-bindgen-cli` 0.2.121. `cargo test --release` in `cad-engine/` runs its
