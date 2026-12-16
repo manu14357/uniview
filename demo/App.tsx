@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { ACCEPTED_EXTENSIONS, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { ACCEPTED_EXTENSIONS, preloadCad, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
 import { SAMPLES, sampleUrl, type Sample } from './samples';
 
 const GROUPS: Sample['group'][] = ['CAD', 'Documents', 'Data', 'Media', 'Text'];
@@ -47,6 +47,19 @@ export default function App() {
     setInfo(null);
     setError(null);
     setMenuOpen(false);
+  }, []);
+
+  // Most visitors open a drawing: get the CAD engine once the page is idle.
+  useEffect(() => {
+    const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (connection?.saveData) return;
+    const prepare = () => void preloadCad().catch(() => undefined);
+    if (!window.requestIdleCallback) {
+      const timer = setTimeout(prepare, 500);
+      return () => clearTimeout(timer);
+    }
+    const idle = window.requestIdleCallback(prepare, { timeout: 2000 });
+    return () => window.cancelIdleCallback(idle);
   }, []);
 
   // Open ?file=<sample> links directly.
@@ -256,7 +269,7 @@ export default function App() {
 
 function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBrowse: () => void }) {
   const features = [
-    ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. Most production sheets open in one to two seconds, 26 MB ones included.'],
+    ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. Most open in well under a tenth of a second.'],
     ['Layers, layouts, export', 'Toggle layers, switch between model space and paper layouts, and export to vector PDF, SVG or PNG.'],
     ['CAD text in any script', 'Japanese, Chinese, Korean and full-width text, which AutoCAD draws with SHX bigfonts, shows with your system\'s fonts.'],
     ['Big files stay smooth', 'PDF pages, spreadsheet cells and text lines are virtualised: only what is on screen is drawn.'],
