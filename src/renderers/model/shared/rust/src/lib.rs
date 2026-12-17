@@ -15,6 +15,8 @@ mod scene;
 mod document;
 #[cfg(feature = "cadmpeg")]
 mod size;
+#[cfg(feature = "cadmpeg")]
+mod smooth;
 
 #[cfg(feature = "cadmpeg")]
 pub use document::{read, read_with, ReadError};

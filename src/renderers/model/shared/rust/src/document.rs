@@ -18,6 +18,7 @@ use cadmpeg_tessellate::{FaceMesh, Options, Refusal, Tessellator};
 
 use crate::scene::{Mesh, Node, Scene, DEFAULT_COLOR, IDENTITY};
 use crate::size::Chords;
+use crate::smooth::smooth_edges;
 
 /// Largest turn between two neighbouring triangles, in radians (17 degrees).
 const ANGLE: f64 = 0.3;
@@ -81,6 +82,7 @@ pub fn read_with(
         .map_err(|error| ReadError::Broken(format!("This {label} file could not be read: {error}")))?;
     let (mut ir, report, _) = result.into_parts();
     complete(&mut ir);
+    smooth_edges(&mut ir);
     let mut scene = Builder::new(&ir).build();
     scene.version = label.to_owned();
     if report.losses.iter().any(|loss| INCOMPLETE.contains(&loss.code.local_code())) {
