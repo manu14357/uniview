@@ -139,6 +139,9 @@ struct Builder<'a> {
     definition_meshes: HashMap<&'a str, Vec<&'a Tessellation>>,
     /// Definitions with a mesh of everything in them.
     displayed: HashSet<&'a str>,
+    /// Meshes that show only some faces of a definition. Used when its bodies
+    /// themselves cannot be drawn.
+    spare: HashMap<&'a str, Vec<&'a Tessellation>>,
     /// Some of those show parts that are in other files.
     whole: bool,
     tessellator: Tessellator<'a>,
@@ -195,17 +198,31 @@ impl<'a> Builder<'a> {
         }
         let mut body_meshes: HashMap<&str, Vec<&Tessellation>> = HashMap::new();
         let mut definition_meshes: HashMap<&str, Vec<&Tessellation>> = HashMap::new();
-        let mut displayed = HashSet::new();
+        let mut displays: HashMap<&str, Vec<&Tessellation>> = HashMap::new();
         for mesh in model.tessellations.iter().filter(|t| t.state.is_none() && t.triangle_count() > 0) {
-            if let Meshed::Display { definition } = &mesh.of {
-                displayed.insert(definition.as_str());
-            }
             match &mesh.of {
                 Meshed::Body { body, .. } => body_meshes.entry(body.as_str()).or_default().push(mesh),
-                Meshed::Display { definition } | Meshed::Definition { definition, .. } => {
+                Meshed::Display { definition } => displays.entry(definition.as_str()).or_default().push(mesh),
+                Meshed::Definition { definition, .. } => {
                     definition_meshes.entry(definition.as_str()).or_default().push(mesh);
                 }
                 Meshed::Presentation { .. } | Meshed::Unresolved => {}
+            }
+        }
+        // A mesh a reader could not tie to a body counts as a display of the
+        // definition. It may be all of it, or what was left over of a few faces.
+        let mut displayed = HashSet::new();
+        let mut spare = HashMap::new();
+        let bodies: HashMap<&str, &[BodyId]> =
+            model.product_definitions.iter().map(|d| (d.id.as_str(), &d.bodies[..])).collect();
+        for (definition, meshes) in displays {
+            let bodies = bodies.get(definition).copied().unwrap_or_default();
+            let faces: usize = bodies.iter().filter_map(|b| faces_of.get(b.as_str())).map(Vec::len).sum();
+            if meshes.len() >= faces && !bodies.iter().any(|b| body_meshes.contains_key(b.as_str())) {
+                displayed.insert(definition);
+                definition_meshes.entry(definition).or_default().extend(meshes);
+            } else {
+                spare.insert(definition, meshes);
             }
         }
         Self {
@@ -223,6 +240,7 @@ impl<'a> Builder<'a> {
             body_meshes,
             definition_meshes,
             displayed,
+            spare,
             whole: false,
             tessellator: Tessellator::new(ir, Options::default()),
             chords: Chords::new(ir),
@@ -311,10 +329,21 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        let mut any = false;
         for (i, body) in bodies.into_iter().enumerate() {
             if let Some(added) = self.add_body(node, body, i, base) {
                 self.scene.nodes[added as usize].color = color;
+                any = true;
             }
+        }
+        if any {
+            return;
+        }
+        if let Some(stored) = self.spare.remove(id) {
+            let mesh = self.stored(&stored, base.unwrap_or(DEFAULT_COLOR));
+            let mesh = self.scene.add_mesh(mesh);
+            self.built_definitions.insert(id, Some(mesh));
+            self.scene.nodes[node as usize].meshes.push(mesh);
         }
     }
 
