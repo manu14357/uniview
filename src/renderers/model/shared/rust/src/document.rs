@@ -31,9 +31,8 @@ const MAX_NODES: usize = 200_000;
 
 /// What a reader reports when it left out shapes or parts that are in the
 /// file. Its other reports are about things that are not shown anyway.
-const INCOMPLETE: [&str; 7] = [
+const INCOMPLETE: [&str; 6] = [
     "source.text-stream-stopped",
-    "topology.primary-family-unread",
     "body.resolution-unread",
     "assembly.occurrence-record-unread",
     "assembly.instance-unplaced",
