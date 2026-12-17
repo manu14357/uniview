@@ -99,6 +99,25 @@ describe('mergeParts', () => {
     expect(deep.info.nodes[4].placement).toEqual(at(150));
   });
 
+  it('gives parts the colour that the outermost assembly sets', () => {
+    const red = 0xff0000ff;
+    const glass = 0x40ffffff;
+    const inner = assembly([{ name: 'Bolt', missing: 'bolt.prt', color: red }]);
+    const outer = assembly([
+      { name: 'As made', missing: 'inner.asm' },
+      { name: 'Glass', missing: 'inner.asm', color: glass },
+    ]);
+    const { links, info } = mergeParts(
+      outer,
+      new Map([
+        ['inner.asm', inner],
+        ['bolt.prt', part([{ name: 'bolt' }], 0)],
+      ]),
+    );
+    expect([links[2], links[5]]).toEqual([red, glass]);
+    expect(info.transparent).toBe(true);
+  });
+
   it('stops at an assembly that contains itself', () => {
     const loop = assembly([{ name: 'Loop' }, { name: 'Again', parent: 0, missing: 'loop.asm', placement: at(1) }]);
     expect(mergeParts(loop, new Map([['loop.asm', loop]])).info.nodes).toHaveLength(2);
@@ -109,11 +128,11 @@ describe('readParts', () => {
   it('reads every file once, also those of the parts', async () => {
     const root = assembly([
       { name: 'A', missing: 'a.asm' },
-      { name: 'B', missing: 'x/A.asm' },
+      { name: 'B', missing: 'C:\\x\\A.asm' },
       { name: 'C', missing: 'none.prt' },
     ]);
     const files: Record<string, ModelScene> = {
-      'a.asm': assembly([{ name: 'P', missing: 'p.prt' }]),
+      'a.asm': assembly([{ name: 'P', missing: 'D:\\parts\\p.prt' }]),
       'p.prt': part([{ name: 'p' }], 0),
     };
     const asked: string[] = [];

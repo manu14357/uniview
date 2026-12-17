@@ -199,6 +199,10 @@ impl Scene {
                 json::string(out, file);
                 out.push_str(",\"placement\":");
                 json::list(out, world[index].iter().flatten(), |out, v| json::number(out, *v));
+                if let Some(color) = node.color {
+                    out.push_str(",\"color\":");
+                    json::number(out, f64::from(u32::from_le_bytes(color)));
+                }
             }
             out.push('}');
         });
@@ -290,6 +294,15 @@ mod tests {
         let mut scene = scene_at(0.0);
         scene.nodes[2].visible = false;
         assert!(scene.pack().info.contains("\"bounds\":[0,0,0,1,1,1]"));
+    }
+
+    #[test]
+    fn names_the_colour_of_a_part_in_another_file() {
+        let mut node = Node::new("bolt", None);
+        node.missing = Some("bolt.prt".into());
+        node.color = Some([1, 2, 0, 255]);
+        let info = Scene { nodes: vec![node], ..Scene::default() }.pack().info;
+        assert!(info.contains("\"color\":4278190593"), "{info}");
     }
 
     #[test]

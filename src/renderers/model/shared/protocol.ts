@@ -20,6 +20,8 @@ export interface ModelNode {
   missing?: string;
   /** Of a missing part: its 3x4 placement in the model, row by row. */
   placement?: number[];
+  /** Of a missing part: the colour it has here, whatever its own; RGBA, red lowest. */
+  color?: number;
 }
 
 export interface ModelInfo {

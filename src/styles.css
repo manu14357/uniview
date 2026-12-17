@@ -732,6 +732,27 @@
   width: 160px;
 }
 
+.uv-model-wanted {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  color: var(--uv-muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.uv-model-wanted p {
+  margin: 0;
+}
+
+.uv-model-wanted strong {
+  color: var(--uv-text);
+}
+
 .uv-model-notes {
   flex: 1;
   overflow: hidden;

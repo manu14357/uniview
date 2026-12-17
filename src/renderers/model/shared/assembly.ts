@@ -3,14 +3,19 @@ import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type ModelNode, type ModelScene 
 /** An assembly that repeats itself would otherwise grow without end. */
 const MAX_NODES = 200_000;
 
+/** The name of a file without its folders, which are often those of another computer. */
+export function baseName(file: string): string {
+  return file.slice(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
+}
+
 /** One name for a file however the assembly spells it. */
 export function fileKey(file: string): string {
-  return file.slice(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1).toLowerCase();
+  return baseName(file).toLowerCase();
 }
 
 /**
- * Reads the files a scene refers to, and those they refer to. `read` gives
- * null for a file that is not there. At most `atOnce` are read at a time.
+ * Reads the files a scene refers to, and those they refer to. `read` is given
+ * their names without folders and gives null for a file that is not there. At most `atOnce` are read at a time.
  */
 export async function readParts(
   scene: ModelScene,
@@ -25,7 +30,7 @@ export async function readParts(
     for (const { missing } of info.nodes) {
       if (!missing || known.has(fileKey(missing))) continue;
       known.add(fileKey(missing));
-      waiting.push(missing);
+      waiting.push(baseName(missing));
     }
   };
   find(scene);
@@ -106,19 +111,19 @@ export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelSce
     return base;
   };
 
-  const place = (scene: ModelScene, at: Placement, owner: number | undefined, open: ReadonlySet<ModelScene>) => {
+  const place = (scene: ModelScene, at: Placement, owner: number | undefined, open: ReadonlySet<ModelScene>, tint = 0) => {
     const base = take(scene);
     const roots = scene.info.nodes.filter((node) => node.parent === undefined);
     // A part's only root is the part itself.
-    const same = owner !== undefined && roots.length === 1 && !roots[0].hidden;
+    const same = owner !== undefined && roots.length === 1 && !roots[0].hidden && !roots[0].missing;
     const index: number[] = [];
-    const inner: [ModelScene, Placement, number][] = [];
+    const inner: [ModelScene, Placement, number, number][] = [];
     for (const node of scene.info.nodes) {
       if (same && node.parent === undefined) {
         index.push(owner);
         continue;
       }
-      const { missing, placement, ...rest } = node;
+      const { missing, placement, color, ...rest } = node;
       const parent = node.parent === undefined ? owner : index[node.parent];
       const own = nodes.length;
       index.push(own);
@@ -129,7 +134,7 @@ export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelSce
       if (missing === undefined) continue;
       const world = compose(at, placement ?? IDENTITY);
       const part = parts.get(fileKey(missing));
-      if (part && !open.has(part) && nodes.length < MAX_NODES) inner.push([part, world, own]);
+      if (part && !open.has(part) && nodes.length < MAX_NODES) inner.push([part, world, own, tint || color || 0]);
       else Object.assign(added, { missing, placement: world });
     }
     const origin = centerOf(scene.info.bounds);
@@ -139,7 +144,7 @@ export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelSce
       origin.forEach((value, k) => (local[4 * k + 3] += value));
       const world = compose(at, local);
       matrices.push(...world);
-      links.push(mesh + base, index[node], color);
+      links.push(mesh + base, index[node], tint || color);
       if (!shown[index[node]]) continue;
       const [, , , , x, y, z] = scene.info.meshes[mesh];
       for (let k = 0; k < 3; k++) {
@@ -149,7 +154,7 @@ export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelSce
         high[k] = Math.max(high[k], center + reach);
       }
     }
-    for (const [part, world, own] of inner) place(part, world, own, new Set(open).add(part));
+    for (const [part, world, own, color] of inner) place(part, world, own, new Set(open).add(part), color);
   };
   place(root, IDENTITY, undefined, new Set([root]));
 
@@ -166,10 +171,14 @@ export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelSce
     for (const index of scene.indices) indices[at++] = index + firstVertex;
     firstVertex += scene.vertices.length / VERTEX_STRIDE;
   }
+  // Alpha 0 stands for no colour.
+  const seeThrough = (color: number) => color >>> 24 > 0 && color >>> 24 < 253;
+  const transparent =
+    scenes.some((scene) => scene.info.transparent) || links.some((color, i) => i % LINK_SIZE === 2 && seeThrough(color));
   const notes = [...root.info.notes];
   for (const [file, part] of parts) notes.push(...part.info.notes.map((note) => `${file}: ${note}`));
   return {
-    info: { ...root.info, transparent: scenes.some((s) => s.info.transparent), bounds, notes, meshes, nodes },
+    info: { ...root.info, transparent, bounds, notes, meshes, nodes },
     vertices,
     indices,
     edges: joined(new Float32Array(edgeNumbers), scenes.map((s) => s.edges)),

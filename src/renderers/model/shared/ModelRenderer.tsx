@@ -9,7 +9,7 @@ import { LoadingPanel } from '../../../ui/Panels';
 import { ToolButton } from '../../../ui/Toolbar';
 import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
-import { mergeParts, readParts } from './assembly';
+import { baseName, mergeParts, readParts } from './assembly';
 import { openModel, READERS } from './modelClient';
 import { ModelView } from './ModelView';
 import { formatLength } from './lengths';
@@ -200,6 +200,11 @@ export default function ModelRenderer({
       );
     return { size: [x1 - x0, y1 - y0, z1 - z0].map(formatLength).join(' × '), notes };
   }, [info]);
+  // Without its parts an assembly would be an empty picture: name them instead.
+  const wanted = useMemo(() => {
+    if (!info || info.meshes.length > 0) return [];
+    return [...new Set(info.nodes.flatMap(({ missing }) => (missing ? [baseName(missing)] : [])))];
+  }, [info]);
   const selectedName = selected !== null ? info?.nodes[selected]?.name : undefined;
 
   return (
@@ -209,6 +214,22 @@ export default function ModelRenderer({
         {!info && (
           <div className="uv-overlay">
             <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
+          </div>
+        )}
+        {wanted.length > 0 && (
+          <div className="uv-model-wanted">
+            <div>
+              <p>
+                <strong>The parts of this assembly are in other files.</strong>
+              </p>
+              <p>Open it together with these files, or with its whole folder:</p>
+              <ul>
+                {wanted.slice(0, 8).map((file) => (
+                  <li key={file}>{file}</li>
+                ))}
+                {wanted.length > 8 && <li>and {(wanted.length - 8).toLocaleString()} more</li>}
+              </ul>
+            </div>
           </div>
         )}
         {viewsOpen && info && (
