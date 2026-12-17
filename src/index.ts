@@ -11,6 +11,7 @@ export type {
   DocumentInfo,
   FileSource,
   FormatFamily,
+  ResolveFile,
   SupportedFormat,
   ThemeMode,
   UniViewProps,

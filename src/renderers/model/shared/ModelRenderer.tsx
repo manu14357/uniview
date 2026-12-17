@@ -1,24 +1,57 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePublishControls } from '../../../core/controls';
 import { useLatest } from '../../../core/hooks';
-import type { RendererProps } from '../../../core/types';
+import { detectFormat } from '../../../core/formats';
+import { loadSource } from '../../../core/loadSource';
+import type { RendererProps, ResolveFile } from '../../../core/types';
 import { CubeIcon, EdgesIcon, PartsIcon } from '../../../ui/icons';
 import { LoadingPanel } from '../../../ui/Panels';
 import { ToolButton } from '../../../ui/Toolbar';
 import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
-import { openModel } from './modelClient';
+import { mergeParts, readParts } from './assembly';
+import { openModel, READERS } from './modelClient';
 import { ModelView } from './ModelView';
 import { modelPalette } from './palette';
 import { selectedNodes, shownNodes } from './parts';
 import { PartsPanel } from './PartsPanel';
-import type { ModelInfo } from './protocol';
+import type { ModelInfo, ModelScene } from './protocol';
 
 function formatLength(value: number): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: value >= 100 ? 1 : 2 });
 }
 
-export default function ModelRenderer({ data, fileName, format, theme, onReady, onFail }: RendererProps) {
+/** The scene with the parts that are in other files, as far as they are given. */
+async function withParts(
+  scene: ModelScene,
+  resolveFile: ResolveFile,
+  signal: AbortSignal,
+  onProgress: (done: number, known: number) => void,
+): Promise<ModelScene> {
+  const notes: string[] = [];
+  const read = async (file: string) => {
+    signal.throwIfAborted();
+    try {
+      const source = await resolveFile(file);
+      if (!source) return null;
+      const { data, mime } = await loadSource(source, { fileName: file, signal });
+      const format = detectFormat({ data, name: file, mime });
+      if (!format) return null;
+      const part = await openModel(engineFor(format, data), file, data);
+      return part.scene;
+    } catch (cause) {
+      notes.push(`${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`);
+      return null;
+    }
+  };
+  const parts = await readParts(scene, read, READERS, onProgress);
+  signal.throwIfAborted();
+  const merged = mergeParts(scene, parts);
+  merged.info.notes.push(...notes);
+  return merged;
+}
+
+export default function ModelRenderer({ data, fileName, format, theme, onReady, onFail, resolveFile }: RendererProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
   const [info, setInfo] = useState<ModelInfo | null>(null);
@@ -28,15 +61,22 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
   const [edges, setEdges] = useState(true);
   const [partsOpen, setPartsOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
-  const callbacks = useLatest({ onReady, onFail });
+  const [progress, setProgress] = useState<string | null>(null);
+  const callbacks = useLatest({ onReady, onFail, resolveFile });
   const themeRef = useLatest(theme);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    let cancelled = false;
+    const controller = new AbortController();
     // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
-    const opening = openModel(engineFor(format, data), fileName, data.slice(0));
+    const opening = openModel(engineFor(format, data), fileName, data.slice(0)).then(({ scene }) => {
+      const { resolveFile } = callbacks.current;
+      if (!resolveFile || !scene.info.nodes.some((node) => node.missing)) return scene;
+      return withParts(scene, resolveFile, controller.signal, (done, known) =>
+        setProgress(`${done} of ${known} parts`),
+      );
+    });
     let view: ModelView;
     try {
       view = new ModelView(host, modelPalette(themeRef.current), { onZoom: setZoom, onPick: setSelected });
@@ -52,8 +92,8 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
     }
     viewRef.current = view;
     opening.then(
-      ({ scene }) => {
-        if (cancelled) return;
+      (scene) => {
+        if (controller.signal.aborted) return;
         view.setScene(scene);
         const { nodes, version } = scene.info;
         setHidden(new Set(nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
@@ -61,13 +101,13 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
         callbacks.current.onReady({ pageCount: 1, version });
       },
       (cause) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const message = cause instanceof Error ? cause.message : 'The model could not be read.';
         callbacks.current.onFail({ code: 'PARSE_FAILED', message, format, cause });
       },
     );
     return () => {
-      cancelled = true;
+      controller.abort();
       view.destroy();
       viewRef.current = null;
     };
@@ -135,7 +175,7 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
         <div ref={hostRef} className="uv-cad-host" />
         {!info && (
           <div className="uv-overlay">
-            <LoadingPanel label="Reading model…" detail={fileName} />
+            <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
           </div>
         )}
         {viewsOpen && info && (

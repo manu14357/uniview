@@ -76,9 +76,19 @@ export interface UniViewProps {
   onPageChange?: (page: number) => void;
   /** Called when the zoom level changes. 1 = 100 %. */
   onZoomChange?: (zoom: number) => void;
+  /**
+   * 3D assemblies only: gives a file that the assembly refers to, by its name
+   * without folders. Return nothing for a file you do not have; the assembly
+   * is then shown without that part.
+   */
+  resolveFile?: ResolveFile;
   className?: string;
   style?: CSSProperties;
 }
+
+export type ResolveFile = (
+  fileName: string,
+) => FileSource | null | undefined | Promise<FileSource | null | undefined>;
 
 export interface DocumentInfo {
   format: SupportedFormat;
@@ -131,6 +141,7 @@ export interface RendererProps {
   onReady: (info: Omit<DocumentInfo, 'fileName' | 'fileSize' | 'format'>) => void;
   /** Report a fatal problem; the viewer shows an error panel. */
   onFail: (error: ViewerError) => void;
+  resolveFile?: ResolveFile;
 }
 
 /** Export formats for CAD drawings. */

@@ -88,6 +88,7 @@ export function UniView({
   onError,
   onPageChange,
   onZoomChange,
+  resolveFile,
   className,
   style,
 }: UniViewProps) {
@@ -254,6 +255,7 @@ export function UniView({
           initialPage={initialPage}
           onReady={onReady}
           onFail={onFail}
+          resolveFile={resolveFile}
         />
       </RendererBoundary>
     );
