@@ -1,6 +1,7 @@
 import { formatFromName } from '../../../core/formats';
 import type { SupportedFormat } from '../../../core/types';
 import { MODEL_FORMATS } from '../formats';
+import { formatLength } from './lengths';
 import { prepareModelEngine } from './modelClient';
 import type { ModelScene } from './protocol';
 
@@ -22,6 +23,11 @@ const FIRST_SCENE: ModelScene = {
   links: new Uint32Array(3),
 };
 
+function enginesFor(extension: string): string[] {
+  const format = formatFromName(`file.${extension}`) ?? (extension as SupportedFormat);
+  return MODEL_FORMATS.filter((model) => format in model.extensions).map((model) => model.engine);
+}
+
 let view: Promise<void> | null = null;
 
 async function prepareView() {
@@ -32,24 +38,24 @@ async function prepareView() {
   ]);
   // Leaves its canvas and shaders for the view of the first model.
   const first = new ModelView(document.createElement('div'), modelPalette('light'));
+  formatLength(0); // browsers load their number formats at the first use
   first.setScene(FIRST_SCENE);
   first.destroy();
 }
 
 /**
- * Get ready to show a 3D file: load the 3D viewer and the engine of a format,
- * given as an extension such as `step`. Call it when such a file is likely to
+ * Get ready to show a 3D file: load the 3D viewer and, if you give an
+ * extension such as `step`, the engine of that format. Call it when such a file is likely to
  * be opened next, for example once your page is idle. UniView does the same by
  * itself when it is given a 3D file, at the same time as it loads the file.
  */
-export async function preloadModel(extension: string): Promise<void> {
+export async function preloadModel(extension?: string): Promise<void> {
   if (typeof Worker === 'undefined') return; // server rendering
-  const format = formatFromName(`file.${extension}`) ?? (extension as SupportedFormat);
-  const engines = MODEL_FORMATS.filter((model) => format in model.extensions).map((model) => model.engine);
   view ??= prepareView().catch((error: unknown) => {
     view = null;
     throw error;
   });
-  // Only the bytes tell which engine reads an extension that programs share.
-  await Promise.all([view, ...(engines.length === 1 ? engines.map(prepareModelEngine) : [])]);
+  // Programs share some extensions, such as `prt`: then there is an engine for each.
+  const engines = extension ? enginesFor(extension) : [undefined];
+  await Promise.all([view, ...engines.map(prepareModelEngine)]);
 }

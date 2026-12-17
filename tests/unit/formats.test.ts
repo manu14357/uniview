@@ -116,10 +116,10 @@ describe('families', () => {
 
 describe('engineFor', () => {
   it('tells programs apart that share an extension', () => {
-    expect(engineFor('prt', bytes('#UGC:2 PART 1\n'))).toBe('creo');
-    expect(engineFor('prt', raw(0xd0, 0xcf, 0x11, 0xe0))).toBe('nx');
-    expect(engineFor('asm', bytes('#UGC:2 ASSEMBLY 1\n'))).toBe('creo');
-    expect(engineFor('asm', raw(0xd0, 0xcf, 0x11, 0xe0))).toBe('solidedge');
-    expect(engineFor('step', raw(1, 2, 3))).toBe('step');
+    expect(engineFor('prt', bytes('#UGC:2 PART 1\n')).engine).toBe('creo');
+    expect(engineFor('prt', raw(0xd0, 0xcf, 0x11, 0xe0)).engine).toBe('nx');
+    expect(engineFor('asm', bytes('#UGC:2 ASSEMBLY 1\n')).engine).toBe('creo');
+    expect(engineFor('asm', raw(0xd0, 0xcf, 0x11, 0xe0)).engine).toBe('solidedge');
+    expect(engineFor('step', raw(1, 2, 3)).engine).toBe('step');
   });
 });

@@ -45,11 +45,16 @@ export interface ModelScene {
   links: Uint32Array<ArrayBuffer>;
 }
 
+/** How an engine begins the message that a file needs the format's exact reader. */
+export const NEEDS_EXACT = 'NEEDS_EXACT:';
+
 export interface WorkerRequest {
   type: 'open' | 'prepare';
   id: number;
   engine: string;
   wasmUrl: string;
+  /** The engine to try when the first one asks for an exact reader. */
+  exact?: { engine: string; wasmUrl: string };
   fileName: string;
   bytes?: ArrayBuffer;
 }

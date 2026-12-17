@@ -4,6 +4,8 @@ import type { PackedModel } from './step/engine/step';
 export interface Engine {
   default: (input: { module_or_path: string }) => Promise<unknown>;
   open: (bytes: Uint8Array) => PackedModel;
+  /** Reads a small built-in file, so that the browser compiles the engine. */
+  warmUp?: () => void;
 }
 
 /** For the worker: one engine per format folder. */

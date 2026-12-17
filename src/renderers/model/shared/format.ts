@@ -4,6 +4,11 @@ import type { SupportedFormat } from '../../../core/types';
 export interface ModelFormat {
   /** Folder and engine name. */
   engine: string;
+  /**
+   * A second, larger engine for files that only hold the exact shape and no
+   * display mesh. It is loaded when the first one asks for it.
+   */
+  exact?: string;
   /** Formats with their file extensions, lower case and without the dot. */
   extensions: Partial<Record<SupportedFormat, string[]>>;
   mime?: Record<string, SupportedFormat>;

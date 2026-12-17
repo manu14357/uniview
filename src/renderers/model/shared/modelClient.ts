@@ -1,4 +1,5 @@
 import { engineUrl } from '../engineUrls';
+import type { ModelFormat } from './format';
 import type { ModelScene, WorkerRequest, WorkerResponse } from './protocol';
 
 type Pending = { opening: boolean; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
@@ -59,25 +60,27 @@ function pick(): Reader {
   return readers.reduce((best, reader) => (load(reader) < load(best) ? reader : best));
 }
 
-function ask(request: Omit<WorkerRequest, 'id' | 'wasmUrl'>, transfer: Transferable[] = []): Promise<WorkerResponse> {
+function ask(request: Omit<WorkerRequest, 'id'>, transfer: Transferable[] = []): Promise<WorkerResponse> {
   const id = nextId++;
   const reader = pick();
   clearTimeout(reader.retire);
   const answer = new Promise<WorkerResponse>((resolve, reject) =>
     reader.pending.set(id, { opening: request.type === 'open', resolve, reject }),
   );
-  reader.worker.postMessage({ ...request, id, wasmUrl: engineUrl(request.engine) } satisfies WorkerRequest, transfer);
+  reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, transfer);
   return answer;
 }
 
 /** Read a 3D file in a worker. `bytes` is transferred. */
-export async function openModel(engine: string, fileName: string, bytes: ArrayBuffer) {
-  const response = await ask({ type: 'open', engine, fileName, bytes }, [bytes]);
+export async function openModel({ engine, exact }: ModelFormat, fileName: string, bytes: ArrayBuffer) {
+  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, wasmUrl: engineUrl(engine), fileName, bytes };
+  if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };
+  const response = await ask(request, [bytes]);
   if (response.type !== 'model') throw new Error('Unexpected 3D engine response.');
   return response as { scene: ModelScene; readMs: number };
 }
 
-/** Start a worker and load an engine, so that a file only has to be read. */
-export async function prepareModelEngine(engine: string): Promise<void> {
-  await ask({ type: 'prepare', engine, fileName: '' });
+/** Start a worker and load an engine, if one is given, so that a file only has to be read. */
+export async function prepareModelEngine(engine?: string): Promise<void> {
+  await ask({ type: 'prepare', engine: engine ?? '', wasmUrl: engine ? engineUrl(engine) : '', fileName: '' });
 }

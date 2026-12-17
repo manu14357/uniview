@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { ACCEPTED_EXTENSIONS, preloadCad, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { ACCEPTED_EXTENSIONS, preloadCad, preloadModel, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
 import { droppedFiles, fileSet, type FileSet } from './files';
 import { SAMPLES, sampleUrl, type Sample } from './samples';
 
 const GROUPS: Sample['group'][] = ['3D models', 'CAD', 'Documents', 'Data', 'Media', 'Text'];
 
 const extension = (file: string) => file.slice(file.lastIndexOf('.') + 1);
+
+const savesData = () =>
+  (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ?? false;
+
+/** The pointer is on a 3D sample: fetch it and its engine, so that a click shows it at once. */
+function prepareSample({ file, group }: Sample) {
+  if (group !== '3D models' || savesData()) return;
+  preloadModel(extension(file)).catch(() => undefined);
+  fetch(sampleUrl(file)).catch(() => undefined);
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -60,11 +70,10 @@ export default function App() {
     [open],
   );
 
-  // Most visitors open a drawing: get the CAD engine once the page is idle.
+  // Most visitors open a drawing or a model: get ready for them once the page is idle.
   useEffect(() => {
-    const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
-    if (connection?.saveData) return;
-    const prepare = () => void preloadCad().catch(() => undefined);
+    if (savesData()) return;
+    const prepare = () => void preloadCad().then(() => preloadModel()).catch(() => undefined);
     if (!window.requestIdleCallback) {
       const timer = setTimeout(prepare, 500);
       return () => clearTimeout(timer);
@@ -190,6 +199,8 @@ export default function App() {
                     <li key={sample.file}>
                       <button
                         className={`sample${source?.sample === sample.file ? ' sample-active' : ''}`}
+                        onPointerEnter={() => prepareSample(sample)}
+                        onFocus={() => prepareSample(sample)}
                         onClick={() => open(sampleUrl(sample.file), sample.file, sample.file)}
                       >
                         <span className="sample-ext" data-long={extension(sample.file).length > 5 || undefined}>
@@ -299,7 +310,7 @@ function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBro
         </p>
         <div className="welcome-actions">
           <button className="primary" onClick={() => onOpen(SAMPLES[0])}>
-            Open the sample DWG
+            Open a 3D model
           </button>
           <button className="secondary" onClick={onBrowse}>
             Open your own file

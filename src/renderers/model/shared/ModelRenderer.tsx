@@ -12,14 +12,11 @@ import { STANDARD_VIEWS, type StandardView } from './camera';
 import { mergeParts, readParts } from './assembly';
 import { openModel, READERS } from './modelClient';
 import { ModelView } from './ModelView';
+import { formatLength } from './lengths';
 import { modelPalette } from './palette';
 import { selectedNodes, shownNodes } from './parts';
 import { PartsPanel } from './PartsPanel';
 import type { ModelInfo, ModelScene } from './protocol';
-
-function formatLength(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: value >= 100 ? 1 : 2 });
-}
 
 /** The scene with the parts that are in other files, as far as they are given. */
 async function withParts(
@@ -40,7 +37,9 @@ async function withParts(
       const part = await openModel(engineFor(format, data), file, data);
       return part.scene;
     } catch (cause) {
-      notes.push(`${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`);
+      notes.push(
+        `${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`,
+      );
       return null;
     }
   };
@@ -51,7 +50,15 @@ async function withParts(
   return merged;
 }
 
-export default function ModelRenderer({ data, fileName, format, theme, onReady, onFail, resolveFile }: RendererProps) {
+export default function ModelRenderer({
+  data,
+  fileName,
+  format,
+  theme,
+  onReady,
+  onFail,
+  resolveFile,
+}: RendererProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
   const [info, setInfo] = useState<ModelInfo | null>(null);
@@ -69,46 +76,57 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
     const host = hostRef.current;
     if (!host) return;
     const controller = new AbortController();
-    // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
-    const opening = openModel(engineFor(format, data), fileName, data.slice(0)).then(({ scene }) => {
-      const { resolveFile } = callbacks.current;
-      if (!resolveFile || !scene.info.nodes.some((node) => node.missing)) return scene;
-      return withParts(scene, resolveFile, controller.signal, (done, known) =>
-        setProgress(`${done} of ${known} parts`),
+    let view: ModelView | undefined;
+    const start = () => {
+      if (controller.signal.aborted) return;
+      // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
+      const opening = openModel(engineFor(format, data), fileName, data.slice(0)).then(
+        ({ scene }) => {
+          const { resolveFile } = callbacks.current;
+          if (!resolveFile || !scene.info.nodes.some((node) => node.missing)) return scene;
+          return withParts(scene, resolveFile, controller.signal, (done, known) =>
+            setProgress(`${done} of ${known} parts`),
+          );
+        },
       );
-    });
-    let view: ModelView;
-    try {
-      view = new ModelView(host, modelPalette(themeRef.current), { onZoom: setZoom, onPick: setSelected });
-    } catch (cause) {
-      opening.catch(() => undefined);
-      callbacks.current.onFail({
-        code: 'WEBGL_UNAVAILABLE',
-        message: 'This model needs WebGL2, which is turned off or not supported in this browser.',
-        format,
-        cause,
-      });
-      return;
-    }
-    viewRef.current = view;
-    opening.then(
-      (scene) => {
-        if (controller.signal.aborted) return;
-        view.setScene(scene);
-        const { nodes, version } = scene.info;
-        setHidden(new Set(nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
-        setInfo(scene.info);
-        callbacks.current.onReady({ pageCount: 1, version });
-      },
-      (cause) => {
-        if (controller.signal.aborted) return;
-        const message = cause instanceof Error ? cause.message : 'The model could not be read.';
-        callbacks.current.onFail({ code: 'PARSE_FAILED', message, format, cause });
-      },
-    );
+      try {
+        view = new ModelView(host, modelPalette(themeRef.current), {
+          onZoom: setZoom,
+          onPick: setSelected,
+        });
+      } catch (cause) {
+        opening.catch(() => undefined);
+        callbacks.current.onFail({
+          code: 'WEBGL_UNAVAILABLE',
+          message: 'This model needs WebGL2, which is turned off or not supported in this browser.',
+          format,
+          cause,
+        });
+        return;
+      }
+      const shown = view;
+      viewRef.current = shown;
+      opening.then(
+        (scene) => {
+          if (controller.signal.aborted) return;
+          shown.setScene(scene);
+          const { nodes, version } = scene.info;
+          setHidden(new Set(nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
+          setInfo(scene.info);
+          callbacks.current.onReady({ pageCount: 1, version });
+        },
+        (cause) => {
+          if (controller.signal.aborted) return;
+          const message = cause instanceof Error ? cause.message : 'The model could not be read.';
+          callbacks.current.onFail({ code: 'PARSE_FAILED', message, format, cause });
+        },
+      );
+    };
+    // React's strict mode runs each effect twice at once; read the file only once.
+    queueMicrotask(start);
     return () => {
       controller.abort();
-      view.destroy();
+      view?.destroy();
       viewRef.current = null;
     };
   }, [data, fileName, format, callbacks, themeRef]);
@@ -132,7 +150,11 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
       return next;
     });
   const showAll = (visible: boolean) =>
-    setHidden(new Set(visible ? [] : info?.nodes.flatMap((node, i) => (node.parent === undefined ? [i] : []))));
+    setHidden(
+      new Set(
+        visible ? [] : info?.nodes.flatMap((node, i) => (node.parent === undefined ? [i] : [])),
+      ),
+    );
 
   usePublishControls(
     info
@@ -150,7 +172,11 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
               <ToolButton label="Edges" active={edges} onClick={() => setEdges((v) => !v)}>
                 <EdgesIcon />
               </ToolButton>
-              <ToolButton label="Standard views" active={viewsOpen} onClick={() => setViewsOpen((v) => !v)}>
+              <ToolButton
+                label="Standard views"
+                active={viewsOpen}
+                onClick={() => setViewsOpen((v) => !v)}
+              >
                 <CubeIcon />
               </ToolButton>
             </>
@@ -164,7 +190,10 @@ export default function ModelRenderer({ data, fileName, format, theme, onReady, 
     const [x0, y0, z0, x1, y1, z1] = info.bounds;
     const missing = info.nodes.filter((node) => node.missing).length;
     const notes = [...info.notes];
-    if (missing > 0) notes.unshift(`${missing.toLocaleString()} ${missing === 1 ? 'part is' : 'parts are'} in files that are not loaded.`);
+    if (missing > 0)
+      notes.unshift(
+        `${missing.toLocaleString()} ${missing === 1 ? 'part is' : 'parts are'} in files that are not loaded.`,
+      );
     return { size: [x1 - x0, y1 - y0, z1 - z0].map(formatLength).join(' × '), notes };
   }, [info]);
   const selectedName = selected !== null ? info?.nodes[selected]?.name : undefined;

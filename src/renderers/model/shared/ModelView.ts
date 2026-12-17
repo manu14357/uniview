@@ -160,7 +160,7 @@ function createSurface(): Surface {
   const canvas = document.createElement('canvas');
   canvas.className = 'uv-model-canvas';
   canvas.setAttribute('aria-hidden', 'true');
-  canvas.width = canvas.height = 1; // sized when there is a model to show
+  canvas.width = canvas.height = 1; // sized by the view that uses it
   const gl = canvas.getContext('webgl2', {
     antialias: true,
     alpha: false,
@@ -253,13 +253,13 @@ export class ModelView {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
+    this.sizeCanvas(); // takes the GPU a moment, while the worker still reads
   }
 
   // ── Scene ────────────────────────────────────────────────────────────────
 
   setScene(scene: ModelScene): void {
     this.scene = scene;
-    this.sizeCanvas();
     this.upload();
     this.setView('Isometric');
     this.renderNow();
@@ -470,7 +470,6 @@ export class ModelView {
     this.renderNow();
   }
 
-  /** Until there is a model one pixel is enough to show the background. */
   private sizeCanvas() {
     const width = Math.round(this.cssWidth * this.dpr);
     const height = Math.round(this.cssHeight * this.dpr);

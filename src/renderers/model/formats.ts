@@ -41,12 +41,12 @@ export const MODEL_FORMATS: readonly ModelFormat[] = [
   acis,
 ];
 
-/** The engine for a file. Some formats share an extension: then the bytes decide. */
-export function engineFor(format: SupportedFormat, data: ArrayBuffer): string {
+/** The reader for a file. Some formats share an extension: then the bytes decide. */
+export function engineFor(format: SupportedFormat, data: ArrayBuffer): ModelFormat {
   const candidates = MODEL_FORMATS.filter((m) => format in m.extensions);
   const head = new Uint8Array(data, 0, Math.min(data.byteLength, 4096));
   const ascii = String.fromCharCode(...head.subarray(0, 256));
   const match = candidates.find((m) => m.detect?.(head, ascii) === format);
   // Rather a reader that cannot tell than one that says the file is not its own.
-  return (match ?? candidates.find((m) => !m.detect) ?? candidates[0]).engine;
+  return match ?? candidates.find((m) => !m.detect) ?? candidates[0];
 }
