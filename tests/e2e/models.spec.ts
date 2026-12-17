@@ -5,6 +5,7 @@ const MODELS = [
   ['gears.glb', 'GLB'],
   ['nist-ctc-01.stp', 'STEP'],
   ['nist-ftc-06.sldprt', 'SLDPRT'],
+  ['nist-ctc-03.ipt', 'IPT'],
   ['nist-ctc-05.prt', 'Siemens NX'],
   ['nist-ctc-03.catpart', 'CATPART'],
   ['nist-mtc-assembly.jt', 'JT'],

@@ -13,6 +13,7 @@ export const SAMPLES: Sample[] = [
   { file: 'gears.glb', title: 'Gear pair', detail: 'glTF binary · 5 parts', group: '3D models' },
   { file: 'nist-ctc-01.stp', title: 'Machined block', detail: 'STEP AP242 · NIST test part', group: '3D models' },
   { file: 'nist-ftc-06.sldprt', title: 'Bracket', detail: 'SolidWorks 2018 · NIST test part', group: '3D models' },
+  { file: 'nist-ctc-03.ipt', title: 'Fixture plate', detail: 'Inventor 2021 · NIST test part', group: '3D models' },
   { file: 'nist-ctc-05.prt', title: 'Housing', detail: 'NX 1980 · NIST test part', group: '3D models' },
   { file: 'nist-ctc-03.catpart', title: 'Plate', detail: 'CATIA V5 · NIST test part', group: '3D models' },
   { file: 'nist-mtc-assembly.jt', title: 'Enclosure', detail: 'JT · assembly, 86 parts', group: '3D models' },
