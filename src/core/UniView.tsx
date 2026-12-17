@@ -15,6 +15,7 @@ import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniVie
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
 import { preloadCad } from '../renderers/cad/preload';
+import { preloadModel } from '../renderers/model/shared/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -38,7 +39,8 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
 function preloadRenderer(format: SupportedFormat | null) {
   if (!format) return;
   const family = formatFamily(format);
-  const loading = family === 'cad' ? preloadCad() : RENDERERS[family]();
+  const loading =
+    family === 'cad' ? preloadCad() : family === 'model' ? preloadModel(format) : RENDERERS[family]();
   loading.catch(() => undefined);
 }
 

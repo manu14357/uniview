@@ -4,6 +4,8 @@ export { UniView, default } from './core/UniView';
 export { ACCEPTED_EXTENSIONS, detectFormat, formatFamily, isSupportedFormat } from './core/formats';
 export { setCadEngineUrl } from './renderers/cad/cadClient';
 export { preloadCad } from './renderers/cad/preload';
+export { setModelEngineBase } from './renderers/model/engineUrls';
+export { preloadModel } from './renderers/model/shared/preload';
 
 export type {
   CADLayer,
