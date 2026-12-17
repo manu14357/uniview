@@ -55,6 +55,7 @@ layout(location=1) in vec4 aNormal;
 layout(location=2) in vec4 aColor;
 uniform vec3 uPart;
 uniform vec3 uAccent;
+uniform float uPixel;
 out vec3 vNormal;
 out vec4 vColor;
 void main() {
@@ -62,6 +63,10 @@ void main() {
   // Cofactors turn normals correctly under mirroring and uneven scaling.
   mat3 normals = mat3(cross(turn[1], turn[2]), cross(turn[2], turn[0]), cross(turn[0], turn[1]));
   vNormal = (normals * aNormal.xyz) * uAxes;
+  // A face steps back by what it falls away within a pixel, so that its edges
+  // lie in front of it. The GPU's own offset for this errs on thin triangles.
+  float slope = min(length(vNormal.xy) / max(abs(vNormal.z), 1e-6), 12.0);
+  gl_Position.z += (1.5 * slope * uPixel) * uScale.z;
   vec4 color = own.a > 0.0 ? own : aColor;
   vColor = color.a > 0.0 ? color : vec4(uPart, 1.0);
   if (state == ${SELECTED}u) vColor = vec4(mix(vColor.rgb, uAccent, 0.7), max(vColor.a, 0.6));
@@ -143,7 +148,7 @@ function createPrograms(gl: WebGL2RenderingContext): Programs {
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   return {
     face,
-    faceU: uniforms(gl, face, [...PLACE_UNIFORMS, 'uPart', 'uAccent', 'uPass']),
+    faceU: uniforms(gl, face, [...PLACE_UNIFORMS, 'uPart', 'uAccent', 'uPixel', 'uPass']),
     edge,
     edgeU: uniforms(gl, edge, [...PLACE_UNIFORMS, 'uEdge', 'uAccent']),
     pick,
@@ -537,11 +542,9 @@ export class ModelView {
 
     this.use(face, faceU);
     gl.uniform3fv(faceU.uPart, part);
+    gl.uniform1f(faceU.uPixel, 1 / this.camera.scale);
     gl.uniform3fv(faceU.uAccent, accent);
     gl.uniform1i(faceU.uPass, 0);
-    // Faces step back a little so that their edges lie in front of them.
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.5, 2);
     this.drawFaces(faceU);
     if (this.showEdges) {
       this.use(edge, edgeU);
@@ -558,7 +561,6 @@ export class ModelView {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindVertexArray(null);
   }
 
