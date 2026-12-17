@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 export type SupportedFormat =
   | 'dwg'
   | 'dxf'
+  | 'step'
   | 'pdf'
   | 'docx'
   | 'xlsx'
@@ -38,6 +39,7 @@ export type SupportedFormat =
 /** Broad family a format belongs to; one renderer per family. */
 export type FormatFamily =
   | 'cad'
+  | 'model'
   | 'pdf'
   | 'word'
   | 'spreadsheet'

@@ -1,8 +1,10 @@
+import { MODEL_FORMATS } from '../renderers/model/formats';
 import type { FileSource, FormatFamily, SupportedFormat } from './types';
 
 const FAMILY: Record<SupportedFormat, FormatFamily> = {
   dwg: 'cad',
   dxf: 'cad',
+  step: 'model',
   pdf: 'pdf',
   docx: 'word',
   xlsx: 'spreadsheet',
@@ -35,6 +37,12 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   rtf: 'text',
 };
 
+const MODEL_EXTENSIONS = Object.fromEntries(
+  MODEL_FORMATS.flatMap(({ extensions }) =>
+    Object.entries(extensions).flatMap(([format, names]) => names.map((name) => [name, format])),
+  ),
+) as Record<string, SupportedFormat>;
+
 /** File extensions (lower case, no dot) mapped to formats. */
 const EXTENSIONS: Record<string, SupportedFormat> = {
   ...(Object.fromEntries(Object.keys(FAMILY).map((f) => [f, f])) as Record<string, SupportedFormat>),
@@ -46,6 +54,7 @@ const EXTENSIONS: Record<string, SupportedFormat> = {
   conf: 'config',
   yml: 'yaml',
   markdown: 'md',
+  ...MODEL_EXTENSIONS,
 };
 
 const MIME: Record<string, SupportedFormat> = {
@@ -81,6 +90,7 @@ const MIME: Record<string, SupportedFormat> = {
   'text/xml': 'xml',
   'application/rtf': 'rtf',
   'text/rtf': 'rtf',
+  ...Object.assign({}, ...MODEL_FORMATS.map((m) => m.mime)),
 };
 
 /** Known formats UniView deliberately does not render, with a reason. */
@@ -158,6 +168,10 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
     return 'tiff';
   }
   if (ascii.startsWith('{\\rtf')) return 'rtf';
+  for (const model of MODEL_FORMATS) {
+    const found = model.detect(bytes, ascii);
+    if (found) return found;
+  }
   const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes).trimStart();
   if (/^0\s*\r?\n\s*SECTION/.test(text) || /^999\s*\r?\n/.test(text)) return 'dxf';
   if (/^<svg[\s>]/i.test(text) || (/^<\?xml/i.test(text) && /<svg[\s>]/i.test(text))) return 'svg';

@@ -21,6 +21,7 @@ type Renderer = ComponentType<RendererProps>;
 
 const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   cad: () => import('../renderers/cad/CadRenderer'),
+  model: () => import('../renderers/model/shared/ModelRenderer'),
   pdf: () => import('../renderers/pdf/PdfRenderer'),
   word: () => import('../renderers/docx/DocxRenderer'),
   spreadsheet: () => import('../renderers/sheet/SheetRenderer'),

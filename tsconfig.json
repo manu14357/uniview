@@ -18,5 +18,5 @@
     "types": ["vite/client"]
   },
   "include": ["src", "demo"],
-  "exclude": ["node_modules", "dist", "docs", "src/renderers/cad/engine/*.js"]
+  "exclude": ["node_modules", "dist", "docs", "src/renderers/**/engine/*.js"]
 }
