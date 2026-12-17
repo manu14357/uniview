@@ -13,8 +13,10 @@ mod scene;
 
 #[cfg(feature = "cadmpeg")]
 mod document;
+#[cfg(feature = "cadmpeg")]
+mod size;
 
 #[cfg(feature = "cadmpeg")]
-pub use document::{read, ReadError};
+pub use document::{read, read_with, ReadError};
 pub use pack::PackedModel;
 pub use scene::{Mesh, Node, Placement, Scene, DEFAULT_COLOR, IDENTITY};

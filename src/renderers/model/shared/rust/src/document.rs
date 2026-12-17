@@ -14,16 +14,31 @@ use cadmpeg_ir::topology::{Body, Color};
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::up_axis::UpAxis;
 use cadmpeg_ir::CadIr;
-use cadmpeg_tessellate::{Options, Tessellator};
+use cadmpeg_tessellate::{FaceMesh, Options, Refusal, Tessellator};
 
 use crate::scene::{Mesh, Node, Scene, DEFAULT_COLOR, IDENTITY};
+use crate::size::Chords;
 
-/// Share of the model's size that a triangle may lie off its surface.
-const CHORD: f64 = 1.0 / 2000.0;
 /// Largest turn between two neighbouring triangles, in radians (17 degrees).
 const ANGLE: f64 = 0.3;
+/// Points a surface may take to keep both limits. At a crease or the tip of a
+/// cone no number of triangles keeps the angle; such a surface is meshed again
+/// for its distance alone, with the second limit.
+const POINTS: [usize; 2] = [1_500, 30_000];
 /// Placed parts beyond this are left out: the viewer could not show them.
 const MAX_NODES: usize = 200_000;
+
+/// What a reader reports when it left out shapes or parts that are in the
+/// file. Its other reports are about things that are not shown anyway.
+const INCOMPLETE: [&str; 7] = [
+    "source.text-stream-stopped",
+    "topology.primary-family-unread",
+    "body.resolution-unread",
+    "assembly.occurrence-record-unread",
+    "assembly.instance-unplaced",
+    "occurrence.expansion-depth-truncated",
+    "occurrence.expansion-output-truncated",
+];
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -46,6 +61,16 @@ impl std::error::Error for ReadError {}
 /// Reads a file with one of cadmpeg's codecs. `label` is the format's name
 /// for people.
 pub fn read(codec: &dyn Codec, bytes: &[u8], label: &str) -> Result<Scene, ReadError> {
+    read_with(codec, bytes, label, |_| {})
+}
+
+/// Like [`read`], for a format whose document `complete` has to finish first.
+pub fn read_with(
+    codec: &dyn Codec,
+    bytes: &[u8],
+    label: &str,
+    complete: impl FnOnce(&mut CadIr),
+) -> Result<Scene, ReadError> {
     // Shapes and structure only: design history and native records take time
     // and are not shown.
     let options = DecodeOptions {
@@ -54,11 +79,18 @@ pub fn read(codec: &dyn Codec, bytes: &[u8], label: &str) -> Result<Scene, ReadE
     };
     let result = decode(codec, bytes, &options)
         .map_err(|error| ReadError::Broken(format!("This {label} file could not be read: {error}")))?;
-    let mut scene = Builder::new(result.ir()).build();
+    let (mut ir, report, _) = result.into_parts();
+    complete(&mut ir);
+    let mut scene = Builder::new(&ir).build();
     scene.version = label.to_owned();
+    if report.losses.iter().any(|loss| INCOMPLETE.contains(&loss.code.local_code())) {
+        scene.notes.insert(0, "Some shapes or parts of this file could not be read and are missing here.".to_owned());
+    }
     let has_parts = scene.nodes.iter().any(|n| !n.meshes.is_empty() || n.missing.is_some());
     if !has_parts {
-        return Err(ReadError::Empty(format!("This {label} file holds no 3D shape that can be shown.")));
+        return Err(ReadError::Empty(format!(
+            "No 3D shape was found in this {label} file. It may hold only sketches, or a kind of shape that cannot be read yet."
+        )));
     }
     Ok(scene)
 }
@@ -104,6 +136,7 @@ struct Builder<'a> {
     body_meshes: HashMap<&'a str, Vec<&'a Tessellation>>,
     definition_meshes: HashMap<&'a str, Vec<&'a Tessellation>>,
     tessellator: Tessellator<'a>,
+    chords: Chords<'a>,
     coedge_edges: HashMap<&'a str, &'a str>,
     built: HashMap<&'a str, Option<Shown>>,
     built_definitions: HashMap<&'a str, Vec<u32>>,
@@ -179,10 +212,8 @@ impl<'a> Builder<'a> {
             mesh_colors,
             body_meshes,
             definition_meshes,
-            tessellator: Tessellator::new(
-                ir,
-                Options { chord: (size(ir) * CHORD).max(1e-4), angle: ANGLE, ..Options::default() },
-            ),
+            tessellator: Tessellator::new(ir, Options::default()),
+            chords: Chords::new(ir),
             coedge_edges: geometry.coedges.iter().map(|c| (c.id.as_str(), c.edge.as_str())).collect(),
             built: HashMap::new(),
             built_definitions: HashMap::new(),
@@ -355,16 +386,16 @@ impl<'a> Builder<'a> {
         // A stored mesh is ready to show, unless it leaves out some faces.
         let complete = !stored.is_empty() && (covered == 0 || covered >= faces.len());
         let (mesh, placed) =
-            if complete { (self.stored(&stored, color), true) } else { (self.tessellate(&faces, color), false) };
+            if complete { (self.stored(&stored, color), true) } else { (self.tessellate(id, &faces, color), false) };
         let shown = (!mesh.is_empty()).then(|| Shown { mesh: self.scene.add_mesh(mesh), placed });
         self.built.insert(id, shown);
         shown
     }
 
-    fn tessellate(&mut self, faces: &[&'a FaceId], color: [u8; 4]) -> Mesh {
+    fn tessellate(&mut self, body: &str, faces: &[&'a FaceId], color: [u8; 4]) -> Mesh {
         let mut mesh = Mesh { edges: Some(Vec::new()), ..Mesh::default() };
         let mut drawn = std::collections::HashSet::new();
-        for (face, result) in faces.iter().zip(self.tessellator.faces(faces)) {
+        for (face, result) in faces.iter().zip(self.face_meshes(self.chords.of(body), faces)) {
             let Ok(result) = result else {
                 self.refused += 1;
                 continue;
@@ -386,6 +417,28 @@ impl<'a> Builder<'a> {
             }
         }
         mesh
+    }
+
+    /// The triangles of each face. Faces meshed twice keep their first edges,
+    /// so that they still meet their neighbours.
+    fn face_meshes(&mut self, chord: f64, faces: &[&'a FaceId]) -> Vec<Result<FaceMesh, Refusal>> {
+        let limits = Options { chord, angle: ANGLE, max_vertices: POINTS[0], ..Options::default() };
+        self.tessellator.set_options(limits);
+        let mut meshes = self.tessellator.faces(faces);
+        for (face, mesh) in faces.iter().zip(&mut meshes) {
+            let angle = match mesh {
+                // A closed surface, such as a ball, is empty without the points
+                // inside it, for which there was no room.
+                Ok(m) if m.triangles.is_empty() => 2.0 * ANGLE,
+                Ok(m) if m.refinement_exhausted && m.positions.len() >= POINTS[0] => std::f64::consts::PI,
+                _ => continue,
+            };
+            self.tessellator.set_options(Options { angle, max_vertices: POINTS[1], ..limits });
+            if let Ok(again) = self.tessellator.face(face) {
+                *mesh = Ok(again);
+            }
+        }
+        meshes
     }
 
     /// Meshes the file stores, as one.
@@ -479,21 +532,6 @@ impl<'a> Builder<'a> {
         }
         any.then_some(colors)
     }
-}
-
-/// Diagonal of the box around the model's points.
-fn size(ir: &CadIr) -> f64 {
-    let mut min = [f64::INFINITY; 3];
-    let mut max = [f64::NEG_INFINITY; 3];
-    for point in &ir.geometry.points {
-        let p = point.position().get();
-        for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
-            min[k] = min[k].min(v);
-            max[k] = max[k].max(v);
-        }
-    }
-    let squares: f64 = (0..3).map(|k| (max[k] - min[k]).powi(2)).sum();
-    if squares.is_finite() { squares.sqrt() } else { 100.0 }
 }
 
 fn title(definition: &ProductDefinition) -> Option<&str> {
