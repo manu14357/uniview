@@ -143,7 +143,7 @@ struct Builder<'a> {
     chords: Chords<'a>,
     coedge_edges: HashMap<&'a str, &'a str>,
     built: HashMap<&'a str, Option<Shown>>,
-    built_definitions: HashMap<&'a str, Vec<u32>>,
+    built_definitions: HashMap<&'a str, Option<u32>>,
     refused: usize,
     meshed: usize,
 }
@@ -284,22 +284,13 @@ impl<'a> Builder<'a> {
         let id = definition.id.as_str();
         let base = self.definition_colors.get(id).copied();
         if !self.built_definitions.contains_key(id) {
-            let stored = self.definition_meshes.remove(id).unwrap_or_default();
-            let meshes = stored
-                .iter()
-                .filter(|t| !matches!(t.of, Meshed::Definition { visible: Some(false), .. }))
-                .map(|t| {
-                    let own = match &t.of {
-                        Meshed::Definition { color: Some(color), .. } => bytes(color),
-                        _ => base.unwrap_or(DEFAULT_COLOR),
-                    };
-                    let mesh = self.stored(&[t], own);
-                    self.scene.add_mesh(mesh)
-                })
-                .collect();
-            self.built_definitions.insert(id, meshes);
+            let mut stored = self.definition_meshes.remove(id).unwrap_or_default();
+            stored.retain(|t| !matches!(t.of, Meshed::Definition { visible: Some(false), .. }));
+            let mesh = self.stored(&stored, base.unwrap_or(DEFAULT_COLOR));
+            let mesh = (!mesh.is_empty()).then(|| self.scene.add_mesh(mesh));
+            self.built_definitions.insert(id, mesh);
         }
-        let own = self.built_definitions[id].clone();
+        let own = self.built_definitions[id];
         // A display mesh of the definition already shows its bodies.
         let displayed = self.displayed.contains(id);
         self.scene.nodes[node as usize].meshes.extend(own);
@@ -458,7 +449,11 @@ impl<'a> Builder<'a> {
         let mut mesh = Mesh::default();
         let mut lines = Vec::new();
         for tessellation in stored {
-            let color = self.mesh_colors.get(tessellation.id.as_str()).copied().unwrap_or(color);
+            let own = match &tessellation.of {
+                Meshed::Definition { color: Some(color), .. } => bytes(color),
+                _ => color,
+            };
+            let color = self.mesh_colors.get(tessellation.id.as_str()).copied().unwrap_or(own);
             let positions: Vec<_> = tessellation
                 .vertices()
                 .iter()
