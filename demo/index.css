@@ -314,6 +314,11 @@ button {
   letter-spacing: 0.03em;
 }
 
+.sample-ext[data-long] {
+  font-size: 7.5px;
+  letter-spacing: 0;
+}
+
 .sample-active .sample-ext {
   background: var(--accent);
   color: #fff;

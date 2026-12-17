@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { ACCEPTED_EXTENSIONS, preloadCad, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { droppedFiles, fileSet, type FileSet } from './files';
 import { SAMPLES, sampleUrl, type Sample } from './samples';
 
-const GROUPS: Sample['group'][] = ['CAD', 'Documents', 'Data', 'Media', 'Text'];
+const GROUPS: Sample['group'][] = ['3D models', 'CAD', 'Documents', 'Data', 'Media', 'Text'];
+
+const extension = (file: string) => file.slice(file.lastIndexOf('.') + 1);
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -27,7 +30,7 @@ function useDarkPreference(theme: ThemeMode) {
 }
 
 export default function App() {
-  const [source, setSource] = useState<{ file: FileSource; name?: string; sample?: string } | null>(null);
+  const [source, setSource] = useState<{ file: FileSource; name?: string; sample?: string; parts?: FileSet['byName'] } | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [info, setInfo] = useState<DocumentInfo | null>(null);
   const [error, setError] = useState<ViewerError | null>(null);
@@ -42,12 +45,20 @@ export default function App() {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }, [theme, dark]);
 
-  const open = useCallback((file: FileSource, name?: string, sample?: string) => {
-    setSource({ file, name, sample });
+  const open = useCallback((file: FileSource, name?: string, sample?: string, parts?: FileSet['byName']) => {
+    setSource({ file, name, sample, parts });
     setInfo(null);
     setError(null);
     setMenuOpen(false);
   }, []);
+
+  const openAll = useCallback(
+    (files: File[]) => {
+      const set = fileSet(files);
+      if (set) open(set.main, undefined, undefined, set.byName);
+    },
+    [open],
+  );
 
   // Most visitors open a drawing: get the CAD engine once the page is idle.
   useEffect(() => {
@@ -80,8 +91,7 @@ export default function App() {
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(false);
-    const file = event.dataTransfer.files[0];
-    if (file) open(file);
+    void droppedFiles(event.dataTransfer).then(openAll);
   };
 
   const onUrl = (event: FormEvent) => {
@@ -121,7 +131,7 @@ export default function App() {
           <span className="brand-name">UniView</span>
           <span className="brand-tag">v2</span>
         </a>
-        <span className="header-note">DWG · DXF · PDF · Word · Excel · images · email · text, in one React component</span>
+        <span className="header-note">3D CAD · DWG · DXF · PDF · Word · Excel · images · email · text, in one React component</span>
         <div className="header-actions">
           <div className="segmented" role="radiogroup" aria-label="Theme">
             {(['light', 'auto', 'dark'] as const).map((mode) => (
@@ -149,16 +159,16 @@ export default function App() {
               <span>
                 <strong>Choose a file</strong> or drop it anywhere
               </span>
-              <small>Files stay in your browser; nothing is uploaded.</small>
+              <small>For an assembly, drop its folder. Files stay in your browser; nothing is uploaded.</small>
             </button>
             <input
               ref={inputRef}
               type="file"
               hidden
+              multiple
               accept={ACCEPTED_EXTENSIONS.join(',')}
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) open(file);
+                openAll([...(e.target.files ?? [])]);
                 e.target.value = '';
               }}
             />
@@ -182,7 +192,9 @@ export default function App() {
                         className={`sample${source?.sample === sample.file ? ' sample-active' : ''}`}
                         onClick={() => open(sampleUrl(sample.file), sample.file, sample.file)}
                       >
-                        <span className="sample-ext">{sample.file.split('.').pop()}</span>
+                        <span className="sample-ext" data-long={extension(sample.file).length > 5 || undefined}>
+                          {extension(sample.file)}
+                        </span>
                         <span className="sample-text">
                           <span className="sample-title">{sample.title}</span>
                           <span className="sample-detail">{sample.detail}</span>
@@ -206,7 +218,7 @@ export default function App() {
                 info && (
                   <dl className="info">
                     <dt>Format</dt>
-                    <dd>{info.format.toUpperCase()}</dd>
+                    <dd>{info.format === 'prt' || info.format === 'asm' ? (info.version ?? info.format) : info.format.toUpperCase()}</dd>
                     <dt>Size</dt>
                     <dd>{formatBytes(info.fileSize)}</dd>
                     <dt>Opened in</dt>
@@ -251,6 +263,7 @@ export default function App() {
               theme={theme}
               onLoad={onLoad}
               onError={onError}
+              resolveFile={(name) => source.parts?.get(name.toLowerCase())}
               className="viewer"
             />
           ) : (
@@ -269,6 +282,7 @@ export default function App() {
 
 function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBrowse: () => void }) {
   const features = [
+    ['3D parts and assemblies', 'SolidWorks, Inventor, NX, CATIA, Solid Edge, STEP, IGES, JT, glTF and more: turn the model, open its parts tree, hide parts. No CAD program and no server needed.'],
     ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. Most open in well under a tenth of a second.'],
     ['Layers, layouts, export', 'Toggle layers, switch between model space and paper layouts, and export to vector PDF, SVG or PNG.'],
     ['CAD text in any script', 'Japanese, Chinese, Korean and full-width text, which AutoCAD draws with SHX bigfonts, shows with your system\'s fonts.'],
@@ -281,7 +295,7 @@ function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBro
       <div className="welcome-inner">
         <h1>Every file, one viewer.</h1>
         <p className="lead">
-          UniView is a React component for viewing CAD drawings, documents, spreadsheets, images, email and text, right in the browser. Pick a sample or open your own file.
+          UniView is a React component for viewing 3D models, CAD drawings, documents, spreadsheets, images, email and text, right in the browser. Pick a sample or open your own file.
         </p>
         <div className="welcome-actions">
           <button className="primary" onClick={() => onOpen(SAMPLES[0])}>
