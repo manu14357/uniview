@@ -108,6 +108,7 @@ fn byte(value: f32) -> u8 {
 
 impl Scene {
     pub fn pack(mut self) -> PackedModel {
+        self.show_hidden_model();
         let mut vertices = Vec::with_capacity(self.meshes.iter().map(|m| m.positions.len()).sum::<usize>() * VERTEX_STRIDE);
         let mut indices = Vec::with_capacity(self.meshes.iter().map(|m| m.triangles.len() * 3).sum());
         let mut edges = Vec::new();

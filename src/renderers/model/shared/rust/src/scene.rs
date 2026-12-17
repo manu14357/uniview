@@ -92,6 +92,24 @@ impl Scene {
         (self.nodes.len() - 1) as u32
     }
 
+    /// Shows all parts of a file that hides every one of them, rather than an
+    /// empty view.
+    pub(crate) fn show_hidden_model(&mut self) {
+        let mut shown: Vec<bool> = Vec::with_capacity(self.nodes.len());
+        let (mut any, mut seen) = (false, false);
+        for node in &self.nodes {
+            let visible = node.visible && node.parent.is_none_or(|parent| shown[parent as usize]);
+            shown.push(visible);
+            let holds = node.missing.is_some() || node.meshes.iter().any(|mesh| !self.meshes[*mesh as usize].is_empty());
+            any |= holds;
+            seen |= holds && visible;
+        }
+        if any && !seen {
+            self.nodes.iter_mut().for_each(|node| node.visible = true);
+            self.notes.push("Every part of this file is hidden in it; all are shown here.".to_owned());
+        }
+    }
+
     /// Adds everything `other` holds next to what is here.
     pub fn append(&mut self, other: Self) {
         let (meshes, nodes) = (self.meshes.len() as u32, self.nodes.len() as u32);
@@ -147,5 +165,19 @@ mod tests {
         assert_eq!((both.meshes.len(), both.nodes.len()), (2, 4));
         assert_eq!((both.nodes[2].parent, both.nodes[3].parent), (None, Some(2)));
         assert_eq!(both.nodes[3].meshes, [1]);
+    }
+
+    #[test]
+    fn shows_a_model_that_hides_everything() {
+        let edges = Some(vec![vec![[0.0; 3], [1.0; 3]]]);
+        let mut scene = Scene { meshes: vec![Mesh { edges, ..Mesh::default() }], ..Scene::default() };
+        let root = scene.add_node(Node { visible: false, ..Node::new("A", None) });
+        scene.add_node(Node { meshes: vec![0], ..Node::new("B", Some(root)) });
+        let mut partly = scene.clone();
+        scene.show_hidden_model();
+        assert!(scene.nodes.iter().all(|node| node.visible) && scene.notes.len() == 1);
+        partly.add_node(Node { meshes: vec![0], ..Node::new("C", None) });
+        partly.show_hidden_model();
+        assert!(!partly.nodes[0].visible && partly.notes.is_empty());
     }
 }
