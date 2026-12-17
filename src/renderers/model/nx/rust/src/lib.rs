@@ -120,3 +120,21 @@ pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     drop(Vec::<u8>::new().try_reserve_exact(bytes.len().saturating_mul(8).min(1 << 29)));
     Ok(read(bytes)?.pack())
 }
+
+/// Reads a small built-in file. Browsers compile a function when it first runs;
+/// after this the first file opens as fast as later ones.
+#[wasm_bindgen(js_name = warmUp)]
+pub fn warm_up() {
+    drop(read(include_bytes!("../assets/warm-up.prt")).map(uniview_model::Scene::pack));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn opens_the_warm_up_file() {
+        let scene = read(include_bytes!("../assets/warm-up.prt")).unwrap();
+        assert!(scene.meshes.iter().any(|mesh| mesh.triangles.len() > 50));
+    }
+}

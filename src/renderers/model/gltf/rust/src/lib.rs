@@ -27,3 +27,21 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     Ok(read(bytes)?.pack())
 }
+
+/// Reads a small built-in file. Browsers compile a function when it first runs;
+/// after this the first file opens as fast as later ones.
+#[wasm_bindgen(js_name = warmUp)]
+pub fn warm_up() {
+    drop(read(include_bytes!("../assets/warm-up.glb")).map(uniview_model::Scene::pack));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn opens_the_warm_up_file() {
+        let scene = read(include_bytes!("../assets/warm-up.glb")).unwrap();
+        assert!(scene.meshes.iter().any(|mesh| mesh.triangles.len() > 50));
+    }
+}

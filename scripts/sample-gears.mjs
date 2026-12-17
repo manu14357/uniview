@@ -1,6 +1,6 @@
 /** Two meshing gears on a base plate, as a binary glTF file. Y is up, metres. */
-export function gearsGlb() {
-  const meshes = [gear(24, 0.008), gear(12, 0.008), plate(0.076, 0.052, 0.006), pin(0.004, 0.02)];
+export function gearsGlb(teeth = [24, 12]) {
+  const meshes = [gear(teeth[0], 0.008), gear(teeth[1], 0.008), plate(0.076, 0.052, 0.006), pin(0.004, 0.02)];
   const chunks = [];
   const bufferViews = [];
   const accessors = [];

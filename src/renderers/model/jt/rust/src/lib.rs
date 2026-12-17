@@ -84,6 +84,14 @@ pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     Ok(read(bytes)?.pack())
 }
 
+/// Reads a small built-in file. Browsers compile a function when it first runs;
+/// after this the first file opens as fast as later ones.
+#[cfg(feature = "engine")]
+#[wasm_bindgen(js_name = warmUp)]
+pub fn warm_up() {
+    drop(read(include_bytes!("../assets/warm-up.jt")).map(uniview_model::Scene::pack));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +109,11 @@ mod tests {
         scene.meshes[1].triangles.push([0, 1, 2]);
         hide_lines(&mut scene);
         assert_eq!([scene.nodes[0].visible, scene.nodes[1].visible], [false, true]);
+    }
+
+    #[test]
+    fn opens_the_warm_up_file() {
+        let scene = read(include_bytes!("../assets/warm-up.jt")).unwrap();
+        assert!(scene.meshes.iter().any(|mesh| mesh.triangles.len() > 50));
     }
 }
