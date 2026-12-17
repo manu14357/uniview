@@ -2,11 +2,12 @@
  * Makes the small files that the 3D engines open once before the first real
  * file, so that the browser has compiled them by then:
  *
- *   node scripts/make-warm-ups.mjs [NIST part saved by NX] [NIST part saved by Inventor]
+ *   node scripts/make-warm-ups.mjs [NIST part saved by NX] [NIST part saved by Inventor] [NIST part saved by Creo]
  *
  * The NX and JT files are cut from "90591A141 HEX NUT.prt" of the NIST MTC
- * assembly, the Inventor file from "INV_nist_ftc_11_asme1_2021.ipt" of the NIST
- * test cases; both are in the public domain. Without them only the others are
+ * assembly, the Inventor file from "INV_nist_ftc_11_asme1_2021.ipt" and the Creo
+ * file from "nist_ftc_11_asme1_rb_cr10030.prt.2" of the NIST test cases; all are
+ * in the public domain. Without them only the others are
  * made.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -185,9 +186,63 @@ function inventorWarmUp(file) {
   );
 }
 
+/** Packs like the Unix program `compress`, as Creo does. */
+function lzw(data) {
+  const out = [0x1f, 0x9d, 0x90];
+  let [held, bits, width, inGroup] = [0, 0, 9, 0];
+  const put = (code) => {
+    held |= code << bits;
+    for (bits += width; bits >= 8; bits -= 8, held >>>= 8) out.push(held & 255);
+    inGroup = (inGroup + 1) % 8;
+  };
+  const known = new Map();
+  let code = data[0];
+  for (const byte of data.subarray(1)) {
+    const longer = known.get(code * 256 + byte);
+    if (longer !== undefined) {
+      code = longer;
+      continue;
+    }
+    put(code);
+    const free = 257 + known.size;
+    if (free < 1 << 16) known.set(code * 256 + byte, free);
+    if (free === 1 << width && width < 16) {
+      while (inGroup) put(0);
+      width++;
+    }
+    code = byte;
+  }
+  put(code);
+  if (bits) out.push(held & 255);
+  return Buffer.from(out);
+}
+
+/** A Creo part with nothing but its shape, colours and units; see `container.rs` of the Creo reader. */
+function creoWarmUp(file) {
+  const table = file.indexOf('#UGC_TOC');
+  const sections = ['VisibGeom', 'NeuPrtSld', 'BasicText'].map((name) => {
+    const start = file.indexOf(`\n#${name}\n`, table) + 1;
+    const row = file.toString('latin1', table).match(new RegExp(`\\n${name} \\w+ (\\w+)`));
+    const data = file.subarray(start + name.length + 2, start + parseInt(row[1], 16));
+    const packed = lzw(data);
+    return { name, full: data.length, body: Buffer.concat([Buffer.from(`#${name}\n`), packed]) };
+  });
+  const width = 81;
+  const line = (text) => `${text.padEnd(width - 1, '#')}\n`;
+  const head = '#UGC:2 PART\n#-END_OF_UGC_HEADER\n';
+  const size = line('').length * (sections.length + 1);
+  let at = head.length + size;
+  const rows = sections.map(({ name, full, body }) => {
+    const row = line(`${name} ${at.toString(16)} ${body.length.toString(16)} ${full.toString(16)} `);
+    at += body.length;
+    return row;
+  });
+  return Buffer.concat([Buffer.from(head + line(`#UGC_TOC 2 ${rows.length} ${width} 17`) + rows.join('')), ...sections.map(({ body }) => body)]);
+}
+
 write('gltf', 'warm-up.glb', gearsGlb([10, 6]));
 
-const [, , part, inventorPart] = process.argv;
+const [, , part, inventorPart, creoPart] = process.argv;
 if (part) {
   const all = nxStreams(readFileSync(part));
   const wanted = ['FastLoad/RMFastLoad', 'FastLoad/JT', 'UG_PART/ExternalReferences'];
@@ -196,3 +251,4 @@ if (part) {
   write('jt', 'warm-up.jt', meshes.subarray(meshes.indexOf('Version ')));
 }
 if (inventorPart) write('inventor', 'warm-up.ipt', inventorWarmUp(readFileSync(inventorPart)));
+if (creoPart) write('creo', 'warm-up.prt', creoWarmUp(readFileSync(creoPart)));
