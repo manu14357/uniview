@@ -11,5 +11,5 @@ export interface ModelFormat {
    * The format of a file that starts with these bytes, or null. Also tells
    * readers apart that share an extension.
    */
-  detect: (head: Uint8Array, ascii: string) => SupportedFormat | null;
+  detect?: (head: Uint8Array, ascii: string) => SupportedFormat | null;
 }

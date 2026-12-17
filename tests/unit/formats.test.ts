@@ -10,6 +10,7 @@ import {
   formatFromName,
   unsupportedReason,
 } from '../../src/core/formats';
+import { engineFor } from '../../src/renderers/model/formats';
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
 const raw = (...values: number[]) => new Uint8Array(values).buffer;
@@ -19,6 +20,8 @@ describe('extensionOf', () => {
     expect(extensionOf('Plan.DWG')).toBe('dwg');
     expect(extensionOf('https://example.com/files/report.final.pdf?x=1#page=2')).toBe('pdf');
     expect(extensionOf('README')).toBe('');
+    expect(extensionOf('cover.prt.12')).toBe('prt');
+    expect(extensionOf('notes.txt.12')).toBe('12');
     expect(extensionOf('.env')).toBe('env');
   });
 });
@@ -108,5 +111,15 @@ describe('families', () => {
     expect(formatFamily('dwg')).toBe('cad');
     expect(formatFamily('xlsb')).toBe('spreadsheet');
     expect(formatFamily('msg')).toBe('email');
+  });
+});
+
+describe('engineFor', () => {
+  it('tells programs apart that share an extension', () => {
+    expect(engineFor('prt', bytes('#UGC:2 PART 1\n'))).toBe('creo');
+    expect(engineFor('prt', raw(0xd0, 0xcf, 0x11, 0xe0))).toBe('nx');
+    expect(engineFor('asm', bytes('#UGC:2 ASSEMBLY 1\n'))).toBe('creo');
+    expect(engineFor('asm', raw(0xd0, 0xcf, 0x11, 0xe0))).toBe('solidedge');
+    expect(engineFor('step', raw(1, 2, 3))).toBe('step');
   });
 });
