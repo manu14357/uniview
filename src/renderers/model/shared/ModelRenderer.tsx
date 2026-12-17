@@ -131,8 +131,12 @@ export default function ModelRenderer({
     };
   }, [data, fileName, format, callbacks, themeRef]);
 
-  useEffect(() => viewRef.current?.setPalette(modelPalette(theme)), [theme]);
-  useEffect(() => viewRef.current?.setEdges(edges), [edges]);
+  useEffect(() => {
+    viewRef.current?.setPalette(modelPalette(theme));
+  }, [theme]);
+  useEffect(() => {
+    viewRef.current?.setEdges(edges);
+  }, [edges]);
   useEffect(() => {
     if (!info) return;
     const shown = shownNodes(info.nodes, hidden);

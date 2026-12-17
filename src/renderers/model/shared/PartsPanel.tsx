@@ -29,7 +29,10 @@ export function PartsPanel({ nodes, hidden, selected, onSelect, onToggle, onAll,
     if (selected === null) return;
     setOpen((previous) => new Set([...previous, ...pathTo(nodes, selected).slice(0, -1)]));
   }, [nodes, selected]);
-  useEffect(() => selectedRow.current?.scrollIntoView({ block: 'nearest' }), [selected, open]);
+  useEffect(() => {
+    // New browsers return a promise here, which React would take for a clean-up.
+    void selectedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [selected, open]);
 
   const rows = useMemo(() => {
     const found: { node: number; depth: number }[] = [];
