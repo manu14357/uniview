@@ -5,7 +5,7 @@ export interface FileSet {
   byName: Map<string, File>;
 }
 
-const ASSEMBLY = /\.(sldasm|iam|asm(\.\d+)?|prt(\.\d+)?)$/i;
+const ASSEMBLY = /\.(sldasm|iam|catproduct|asm(\.\d+)?|prt(\.\d+)?)$/i;
 
 /** Picks the file to show: the largest assembly, or else the first file. */
 export function fileSet(files: File[]): FileSet | null {

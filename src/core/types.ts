@@ -15,6 +15,8 @@ export type SupportedFormat =
   | 'iam'
   | 'prt'
   | 'catpart'
+  | 'catproduct'
+  | 'cgr'
   | 'f3d'
   | 'fcstd'
   | '3dm'

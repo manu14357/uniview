@@ -15,6 +15,8 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   iam: 'model',
   prt: 'model',
   catpart: 'model',
+  catproduct: 'model',
+  cgr: 'model',
   f3d: 'model',
   fcstd: 'model',
   '3dm': 'model',
@@ -125,7 +127,6 @@ const UNSUPPORTED: Record<string, string> = {
   pptx: 'PowerPoint files cannot be displayed yet.',
   pps: 'PowerPoint files cannot be displayed yet.',
   ppsx: 'PowerPoint files cannot be displayed yet.',
-  catproduct: 'CATIA assemblies (.CATProduct) cannot be displayed yet. Open a .CATPart, or export the assembly as STEP.',
   slddrw: 'SolidWorks drawings (.slddrw) cannot be displayed. Export the drawing as PDF or DWG.',
   idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
 };
