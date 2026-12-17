@@ -12,7 +12,10 @@ mod shape;
 mod topology;
 mod tree;
 
-use uniview_model::{PackedModel, Scene};
+#[cfg(feature = "engine")]
+use uniview_model::PackedModel;
+use uniview_model::Scene;
+#[cfg(feature = "engine")]
 use wasm_bindgen::prelude::*;
 
 /// Why a file cannot be shown, as a sentence for the user.
@@ -53,14 +56,26 @@ fn hide_lines(scene: &mut Scene) {
 /// in millimetres, for when the document does not state one. The scene may
 /// have no meshes.
 pub fn read_embedded(bytes: &[u8], unit: f64) -> Result<Scene, ReadError> {
+    read_document(bytes, unit, false).map(|(scene, _)| scene)
+}
+
+/// Like [`read_embedded`], and for every mesh of the scene tells which face
+/// each triangle is part of. Such a list is empty if the file does not say.
+pub fn read_with_faces(bytes: &[u8], unit: f64) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
+    read_document(bytes, unit, true)
+}
+
+fn read_document(bytes: &[u8], unit: f64, with_faces: bool) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
     let read = || {
         let document = file::Document::open(bytes)?;
         let graph = graph::Graph::read(&document.graph()?, document.generation)?;
-        tree::build(&document, &graph, unit)
+        tree::build(&document, &graph, unit, with_faces)
     };
     read().map_err(|fault| ReadError(format!("This JT file could not be read: {fault}.")))
 }
 
+// Only once in a program, and so not in the readers that use this one.
+#[cfg(feature = "engine")]
 #[wasm_bindgen]
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     // WebAssembly memory is slow to grow in the many small steps the

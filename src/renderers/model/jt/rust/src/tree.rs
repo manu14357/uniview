@@ -102,6 +102,8 @@ struct Builder<'a> {
     /// with different units, so that one number holds for the whole model.
     unit: f64,
     scene: Scene,
+    /// Per mesh the face of every triangle, when they are asked for.
+    faces: Option<Vec<Vec<u32>>>,
     styles: Vec<Style>,
     style_index: HashMap<Style, u32>,
     /// The meshes of parts that were seen before.
@@ -110,13 +112,15 @@ struct Builder<'a> {
     lost: Lost,
 }
 
-/// `unit` is for files that do not state one.
-pub fn build(document: &Document, graph: &Graph, unit: f64) -> Result<Scene> {
+/// `unit` is for files that do not state one. With the scene come the faces of
+/// the triangles, per mesh, or nothing if `with_faces` is not set.
+pub fn build(document: &Document, graph: &Graph, unit: f64, with_faces: bool) -> Result<(Scene, Vec<Vec<u32>>)> {
     let mut builder = Builder {
         document,
         graph,
         unit: first_unit(graph).unwrap_or(unit),
         scene: Scene::default(),
+        faces: with_faces.then(Vec::new),
         styles: Vec::new(),
         style_index: HashMap::new(),
         parts: HashMap::new(),
@@ -136,7 +140,7 @@ pub fn build(document: &Document, graph: &Graph, unit: f64) -> Result<Scene> {
     note(exact, "part is stored as an exact shape only and is not shown.", "parts are stored as exact shapes only and are not shown.");
     note(damaged, "shape could not be read and is not shown.", "shapes could not be read and are not shown.");
     note(points, "set of points is not shown.", "sets of points are not shown.");
-    Ok(scene)
+    Ok((scene, builder.faces.unwrap_or_default()))
 }
 
 /// The unit nearest to the root.
@@ -273,6 +277,7 @@ impl Builder<'_> {
     /// those without, and one for lines.
     fn meshes(&mut self, uses: &[Use]) -> Vec<u32> {
         let [mut with, mut without] = [Mesh::default(), Mesh::default()];
+        let mut faces: [Vec<u32>; 3] = Default::default();
         let mut lines = Vec::new();
         for item in uses {
             // A shape without data is an empty one.
@@ -291,13 +296,17 @@ impl Builder<'_> {
                     Attribute::PaletteMap(map) => Some(map.as_slice()),
                     _ => None,
                 });
-                let mesh = if shape.normals.is_empty() { &mut without } else { &mut with };
-                add_shape(mesh, shape, style, map, &placement, self.unit);
+                let (mesh, faces) = if shape.normals.is_empty() { (&mut without, &mut faces[1]) } else { (&mut with, &mut faces[0]) };
+                let own_faces = add_shape(mesh, shape, style, map, &placement, self.unit);
+                if self.faces.is_some() {
+                    let first = faces.iter().max().map_or(0, |last| last.saturating_add(1));
+                    faces.extend(own_faces.iter().map(|face| first.saturating_add(*face)));
+                }
             }
         }
         let lines = Mesh { edges: Some(lines), ..Mesh::default() };
         let mut meshes = Vec::new();
-        for mut mesh in [with, without, lines] {
+        for (mut mesh, faces) in [with, without, lines].into_iter().zip(faces) {
             if mesh.is_empty() {
                 continue;
             }
@@ -305,12 +314,16 @@ impl Builder<'_> {
                 mesh.colors = Vec::new();
             }
             meshes.push(self.scene.add_mesh(mesh));
+            if let Some(all) = &mut self.faces {
+                all.push(faces);
+            }
         }
         meshes
     }
 }
 
-fn add_shape(mesh: &mut Mesh, mut shape: Shape, style: &Style, map: Option<&[i32]>, placement: &Placement, unit: f64) {
+/// Gives back the face of every triangle it has added, if they are known.
+fn add_shape(mesh: &mut Mesh, mut shape: Shape, style: &Style, map: Option<&[i32]>, placement: &Placement, unit: f64) -> Vec<u32> {
     /// In a map: the face is not drawn.
     const NOT_DRAWN: i32 = -2;
     let color = |look: &Look| look.color.unwrap_or(DEFAULT_COLOR);
@@ -347,6 +360,7 @@ fn add_shape(mesh: &mut Mesh, mut shape: Shape, style: &Style, map: Option<&[i32
         }
         let mut faces = shape.faces.iter();
         shape.triangles.retain(|_| faces.next().is_none_or(|face| map[*face as usize] != NOT_DRAWN));
+        shape.faces.retain(|face| map[*face as usize] != NOT_DRAWN);
     }
 
     let base = mesh.positions.len() as u32;
@@ -355,7 +369,7 @@ fn add_shape(mesh: &mut Mesh, mut shape: Shape, style: &Style, map: Option<&[i32
         mesh.positions.extend(shape.positions.iter().map(|p| p.map(|c| f64::from(c) * unit)));
         mesh.normals.append(&mut shape.normals);
         mesh.triangles.extend(shape.triangles.iter().map(|t| t.map(|i| i + base)));
-        return;
+        return shape.faces;
     }
     mesh.positions.extend(shape.positions.iter().map(|p| apply(placement, p.map(f64::from)).map(|c| c * unit)));
     // Normals turn with the cofactors, which keeps them upright when the
@@ -374,6 +388,7 @@ fn add_shape(mesh: &mut Mesh, mut shape: Shape, style: &Style, map: Option<&[i32
         let triangle = if mirrored { [a, c, b] } else { [a, b, c] };
         triangle.map(|i| i + base)
     }));
+    shape.faces
 }
 
 /// `outer` after `inner`.

@@ -409,13 +409,22 @@ fn arithmetic(text: &[u8], table: &Table, count: usize, rare: Vec<i32>) -> Resul
     let mut rare = rare.into_iter();
     let mut bits = Bits::new(text);
     let (mut low, mut high, mut code) = (0u32, 0xffff_u32, bits.get(16));
+    let usual = table.entries.iter().enumerate().max_by_key(|(_, entry)| entry.count).map_or(0, |(index, _)| index);
     for _ in 0..count {
         let range = high - low + 1;
+        let place = |index: usize| (u64::from(range) * lookup.starts[index] >> 32) as u32;
         // The code lies in the range unless the data is damaged.
-        let count = code.wrapping_sub(low).wrapping_add(1).wrapping_mul(total).wrapping_sub(1) / range;
-        let index = usize::from(*lookup.entry_at.get(count as usize).ok_or(BAD_PACKET)?);
-        let next = low + (u64::from(range) * lookup.starts[index + 1] >> 32) as u32;
-        low += (u64::from(range) * lookup.starts[index] >> 32) as u32;
+        let offset = code.wrapping_sub(low);
+        let (mut index, mut start, mut end) = (usual, place(usual), place(usual + 1));
+        // Many lists are nearly all one value, and to see that is faster than
+        // the division.
+        if offset < start || offset >= end {
+            let count = offset.wrapping_add(1).wrapping_mul(total).wrapping_sub(1) / range;
+            index = usize::from(*lookup.entry_at.get(count as usize).ok_or(BAD_PACKET)?);
+            (start, end) = (place(index), place(index + 1));
+        }
+        let next = low + end;
+        low += start;
         if next <= low {
             return Err(BAD_PACKET);
         }
