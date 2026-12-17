@@ -18,12 +18,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "autocfg"
-version = "1.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
-
-[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -98,20 +92,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cadmpeg-codec-catia"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce10878d67e9d4fc0f587736b28c8490809fac16e92510f50342968e25901e8"
-dependencies = [
- "cadmpeg-core",
- "cadmpeg-derive",
- "cadmpeg-ir",
- "memchr",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "cadmpeg-codec-creo"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -180,23 +160,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cadmpeg-codec-inventor"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d19fd94f24181257c8984a1ca3733f88531fb81d2c0ceb80d092be8a5fc3a767"
-dependencies = [
- "cadmpeg-asm",
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-derive",
- "cadmpeg-ir",
- "cadmpeg-protein",
- "encoding_rs",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "cadmpeg-codec-onshape"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,68 +173,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
-]
-
-[[package]]
-name = "cadmpeg-codec-rhino"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05688b4827b52de80da27efc2004c1a0d42586465ac7019353c1784370de0cff"
-dependencies = [
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-ir",
- "crc32fast",
- "flate2",
- "roxmltree",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "cadmpeg-codec-sat"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97cc15a9768eb399ae4b83e752130a7a270def68a6d0b6a5804bbd43fe234553"
-dependencies = [
- "cadmpeg-asm",
- "cadmpeg-core",
- "cadmpeg-ir",
-]
-
-[[package]]
-name = "cadmpeg-codec-sldprt"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ce022b97ee8424ad72ccea2c571e73284134b507b6c4a69dd3570c5fea655fa"
-dependencies = [
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-derive",
- "cadmpeg-ir",
- "cadmpeg-parasolid",
- "crc32fast",
- "flate2",
- "memchr",
- "rmp",
- "roxmltree",
- "serde",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "cadmpeg-codec-solidedge"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fee300fc69e55f97880aa86688edd698716c2bf0d8bb5c0de29a9425448eff70"
-dependencies = [
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-ir",
- "cadmpeg-parasolid",
 ]
 
 [[package]]
@@ -290,31 +191,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
-]
-
-[[package]]
-name = "cadmpeg-codec-usd"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09b3c93b0867b3a43a0dbdbb2eba739fbf4fb802016f9d84519e0157c5e4fceb"
-dependencies = [
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-ir",
- "cadmpeg-tessellate",
- "crc32fast",
- "unicode-ident",
-]
-
-[[package]]
-name = "cadmpeg-codec-xt"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2a156087f071f263ec68a359963a3ddb8d5d5f39f35b7de1d37df8006c96726"
-dependencies = [
- "cadmpeg-core",
- "cadmpeg-ir",
- "cadmpeg-parasolid",
 ]
 
 [[package]]
@@ -369,19 +245,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "thiserror",
-]
-
-[[package]]
-name = "cadmpeg-parasolid"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06acb8b3798e603a6b0b4f5d8c469da590a228826523f8d020fe971aadbb50f2"
-dependencies = [
- "cadmpeg-core",
- "cadmpeg-derive",
- "cadmpeg-ir",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -729,15 +592,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -801,15 +655,6 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "rmp"
-version = "0.8.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ba8be72d372b2c9b35542551678538b562e7cf86c3315773cae48dfbfe7790c"
-dependencies = [
- "num-traits",
-]
 
 [[package]]
 name = "roxmltree"
@@ -897,17 +742,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "sha1"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
-dependencies = [
- "cfg-if",
- "cpufeatures 0.3.2",
- "digest 0.11.3",
 ]
 
 [[package]]
@@ -1057,20 +891,21 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "uniview-acis"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "cadmpeg-codec-sat",
+ "uniview-brep",
  "uniview-model",
  "wasm-bindgen",
 ]
 
 [[package]]
+name = "uniview-brep"
+version = "0.1.0"
+
+[[package]]
 name = "uniview-catia"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-catia",
- "cadmpeg-ir",
- "cadmpeg-tessellate",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1138,9 +973,10 @@ dependencies = [
 name = "uniview-inventor"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-inventor",
+ "ruzstd",
  "uniview-model",
  "wasm-bindgen",
+ "zune-inflate",
 ]
 
 [[package]]
@@ -1189,7 +1025,7 @@ dependencies = [
 name = "uniview-parasolid"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-xt",
+ "uniview-brep",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1198,9 +1034,7 @@ dependencies = [
 name = "uniview-rhino"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-rhino",
- "cadmpeg-ir",
- "flate2",
+ "miniz_oxide",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1209,10 +1043,7 @@ dependencies = [
 name = "uniview-solidedge"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-solidedge",
- "cadmpeg-codec-xt",
- "cadmpeg-container",
- "cadmpeg-core",
+ "miniz_oxide",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1221,7 +1052,7 @@ dependencies = [
 name = "uniview-solidworks"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-sldprt",
+ "miniz_oxide",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1230,7 +1061,7 @@ dependencies = [
 name = "uniview-step"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-step",
+ "uniview-brep",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1239,7 +1070,7 @@ dependencies = [
 name = "uniview-usd"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-usd",
+ "miniz_oxide",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1372,3 +1203,12 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-inflate"
+version = "0.2.54"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02"
+dependencies = [
+ "simd-adler32",
+]

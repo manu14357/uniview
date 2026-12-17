@@ -2,14 +2,17 @@
  * Makes the small files that the 3D engines open once before the first real
  * file, so that the browser has compiled them by then:
  *
- *   node scripts/make-warm-ups.mjs [NIST part saved by NX]
+ *   node scripts/make-warm-ups.mjs [NIST part saved by NX] [NIST part saved by Inventor]
  *
  * The NX and JT files are cut from "90591A141 HEX NUT.prt" of the NIST MTC
- * assembly, which is in the public domain. Without it only the others are made.
+ * assembly, the Inventor file from "INV_nist_ftc_11_asme1_2021.ipt" of the NIST
+ * test cases; both are in the public domain. Without them only the others are
+ * made.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { gearsGlb } from './sample-gears.mjs';
 
 const models = join(dirname(fileURLToPath(import.meta.url)), '../src/renderers/model');
@@ -62,9 +65,129 @@ function nxFile(streams) {
   return Buffer.concat([head, list('HEADER', sizes), ...streams.values(), list('FOOTER', [])]);
 }
 
+/** The streams of a compound file (OLE2) by name. */
+function compoundStreams(file) {
+  const sector = 1 << file.readUInt16LE(30);
+  const at = (index) => (index + 1) * sector;
+  const tables = [];
+  for (let i = 0; i < file.readUInt32LE(44); i++) tables.push(file.subarray(at(file.readUInt32LE(76 + 4 * i)), at(file.readUInt32LE(76 + 4 * i)) + sector));
+  const next = Buffer.concat(tables);
+  const chain = (start, step, follow, data) => {
+    const parts = [];
+    for (let i = start; i < 0xfffffffa; i = follow.readUInt32LE(4 * i)) parts.push(data(i, step));
+    return Buffer.concat(parts);
+  };
+  const read = (start) => chain(start, sector, next, (i) => file.subarray(at(i), at(i) + sector));
+  const directory = read(file.readUInt32LE(48));
+  const small = read(directory.readUInt32LE(116));
+  const nextSmall = read(file.readUInt32LE(60));
+  const streams = new Map();
+  for (let entry = 0; entry < directory.length; entry += 128) {
+    if (directory[entry + 66] !== 2) continue;
+    const name = directory.toString('utf16le', entry, entry + directory.readUInt16LE(entry + 64) - 2);
+    const [start, size] = [directory.readUInt32LE(entry + 116), directory.readUInt32LE(entry + 120)];
+    const data = size < 4096 ? chain(start, 64, nextSmall, (i) => small.subarray(64 * i, 64 * i + 64)) : read(start);
+    streams.set(name, data.subarray(0, size));
+  }
+  return streams;
+}
+
+/** A compound file. Short streams get zeros at the end, which harms none here. */
+function compoundFile(streams) {
+  const size = 512;
+  const sectors = [];
+  const next = [];
+  const add = (data) => {
+    const start = next.length;
+    for (let i = 0; i < data.length; i += size) {
+      sectors.push(Buffer.concat([data.subarray(i, i + size)], size));
+      next.push(next.length + 1);
+    }
+    next[next.length - 1] = 0xfffffffe;
+    return start;
+  };
+  const entry = (name, kind, [right, child], start = 0, length = 0) => {
+    const entry = Buffer.alloc(128);
+    entry.write(name, 0, 'utf16le');
+    entry.writeUInt16LE(2 * name.length + 2, 64);
+    entry.set([kind, 1], 66);
+    [0xffffffff, right, child].forEach((value, i) => entry.writeUInt32LE(value, 68 + 4 * i));
+    entry.writeUInt32LE(start, 116);
+    entry.writeUInt32LE(length, 120);
+    return entry;
+  };
+  const none = 0xffffffff;
+  const [document, ...segment] = [...streams].map(([name, data]) => {
+    const whole = Buffer.concat([data], Math.max(data.length, 4096));
+    return [name, add(whole), whole.length];
+  });
+  const directory = [
+    entry('Root Entry', 5, [none, 1], 0xfffffffe),
+    entry('RSeStorage', 1, [2, 3]),
+    entry(document[0], 2, [none, none], document[1], document[2]),
+    ...segment.map(([name, start, length], i) => entry(name, 2, [i + 1 < segment.length ? i + 4 : none, none], start, length)),
+  ];
+  const start = add(Buffer.concat(directory));
+  const tables = Math.ceil((next.length * 4) / (size - 4));
+  const table = Buffer.alloc(tables * size, 0xff);
+  next.forEach((value, i) => table.writeUInt32LE(value, 4 * i));
+  for (let i = 0; i < tables; i++) table.writeUInt32LE(0xfffffffd, 4 * (next.length + i));
+  const head = Buffer.alloc(size, 0xff);
+  Buffer.from('d0cf11e0a1b11ae1', 'hex').copy(head);
+  head.fill(0, 8, 76);
+  head.set([0x3e, 0, 3, 0, 0xfe, 0xff, 9, 0, 6, 0], 24);
+  [tables, start, 0, 4096, 0xfffffffe, 0, 0xfffffffe, 0].forEach((value, i) => head.writeUInt32LE(value, 44 + 4 * i));
+  for (let i = 0; i < tables; i++) head.writeUInt32LE(next.length + i, 76 + 4 * i);
+  return Buffer.concat([head, ...sectors, table]);
+}
+
+/**
+ * The graphics of an Inventor part with nothing but its faces, their first
+ * mesh, edges and colours; see `segment.rs` of the Inventor reader.
+ */
+function inventorWarmUp(file) {
+  const streams = compoundStreams(file);
+  const name = [...streams.keys()].find((name) => name[0] === 'M' && streams.get(name).includes(Buffer.from('PmGraphics', 'utf16le')));
+  const [about, packed] = [streams.get(name), streams.get(`B${name.slice(1)}`)];
+  const start = about.indexOf(0x78);
+  let head = about.length;
+  let tables;
+  for (let at = start; !tables; at = about.indexOf(0x78, at + 1)) {
+    try {
+      [tables, head] = [inflateSync(about.subarray(at)), at];
+    } catch {
+      // That was not the start of the compressed part.
+    }
+  }
+  const data = inflateSync(packed.subarray(18));
+  const blocks = tables.readUInt32LE(14);
+  const kindsAt = [4, 10, 28].reduce((at, size) => at + 8 + size * tables.readUInt32LE(at), 14) + 4;
+  const wanted = ['cfac9ea7', 'a3e99451', 'f3d39ad7', 'cdd86662', '0786eb48', '0886eb48', '0f5648af', 'a6f62bb3'];
+  const kept = [];
+  let at = 0;
+  for (let i = 0; i < blocks; i++) {
+    const block = tables.readUInt32LE(18 + 4 * i);
+    if (block < 0x80000000) continue;
+    const end = at + 8 + (block & 0x7fffffff) + 1;
+    if (data[end - 1] !== 0) throw new Error('a record with properties');
+    const kind = (data[at + 1] - 1) * 256 + data[at];
+    if (wanted.includes(tables.toString('hex', kindsAt + 28 * kind, kindsAt + 28 * kind + 4))) kept.push(data.subarray(at, end));
+    else tables.writeUInt32LE(0, 18 + 4 * i);
+    at = end;
+  }
+  const pack = (data) => deflateSync(data, { level: 9 });
+  return compoundFile(
+    new Map([
+      ['UFRxDoc', streams.get('UFRxDoc')],
+      [name, Buffer.concat([about.subarray(0, head), pack(tables)])],
+      [`B${name.slice(1)}`, Buffer.concat([packed.subarray(0, 18), pack(Buffer.concat(kept))])],
+    ]),
+  );
+}
+
 write('gltf', 'warm-up.glb', gearsGlb([10, 6]));
 
-const part = process.argv[2];
+const [, , part, inventorPart] = process.argv;
 if (part) {
   const all = nxStreams(readFileSync(part));
   const wanted = ['FastLoad/RMFastLoad', 'FastLoad/JT', 'UG_PART/ExternalReferences'];
@@ -72,3 +195,4 @@ if (part) {
   const meshes = all.get('/Root/FastLoad/JT');
   write('jt', 'warm-up.jt', meshes.subarray(meshes.indexOf('Version ')));
 }
+if (inventorPart) write('inventor', 'warm-up.ipt', inventorWarmUp(readFileSync(inventorPart)));
