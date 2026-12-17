@@ -7,6 +7,8 @@
 mod edges;
 mod json;
 mod pack;
+#[cfg(target_arch = "wasm32")]
+mod panic;
 mod scene;
 
 #[cfg(feature = "cadmpeg")]
