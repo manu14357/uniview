@@ -4,6 +4,9 @@
 //! of the edge, as far apart as 20 degrees on a circle. Joined by straight
 //! lines, a drilled hole looks like a polygon. The points themselves are
 //! exact, so a smooth curve through them is close to the real edge.
+//!
+//! Others keep a curve of a hundred pieces for a small hole. The mesher takes
+//! points from each piece, so such a curve is replaced by a simpler one.
 
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
 use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
@@ -12,36 +15,69 @@ use cadmpeg_ir::CadIr;
 
 /// A sharper turn than this is a corner of the edge (40 degrees, in radians).
 const CORNER: f64 = 0.7;
-/// Distance a left out point may lie off the curve, as a share of its size.
-const OFF: f64 = 1e-4;
+/// Distance a left out point may lie beside the curve, as a share of its size.
+const BESIDE: f64 = 1e-4;
+/// And how far before or behind its place on the curve.
+const ALONG: f64 = 2e-3;
+/// Curves of up to this many pieces stay as they are.
+const SIMPLE: usize = 16;
+/// The highest degree of a curve to make simpler.
+const MAX_DEGREE: usize = 7;
 
 type Vector = [f64; 3];
 
-/// Replaces the rows of points among the computed curves by smooth curves.
+/// Replaces rows of points and curves of many pieces by simpler ones.
 pub(crate) fn smooth_edges(ir: &mut CadIr) {
     for curve in &mut ir.geometry.curves {
-        let CurveGeometry::Procedural { cache: Some(SolvedCurveGeometry::Nurbs(stored)), .. } = &mut curve.geometry else {
-            continue;
+        let (stored, computed) = match &mut curve.geometry {
+            CurveGeometry::Procedural { cache: Some(SolvedCurveGeometry::Nurbs(stored)), .. } => (stored, true),
+            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(stored)) => (stored, false),
+            _ => continue,
         };
-        if let Some(smooth) = smooth(stored) {
-            *stored = smooth;
+        // Straight lines that the file itself calls the edge stay straight.
+        if stored.degree() > 1 || computed {
+            if let Some(smooth) = smooth(stored) {
+                *stored = smooth;
+            }
         }
     }
 }
 
-/// A cubic curve through the points of a curve of degree 1. It passes each of
-/// them at the same parameter as before.
+/// A cubic curve close to a stored one, with the same parameters. `None` if
+/// the stored one is simple already.
 fn smooth(stored: &NurbsCurve) -> Option<NurbsCurve> {
-    if stored.degree() != 1 || stored.periodic() || stored.weights().is_some() {
+    let degree = usize::try_from(stored.degree()).ok()?;
+    if stored.weights().is_some() || !(1..=MAX_DEGREE).contains(&degree) {
         return None;
     }
-    let points: Vec<Vector> = stored.control_points().iter().map(|p| p.get()).map(|p| [p.x, p.y, p.z]).collect();
-    // The first and the last knot only fill up the row.
-    let parameters = &stored.knots().as_slice()[1..=points.len()];
+    let poles: Vec<Vector> = stored.control_points().iter().map(|p| p.get()).map(|p| [p.x, p.y, p.z]).collect();
+    let knots = stored.knots().as_slice();
+    // Closed curves too start and end at a point; others run on past their ends.
+    if knots[0] < knots[degree] || knots[knots.len() - 1] > knots[poles.len()] {
+        return None;
+    }
+    let (points, parameters) = if degree == 1 {
+        // The first and the last knot only fill up the row.
+        (poles, knots[1..knots.len() - 1].to_vec())
+    } else {
+        let mut ends = knots[degree..=poles.len()].to_vec();
+        ends.dedup();
+        if ends.len() <= SIMPLE {
+            return None;
+        }
+        let mut parameters = vec![ends[0]];
+        for span in ends.windows(2) {
+            parameters.extend([1.0, 2.0, 3.0].map(|third| span[0] + (span[1] - span[0]) * third / 3.0));
+        }
+        (parameters.iter().map(|t| point_at(degree, knots, &poles, *t)).collect(), parameters)
+    };
     if points.len() < 3 || parameters.windows(2).any(|t| t[0] >= t[1]) {
         return None;
     }
-    let (kept, poles) = fit(&points, parameters);
+    let (kept, poles) = fit(&points, &parameters);
+    if degree > 1 && poles.len() >= stored.pole_count() {
+        return None;
+    }
     let mut knots = Vec::with_capacity(kept.len() * 3 + 2);
     knots.push(parameters[0]);
     for i in kept {
@@ -49,7 +85,22 @@ fn smooth(stored: &NurbsCurve) -> Option<NurbsCurve> {
     }
     knots.push(knots[knots.len() - 1]);
     let poles = poles.into_iter().map(|[x, y, z]| Point3::new(x, y, z)).collect();
-    NurbsCurve::new(3, knots, NurbsPoles3::Polynomial { points: poles }, false).ok()
+    NurbsCurve::new(3, knots, NurbsPoles3::Polynomial { points: poles }, stored.periodic()).ok()
+}
+
+/// The point of a B-spline at a parameter, after de Boor.
+fn point_at(degree: usize, knots: &[f64], poles: &[Vector], t: f64) -> Vector {
+    let span = knots[degree + 1..poles.len()].partition_point(|knot| *knot <= t) + degree;
+    let mut row = [[0.0; 3]; MAX_DEGREE + 1];
+    row[..=degree].copy_from_slice(&poles[span - degree..=span]);
+    for level in 1..=degree {
+        for i in (level..=degree).rev() {
+            let (from, to) = (knots[span - degree + i], knots[span + 1 + i - level]);
+            let share = if to > from { (t - from) / (to - from) } else { 0.0 };
+            row[i] = [0, 1, 2].map(|k| row[i - 1][k] * (1.0 - share) + row[i][k] * share);
+        }
+    }
+    row[degree]
 }
 
 /// Chooses as few of the points as still give the curve through all of them,
@@ -59,7 +110,7 @@ fn fit(points: &[Vector], parameters: &[f64]) -> (Vec<usize>, Vec<Vector>) {
     let last = points.len() - 1;
     let range = |k: usize| points.iter().fold([f64::MAX, f64::MIN], |r, p| [r[0].min(p[k]), r[1].max(p[k])]);
     let size = [0, 1, 2].map(range).map(|r| r[1] - r[0]);
-    let allowed = dot(size, size) * OFF * OFF;
+    let size = dot(size, size).sqrt();
     let mut kept: Vec<usize> = (0..=4).map(|quarter| last * quarter / 4).collect();
     kept.dedup();
     loop {
@@ -70,7 +121,8 @@ fn fit(points: &[Vector], parameters: &[f64]) -> (Vec<usize>, Vec<Vector>) {
             let (from, to) = (parameters[ends[0]], parameters[ends[1]]);
             let off = (ends[0] + 1..ends[1]).any(|i| {
                 let off = sub(at(&poles[span * 3..], (parameters[i] - from) / (to - from)), points[i]);
-                dot(off, off) > allowed
+                let along = unit(sub(points[i + 1], points[i - 1])).map_or(0.0, |way| dot(off, way));
+                along.abs() > size * ALONG || dot(off, off) - along * along > (size * BESIDE).powi(2)
             });
             if off {
                 more.push((ends[0] + ends[1]) / 2);
@@ -203,7 +255,7 @@ mod tests {
         assert!(kept.len() <= 17, "{}", kept.len());
         assert_eq!((kept[0], kept[kept.len() - 1]), (0, 256));
         for p in (0..kept.len() - 1).map(|span| at(&poles[span * 3..], 0.3)) {
-            assert!((p[0].hypot(p[1]) - 0.4).abs() < 1e-4);
+            assert!((p[0].hypot(p[1]) - 0.4).abs() < 1e-5);
         }
     }
 
@@ -214,5 +266,37 @@ mod tests {
         let parameters: Vec<f64> = (0..40).map(f64::from).collect();
         let (kept, _) = fit(&points, &parameters);
         assert!(kept.contains(&16) && kept.len() < 16, "{kept:?}");
+    }
+
+    #[test]
+    fn evaluates_a_spline() {
+        // Two quadratic pieces: x is the parameter, y its square up to 1 and
+        // then 2t - 1.
+        let knots = [0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0];
+        let poles = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [1.5, 2.0, 0.0], [2.0, 3.0, 0.0]];
+        for (t, y) in [(0.0, 0.0), (0.5, 0.25), (1.0, 1.0), (1.5, 2.0), (2.0, 3.0)] {
+            let p = point_at(2, &knots, &poles, t);
+            assert!((p[0] - t).abs() < 1e-12 && (p[1] - y).abs() < 1e-12, "{t} {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_curve_of_many_pieces_becomes_simple() {
+        // A cubic spline whose control points follow a circle.
+        let angle = |i: i32| f64::from(i) / 128.0 * std::f64::consts::TAU;
+        let poles: Vec<_> = (0..=128).map(|i| Point3::new(angle(i).cos(), angle(i).sin(), 0.0)).collect();
+        let mut knots = vec![0.0; 3];
+        knots.extend((0..=126).map(f64::from));
+        knots.extend([126.0; 3]);
+        let stored = NurbsCurve::new(3, knots.clone(), NurbsPoles3::Polynomial { points: poles.clone() }, false).unwrap();
+        let simple = smooth(&stored).unwrap();
+        assert!(simple.pole_count() < 80, "{}", simple.pole_count());
+        let raw = |c: &NurbsCurve| c.control_points().iter().map(|p| p.get()).map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>();
+        for i in 0..=500 {
+            let t = f64::from(i) / 500.0 * 126.0;
+            let (a, b) = (point_at(3, &knots, &raw(&stored), t), point_at(3, simple.knots().as_slice(), &raw(&simple), t));
+            assert!((a[0].hypot(a[1]) - b[0].hypot(b[1])).abs() < 3e-4, "{t} {a:?} {b:?}");
+            assert!((0..3).all(|k| (a[k] - b[k]).abs() < 6e-3), "{t} {a:?} {b:?}");
+        }
     }
 }
