@@ -1,0 +1,16 @@
+[package]
+name = "uniview-nx"
+version = "0.1.0"
+edition = "2021"
+description = "Opens Siemens NX parts and assemblies for UniView's 3D viewer"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+uniview-jt = { path = "../../jt/rust", default-features = false }
+uniview-model = { path = "../../shared/rust" }
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+wasm-bindgen = "=0.2.121"
