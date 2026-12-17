@@ -1,7 +1,5 @@
 //! Normals and edge lines for meshes whose file stores none.
 
-use std::collections::HashMap;
-
 /// Faces that meet at more than this angle have an edge between them (30 deg).
 const SHARP: f64 = 0.866;
 
@@ -25,15 +23,64 @@ fn unit(v: [f64; 3]) -> [f64; 3] {
 /// One number per distinct position, so that vertices stored once per face
 /// count as one point.
 fn weld(positions: &[[f64; 3]]) -> Vec<u32> {
-    let mut seen: HashMap<[u32; 3], u32> = HashMap::with_capacity(positions.len() / 2);
+    const FREE: u32 = u32::MAX;
+    // Open addressing with a cheap hash: this runs for every vertex.
+    let mask = (positions.len() * 2).next_power_of_two() - 1;
+    let mut slots = vec![FREE; mask + 1];
+    let mut points: Vec<[u32; 3]> = Vec::new();
     positions
         .iter()
         .map(|p| {
-            let next = seen.len() as u32;
             // `+ 0.0` turns -0.0 into 0.0.
-            *seen.entry(p.map(|c| (c as f32 + 0.0).to_bits())).or_insert(next)
+            let key = p.map(|c| (c as f32 + 0.0).to_bits());
+            let mut hash = 0u64;
+            for part in key {
+                hash = (hash ^ u64::from(part)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                hash ^= hash >> 32;
+            }
+            let mut slot = hash as usize & mask;
+            loop {
+                match slots[slot] {
+                    FREE => {
+                        slots[slot] = points.len() as u32;
+                        points.push(key);
+                        return points.len() as u32 - 1;
+                    }
+                    point if points[point as usize] == key => return point,
+                    _ => slot = (slot + 1) & mask,
+                }
+            }
         })
         .collect()
+}
+
+/// Values in groups: group `i` is `values[starts[i]..starts[i + 1]]`.
+struct Groups<T> {
+    starts: Vec<u32>,
+    values: Vec<T>,
+}
+
+impl<T: Copy + Default> Groups<T> {
+    /// Sorts pairs of a group and a value by group; `each` must hand out the
+    /// same pairs both times.
+    fn new(count: usize, each: impl Fn(&mut dyn FnMut(u32, T))) -> Self {
+        let mut starts = vec![0u32; count + 2];
+        each(&mut |group, _| starts[group as usize + 2] += 1);
+        for i in 2..starts.len() {
+            starts[i] += starts[i - 1];
+        }
+        let mut values = vec![T::default(); starts[count + 1] as usize];
+        each(&mut |group, value| {
+            let next = &mut starts[group as usize + 1];
+            values[*next as usize] = value;
+            *next += 1;
+        });
+        Self { starts, values }
+    }
+
+    fn range(&self, group: usize) -> std::ops::Range<usize> {
+        self.starts[group] as usize..self.starts[group + 1] as usize
+    }
 }
 
 fn face_normals(positions: &[[f64; 3]], triangles: &[[u32; 3]]) -> Vec<[f64; 3]> {
@@ -53,43 +100,58 @@ pub(crate) fn smooth(
     colors: &mut Vec<[u8; 4]>,
     triangles: &mut [[u32; 3]],
 ) -> Vec<[f32; 3]> {
+    /// Where more triangles meet, each keeps its own normal: comparing all of
+    /// them with each other would take forever.
+    const CROWD: usize = 512;
+    const NONE: u32 = u32::MAX;
     let points = weld(positions);
     let flat = face_normals(positions, triangles);
     let units: Vec<_> = flat.iter().map(|n| unit(*n)).collect();
-    let mut around: Vec<Vec<u32>> = vec![Vec::new(); points.iter().max().map_or(0, |m| *m as usize + 1)];
-    for (i, t) in triangles.iter().enumerate() {
-        for corner in t {
-            around[points[*corner as usize] as usize].push(i as u32);
+    let count = points.iter().max().map_or(0, |m| *m as usize + 1);
+    let around = Groups::new(count, |put| {
+        for (i, t) in triangles.iter().enumerate() {
+            t.iter().for_each(|corner| put(points[*corner as usize], i as u32));
         }
-    }
+    });
     let mut normals: Vec<Option<[f32; 3]>> = vec![None; positions.len()];
-    let mut copies: HashMap<(u32, [u32; 3]), u32> = HashMap::new();
+    // The copies of a vertex hang together in a list.
+    let mut next_copy = vec![NONE; positions.len()];
     for (i, t) in triangles.iter_mut().enumerate() {
         for corner in t {
-            let mut sum = [0.0; 3];
-            for other in &around[points[*corner as usize] as usize] {
-                if dot(units[*other as usize], units[i]) >= SHARP {
-                    let n = flat[*other as usize];
-                    sum = [sum[0] + n[0], sum[1] + n[1], sum[2] + n[2]];
+            let others = &around.values[around.range(points[*corner as usize] as usize)];
+            let mut sum = flat[i];
+            if others.len() <= CROWD {
+                for other in others.iter().filter(|o| **o != i as u32) {
+                    if dot(units[*other as usize], units[i]) >= SHARP {
+                        let n = flat[*other as usize];
+                        sum = [sum[0] + n[0], sum[1] + n[1], sum[2] + n[2]];
+                    }
                 }
             }
             let normal = unit(sum).map(|c| c as f32);
-            let slot = &mut normals[*corner as usize];
-            match slot {
-                None => *slot = Some(normal),
-                Some(taken) if *taken == normal => {}
-                Some(_) => {
-                    let original = *corner;
-                    *corner = *copies.entry((original, normal.map(f32::to_bits))).or_insert_with(|| {
-                        positions.push(positions[original as usize]);
-                        if !colors.is_empty() {
-                            colors.push(colors[original as usize]);
-                        }
-                        normals.push(Some(normal));
-                        (positions.len() - 1) as u32
-                    });
+            let mut at = *corner;
+            for _ in 0..CROWD {
+                match normals[at as usize] {
+                    Some(taken) if taken != normal && next_copy[at as usize] != NONE => at = next_copy[at as usize],
+                    _ => break,
                 }
             }
+            match normals[at as usize] {
+                None => normals[at as usize] = Some(normal),
+                Some(taken) if taken == normal => {}
+                Some(_) => {
+                    positions.push(positions[at as usize]);
+                    if !colors.is_empty() {
+                        colors.push(colors[at as usize]);
+                    }
+                    normals.push(Some(normal));
+                    let copy = positions.len() as u32 - 1;
+                    next_copy.push(next_copy[at as usize]);
+                    next_copy[at as usize] = copy;
+                    at = copy;
+                }
+            }
+            *corner = at;
         }
     }
     normals.into_iter().map(|n| n.unwrap_or([0.0, 0.0, 1.0])).collect()
@@ -98,34 +160,42 @@ pub(crate) fn smooth(
 /// The sharp and open edges of a triangle mesh, as pairs of points.
 pub(crate) fn sharp_edges(positions: &[[f64; 3]], triangles: &[[u32; 3]]) -> Vec<Vec<[f64; 3]>> {
     let points = weld(positions);
-    let normals: Vec<_> = face_normals(positions, triangles).into_iter().map(unit).collect();
-    struct Use {
-        ends: [u32; 2],
-        first: u32,
-        count: u32,
-        sharp: bool,
-    }
-    let mut uses: HashMap<(u32, u32), Use> = HashMap::with_capacity(triangles.len() * 3 / 2);
-    for (i, t) in triangles.iter().enumerate() {
-        if normals[i] == [0.0; 3] {
-            continue; // a triangle without area has no direction to compare
-        }
-        for k in 0..3 {
-            let ends = [t[k], t[(k + 1) % 3]];
-            let [a, b] = ends.map(|e| points[e as usize]);
-            if a == b {
-                continue;
+    let normals: Vec<_> = face_normals(positions, triangles).into_iter().map(|n| unit(n).map(|c| c as f32)).collect();
+    let count = points.iter().max().map_or(0, |m| *m as usize + 1);
+    // Every side of every triangle, under the lower of its two points.
+    let mut sides = Groups::new(count, |put| {
+        for (i, t) in triangles.iter().enumerate() {
+            if normals[i] == [0.0; 3] {
+                continue; // a triangle without area has no direction to compare
             }
-            let entry = uses.entry((a.min(b), a.max(b))).or_insert(Use { ends, first: i as u32, count: 0, sharp: false });
-            entry.count += 1;
-            if entry.count > 1 {
-                entry.sharp |= dot(normals[entry.first as usize], normals[i]) < SHARP;
+            for k in 0..3 {
+                let [a, b] = [t[k], t[(k + 1) % 3]].map(|e| points[e as usize]);
+                if a != b {
+                    put(a.min(b), u64::from(a.max(b)) << 32 | (i * 3 + k) as u64);
+                }
             }
         }
+    });
+    let mut found = Vec::new();
+    for point in 0..count {
+        let range = sides.range(point);
+        let sides = &mut sides.values[range];
+        sides.sort_unstable();
+        for same in sides.chunk_by(|a, b| a >> 32 == b >> 32) {
+            let side = |s: u64| ((s as u32 / 3) as usize, (s as u32 % 3) as usize);
+            let (first, k) = side(same[0]);
+            let n = normals[first];
+            let sharp = |s: &u64| {
+                let m = normals[side(*s).0];
+                n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < SHARP as f32
+            };
+            if same.len() == 1 || same[1..].iter().any(sharp) {
+                let t = triangles[first];
+                found.push([t[k], t[(k + 1) % 3]].map(|e| positions[e as usize]).to_vec());
+            }
+        }
     }
-    let mut found: Vec<_> = uses.into_values().filter(|u| u.sharp || u.count == 1).collect();
-    found.sort_unstable_by_key(|u| u.ends);
-    found.iter().map(|u| u.ends.map(|e| positions[e as usize]).to_vec()).collect()
+    found
 }
 
 #[cfg(test)]
