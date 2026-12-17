@@ -91,6 +91,18 @@ impl Scene {
         self.nodes.push(node);
         (self.nodes.len() - 1) as u32
     }
+
+    /// Adds everything `other` holds next to what is here.
+    pub fn append(&mut self, other: Self) {
+        let (meshes, nodes) = (self.meshes.len() as u32, self.nodes.len() as u32);
+        self.meshes.extend(other.meshes);
+        self.nodes.extend(other.nodes.into_iter().map(|mut node| {
+            node.parent = node.parent.map(|parent| parent + nodes);
+            node.meshes.iter_mut().for_each(|mesh| *mesh += meshes);
+            node
+        }));
+        self.notes.extend(other.notes);
+    }
 }
 
 /// `outer` after `inner`.
@@ -121,5 +133,19 @@ mod tests {
         let both = compose(&turn, &shift);
         assert_eq!(apply(&both, [1.0, 0.0, 0.0]), [0.0, 6.0, 0.0]);
         assert_eq!(apply(&turn, apply(&shift, [1.0, 0.0, 0.0])), [0.0, 6.0, 0.0]);
+    }
+
+    #[test]
+    fn appends_with_the_right_numbers() {
+        let mut first = Scene::default();
+        let mesh = first.add_mesh(Mesh::default());
+        let root = first.add_node(Node::new("A", None));
+        let child = first.add_node(Node::new("B", Some(root)));
+        first.nodes[child as usize].meshes.push(mesh);
+        let mut both = first.clone();
+        both.append(first);
+        assert_eq!((both.meshes.len(), both.nodes.len()), (2, 4));
+        assert_eq!((both.nodes[2].parent, both.nodes[3].parent), (None, Some(2)));
+        assert_eq!(both.nodes[3].meshes, [1]);
     }
 }

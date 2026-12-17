@@ -11,5 +11,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 cadmpeg-codec-solidedge = "=0.7.8"
+cadmpeg-codec-xt = "=0.7.8"
+cadmpeg-container = "=0.7.8"
+cadmpeg-core = "=0.7.8"
 uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
 wasm-bindgen = "=0.2.121"
