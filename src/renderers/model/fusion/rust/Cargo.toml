@@ -1,0 +1,15 @@
+[package]
+name = "uniview-fusion"
+version = "0.1.0"
+edition = "2021"
+description = "Fusion 360 reader of UniView, for the browser"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cadmpeg-codec-f3d = "=0.7.8"
+uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+wasm-bindgen = "=0.2.121"
