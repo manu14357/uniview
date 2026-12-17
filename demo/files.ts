@@ -11,6 +11,12 @@ const ASSEMBLY = /\.(sldasm|iam|catproduct|asm(\.\d+)?|prt(\.\d+)?)$/i;
 export function fileSet(files: File[]): FileSet | null {
   if (!files.length) return null;
   const byName = new Map(files.map((file) => [file.name.toLowerCase(), file]));
+  // Creo saves "bolt.prt" as "bolt.prt.1", "bolt.prt.2" and so on, and the last one counts.
+  const version = (file: File) => Number(/\.(?:prt|asm)\.(\d+)$/i.exec(file.name)?.[1] ?? 0);
+  for (const file of [...files].sort((a, b) => version(b) - version(a))) {
+    const name = file.name.toLowerCase().replace(/(\.(?:prt|asm))\.\d+$/, '$1');
+    if (!byName.has(name)) byName.set(name, file);
+  }
   const rank = (file: File) => (ASSEMBLY.test(file.name) ? (/\.prt/i.test(file.name) ? 1 : 2) : 0);
   const main = files.reduce((best, file) => (rank(file) > rank(best) || (rank(file) === rank(best) && rank(file) > 0 && file.size > best.size) ? file : best));
   return { main, byName };

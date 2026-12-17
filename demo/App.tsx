@@ -10,6 +10,14 @@ const extension = (file: string) => file.slice(file.lastIndexOf('.') + 1);
 const savesData = () =>
   (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ?? false;
 
+/** Gets ready for the formats people open most; their engines are small. */
+async function prepareFormats() {
+  await preloadModel();
+  for (const format of ['prt', 'ipt']) await preloadModel(format);
+  await preloadCad();
+  for (const format of ['catpart', 'jt', 'glb']) await preloadModel(format);
+}
+
 /** The pointer is on a 3D sample: fetch it and its engine, so that a click shows it at once. */
 function prepareSample({ file, group }: Sample) {
   if (group !== '3D models' || savesData()) return;
@@ -73,7 +81,7 @@ export default function App() {
   // Most visitors open a drawing or a model: get ready for them once the page is idle.
   useEffect(() => {
     if (savesData()) return;
-    const prepare = () => void preloadCad().then(() => preloadModel()).catch(() => undefined);
+    const prepare = () => void prepareFormats().catch(() => undefined);
     if (!window.requestIdleCallback) {
       const timer = setTimeout(prepare, 500);
       return () => clearTimeout(timer);

@@ -15,6 +15,7 @@ export const SAMPLES: Sample[] = [
   { file: 'nist-ftc-06.sldprt', title: 'Bracket', detail: 'SolidWorks 2018 · NIST test part', group: '3D models' },
   { file: 'nist-ctc-03.ipt', title: 'Fixture plate', detail: 'Inventor 2021 · NIST test part', group: '3D models' },
   { file: 'nist-ctc-05.prt', title: 'Housing', detail: 'NX 1980 · NIST test part', group: '3D models' },
+  { file: 'nist-ctc-01.prt', title: 'Machined block', detail: 'Creo 10 · NIST test part', group: '3D models' },
   { file: 'nist-ctc-03.catpart', title: 'Plate', detail: 'CATIA V5 · NIST test part', group: '3D models' },
   { file: 'nist-mtc-assembly.jt', title: 'Enclosure', detail: 'JT · assembly, 86 parts', group: '3D models' },
   { file: 'floor-plan.dwg', title: 'Floor plan', detail: 'AutoCAD 2018 DWG · 10 layers', group: 'CAD' },
