@@ -1,0 +1,18 @@
+[package]
+name = "uniview-model"
+version = "0.1.0"
+edition = "2021"
+description = "What every 3D format reader of UniView shares: packing parts, meshes and edges for the WebGL viewer"
+license = "MIT"
+publish = false
+
+[features]
+# Readers built on cadmpeg's document model. GLB/glTF and JT do without.
+cadmpeg = ["dep:cadmpeg-core", "dep:cadmpeg-ir", "dep:cadmpeg-tessellate"]
+
+[dependencies]
+cadmpeg-core = { version = "=0.7.8", optional = true }
+cadmpeg-ir = { version = "=0.7.8", optional = true }
+cadmpeg-tessellate = { version = "=0.7.8", optional = true }
+js-sys = "=0.3.98"
+wasm-bindgen = "=0.2.121"
