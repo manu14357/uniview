@@ -76,6 +76,23 @@ export const LayersIcon = (p: IconProps) => (
     <path d="M3 13l9 5 9-5" />
   </Icon>
 );
+export const PartsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 4v13a2 2 0 0 0 2 2h4M5 9h6" />
+    <path d="M14 6h6v5h-6zM14 16h6v5h-6z" />
+  </Icon>
+);
+export const CubeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />
+    <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
+  </Icon>
+);
+export const EdgesIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 8h11v12H4zM9 4h11v12M4 8l5-4M15 8l5-4M15 20l5-4" />
+  </Icon>
+);
 export const ExportIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M14 3h6v6M20 3l-9 9" />

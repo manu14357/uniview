@@ -1,0 +1,15 @@
+import type { SupportedFormat } from '../../../core/types';
+
+/** What the folder of a 3D format tells the rest of UniView about it. */
+export interface ModelFormat {
+  /** Folder and engine name. */
+  engine: string;
+  /** Formats with their file extensions, lower case and without the dot. */
+  extensions: Partial<Record<SupportedFormat, string[]>>;
+  mime?: Record<string, SupportedFormat>;
+  /**
+   * The format of a file that starts with these bytes, or null. Also tells
+   * readers apart that share an extension.
+   */
+  detect: (head: Uint8Array, ascii: string) => SupportedFormat | null;
+}
