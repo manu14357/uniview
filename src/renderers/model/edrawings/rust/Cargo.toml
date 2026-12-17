@@ -1,8 +1,8 @@
 [package]
 name = "uniview-edrawings"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "eDrawings reader of UniView, for the browser"
+description = "Opens eDrawings parts and assemblies for UniView's 3D viewer"
 license = "MIT"
 publish = false
 
@@ -10,6 +10,8 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-cadmpeg-codec-edrawings = "=0.7.8"
-uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+# Splits the HOOPS stream into its records and unpacks rare shell encodings.
+hsf-core = "=0.2.0"
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+uniview-model = { path = "../../shared/rust" }
 wasm-bindgen = "=0.2.121"
