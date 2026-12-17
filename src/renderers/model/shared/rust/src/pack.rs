@@ -52,6 +52,7 @@ struct PackedMesh {
     indices: Range,
     edges: Range,
     bounds: Bounds,
+    transparent: bool,
 }
 
 /// A model ready for the viewer. Each buffer can be taken once.
@@ -152,16 +153,20 @@ impl Scene {
         }
         debug_assert_eq!(matrices.len() / MATRIX_SIZE, links.len() / 3);
 
-        let info = self.info(&meshes, &bounds);
+        let info = self.info(&meshes, &world, &bounds);
         PackedModel { info, vertices, indices, edges, matrices, links }
     }
 
-    fn info(&self, meshes: &[PackedMesh], bounds: &Bounds) -> String {
+    fn info(&self, meshes: &[PackedMesh], world: &[Placement], bounds: &Bounds) -> String {
         let mut out = String::with_capacity(self.nodes.len() * 64 + meshes.len() * 80 + 256);
         out.push_str("{\"version\":");
         json::string(&mut out, &self.version);
         out.push_str(",\"yUp\":");
         out.push_str(if self.y_up { "true" } else { "false" });
+        let see_through = |c: [u8; 4]| c[3] > 0 && c[3] < 253;
+        let transparent = meshes.iter().any(|m| m.transparent) || self.nodes.iter().any(|n| n.color.is_some_and(see_through));
+        out.push_str(",\"transparent\":");
+        out.push_str(if transparent { "true" } else { "false" });
         out.push_str(",\"bounds\":");
         let corners = if bounds.is_empty() { [0.0; 6] } else {
             let (a, b) = (bounds.min, bounds.max);
@@ -178,7 +183,7 @@ impl Scene {
             json::list(out, ranges.into_iter().chain(half), json::number);
         });
         out.push_str(",\"nodes\":");
-        json::list(&mut out, &self.nodes, |out, node| {
+        json::list(&mut out, self.nodes.iter().enumerate(), |out, (index, node)| {
             out.push_str("{\"name\":");
             json::string(out, &node.name);
             if let Some(parent) = node.parent {
@@ -191,6 +196,8 @@ impl Scene {
             if let Some(file) = &node.missing {
                 out.push_str(",\"missing\":");
                 json::string(out, file);
+                out.push_str(",\"placement\":");
+                json::list(out, world[index].iter().flatten(), |out, v| json::number(out, *v));
             }
             out.push('}');
         });
@@ -226,6 +233,7 @@ fn pack_mesh(mut mesh: Mesh, vertices: &mut Vec<u8>, indices: &mut Vec<u32>, edg
         vertices.extend_from_slice(&[byte(n[0]), byte(n[1]), byte(n[2]), 0]);
         vertices.extend_from_slice(mesh.colors.get(i).unwrap_or(&DEFAULT_COLOR));
     }
+    let transparent = mesh.colors.iter().any(|c| c[3] > 0 && c[3] < 253);
     let first_index = indices.len();
     indices.extend(mesh.triangles.iter().flatten().map(|i| i + base));
     let first_edge = edges.len() / 3;
@@ -239,6 +247,7 @@ fn pack_mesh(mut mesh: Mesh, vertices: &mut Vec<u8>, indices: &mut Vec<u32>, edg
         indices: Range { start: first_index, count: indices.len() - first_index },
         edges: Range { start: first_edge, count: edges.len() / 3 - first_edge },
         bounds,
+        transparent,
     }
 }
 
