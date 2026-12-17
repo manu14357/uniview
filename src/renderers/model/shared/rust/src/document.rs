@@ -1,6 +1,6 @@
 //! From cadmpeg's document model to a [`Scene`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDemand, DecodeDepth, NativeDemand};
@@ -135,6 +135,10 @@ struct Builder<'a> {
     /// Stored meshes per body, and those of a whole definition.
     body_meshes: HashMap<&'a str, Vec<&'a Tessellation>>,
     definition_meshes: HashMap<&'a str, Vec<&'a Tessellation>>,
+    /// Definitions with a mesh of everything in them.
+    displayed: HashSet<&'a str>,
+    /// Some of those show parts that are in other files.
+    whole: bool,
     tessellator: Tessellator<'a>,
     chords: Chords<'a>,
     coedge_edges: HashMap<&'a str, &'a str>,
@@ -189,7 +193,11 @@ impl<'a> Builder<'a> {
         }
         let mut body_meshes: HashMap<&str, Vec<&Tessellation>> = HashMap::new();
         let mut definition_meshes: HashMap<&str, Vec<&Tessellation>> = HashMap::new();
+        let mut displayed = HashSet::new();
         for mesh in model.tessellations.iter().filter(|t| t.state.is_none() && t.triangle_count() > 0) {
+            if let Meshed::Display { definition } = &mesh.of {
+                displayed.insert(definition.as_str());
+            }
             match &mesh.of {
                 Meshed::Body { body, .. } => body_meshes.entry(body.as_str()).or_default().push(mesh),
                 Meshed::Display { definition } | Meshed::Definition { definition, .. } => {
@@ -212,6 +220,8 @@ impl<'a> Builder<'a> {
             mesh_colors,
             body_meshes,
             definition_meshes,
+            displayed,
+            whole: false,
             tessellator: Tessellator::new(ir, Options::default()),
             chords: Chords::new(ir),
             coedge_edges: geometry.coedges.iter().map(|c| (c.id.as_str(), c.edge.as_str())).collect(),
@@ -230,7 +240,7 @@ impl<'a> Builder<'a> {
             self.place_children(node, root, root, &mut Vec::new());
         }
         // Bodies no definition owns, as in a plain part file.
-        let mut owned: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut owned: HashSet<&str> = HashSet::new();
         for definition in &model.product_definitions {
             owned.extend(definition.bodies.iter().map(BodyId::as_str));
             owned.extend(definition.instance_bodies.iter().flat_map(|i| &i.bodies).map(BodyId::as_str));
@@ -255,6 +265,9 @@ impl<'a> Builder<'a> {
                 node.meshes.push(self.scene.add_mesh(mesh));
                 self.scene.add_node(node);
             }
+        }
+        if self.whole {
+            self.scene.notes.push("Shown as saved in the assembly, as one shape.".to_owned());
         }
         if self.refused > 0 {
             let all = self.refused + self.meshed;
@@ -288,12 +301,7 @@ impl<'a> Builder<'a> {
         }
         let own = self.built_definitions[id].clone();
         // A display mesh of the definition already shows its bodies.
-        let displayed = self
-            .ir
-            .model
-            .tessellations
-            .iter()
-            .any(|t| matches!(&t.of, Meshed::Display { definition } if definition.as_str() == id) && t.triangle_count() > 0);
+        let displayed = self.displayed.contains(id);
         self.scene.nodes[node as usize].meshes.extend(own);
         self.scene.nodes[node as usize].color = color;
         if displayed {
@@ -343,6 +351,10 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let Some(prototype) = self.definitions.get(occurrence.prototype.as_str()).copied() else { continue };
+            if matches!(prototype.storage, Storage::External(_)) && self.displayed.contains(owner.id.as_str()) {
+                self.whole = true;
+                continue;
+            }
             path.push(occurrence);
             if !resolve(path, |o| o.suppressed, |n| n.suppressed).unwrap_or(false) && prototype.active != Some(false) {
                 // The name of a placement is often only a number or a stock phrase.
@@ -394,7 +406,7 @@ impl<'a> Builder<'a> {
 
     fn tessellate(&mut self, body: &str, faces: &[&'a FaceId], color: [u8; 4]) -> Mesh {
         let mut mesh = Mesh { edges: Some(Vec::new()), ..Mesh::default() };
-        let mut drawn = std::collections::HashSet::new();
+        let mut drawn = HashSet::new();
         for (face, result) in faces.iter().zip(self.face_meshes(self.chords.of(body), faces)) {
             let Ok(result) = result else {
                 self.refused += 1;
