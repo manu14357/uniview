@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use cadmpeg_core::decode::{DecodeDemand, DecodeDepth, NativeDemand};
+use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDemand, DecodeDepth, NativeDemand};
 use cadmpeg_ir::appearance::{AppearancePrecedence, AppearanceTarget};
-use cadmpeg_ir::codec::{Codec, DecodeOptions};
+use cadmpeg_ir::codec::{Codec, ContentDigest, DecodeFailure, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::selection::{OccurrencePath, StepRef};
 use cadmpeg_ir::ids::{BodyId, FaceId};
 use cadmpeg_ir::products::{ExternalDocument, Occurrence, ProductDefinition, Storage};
@@ -52,8 +52,7 @@ pub fn read(codec: &dyn Codec, bytes: &[u8], label: &str) -> Result<Scene, ReadE
         demand: DecodeDemand::at(DecodeDepth::Geometry).with_native(NativeDemand::None),
         ..DecodeOptions::default()
     };
-    let result = codec
-        .decode(&mut Cursor::new(bytes), &options)
+    let result = decode(codec, bytes, &options)
         .map_err(|error| ReadError::Broken(format!("This {label} file could not be read: {error}")))?;
     let mut scene = Builder::new(result.ir()).build();
     scene.version = label.to_owned();
@@ -62,6 +61,17 @@ pub fn read(codec: &dyn Codec, bytes: &[u8], label: &str) -> Result<Scene, ReadE
         return Err(ReadError::Empty(format!("This {label} file holds no 3D shape that can be shown.")));
     }
     Ok(scene)
+}
+
+/// `Codec::decode` without its digest of the content. Nothing here reads the
+/// digest, and for a large file it is made on a thread, which a browser's
+/// WebAssembly does not have.
+fn decode(codec: &dyn Codec, bytes: &[u8], options: &DecodeOptions) -> Result<DecodeResult, DecodeFailure> {
+    let arena = DecodeArena::new();
+    let (ctx, root) = DecodeContext::read_root(&mut Cursor::new(bytes), &arena, &options.policy, options.demand)?;
+    let result = codec.decode_with_context(&ctx, root, &options.strictness, ContentDigest::Omit);
+    ctx.finish_session()?;
+    result
 }
 
 fn bytes(color: &Color) -> [u8; 4] {
