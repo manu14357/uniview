@@ -48,11 +48,19 @@ export interface ModelScene {
 /** How an engine begins the message that a file needs the format's exact reader. */
 export const NEEDS_EXACT = 'NEEDS_EXACT:';
 
+/** Compiled once by the page for all workers; `error` when that failed. */
+export interface EngineMessage {
+  type: 'engine';
+  engine: string;
+  module?: WebAssembly.Module;
+  error?: string;
+}
+
 export interface WorkerRequest {
   type: 'open' | 'prepare';
   id: number;
+  /** Its module comes with an {@link EngineMessage}. */
   engine: string;
-  wasmUrl: string;
   /** The engine to try when the first one asks for an exact reader. */
   exact?: { engine: string; wasmUrl: string };
   fileName: string;

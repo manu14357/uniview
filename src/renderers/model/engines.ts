@@ -2,7 +2,7 @@ import type { PackedModel } from './step/engine/step';
 
 /** The JavaScript side of an engine, as wasm-bindgen writes it. */
 export interface Engine {
-  default: (input: { module_or_path: string }) => Promise<unknown>;
+  default: (input: { module_or_path: string | WebAssembly.Module }) => Promise<unknown>;
   open: (bytes: Uint8Array) => PackedModel;
   /** Reads a small built-in file, so that the browser compiles the engine. */
   warmUp?: () => void;

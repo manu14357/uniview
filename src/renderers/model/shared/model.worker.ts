@@ -1,21 +1,29 @@
 /// <reference lib="webworker" />
 import { ENGINES, type Engine } from '../engines';
-import { NEEDS_EXACT, type ModelInfo, type ModelScene, type WorkerRequest, type WorkerResponse } from './protocol';
+import { NEEDS_EXACT, type EngineMessage, type ModelInfo, type ModelScene, type WorkerRequest, type WorkerResponse } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
 const ready = new Map<string, Promise<Engine>>();
+/** Asked for before the page has sent them. */
+const expected = new Map<string, (message: EngineMessage) => void>();
 const warm = new Set<string>();
 
 function post(message: WorkerResponse, transfer: Transferable[] = []) {
   self.postMessage(message, transfer);
 }
 
-function load(name: string, wasmUrl: string): Promise<Engine> {
+/** The engine, from `wasmUrl` or else from the module that the page sends. */
+function load(name: string, wasmUrl?: string): Promise<Engine> {
   let engine = ready.get(name);
   if (!engine) {
-    engine = ENGINES[name]().then(async (loaded) => {
-      await loaded.default({ module_or_path: wasmUrl });
+    const source = wasmUrl
+      ? Promise.resolve(wasmUrl)
+      : new Promise<WebAssembly.Module>((resolve, reject) =>
+          expected.set(name, ({ module, error }) => (module ? resolve(module) : reject(new Error(error)))),
+        );
+    engine = Promise.all([ENGINES[name](), source]).then(async ([loaded, module_or_path]) => {
+      await loaded.default({ module_or_path });
       return loaded;
     });
     engine.catch(() => ready.delete(name)); // a later file may find the network back
@@ -35,7 +43,7 @@ const textOf = (error: unknown) => (error instanceof Error ? error.message : Str
 
 async function read(message: WorkerRequest): Promise<ModelScene> {
   const bytes = new Uint8Array(message.bytes!);
-  let engine = await load(message.engine, message.wasmUrl);
+  let engine = await load(message.engine);
   let model;
   try {
     model = engine.open(bytes);
@@ -59,11 +67,16 @@ async function read(message: WorkerRequest): Promise<ModelScene> {
   return scene;
 }
 
-self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest>) => {
+self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | EngineMessage>) => {
+  if (message.type === 'engine') {
+    expected.get(message.engine)?.(message);
+    expected.delete(message.engine);
+    return;
+  }
   const { id } = message;
   try {
     if (message.type === 'prepare') {
-      if (message.engine) warmUp(message.engine, await load(message.engine, message.wasmUrl));
+      if (message.engine) warmUp(message.engine, await load(message.engine));
       post({ type: 'ready', id });
       return;
     }

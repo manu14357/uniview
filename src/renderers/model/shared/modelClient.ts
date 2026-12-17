@@ -1,12 +1,14 @@
 import { engineUrl } from '../engineUrls';
 import type { ModelFormat } from './format';
-import type { ModelScene, WorkerRequest, WorkerResponse } from './protocol';
+import type { EngineMessage, ModelScene, WorkerRequest, WorkerResponse } from './protocol';
 
 type Pending = { opening: boolean; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
 
 interface Reader {
   worker: Worker;
   pending: Map<number, Pending>;
+  /** Engines it has, or is about to get. */
+  engines: Set<string>;
   retire?: ReturnType<typeof setTimeout>;
 }
 
@@ -29,7 +31,7 @@ function stop(reader: Reader, reason: Error) {
 
 function start(): Reader {
   const worker = new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module', name: 'uniview-model' });
-  const reader: Reader = { worker, pending: new Map() };
+  const reader: Reader = { worker, pending: new Map(), engines: new Set() };
   worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
     const entry = reader.pending.get(message.id);
     reader.pending.delete(message.id);
@@ -50,6 +52,41 @@ function start(): Reader {
   return reader;
 }
 
+const modules = new Map<string, Promise<WebAssembly.Module>>();
+
+/** Compiled once: workers share the module, with what the browser has optimised of it. */
+function compile(engine: string): Promise<WebAssembly.Module> {
+  let module = modules.get(engine);
+  if (!module) {
+    const get = async () => {
+      const response = await fetch(engineUrl(engine));
+      if (!response.ok) throw new Error(`The 3D engine could not be loaded (HTTP ${response.status}).`);
+      // Streaming only works when the server names the right type.
+      return response.headers.get('content-type')?.startsWith('application/wasm')
+        ? WebAssembly.compileStreaming(response)
+        : WebAssembly.compile(await response.arrayBuffer());
+    };
+    module = get();
+    module.catch(() => modules.delete(engine)); // a later file may find the network back
+    modules.set(engine, module);
+  }
+  return module;
+}
+
+/** Sends a worker an engine it does not have. */
+function equip(reader: Reader, engine: string) {
+  if (reader.engines.has(engine)) return;
+  reader.engines.add(engine);
+  compile(engine).then(
+    (module) => reader.worker.postMessage({ type: 'engine', engine, module } satisfies EngineMessage),
+    (cause) => {
+      reader.engines.delete(engine);
+      const error = cause instanceof Error ? cause.message : String(cause);
+      reader.worker.postMessage({ type: 'engine', engine, error } satisfies EngineMessage);
+    },
+  );
+}
+
 const load = (reader: Reader) => [...reader.pending.values()].filter((entry) => entry.opening).length;
 
 /** A worker with nothing to read, a new one, or the least busy one. */
@@ -68,12 +105,13 @@ function ask(request: Omit<WorkerRequest, 'id'>, transfer: Transferable[] = []):
     reader.pending.set(id, { opening: request.type === 'open', resolve, reject }),
   );
   reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, transfer);
+  if (request.engine) equip(reader, request.engine);
   return answer;
 }
 
 /** Read a 3D file in a worker. `bytes` is transferred. */
 export async function openModel({ engine, exact }: ModelFormat, fileName: string, bytes: ArrayBuffer) {
-  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, wasmUrl: engineUrl(engine), fileName, bytes };
+  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, bytes };
   if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };
   const response = await ask(request, [bytes]);
   if (response.type !== 'model') throw new Error('Unexpected 3D engine response.');
@@ -82,5 +120,5 @@ export async function openModel({ engine, exact }: ModelFormat, fileName: string
 
 /** Start a worker and load an engine, if one is given, so that a file only has to be read. */
 export async function prepareModelEngine(engine?: string): Promise<void> {
-  await ask({ type: 'prepare', engine: engine ?? '', wasmUrl: engine ? engineUrl(engine) : '', fileName: '' });
+  await ask({ type: 'prepare', engine: engine ?? '', fileName: '' });
 }
