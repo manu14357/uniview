@@ -4,39 +4,22 @@
 //! Newer ones store a plain Parasolid transmit file (`STREAM0.X_B`), which is
 //! the same as a `.x_b` file.
 
-use std::io::Cursor;
-
 use cadmpeg_codec_xt::XtCodec;
-use cadmpeg_container::compound::{CompoundEntry, CompoundSnapshot};
-use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDemand, DecodeDepth, DecodePolicy};
 use uniview_model::Scene;
 
+use crate::container::Container;
+
 /// The bodies stored as transmit files, if there are any that can be read.
-pub(crate) fn read(bytes: &[u8]) -> Option<Scene> {
+pub(crate) fn read(container: &Container) -> Option<Scene> {
     let mut scene: Option<Scene> = None;
-    for file in transmit_files(bytes) {
-        let Ok(bodies) = uniview_model::read(&XtCodec, &file, "Solid Edge") else { continue };
+    for file in container.streams(is_transmit_file) {
+        let Ok(bodies) = uniview_model::read(&XtCodec, file, "Solid Edge") else { continue };
         match &mut scene {
             Some(scene) => scene.append(bodies),
             None => scene = Some(bodies),
         }
     }
     scene
-}
-
-fn transmit_files(bytes: &[u8]) -> Vec<Vec<u8>> {
-    let arena = DecodeArena::new();
-    let policy = DecodePolicy::default();
-    let demand = DecodeDemand::at(DecodeDepth::Geometry);
-    let Ok((ctx, root)) = DecodeContext::read_root(&mut Cursor::new(bytes), &arena, &policy, demand) else {
-        return Vec::new();
-    };
-    let Ok(container) = CompoundSnapshot::new(&ctx, root) else { return Vec::new() };
-    let streams = container.entries().iter().filter_map(|entry| match entry {
-        CompoundEntry::Stream(stream) if is_transmit_file(stream.path()) => Some(stream),
-        _ => None,
-    });
-    streams.filter_map(|stream| Some(container.open(&ctx, stream).ok()?.window().to_vec())).collect()
 }
 
 /// `PARASOLID/STREAM<number>.X_B`
@@ -61,7 +44,7 @@ mod tests {
 
     #[test]
     fn other_bytes_hold_no_bodies() {
-        assert!(read(b"not a compound file").is_none());
-        assert!(read(&[]).is_none());
+        assert!(Container::open(b"not a compound file", read).is_none());
+        assert!(Container::open(&[], read).is_none());
     }
 }
