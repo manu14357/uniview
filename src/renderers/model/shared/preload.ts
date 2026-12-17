@@ -55,7 +55,7 @@ export async function preloadModel(extension?: string): Promise<void> {
     view = null;
     throw error;
   });
-  // Programs share some extensions, such as `prt`. Only the bytes tell which
-  // engine it takes: get the first ready, as it must not wait for the others.
-  await Promise.all([view, prepareModelEngine(extension ? enginesFor(extension)[0] : undefined)]);
+  // Programs share some extensions, such as `prt`: then there is an engine for each.
+  const engines = extension ? enginesFor(extension) : [undefined];
+  await Promise.all([view, ...engines.map(prepareModelEngine)]);
 }

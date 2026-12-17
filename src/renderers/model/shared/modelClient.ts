@@ -2,7 +2,8 @@ import { engineUrl } from '../engineUrls';
 import type { ModelFormat } from './format';
 import type { EngineMessage, ModelScene, WorkerRequest, WorkerResponse } from './protocol';
 
-type Pending = { opening: boolean; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
+/** `bytes` of the file it has to read. */
+type Pending = { bytes: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
 
 interface Reader {
   worker: Worker;
@@ -14,6 +15,11 @@ interface Reader {
 
 /** Files read at the same time, each in a worker of its own. */
 export const READERS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1));
+/**
+ * Bytes to read before another worker helps. Starting one takes as long as
+ * reading this much, so that small parts are sooner read one after another.
+ */
+const WORTH_A_WORKER = 3e6;
 /** The first worker stays; the others, and the memory they hold, go when unused. */
 const IDLE_MS = 20_000;
 
@@ -87,14 +93,13 @@ function equip(reader: Reader, engine: string) {
   );
 }
 
-const load = (reader: Reader) => [...reader.pending.values()].filter((entry) => entry.opening).length;
+const load = (reader: Reader) => [...reader.pending.values()].reduce((sum, { bytes }) => sum + bytes, 0);
 
-/** A worker with nothing to read, a new one, or the least busy one. */
+/** The least busy worker, or a new one if that has much to read. */
 function pick(): Reader {
-  const free = readers.find((reader) => load(reader) === 0);
-  if (free) return free;
-  if (readers.length < READERS) return start();
-  return readers.reduce((best, reader) => (load(reader) < load(best) ? reader : best));
+  if (readers.length === 0) return start();
+  const least = readers.reduce((best, reader) => (load(reader) < load(best) ? reader : best));
+  return load(least) > WORTH_A_WORKER && readers.length < READERS ? start() : least;
 }
 
 function ask(request: Omit<WorkerRequest, 'id'>, transfer: Transferable[] = []): Promise<WorkerResponse> {
@@ -102,7 +107,7 @@ function ask(request: Omit<WorkerRequest, 'id'>, transfer: Transferable[] = []):
   const reader = pick();
   clearTimeout(reader.retire);
   const answer = new Promise<WorkerResponse>((resolve, reject) =>
-    reader.pending.set(id, { opening: request.type === 'open', resolve, reject }),
+    reader.pending.set(id, { bytes: request.bytes?.byteLength ?? 0, resolve, reject }),
   );
   reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, transfer);
   if (request.engine) equip(reader, request.engine);

@@ -84,9 +84,11 @@ export default function ModelRenderer({
         ({ scene }) => {
           const { resolveFile } = callbacks.current;
           if (!resolveFile || !scene.info.nodes.some((node) => node.missing)) return scene;
-          return withParts(scene, resolveFile, controller.signal, (done, known) =>
-            setProgress(`${done} of ${known} parts`),
-          );
+          const started = performance.now();
+          return withParts(scene, resolveFile, controller.signal, (done, known) => {
+            // Drawing it would take longer than reading a few parts.
+            if (performance.now() - started > 300) setProgress(`${done} of ${known} parts`);
+          });
         },
       );
       try {
