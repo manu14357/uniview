@@ -1,55 +1,83 @@
 import { engineUrl } from '../engineUrls';
 import type { ModelScene, WorkerRequest, WorkerResponse } from './protocol';
 
-type Pending = { resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
+type Pending = { opening: boolean; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
 
-let worker: Worker | null = null;
-const pending = new Map<number, Pending>();
-let nextId = 1;
-
-function resetWorker(reason: Error) {
-  worker?.terminate();
-  worker = null;
-  for (const entry of pending.values()) entry.reject(reason);
-  pending.clear();
+interface Reader {
+  worker: Worker;
+  pending: Map<number, Pending>;
+  retire?: ReturnType<typeof setTimeout>;
 }
 
-function getWorker(): Worker {
-  if (worker) return worker;
-  const created = new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module', name: 'uniview-model' });
-  created.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
-    const entry = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.type !== 'error') {
-      entry?.resolve(message);
-      return;
+/** Files read at the same time, each in a worker of its own. */
+export const READERS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1));
+/** The first worker stays; the others, and the memory they hold, go when unused. */
+const IDLE_MS = 20_000;
+
+const readers: Reader[] = [];
+let nextId = 1;
+
+function stop(reader: Reader, reason: Error) {
+  clearTimeout(reader.retire);
+  reader.worker.terminate();
+  const at = readers.indexOf(reader);
+  if (at >= 0) readers.splice(at, 1);
+  for (const entry of reader.pending.values()) entry.reject(reason);
+  reader.pending.clear();
+}
+
+function start(): Reader {
+  const worker = new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module', name: 'uniview-model' });
+  const reader: Reader = { worker, pending: new Map() };
+  worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
+    const entry = reader.pending.get(message.id);
+    reader.pending.delete(message.id);
+    if (message.type !== 'error') entry?.resolve(message);
+    else {
+      entry?.reject(new Error(message.message));
+      if (message.fatal) stop(reader, new Error('The 3D engine stopped and was restarted.'));
     }
-    entry?.reject(new Error(message.message));
-    if (message.fatal) resetWorker(new Error('The 3D engine stopped and was restarted.'));
+    if (reader.pending.size === 0 && readers.indexOf(reader) > 0) {
+      reader.retire = setTimeout(() => stop(reader, new Error('The 3D engine was stopped.')), IDLE_MS);
+    }
   };
-  created.onerror = (event) => {
+  worker.onerror = (event) => {
     event.preventDefault();
-    resetWorker(new Error(event.message || 'The 3D engine failed to start.'));
+    stop(reader, new Error(event.message || 'The 3D engine failed to start.'));
   };
-  worker = created;
-  return created;
+  readers.push(reader);
+  return reader;
+}
+
+const load = (reader: Reader) => [...reader.pending.values()].filter((entry) => entry.opening).length;
+
+/** A worker with nothing to read, a new one, or the least busy one. */
+function pick(): Reader {
+  const free = readers.find((reader) => load(reader) === 0);
+  if (free) return free;
+  if (readers.length < READERS) return start();
+  return readers.reduce((best, reader) => (load(reader) < load(best) ? reader : best));
 }
 
 function ask(request: Omit<WorkerRequest, 'id' | 'wasmUrl'>, transfer: Transferable[] = []): Promise<WorkerResponse> {
   const id = nextId++;
-  const answer = new Promise<WorkerResponse>((resolve, reject) => pending.set(id, { resolve, reject }));
-  getWorker().postMessage({ ...request, id, wasmUrl: engineUrl(request.engine) } satisfies WorkerRequest, transfer);
+  const reader = pick();
+  clearTimeout(reader.retire);
+  const answer = new Promise<WorkerResponse>((resolve, reject) =>
+    reader.pending.set(id, { opening: request.type === 'open', resolve, reject }),
+  );
+  reader.worker.postMessage({ ...request, id, wasmUrl: engineUrl(request.engine) } satisfies WorkerRequest, transfer);
   return answer;
 }
 
-/** Read a 3D file in the worker. `bytes` is transferred. */
+/** Read a 3D file in a worker. `bytes` is transferred. */
 export async function openModel(engine: string, fileName: string, bytes: ArrayBuffer) {
   const response = await ask({ type: 'open', engine, fileName, bytes }, [bytes]);
   if (response.type !== 'model') throw new Error('Unexpected 3D engine response.');
   return response as { scene: ModelScene; readMs: number };
 }
 
-/** Start the worker and load an engine, so that a file only has to be read. */
+/** Start a worker and load an engine, so that a file only has to be read. */
 export async function prepareModelEngine(engine: string): Promise<void> {
   await ask({ type: 'prepare', engine, fileName: '' });
 }
