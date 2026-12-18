@@ -1,0 +1,183 @@
+1 11004
+2 11004 c*
+3 11004 p d
+4 11004 p p p p d d d d l d
+5 11004 p p p p p p p
+6 11004 p256 d
+7 11004 p1024
+7 13006 p1024 d
+8 11004 p1024 d p p d d
+8 13006 d p p d d p4096
+9 11004 p p p p
+10 7007 d p p p surface:p curve:p point:p p f f p next:p p u type:u p
+10 10004 d p p p surface:p curve:p point:p p f f p next:p p u owner:p type:u p
+10 30000 d p p p surface:p curve:p point:p p p p f f p next:p p u owner:p type:u p
+10 30100 d p p p surface:p curve:p point:p p p p f f p next:p p u owner:p type:u p p
+11 11004 d p type:u part:p transform:p assembly:p p p p p
+12 7007 d p p surface:p curve:p point:p p f f p next:p p u body_type:u shell:p p p p region:p edge:p vertex:p
+12 10004 d p p surface:p curve:p point:p p f f p next:p p u owner:p body_type:u u shell:p p p p region:p edge:p vertex:p
+12 11000 d p p surface:p curve:p point:p p f f p next:p p u owner:p body_type:u u shell:p p p p region:p edge:p vertex:p p p p p
+12 11004 d p p surface:p curve:p point:p p f f p next:p p u owner:p body_type:u u shell:p p p p region:p edge:p vertex:p
+12 20000 d p p surface:p curve:p point:p p f f p next:p p u owner:p body_type:u u shell:p p p p region:p edge:p vertex:p d p p p
+12 25001 d p p surface:p curve:p point:p p f f p next:p p u owner:p body_type:u u shell:p p p p region:p edge:p vertex:p d p p p p d
+12 26105 d p p surface:p curve:p point:p p f f p next:p p u owner:p body_type:u u shell:p p p p region:p edge:p vertex:p p d p p p p d
+12 30000 d p p surface:p curve:p point:p p p p f f p next:p p u owner:p body_type:u u shell:p p p p p p region:p edge:p vertex:p d p p p p d
+12 30100 d p p surface:p curve:p point:p p p p f f p next:p p u owner:p body_type:u u shell:p p p p p p region:p edge:p vertex:p d p p p p d p
+13 11004 d p body:p next:p face:p edge:p vertex:p region:p p
+14 7007 d p f next:p p loop:p shell:p surface:p sense:c p p p p p
+14 11000 d p f next:p p loop:p shell:p surface:p sense:c
+14 11004 d p f next:p p loop:p shell:p surface:p sense:c p p p p p
+15 11004 d p halfedge:p face:p next:p
+16 11004 d p f halfedge:p p next:p curve:p p p owner:p
+17 7007 loop:p forward:p backward:p vertex:p other:p edge:p curve:p p sense:c
+17 11004 p loop:p forward:p backward:p vertex:p other:p edge:p curve:p p sense:c
+18 11004 d p halfedge:p p next:p point:p f owner:p
+19 11004 d p body:p next:p p shell:p type:c
+19 25001 d p body:p next:p p shell:p type:c owner:p
+29 11004 d p owner:p next:p p pvec:v
+30 11004 d p owner:p next:p p p sense:c pvec:v direction:v
+31 11004 d p owner:p next:p p p sense:c centre:v normal:v x_axis:v radius:f
+32 11004 d p owner:p next:p p p sense:c centre:v normal:v x_axis:v major_radius:f minor_radius:f
+33 11004 d p p p p p c v v v f
+34 11004 d p p p p p c v v v f f
+35 11004 d p p p p p c d p
+36 11004 d p p p p p c n n n p*
+37 11004 d p p p p p c c p p
+38 11004 d p owner:p next:p p p sense:c surface:p2 chart:p start:p end:p
+38 30000 d p owner:p next:p p p sense:c surface:p2 chart:p start:p end:p p
+39 11004 d p p p p p c c l p p p v
+40 11004 f f d chordal_error:f f f2 hvec:h*
+41 11004 type:c hvec:h*
+41 30000 type:c c hvec:h*
+42 11004 f f*
+43 11004 p n d n p
+44 11004 l d f*
+45 11004 vertices:f*
+46 11004 d p p p p p c p p f
+47 11004 f p p f
+48 11004 d p p p p p c p p
+49 11004 d p p p p p c l n n p f*
+50 11004 d p owner:p next:p p p sense:c pvec:v normal:v x_axis:v
+51 11004 d p owner:p next:p p p sense:c pvec:v axis:v radius:f x_axis:v
+52 11004 d p owner:p next:p p p sense:c pvec:v axis:v radius:f sin_half_angle:f cos_half_angle:f x_axis:v
+53 11004 d p owner:p next:p p p sense:c centre:v radius:f axis:v x_axis:v
+54 11004 d p owner:p next:p p p sense:c centre:v axis:v major_radius:f minor_radius:f x_axis:v
+55 11004 d p p p p p c p f
+56 11004 d p owner:p next:p p p sense:c c surface:p2 spine:p range:f2 f2 p2 start:p end:p
+57 11004 d p p p p p c c p3 p3 p3 f3 f3 v
+58 11004 d p p p p p c p2 p4 f4 f4 c2 c l
+59 11004 d p owner:p next:p p p sense:c n p
+60 11004 d p owner:p next:p p p sense:c c l surface:p offset:f scale:f
+61 11004 d p p p p p c d d p
+62 11004 d p p p p p c n n n n n p*
+63 11004 d p p p p p c l p v
+64 11004 f f f*
+65 11004 n n n v*
+66 11004 p p n d d n n p
+67 11004 d p owner:p next:p p p sense:c section:p sweep:v scale:f
+68 11004 d p owner:p next:p p p sense:c profile:p base:v axis:v start:v end:v f f x_axis:v scale:f
+69 11004 d p p p p p c p p
+70 7007 d p p p d d d d p p d
+70 10004 d p p p d d d d p p d l
+70 16100 d u l p p p d d d p p
+71 11004 d p f*
+72 11004 d p d*
+73 11004 d p t*
+74 11004 d p p*
+74 20000 d d p p*
+78 11004 q q q q q q l l l l l l
+78 13006 q q q q q q l l l l l l c
+79 11004 string:c*
+80 7007 next:p identifier:p d u8 l13 fields:u*
+80 11004 next:p identifier:p d u8 l14 fields:u*
+80 13006 next:p identifier:p d u8 p l14 fields:u*
+81 11004 d definition:p owner:p next:p p p p fields:p*
+82 11004 values:d*
+83 11004 values:f*
+84 11004 values:c*
+85 11004 v*
+86 11004 v*
+87 11004 v*
+88 11004 t*
+89 11004 v*
+90 11004 d p p p p u p
+91 11004 d p p p p p p
+95 13006 q*!
+96 11004 n*
+97 11004 b*
+98 13006 values:w*
+99 13006 p*
+100 11004 d owner:p next:p p rotation_matrix:f9 translation_vector:v scale:f d v
+101 11004 p p p p p p p l p d d
+101 26105 p p p p p p p l p p d d p d p p
+101 30000 p p p p p p p p p l p p d d d p p
+101 30100 p p p p p p p p p l p p d d d p p p
+102 11004 c*
+103 11004 n d n c p*
+104 11004 n d d n n c p*
+105 11004 f c p p f f
+106 11004 l l l l l l l l l l l l l l l
+107 11004 p p p p p p p p p p p p p p
+108 11004 p*
+109 11004 c c i i
+110 11004 p p p d p p
+111 11004 p p d p p
+112 11004 p p p d p p
+120 11004 d p p p p p c c p p p*
+121 11004 d p p
+122 11004 p p p f*!
+123 11004 i i c c c c
+124 11004 d p owner:p next:p p p sense:c nurbs:p data:p
+125 11004 i i i i u c c c c c c c c c c c c p p p p
+126 11004 l l u_degree:n v_degree:n n_u_vertices:d n_v_vertices:d u u n_u_knots:d n_v_knots:d rational:l l l u vertex_dim:n bspline_vertices:p u_knot_mult:p v_knot_mult:p u_knots:p v_knots:p
+127 11004 mult:n*
+128 11004 knots:f*
+129 11004 n*
+129 13006 d*
+130 11004 d p p p p p c c p p p*
+131 11004 i c c
+132 11004 d p p p p p c l p p
+133 11004 d p owner:p next:p p p sense:c basis_curve:p point_1:v point_2:v parm_1:f parm_2:f
+134 11004 d p owner:p next:p p p sense:c nurbs:p data:p
+135 11004 u
+135 13006 u p
+136 11004 degree:n n_vertices:d vertex_dim:n n_knots:d u l closed:l rational:l u bspline_vertices:p knot_mult:p knots:p
+137 7007 d p owner:p next:p p p sense:c surface:p b_curve:p
+137 11004 d p owner:p next:p p p sense:c surface:p b_curve:p p f
+138 11004 d f f h*
+139 11004 d d d f f p p p p p p
+141 11004 p p p p
+150 11004 v v
+151 11004 v v f c
+152 11004 v v f f f c
+153 11004 v f c
+154 11004 v v f f c
+155 11004 v c
+156 11004 v v c c
+157 11004 v v c
+158 11004 f f c c
+159 11004 v v i i d p
+160 11004 d d d d f f p p p p p p p p p p p p p p p p p p p
+161 11004 d p*
+162 11004 d d l d d i i f f l l p p p p p p p p p p p p p p p p p p
+163 13006 v v c i f f f
+168 11004 c
+169 11004 p*
+170 11004 d d p
+171 11004 p p f f l l l l l l l d d d d
+172 11004 p l l l d d d
+176 26105 d d p p p*
+180 11004 d p*
+181 11004 d d d i f l p p p p p p
+182 11004 h*
+183 11004 d*
+184 13006 v v v c i f f
+185 30000 d closed:l f pvec:p
+189 30000 u owner:p position_pool:p p position_indices:p u p p*
+190 30000 values:d*
+191 30000 encoding:u n_integers:d d n_bits_per_integer:d shift:d teeth:p*
+192 30000 values:f*
+193 30000 encoding:u n_vectors:d d shift:d teeth:p*
+200 30000 d p owner:p next:p p p sense:c data:p
+201 30000 d p owner:p next:p p p sense:c b transform:p p d psm_imesh:p p
+204 30000 u f*

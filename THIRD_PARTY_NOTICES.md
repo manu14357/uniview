@@ -58,6 +58,14 @@ The DWG reader and writer include code ported from **ACadSharp**:
 
 `cargo metadata` in `cad-engine/` lists the exact versions.
 
+## Parasolid reader (`src/renderers/model/parasolid/rust`)
+
+The lists of Parasolid node types and their fields (`src/layouts.txt`) follow
+`records/base.rs` of **cadmpeg-parasolid** 0.7.8
+(https://github.com/cadmpeg/cadmpeg), licensed under the Apache License 2.0,
+https://www.apache.org/licenses/LICENSE-2.0. They were rewritten into a table of
+our own; no other code was taken.
+
 ## JavaScript dependencies
 
 These are installed from npm alongside UniView and loaded on demand.
