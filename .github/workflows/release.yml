@@ -1,0 +1,108 @@
+name: Release
+
+# To release: raise the version (npm version minor --no-git-tag-version) and
+# merge it into main. When that version is not on npm yet and the tests pass, it
+# is published, tagged and gets a GitHub release. A version that was published by
+# hand only gets the release.
+# npm trusts this file by name (package settings, Trusted publishing), so no
+# token is stored here. Renaming the file breaks publishing.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      publish: ${{ steps.check.outputs.publish }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version on npm and released?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(jq -r .name package.json)
+          version=$(jq -r .version package.json)
+          # Prints whether the address is missing; any other answer stops the run.
+          missing() {
+            local status
+            status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$@")
+            case "$status" in
+              200) echo false ;;
+              404) echo true ;;
+              *) echo "::error::${*: -1} answered $status." >&2; return 1 ;;
+            esac
+          }
+          publish=$(missing "https://registry.npmjs.org/$name/$version")
+          release=$(missing -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/v$version")
+          echo "::notice::$name $version: publish to npm: $publish, create a release: $release"
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+
+  # Tests and packs. Only the next job may publish, and it runs no package scripts.
+  pack:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - name: End-to-end tests
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: '*.tgz'
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm trusts this run instead of a token
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # trusted publishing needs npm 11.5.1 or later
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - run: npm publish ./*.tgz --access public
+
+  release:
+    needs: [version, publish]
+    # Also when the version was already on npm and publishing was skipped.
+    if: >-
+      !cancelled() && needs.version.result == 'success' && needs.version.outputs.release == 'true' &&
+      (needs.publish.result == 'success' || needs.version.outputs.publish == 'false')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the commit and create a GitHub release
+        run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "UniView $VERSION" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}

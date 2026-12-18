@@ -168,6 +168,20 @@ docs: add the onZoomChange prop to the props table
 4. Keep PRs focused — one feature or fix per PR
 5. Fill out the PR description explaining what changed and why
 
+## Releasing
+
+A release starts with a new version in `package.json`, in a pull request:
+
+```bash
+npm version minor --no-git-tag-version   # or patch, major
+```
+
+Once it is merged into `main`, `.github/workflows/release.yml` tests it,
+publishes it to npm and creates the tag and the GitHub release. Merges that keep
+the version do not release anything. npm has to trust that workflow: on
+npmjs.com, in the package's settings under Trusted publishing, with the
+repository, the file name `release.yml` and `npm publish` as an allowed action.
+
 ## Adding a New Renderer
 
 To add support for a new file format:
