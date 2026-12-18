@@ -226,6 +226,10 @@ const MOVING_DETAIL: Detail = { face: 8, edge: 80 };
 const LARGE_MODEL = 4e6;
 /** A model that has not moved for so long is drawn in full again. */
 const STILL_MS = 140;
+/** While a model moves, slower frames than this leave out more, and faster ones less. */
+const SLOW_FRAME_MS = 28;
+const FAST_FRAME_MS = 20;
+const MOST_COARSE = 6;
 
 /**
  * WebGL2 view of a 3D model: shaded faces, edge lines, part visibility and
@@ -245,6 +249,9 @@ export class ModelView {
   private readonly uploaded = new Map<ModelBlock, Uploaded>();
   private isLarge = false;
   private moving: ReturnType<typeof setTimeout> | undefined;
+  /** How many times larger a part has to be to be drawn while the model moves. */
+  private coarse = 1;
+  private lastMove = 0;
   /** The user has chosen what to look at. */
   private isCameraOwn = false;
   private instanceTexture: WebGLTexture | null = null;
@@ -663,6 +670,17 @@ export class ModelView {
     }
   }
 
+  private detail(): Detail {
+    if (this.moving === undefined) return FULL_DETAIL;
+    const now = performance.now();
+    const frame = now - this.lastMove;
+    this.lastMove = now;
+    // Longer than that, and the user paused.
+    if (frame > SLOW_FRAME_MS && frame < STILL_MS) this.coarse = Math.min(this.coarse * 1.5, MOST_COARSE);
+    else if (frame < FAST_FRAME_MS) this.coarse = Math.max(this.coarse / 1.05, 1);
+    return { face: MOVING_DETAIL.face * this.coarse, edge: MOVING_DETAIL.edge * this.coarse };
+  }
+
   renderNow(): void {
     if (this.contextLost || this.destroyed) return;
     const gl = this.gl;
@@ -674,7 +692,7 @@ export class ModelView {
     gl.clearColor(...background, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.scene || !this.instanceTexture) return;
-    const detail = this.moving === undefined ? FULL_DETAIL : MOVING_DETAIL;
+    const detail = this.detail();
 
     this.use(face, faceU);
     gl.uniform3fv(faceU.uPart, part);
