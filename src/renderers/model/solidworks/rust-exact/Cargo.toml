@@ -1,0 +1,15 @@
+[package]
+name = "uniview-solidworks-exact"
+version = "0.1.0"
+edition = "2021"
+description = "Exact SolidWorks reader of UniView, for files without a display mesh"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cadmpeg-codec-sldprt = "=0.7.8"
+uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+wasm-bindgen = "=0.2.121"

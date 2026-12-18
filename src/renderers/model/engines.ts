@@ -15,6 +15,7 @@ export const ENGINES: Record<string, () => Promise<Engine>> = {
   jt: () => import('./jt/engine/jt.js'),
   iges: () => import('./iges/engine/iges.js'),
   solidworks: () => import('./solidworks/engine/solidworks.js'),
+  solidworks_exact: () => import('./solidworks/engine/solidworks_exact.js'),
   inventor: () => import('./inventor/engine/inventor.js'),
   nx: () => import('./nx/engine/nx.js'),
   creo: () => import('./creo/engine/creo.js'),

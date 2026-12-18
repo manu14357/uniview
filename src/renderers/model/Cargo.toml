@@ -2,7 +2,7 @@
 # in `rust/`; `shared/rust` is what they have in common.
 [workspace]
 resolver = "2"
-members = ["shared/rust", "*/rust", "rhino/rust-exact"]
+members = ["shared/rust", "*/rust", "rhino/rust-exact", "solidworks/rust-exact"]
 
 [profile.release]
 opt-level = 3
