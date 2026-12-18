@@ -1,9 +1,8 @@
 //! Rhino models (`.3dm`) for the 3D viewer.
 //!
 //! Rhino stores triangles with most shapes. This reader takes them from the
-//! file, and builds extrusions and subdivision surfaces itself. Files with
-//! solids that have no triangles are for the larger reader in `rust-exact`,
-//! which uses this one for everything else.
+//! file, and builds extrusions, subdivision surfaces and solids without
+//! triangles itself.
 
 pub mod archive;
 mod brep;
@@ -11,10 +10,14 @@ mod cap;
 mod curve;
 pub mod document;
 mod extrusion;
+mod first;
+mod loose;
 mod mesh;
 mod model;
+mod shapes;
+mod solid;
 mod subd;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub mod testing;
 
 use uniview_model::Scene;
@@ -25,15 +28,13 @@ use wasm_bindgen::prelude::*;
 
 use archive::MAGIC;
 use document::Document;
-pub use model::{build, Solids, Solver};
+use model::build;
 
 /// Why a file cannot be shown; displayed, a sentence for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadError {
     NotRhino,
     Empty,
-    /// The file is one for the exact reader.
-    NeedsExact,
 }
 
 impl std::fmt::Display for ReadError {
@@ -43,9 +44,6 @@ impl std::fmt::Display for ReadError {
             Self::Empty => {
                 "No 3D shape was found in this Rhino file. It may hold only curves and text, or a kind of shape that cannot be read yet."
             }
-            Self::NeedsExact => {
-                "NEEDS_EXACT:This Rhino file has shapes without triangles to show. Open it in Rhino, switch to a shaded view and save it again."
-            }
         })
     }
 }
@@ -54,9 +52,9 @@ impl std::error::Error for ReadError {}
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     match Document::read(bytes) {
-        Some(document) => build(&document, None),
+        Some(document) => build(&document),
         // Files of Rhino 1 are built in another way.
-        None if bytes.starts_with(MAGIC) => Err(ReadError::NeedsExact),
+        None if bytes.strip_prefix(MAGIC).and_then(|rest| rest.get(..8)).is_some_and(|v| v.trim_ascii() == b"1") => first::read(bytes),
         None => Err(ReadError::NotRhino),
     }
 }
@@ -93,8 +91,8 @@ mod tests {
         }
         for file in [&file, WARM_UP] {
             let scene = read(file).expect("a model");
-            assert_eq!(scene.meshes.len(), 4);
-            assert_eq!(scene.nodes.len(), 8);
+            assert_eq!(scene.meshes.len(), 5);
+            assert_eq!(scene.nodes.len(), 9);
             assert!(scene.notes.is_empty());
         }
     }
@@ -102,6 +100,6 @@ mod tests {
     #[test]
     fn tells_other_files_from_old_ones() {
         assert_eq!(read(b"solid cube").err(), Some(ReadError::NotRhino));
-        assert_eq!(read(b"3D Geometry File Format        1").err(), Some(ReadError::NeedsExact));
+        assert_eq!(read(b"3D Geometry File Format        1").err(), Some(ReadError::Empty));
     }
 }

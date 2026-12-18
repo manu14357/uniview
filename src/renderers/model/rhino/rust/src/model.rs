@@ -7,7 +7,7 @@ use uniview_model::{Mesh, Node, Placement, Scene, DEFAULT_COLOR};
 
 use crate::archive::Uuid;
 use crate::document::{Document, Record};
-use crate::{brep, extrusion, mesh, subd, ReadError};
+use crate::{brep, extrusion, mesh, solid, subd, ReadError};
 
 /// Parts beyond this are left out: the viewer could not show them.
 const MAX_NODES: usize = 200_000;
@@ -21,9 +21,6 @@ pub struct Solids {
     pub meshes: HashMap<usize, Mesh>,
     pub notes: Vec<String>,
 }
-
-/// Meshes the solids of these records.
-pub type Solver = fn(&Document, &[usize]) -> Solids;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -60,8 +57,7 @@ impl Kind {
     }
 }
 
-/// Without a solver, a file that needs one is refused.
-pub fn build(document: &Document, solver: Option<Solver>) -> Result<Scene, ReadError> {
+pub fn build(document: &Document) -> Result<Scene, ReadError> {
     let by_id: HashMap<_, _> =
         document.records.iter().enumerate().filter(|(_, r)| kind(r) != Kind::Other).map(|(i, r)| (r.attributes.id, i)).collect();
     let find = |members: &[Uuid]| members.iter().filter_map(|id| by_id.get(id).copied()).collect();
@@ -73,7 +69,7 @@ pub fn build(document: &Document, solver: Option<Solver>) -> Result<Scene, ReadE
             builder.place(root, i, None, &mut Vec::new());
         }
     }
-    builder.draw(solver)?;
+    builder.draw();
     let mut scene = builder.scene;
     scene.version = "Rhino".to_owned();
     if scene.nodes.iter().all(|n| n.meshes.is_empty() && n.missing.is_none()) {
@@ -152,7 +148,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Reads the shape of every placed record once.
-    fn draw(&mut self, solver: Option<Solver>) -> Result<(), ReadError> {
+    fn draw(&mut self) {
         let mut shown = vec![true; self.scene.nodes.len()];
         for (i, node) in self.scene.nodes.iter().enumerate() {
             shown[i] = node.visible && node.parent.is_none_or(|p| shown[p as usize]);
@@ -184,9 +180,6 @@ impl<'a> Builder<'a> {
                             hidden.extend(nodes);
                             continue;
                         }
-                        if solver.is_none() {
-                            return Err(ReadError::NeedsExact);
-                        }
                         unmeshed.push(*index);
                     }
                     stored.map(|s| s.mesh)
@@ -194,7 +187,7 @@ impl<'a> Builder<'a> {
             };
             meshes.extend(read.filter(|m| !m.triangles.is_empty()).map(|m| (*index, m)));
         }
-        let solids = solver.map(|mesh| mesh(self.document, &unmeshed)).unwrap_or_default();
+        let solids = solid::mesh(self.document, &unmeshed);
         // A few stored faces are better than none.
         let partly = unmeshed.iter().filter(|i| !solids.meshes.contains_key(i) && meshes.contains_key(i)).count();
         meshes.extend(solids.meshes);
@@ -242,7 +235,6 @@ impl<'a> Builder<'a> {
         if self.cut {
             self.scene.notes.push(format!("Only the first {MAX_NODES} parts are shown."));
         }
-        Ok(())
     }
 
     /// Takes parts without parts of their own out of the tree.
@@ -392,13 +384,14 @@ mod tests {
     }
 
     #[test]
-    fn asks_for_the_exact_reader_only_for_what_is_seen() {
+    fn meshes_only_the_solids_that_are_seen() {
         let bare = || object(0x60B5_DBC5, &solid(&[None]));
         let file = |fields: &[u8]| {
             let objects = vec![record(0x20, triangle(), 1, 0, &[]), record(0x10, bare(), 2, 0, fields)];
             file(2, &[(OBJECTS, objects)])
         };
-        assert_eq!(read(&file(&[])).err(), Some(ReadError::NeedsExact));
+        let scene = read(&file(&[])).expect("a model");
+        assert_eq!(scene.notes, ["1 shape of this file could not be read and is missing here."]);
         let scene = read(&file(&[12, 1])).expect("a model");
         assert_eq!(scene.notes, ["1 hidden part without triangles is left out."]);
         assert_eq!(scene.nodes.iter().map(|n| (n.name.as_str(), n.parent)).collect::<Vec<_>>(), [("Model", None), ("Mesh 1", Some(0))]);

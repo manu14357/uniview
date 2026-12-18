@@ -183,7 +183,7 @@ pub fn opaque([r, g, b, transparency]: [u8; 4]) -> Option<[u8; 4]> {
     ([r, g, b] != [0; 3]).then_some([r, g, b, (255 - transparency).max(1)])
 }
 
-fn millimetres(unit: i32) -> Option<f64> {
+pub fn millimetres(unit: i32) -> Option<f64> {
     Some(match unit {
         1 => 1e-3,
         2 => 1.0,

@@ -158,7 +158,93 @@ pub fn solid(faces: &[Option<Vec<u8>>]) -> Vec<u8> {
     [vec![0x33], chunk(ANONYMOUS, &[], true).repeat(7), about, vec![0; 48], side(true), side(false)].concat()
 }
 
-/// A mesh, a solid, a net and, in two places of a block, an extrusion.
+/// A list of a solid: its version and number of items, then the items.
+fn items(count: usize, body: &[u8]) -> Vec<u8> {
+    chunk(ANONYMOUS, &[&[0x10][..], &ints(&[count as i32]), body, &CHECKSUM].concat(), true)
+}
+
+fn indices(values: &[usize]) -> Vec<u8> {
+    [ints(&[values.len() as i32]), values.iter().flat_map(|v| (*v as i32).to_le_bytes()).collect()].concat()
+}
+
+/// A cube of side `size` from the origin, as a solid without triangles: six
+/// planes cut by twelve lines. The face at x = 0 is turned the other way in
+/// the file, and the one at the top has a colour.
+pub fn cube_solid(size: f64) -> Vec<u8> {
+    let corner = |i: usize| [0, 1, 2].map(|k| if i >> k & 1 == 0 { 0.0 } else { size });
+    let mut edges: Vec<[usize; 2]> = Vec::new();
+    let (mut surfaces, mut trims, mut loops, mut faces) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut edge_trims: Vec<Vec<usize>> = Vec::new();
+    for face in 0..6 {
+        let (axis, side) = (face / 2, face % 2);
+        // Two more axes whose cross product points out of the cube.
+        let (a, b) = if side == 1 { ((axis + 1) % 3, (axis + 2) % 3) } else { ((axis + 2) % 3, (axis + 1) % 3) };
+        let base = side << axis;
+        let mut corners = [base, base | 1 << a, base | 1 << a | 1 << b, base | 1 << b];
+        let turned = face == 0;
+        let (x, y) = if turned { (b, a) } else { (a, b) };
+        let unit = |k: usize| [0, 1, 2].map(|j| if j == k { 1.0 } else { 0.0 });
+        let z = { let (x, y) = (unit(x), unit(y)); [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]] };
+        let plane = [corner(base).to_vec(), unit(x).to_vec(), unit(y).to_vec(), z.to_vec(), vec![0.0; 4], vec![0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]].concat();
+        surfaces.extend([ints(&[1]), object(0x4ED7_D4DF, &[vec![0x10], reals(&plane)].concat())].concat());
+        // Rhino keeps the face on the left seen from the front of its surface.
+        if turned {
+            corners.reverse();
+        }
+        let mut row = Vec::new();
+        for i in 0..4 {
+            let (from, to) = (corners[i], corners[(i + 1) % 4]);
+            let ends = [from.min(to), from.max(to)];
+            let edge = edges.iter().position(|e| *e == ends).unwrap_or_else(|| {
+                edges.push(ends);
+                edge_trims.push(Vec::new());
+                edges.len() - 1
+            });
+            edge_trims[edge].push(trims.len() / 132);
+            row.push(trims.len() / 132);
+            let mut trim = [ints(&[(trims.len() / 132) as i32, -1]), reals(&[0.0, 1.0]), ints(&[edge as i32, from as i32, to as i32, i32::from(from != ends[0]), 1, 0, face as i32])].concat();
+            trim.resize(132, 0);
+            trims.extend(trim);
+        }
+        loops.extend([ints(&[face as i32]), indices(&row), ints(&[1, face as i32])].concat());
+        faces.extend([ints(&[face as i32]), indices(&[face]), ints(&[face as i32, i32::from(turned), 0])].concat());
+    }
+    let mut curves = Vec::new();
+    let mut edge_list = Vec::new();
+    for (i, [from, to]) in edges.iter().enumerate() {
+        let points = [corner(*from), corner(*to)].concat();
+        curves.extend([ints(&[1]), object(0x4ED7_D4DB, &[vec![0x10], reals(&points), reals(&[0.0, 1.0]), ints(&[3])].concat())].concat());
+        edge_list.extend([ints(&[i as i32, i as i32, 0]), reals(&[0.0, 1.0]), ints(&[*from as i32, *to as i32]), indices(&edge_trims[i]), reals(&[0.0, 0.0, 1.0])].concat());
+    }
+    let mut vertices = Vec::new();
+    for i in 0..8 {
+        let at: Vec<usize> = (0..edges.len()).filter(|e| edges[*e].contains(&i)).collect();
+        vertices.extend([ints(&[i as i32]), reals(&corner(i)), indices(&at), reals(&[0.0])].concat());
+    }
+    let mut colors = vec![255; 6 * 4];
+    colors[5 * 4..].copy_from_slice(&[200, 30, 30, 0]);
+    let faces = [vec![0x12], ints(&[6]), faces, vec![0; 6 * 16], vec![1], colors, CHECKSUM.to_vec()].concat();
+    let no_triangles = chunk(ANONYMOUS, &[0; 6], true);
+    [
+        vec![0x32],
+        items(0, &[]),
+        items(edges.len(), &curves),
+        items(6, &surfaces),
+        items(8, &vertices),
+        items(edges.len(), &edge_list),
+        items(24, &trims),
+        items(6, &loops),
+        chunk(ANONYMOUS, &faces, true),
+        vec![0; 48],
+        no_triangles.clone(),
+        no_triangles,
+        ints(&[1]),
+    ]
+    .concat()
+}
+
+/// A mesh, a solid with triangles and one without, a net and, in two places
+/// of a block, an extrusion.
 pub fn one_of_each() -> Vec<u8> {
     let sheet = mesh(&[[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], [9.0, 5.0, 0.0], [0.0, 5.0, 2.0]], &[[0, 1, 2, 3]], true, true);
     let corners = [[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0], [-2.0, -2.0]];
@@ -167,6 +253,7 @@ pub fn one_of_each() -> Vec<u8> {
         record(0x20, object(0x4ED7_D4E4, &sheet), 1, 0, &[]),
         record(0x10, object(0x60B5_DBC5, &solid(&[Some(sheet.clone()), Some(sheet)])), 2, 0, &[]),
         record(0x4_0000, object(0xF09B_A4D9, &cube(1, 1)), 3, 0, &[]),
+        record(0x10, object(0x60B5_DBC5, &cube_solid(3.0)), 7, 0, &[]),
         record(0x4000_0000, object(EXTRUSION, &extrusion(&sides, 1, None)), 4, 0, &[12, 3]),
         record(0x1000, reference(20, [10.0, 0.0, 0.0]), 5, 0, &[]),
         record(0x1000, reference(20, [20.0, 0.0, 0.0]), 6, 0, &[]),
