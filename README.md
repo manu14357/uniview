@@ -199,6 +199,32 @@ const byName = new Map(files.map((file) => [file.name.toLowerCase(), file]));
 Parts that are not found are marked "not loaded" in the parts tree, and the
 viewer lists the files it needs.
 
+**When there is no `resolveFile`**, or it does not have a part, the viewer
+offers to read the parts from the assembly's folder. A web page may read only
+the files the user gives it, so the user chooses the folder once; the browser
+asks for permission. From then on:
+
+- Every assembly from that folder, or from folders below it, finds its parts
+  by itself, without a question.
+- In Chrome and Edge the folder is remembered for later visits. The browser may
+  ask once more, with a single click, or not at all if the user allowed it on
+  every visit.
+- Only the files the assembly names are read: the folder first, then its
+  subfolders, until they are found. Nothing is uploaded.
+
+If your page opens files with `showOpenFilePicker` or takes them from a drop,
+pass their handles to `setFileHandle`. When such a file is inside a granted
+folder, its parts are looked for beside it first, so one grant of a whole
+project or drive serves every assembly in it:
+
+```ts
+import { setFileHandle } from 'univiewer';
+
+const [handle] = await window.showOpenFilePicker();
+setFileHandle(handle);
+setFile(await handle.getFile());
+```
+
 ## Supported formats
 
 | Family | Formats | Built on |
@@ -278,6 +304,7 @@ interface ViewerError {
 | `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
 | `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN |
+| `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
 
 ## Keyboard and mouse
 
