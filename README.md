@@ -415,7 +415,7 @@ WebGL2; the viewer reports `WEBGL_UNAVAILABLE` where it is turned off.
 
 ## License
 
-[MIT](LICENSE) © [Manu](https://github.com/manu14357). Bundled third-party code, including caddyrust (MPL-2.0), is
+[MIT](LICENSE) © [Manohar Choppa](https://github.com/manu14357). Bundled third-party code, including caddyrust (MPL-2.0), is
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The demo and the documentation site show format logos from
