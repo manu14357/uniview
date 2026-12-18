@@ -59,23 +59,22 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         left_out += missing;
         bodies.push((body, closed));
     }
-    let (meshes, refused) = mesh_bodies(&shape, &bodies);
-    left_out += refused;
-
     let mut scene = Scene { version: "Rhino 1".to_owned(), ..Scene::default() };
     let root = scene.add_node(Node::new("Model", None));
-    for (i, mesh) in meshes.into_iter().enumerate() {
+    scene.pack_early();
+    left_out += mesh_bodies(&shape, &bodies, |i, mesh| {
         let Some(mut mesh) = mesh else {
             unread += 1;
-            continue;
+            return;
         };
         let lines = mesh.edges.iter_mut().flatten().flatten();
         mesh.positions.iter_mut().chain(lines).flatten().for_each(|v| *v *= scale);
         let mesh = scene.add_mesh(mesh);
         let node = scene.add_node(Node::new(format!("Body {}", i + 1), Some(root)));
         scene.nodes[node as usize].meshes.push(mesh);
-    }
-    if scene.meshes.is_empty() {
+        scene.look();
+    });
+    if scene.mesh_count() == 0 {
         return Err(ReadError::Empty);
     }
     if left_out > 0 {

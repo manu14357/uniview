@@ -59,9 +59,37 @@ function open(engine: Engine, bytes: Uint8Array, { id, helpers }: WorkerRequest)
   return file.finish();
 }
 
+function sceneOf(model: ReturnType<Engine['open']>): ModelScene {
+  const info = JSON.parse(model.info()) as ModelInfo;
+  const arrays = model.takeBlocks();
+  const blocks: ModelBlock[] = [];
+  for (let i = 0; i < arrays.length; i += 3) {
+    blocks.push({ vertices: arrays[i], indices: arrays[i + 1], edges: arrays[i + 2] });
+  }
+  const scene = { info, blocks, matrices: model.takeMatrices(), links: model.takeLinks() } as ModelScene;
+  model.free();
+  return scene;
+}
+
+/** The memory of a scene, which then moves to the page without a copy. */
+function buffersOf({ blocks, matrices, links }: ModelScene): Transferable[] {
+  const arrays = [matrices, links, ...blocks.flatMap(({ vertices, indices, edges }) => [vertices, indices, edges])];
+  return arrays.map(({ buffer }) => buffer);
+}
+
+/** Posts what there is of the model while the engine reads on. */
+function setLooks(engine: Engine, { id, looks }: WorkerRequest) {
+  const look = (part: ReturnType<Engine['open']>) => {
+    const scene = sceneOf(part);
+    post({ type: 'look', id, scene }, buffersOf(scene));
+  };
+  engine.onLook(looks ? look : undefined);
+}
+
 async function read(message: WorkerRequest): Promise<ModelScene> {
   const bytes = new Uint8Array(message.bytes!);
   let engine = await load(message.engine);
+  setLooks(engine, message);
   let model;
   if (message.type === 'share') {
     model = engine.openShare!(bytes);
@@ -74,18 +102,11 @@ async function read(message: WorkerRequest): Promise<ModelScene> {
       if (!text.startsWith(NEEDS_EXACT)) throw error;
       if (!message.exact) throw new Error(text.slice(NEEDS_EXACT.length).trim());
       engine = await load(message.exact.engine, message.exact.wasmUrl);
+      setLooks(engine, message);
       model = engine.open(bytes);
     }
   }
-  const info = JSON.parse(model.info()) as ModelInfo;
-  const arrays = model.takeBlocks();
-  const blocks: ModelBlock[] = [];
-  for (let i = 0; i < arrays.length; i += 3) {
-    blocks.push({ vertices: arrays[i], indices: arrays[i + 1], edges: arrays[i + 2] });
-  }
-  const scene = { info, blocks, matrices: model.takeMatrices(), links: model.takeLinks() } as ModelScene;
-  model.free();
-  return scene;
+  return sceneOf(model);
 }
 
 self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | EngineMessage>) => {
@@ -104,10 +125,8 @@ self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | EngineMe
     const started = performance.now();
     const scene = await read(message);
     const readMs = performance.now() - started;
-    const { blocks, matrices, links } = scene;
-    const arrays = [matrices, links, ...blocks.flatMap(({ vertices, indices, edges }) => [vertices, indices, edges])];
     const memory = memories.reduce((sum, { buffer }) => sum + buffer.byteLength, 0);
-    post({ type: 'model', id, scene, readMs, memory }, arrays.map((a) => a.buffer));
+    post({ type: 'model', id, scene, readMs, memory }, buffersOf(scene));
   } catch (error) {
     // A trap (panic, out of memory) leaves the wasm instance unusable.
     const fatal = error instanceof WebAssembly.RuntimeError;

@@ -107,6 +107,7 @@ pub fn build(stream: &HsfDocument, tree: &Tree) -> Scene {
         stopped: false,
         has_curves: false,
     };
+    builder.scene.pack_early();
     let top = tree.segment(tree.top);
     let mut configurations = numbered(tree, tree.top, "config");
     let count = configurations.len();
@@ -166,6 +167,8 @@ impl Builder<'_> {
                 let node = inner.node;
                 if self.close(inner) {
                     part.children.push(node);
+                    // The parts around it hold something now, and stay as they are.
+                    self.scene.look();
                 } else {
                     self.scene.nodes.truncate(node as usize);
                 }

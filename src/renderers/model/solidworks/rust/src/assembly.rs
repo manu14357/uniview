@@ -84,6 +84,7 @@ fn add(scene: &mut Scene, root: u32, components: &[Component], display: &Display
             }
         }
         scene.add_node(node);
+        scene.look();
     }
     if let Some(own) = display.own {
         let meshes = meshes(scene, display, own).unwrap_or_default();

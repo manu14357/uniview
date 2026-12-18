@@ -26,6 +26,12 @@ export class PackedModel {
     takeMatrices(): Float32Array;
 }
 
+/**
+ * From now on `callback` gets what there is of a scene now and then, each time
+ * only what is new. Without one, scenes are only shown whole.
+ */
+export function onLook(callback?: Function | null): void;
+
 export function open(bytes: Uint8Array): PackedModel;
 
 /**
@@ -46,11 +52,14 @@ export interface InitOutput {
     readonly open: (a: number, b: number) => [number, number, number];
     readonly warmUp: () => void;
     readonly __wbg_packedmodel_free: (a: number, b: number) => void;
+    readonly onLook: (a: number) => void;
     readonly packedmodel_info: (a: number) => [number, number];
     readonly packedmodel_takeBlocks: (a: number) => any;
     readonly packedmodel_takeLinks: (a: number) => any;
     readonly packedmodel_takeMatrices: (a: number) => any;
     readonly report_panics: () => void;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;

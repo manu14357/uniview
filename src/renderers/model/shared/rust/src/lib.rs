@@ -7,6 +7,8 @@
 mod edges;
 mod json;
 #[cfg(target_arch = "wasm32")]
+mod look;
+#[cfg(target_arch = "wasm32")]
 mod memory;
 mod pack;
 #[cfg(target_arch = "wasm32")]

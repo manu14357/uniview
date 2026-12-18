@@ -28,8 +28,16 @@ function enginesFor(extension: string): string[] {
 
 let view: Promise<void> | null = null;
 
+type OnLook = NonNullable<Parameters<typeof openModel>[3]>;
+interface StartedRead {
+  reading: ReturnType<typeof openModel>;
+  /** What there was to see before the viewer took over. */
+  soFar?: Parameters<OnLook>[0];
+  onLook?: OnLook;
+}
+
 /** Reads started before the 3D viewer was shown, by the file's bytes. */
-const started = new WeakMap<ArrayBuffer, ReturnType<typeof openModel>>();
+const started = new WeakMap<ArrayBuffer, StartedRead>();
 
 /**
  * Start reading a 3D file as soon as its bytes are there: the worker reads
@@ -38,16 +46,24 @@ const started = new WeakMap<ArrayBuffer, ReturnType<typeof openModel>>();
  */
 export function startModelRead(format: SupportedFormat, fileName: string, data: ArrayBuffer): void {
   if (typeof Worker === 'undefined') return;
-  const reading = openModel(engineFor(format, data), fileName, data.slice(0));
-  reading.catch(() => undefined); // reported by the viewer, if it is still shown
-  started.set(data, reading);
+  const read: StartedRead = {
+    reading: openModel(engineFor(format, data), fileName, data.slice(0), (soFar) => {
+      read.soFar = soFar;
+      read.onLook?.(soFar);
+    }),
+  };
+  read.reading.catch(() => undefined); // reported by the viewer, if it is still shown
+  started.set(data, read);
 }
 
-/** The read that {@link startModelRead} started for these bytes, once. */
-export function takeModelRead(data: ArrayBuffer): ReturnType<typeof openModel> | undefined {
-  const reading = started.get(data);
+/** The read that {@link startModelRead} started for these bytes, once. `onLook` is as for {@link openModel}. */
+export function takeModelRead(data: ArrayBuffer, onLook: OnLook): StartedRead['reading'] | undefined {
+  const read = started.get(data);
+  if (!read) return undefined;
   started.delete(data);
-  return reading;
+  read.onLook = onLook;
+  if (read.soFar) onLook(read.soFar);
+  return read.reading;
 }
 
 async function prepareView() {

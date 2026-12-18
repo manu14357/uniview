@@ -11,6 +11,8 @@ use crate::tree::compose;
 
 /// Shares with less work than this, counted as in [`work`], are not worth the way.
 const LEAST_WORK: usize = 4_000;
+/// So many shares for each helper: the model then grows on the screen.
+const SHARES_EACH: usize = 4;
 
 /// Where the triangles of a mesh come from.
 pub enum Source {
@@ -54,7 +56,6 @@ impl Plan {
 
     /// Makes the meshes that were not given away.
     pub fn finish(mut self) -> Scene {
-        self.scene.pack_early();
         let mut mesher = Mesher::new(&self.shape);
         let (mut drawn, mut refused) = (0, self.lost);
         for source in self.sources {
@@ -76,6 +77,7 @@ impl Plan {
                 }
             };
             self.scene.add_mesh(mesh);
+            self.scene.look();
         }
         if self.scene.share.is_some() {
             self.scene.share = Some([refused, drawn]);
@@ -85,28 +87,32 @@ impl Plan {
         self.scene
     }
 
-    /// Gives up to `most` equal shares of the work away, each as bytes for
-    /// [`open_share`]. This plan keeps what it needs to make the rest.
-    pub fn share_out(&mut self, most: usize) -> Vec<Vec<u8>> {
-        self.share_out_by(most, LEAST_WORK)
+    /// Gives shares of the work away, each as bytes for [`open_share`], so that
+    /// up to `helpers` others have as much to do as this one. This plan keeps
+    /// what it needs to make the rest.
+    pub fn share_out(&mut self, helpers: usize) -> Vec<Vec<u8>> {
+        self.share_out_by(helpers, LEAST_WORK)
     }
 
-    pub(crate) fn share_out_by(&mut self, most: usize, least: usize) -> Vec<Vec<u8>> {
+    pub(crate) fn share_out_by(&mut self, helpers: usize, least: usize) -> Vec<Vec<u8>> {
         let work: Vec<usize> = self.sources.iter().map(|source| match source {
             Source::Body(solid) => work(&self.shape, solid.body),
             Source::Stored(_) => 0,
         }).collect();
-        let helpers = most.min(work.iter().sum::<usize>() / least);
+        let most = work.iter().sum::<usize>() / least;
+        let helpers = helpers.min(most);
         if helpers == 0 || !self.shape.can_split() {
             return Vec::new();
         }
         // The largest first, each to the one that has the least to do.
         let mut order: Vec<usize> = (0..work.len()).collect();
         order.sort_by_key(|i| Reverse(work[*i]));
-        let mut load = vec![0; helpers + 1];
+        let mut load = vec![0; (helpers * SHARES_EACH).min(most) + 1];
+        // The own share is as large as all of one helper.
+        let own = (load.len() - 1) / helpers;
         let mut owner = vec![0; work.len()];
         for i in order.into_iter().filter(|i| work[*i] > 0) {
-            let least = (0..load.len()).min_by_key(|k| load[*k]).expect("there is at least one");
+            let least = (0..load.len()).min_by_key(|k| if *k == 0 { load[0] / own } else { load[*k] }).expect("there is at least one");
             load[least] += work[i];
             owner[i] = least;
         }
@@ -114,7 +120,10 @@ impl Plan {
         self.scene.show_hidden_model(|_| true);
         self.scene.share = Some([0; 2]);
         let placed = placed(&self.scene);
-        let shares = (1..=helpers).map(|share| self.write(share, &owner, &placed)).collect();
+        // The viewer gets the parts before the shares, which only have numbers for them.
+        self.scene.pack_early();
+        self.scene.look_now();
+        let shares = (1..load.len()).filter(|share| load[*share] > 0).map(|share| self.write(share, &owner, &placed)).collect();
         self.keep(&owner);
         shares
     }
@@ -196,6 +205,7 @@ pub fn open_share(mut data: &[u8]) -> Option<(Scene, Vec<u32>)> {
         limits.push(Limits { chord, angle });
     }
     let mut scene = Scene { share: Some([0; 2]), ..Scene::default() };
+    scene.pack_early();
     let mut numbers = Vec::new();
     type Placed = (u32, ((Placement, bool), (Option<[u8; 4]>, Vec<u32>)));
     for (number, ((placement, visible), (color, meshes))) in Vec::<Placed>::get(data)? {

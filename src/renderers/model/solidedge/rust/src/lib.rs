@@ -39,15 +39,19 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     if let Some(assembly) = assembly::read(&file) {
         return Ok(assembly);
     }
-    part(&file, "").ok_or(NO_BODY)
+    let mut scene = Scene { version: "Solid Edge".into(), ..Scene::default() };
+    scene.pack_early();
+    part(&file, "", &mut scene).ok_or(NO_BODY)?;
+    Ok(scene)
 }
 
 /// The number of the first body, which `Display/Cache0` and `Cache1` hold.
 const FIRST_BODY: u32 = 1;
 
-/// The part whose streams are in `folder`, which is empty for a part file
-/// and the storage of a part kept inside an assembly.
-fn part(file: &Container, folder: &str) -> Option<Scene> {
+/// Adds the part whose streams are in `folder`, which is empty for a part file
+/// and the storage of a part kept inside an assembly. `None` if there is
+/// nothing in it.
+fn part(file: &Container, folder: &str, scene: &mut Scene) -> Option<()> {
     let list = file.stream(&format!("{folder}PartsLiteData")).map(|list| bodies::read(&list)).unwrap_or_default();
     let caches_at = format!("{}DISPLAY/CACHE", folder.to_uppercase());
     let mut caches: Vec<(u32, _)> = file
@@ -70,7 +74,7 @@ fn part(file: &Container, folder: &str) -> Option<Scene> {
     let found = wanted(&is_shown).or_else(|| wanted(&|body, _| body.is_some())).or_else(|| wanted(&|_, _| true))?;
 
     let styles = Styles::read(file, folder);
-    let mut scene = Scene { version: "Solid Edge".into(), ..Scene::default() };
+    let before = scene.mesh_count();
     let root = scene.add_node(Node::new("Part", None));
     let is_single = found.len() == 1;
     for (i, (body, data)) in found.iter().enumerate() {
@@ -100,8 +104,9 @@ fn part(file: &Container, folder: &str) -> Option<Scene> {
         scene.nodes[index as usize].visible = is_single || body.is_none_or(|body| body.is_visible);
         let mesh = scene.add_mesh(mesh);
         scene.nodes[index as usize].meshes.push(mesh);
+        scene.look();
     }
-    (!scene.meshes.is_empty()).then_some(scene)
+    (scene.mesh_count() > before).then_some(())
 }
 
 #[wasm_bindgen]

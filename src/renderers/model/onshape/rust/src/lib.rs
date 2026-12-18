@@ -53,6 +53,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         _ => return Err(error(NOT_BUNDLE)),
     }
     let mut bundle = Bundle { files: &files, manifest: &manifest, studios: HashMap::new(), scene: Scene::default(), lost: Lost::default() };
+    bundle.scene.pack_early();
     let elements = manifest.get("elements").items();
     let named = manifest.get("root_element").text().filter(|id| !id.is_empty());
     let element = |id: &str| elements.iter().find(|e| e.get("id").text() == Some(id));
@@ -69,7 +70,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     }
 
     let Bundle { mut scene, lost, studios, .. } = bundle;
-    if scene.meshes.is_empty() {
+    if scene.mesh_count() == 0 {
         let failed = studios.values().find_map(|s| s.as_ref().err());
         return Err(match (failed, root.map(kind).as_deref()) {
             (Some(failed), _) => ReadError(failed.clone()),
@@ -171,8 +172,10 @@ impl Bundle<'_> {
     fn copy(&mut self, path: &str, root: usize, parent: u32) {
         let Some(Ok(studio)) = self.studios.get_mut(path) else { return };
         let base = *studio.base.get_or_insert_with(|| {
-            let base = self.scene.meshes.len() as u32;
-            self.scene.meshes.extend(studio.scene.meshes.iter().cloned());
+            let base = self.scene.mesh_count() as u32;
+            for mesh in std::mem::take(&mut studio.scene.meshes) {
+                self.scene.add_mesh(mesh);
+            }
             base
         });
         let nodes = &studio.scene.nodes;
@@ -200,6 +203,7 @@ impl Bundle<'_> {
             node.meshes.iter_mut().for_each(|m| *m += base);
             copies[i] = Some(self.scene.add_node(node));
         }
+        self.scene.look();
     }
 
     fn assembly(&mut self, definition: &Value, name: &str) {

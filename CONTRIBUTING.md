@@ -60,6 +60,14 @@ add a folder like the others, list it in `src/renderers/model/formats.ts` and
 `src/renderers/model/engineUrls.ts`, and add its format to
 `src/core/types.ts`.
 
+An engine shows a large model while it still reads it: it calls `scene.look()`
+in its loop over the parts, and the shared crate sends what is new from time to
+time. Once `look()` was called, a node keeps its name, parent, placement and
+colour, and no node may be removed; nodes and meshes may be added, and nodes
+shown or hidden. So add the whole tree first and the meshes after it.
+`tests/unit/looks.test.ts` checks for every format that a model that grew is the
+same as one read in one go.
+
 ### The 2D CAD engine
 
 The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the

@@ -16,13 +16,6 @@ pub struct Meshes {
     pub missing: usize,
 }
 
-impl Meshes {
-    /// A sentence about faces that are not shown.
-    pub fn note(&self) -> Option<String> {
-        (self.missing > 0).then(|| format!("{} of {} surfaces could not be drawn.", self.missing, self.faces))
-    }
-}
-
 fn moved(placement: Option<&Placement>, p: Point) -> Point {
     placement.map_or(p, |m| m.map(|row| row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3]))
 }
@@ -44,33 +37,32 @@ pub fn extent(model: &Model, number: usize) -> Extent {
 /// Meshes all bodies. `unit` is the unit of the file in millimetres, `whole`
 /// the size of the model they are part of if that is larger, in the same unit.
 pub fn mesh(model: &Model, unit: f64, whole: f64) -> Meshes {
-    mesh_some(model, unit, whole, |_| true)
+    let mut meshes = Vec::with_capacity(model.bodies.len());
+    let [faces, missing] = mesh_each(model, unit, whole, |_| true, |_, mesh| meshes.push(mesh));
+    Meshes { meshes, faces, missing }
 }
 
-/// Meshes only some bodies; the meshes of the others are empty.
-pub fn mesh_some(model: &Model, unit: f64, whole: f64, wanted: impl Fn(usize) -> bool) -> Meshes {
+/// Meshes only some bodies and gives each to `found` as soon as it is made.
+/// Counts the faces in these bodies, and those that are not in the meshes.
+pub fn mesh_each(model: &Model, unit: f64, whole: f64, wanted: impl Fn(usize) -> bool, mut found: impl FnMut(usize, Mesh)) -> [usize; 2] {
     let boxes: Vec<Extent> = (0..model.bodies.len()).map(|i| if wanted(i) { extent(model, i) } else { Extent::NONE }).collect();
     let mut all = Extent::NONE;
     boxes.iter().for_each(|one| all.join(one));
     let whole = whole.max(all.size());
     let mut mesher = Mesher::new(&model.shape);
-    let mut result = Meshes::default();
-    for (i, body) in model.bodies.iter().enumerate() {
-        if !wanted(i) {
-            result.meshes.push(Mesh::default());
-            continue;
-        }
+    let (mut faces, mut missing) = (0, 0);
+    for (i, body) in model.bodies.iter().enumerate().filter(|(i, _)| wanted(*i)) {
         let placement = body.placement.as_ref();
         // The shape is in its own size until it is placed.
         let grown = placement.map_or(1.0, |m| dot([m[0][0], m[1][0], m[2][0]], [m[0][0], m[1][0], m[2][0]]).sqrt());
         let mut fineness = limits(whole, boxes[i].size());
         fineness.chord /= grown;
         let mesh = mesher.body(i as u32, fineness);
-        result.faces += body.faces as usize;
-        result.missing += body.unread as usize + mesh.refused.len();
-        result.meshes.push(finished(mesh, placement, unit));
+        faces += body.faces as usize;
+        missing += body.unread as usize + mesh.refused.len();
+        found(i, finished(mesh, placement, unit));
     }
-    result
+    [faces, missing]
 }
 
 fn finished(mesh: uniview_brep::Mesh, placement: Option<&Placement>, unit_length: f64) -> Mesh {

@@ -50,6 +50,7 @@ pub fn add_bodies(scene: &mut Scene, root: u32, tree: Tree, names: &Names) {
     }
     let is_single = bodies.len() == 1;
     let mut numbers = HashMap::new();
+    scene.pack_early();
     for (holder, body) in &mut bodies {
         let parent = holder.map_or(root, |holder| holders.node(scene, root, holder));
         // A holder of one body stands for it.
@@ -65,6 +66,7 @@ pub fn add_bodies(scene: &mut Scene, root: u32, tree: Tree, names: &Names) {
         };
         let mesh = scene.add_mesh(std::mem::take(&mut body.mesh));
         scene.nodes[node as usize].meshes.push(mesh);
+        scene.look();
     }
 }
 

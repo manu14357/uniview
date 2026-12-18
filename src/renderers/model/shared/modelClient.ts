@@ -1,11 +1,12 @@
 import { engineUrl } from '../engineUrls';
-import { joinShares } from './assembly';
+import { Growing } from './assembly';
 import type { ModelFormat } from './format';
-import type { EngineMessage, WorkerRequest, WorkerResponse } from './protocol';
+import type { EngineMessage, ModelScene, WorkerRequest, WorkerResponse } from './protocol';
 
-type Shares = (shares: ArrayBuffer[]) => void;
+/** Gets what comes before the answer. */
+type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'shares' }>) => void;
 /** `cost` is the size of the file it has to read. */
-type Pending = { cost: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void; onShares?: Shares };
+type Pending = { cost: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void; onPart?: OnPart };
 
 interface Reader {
   worker: Worker;
@@ -48,8 +49,8 @@ function start(): Reader {
   const reader: Reader = { worker, pending: new Map(), engines: new Set() };
   worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
     const entry = reader.pending.get(message.id);
-    if (message.type === 'shares') {
-      entry?.onShares?.(message.shares);
+    if (message.type === 'look' || message.type === 'shares') {
+      entry?.onPart?.(message);
       return;
     }
     reader.pending.delete(message.id);
@@ -118,13 +119,13 @@ function pick(): Reader {
   return load(least) > WORTH_A_WORKER && readers.length < READERS ? start() : least;
 }
 
-function send(reader: Reader, request: Omit<WorkerRequest, 'id'>, onShares?: Shares): Promise<WorkerResponse> {
+function send(reader: Reader, request: Omit<WorkerRequest, 'id'>, onPart?: OnPart): Promise<WorkerResponse> {
   const id = nextId++;
   const size = request.bytes?.byteLength ?? 0;
   const cost = request.type === 'share' ? size * SHARE_COST : size;
   clearTimeout(reader.retire);
   const answer = new Promise<WorkerResponse>((resolve, reject) =>
-    reader.pending.set(id, { cost, resolve, reject, onShares }),
+    reader.pending.set(id, { cost, resolve, reject, onPart }),
   );
   reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, request.bytes ? [request.bytes] : []);
   if (request.engine) equip(reader, request.engine);
@@ -149,26 +150,51 @@ async function sceneOf(answer: Promise<WorkerResponse>) {
 
 /**
  * Read a 3D file in a worker, and a large one in several where the engine can
- * do that. `bytes` is transferred.
+ * do that. `bytes` is transferred. While the file is still read, `onLook` is
+ * told whenever there is more to see; the function it gets gives the model so far.
  */
-export async function openModel({ engine, exact }: ModelFormat, fileName: string, bytes: ArrayBuffer) {
+export async function openModel(
+  { engine, exact }: ModelFormat,
+  fileName: string,
+  bytes: ArrayBuffer,
+  onLook?: (soFar: () => ModelScene) => void,
+) {
   const started = performance.now();
-  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, bytes };
+  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, bytes, looks: onLook !== undefined };
   if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };
   const reader = pick();
   const worth = engine in SHARED ? Math.floor(bytes.byteLength / SHARED[engine]) : 0;
-  const shares: ReturnType<typeof sceneOf>[] = [];
+  const shares: Promise<void>[] = [];
   // The workers start, and get the engine, while this one reads.
   const others = worth > 0 ? helpersFor(engine, Math.min(worth, READERS - 1), reader) : 0;
-  if (others > 0) request.helpers = others;
-  const reading = send(reader, request, (parts) => {
-    for (const part of parts) shares.push(sceneOf(send(pick(), { type: 'share', engine, fileName, bytes: part })));
-    for (const share of shares) share.catch(() => undefined); // reported below
+  if (others > 0) {
+    request.helpers = others;
+    request.looks = true; // the shares need the nodes before the rest is done
+  }
+  const growing = new Growing();
+  const soFar = () => growing.scene();
+  const tell = () => growing.isVisible && onLook?.(soFar);
+  const reading = send(reader, request, (message) => {
+    if (message.type === 'look') {
+      growing.add(message.scene);
+      tell();
+      return;
+    }
+    for (const bytes of message.shares) {
+      const share = sceneOf(send(pick(), { type: 'share', engine, fileName, bytes })).then(({ scene }) => {
+        growing.addShare(scene);
+        tell();
+      });
+      share.catch(() => undefined); // reported below
+      shares.push(share);
+    }
   });
   const own = await sceneOf(reading);
-  if (shares.length === 0) return { scene: own.scene, readMs: own.readMs };
-  const drawn = await Promise.all(shares);
-  return { scene: joinShares([own.scene, ...drawn.map(({ scene }) => scene)]), readMs: performance.now() - started };
+  if (shares.length === 0 && own.scene.info.after === undefined) return { scene: own.scene, readMs: own.readMs };
+  growing.add(own.scene);
+  if (shares.length > 0) tell();
+  await Promise.all(shares);
+  return { scene: growing.scene(), readMs: performance.now() - started };
 }
 
 /** Start a worker and load an engine, if one is given, so that a file only has to be read. */

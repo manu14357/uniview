@@ -7,6 +7,8 @@ export interface Engine {
   /** The first half of `open`, after which others can help with the second. */
   begin?: (bytes: Uint8Array) => { shareOut: (helpers: number) => Uint8Array[]; finish: () => PackedModel };
   openShare?: (bytes: Uint8Array) => PackedModel;
+  /** Sets who gets what there is of a model while `open` or `finish` still reads it, each time only what is new. */
+  onLook: (callback?: ((part: PackedModel) => void) | null) => void;
   /** Reads a small built-in file, so that the browser compiles the engine. */
   warmUp?: () => void;
 }

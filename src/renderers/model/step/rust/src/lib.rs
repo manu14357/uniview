@@ -59,7 +59,9 @@ fn make_room(bytes: usize) {
 #[wasm_bindgen]
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     make_room(bytes.len().saturating_mul(6));
-    Ok(read(bytes)?.pack())
+    let mut plan = plan(bytes)?;
+    plan.scene().pack_early();
+    Ok(plan.finish().pack())
 }
 
 /// A file that was read, but not drawn yet.
@@ -80,7 +82,8 @@ impl Opened {
     }
 
     /// Draws what was not given away.
-    pub fn finish(self) -> PackedModel {
+    pub fn finish(mut self) -> PackedModel {
+        self.plan.scene().pack_early();
         self.plan.finish().pack()
     }
 }
@@ -243,7 +246,7 @@ mod tests {
         let whole = read(text.as_bytes()).unwrap();
         let mut plan = super::plan(text.as_bytes()).unwrap();
         let shares = plan.share_out_by(2, 1);
-        assert_eq!(shares.len(), 2);
+        assert_eq!(shares.len(), 4);
         let mut found = Vec::new();
         let mut collect = |scene: &uniview_model::Scene, numbers: &dyn Fn(usize) -> u32| {
             for (i, node) in scene.nodes.iter().enumerate() {

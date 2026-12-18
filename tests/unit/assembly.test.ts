@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Assembly, fileKey, joinShares, mergeParts, readParts } from '../../src/renderers/model/shared/assembly';
+import { Assembly, fileKey, Growing, mergeParts, readParts } from '../../src/renderers/model/shared/assembly';
 import { VERTEX_STRIDE, type ModelNode, type ModelScene } from '../../src/renderers/model/shared/protocol';
 
 const at = (x: number, y = 0, z = 0) => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
@@ -142,13 +142,17 @@ describe('Assembly', () => {
   });
 });
 
-describe('joinShares', () => {
-  it('puts the shares of several workers back together', () => {
+describe('Growing', () => {
+  it('puts the shares of several workers together', () => {
     const own = part([{ name: 'Top' }, { name: 'A', parent: 0 }, { name: 'B', parent: 0, hidden: true }], 1);
     own.info.surfaces = [0, 10];
     const shown = part([], 0, 20);
     shown.info.surfaces = [2, 8];
-    const whole = joinShares([own, shown, part([], 2, 500)]);
+    const growing = new Growing();
+    growing.add(own);
+    growing.addShare(shown);
+    growing.addShare(part([], 2, 500));
+    const whole = growing.scene();
     expect([...whole.links]).toEqual([0, 1, 7, 1, 0, 7, 2, 2, 7]);
     expect(whole.info.meshes.map((mesh) => mesh[7])).toEqual([0, 1, 2]);
     // The hidden one does not count.
@@ -156,6 +160,52 @@ describe('joinShares', () => {
     expect([whole.matrices[3], whole.matrices[15], whole.matrices[27]]).toEqual([-10, 10, 490]);
     expect(whole.info.notes).toEqual(['2 of 20 surfaces could not be drawn.']);
     expect(whole.info.surfaces).toBeUndefined();
+  });
+
+  it('grows by what the engine reads, with shares in between', () => {
+    const growing = new Growing();
+    const outline = assembly([{ name: 'Top' }, { name: 'A', parent: 0 }]);
+    growing.add(outline);
+    expect(growing.isVisible).toBe(false);
+    growing.addShare(part([], 1, 20));
+    expect(growing.isVisible).toBe(true);
+    const first = part([{ name: 'B', parent: 0 }], 2);
+    first.info.after = 2;
+    growing.add(first);
+    // The engine counts its own meshes and blocks; this one shows its first again.
+    const second = part([], 1, 5);
+    Object.assign(second.info, { after: 3, meshes: [[0, 3, 0, 2, 1, 1, 1, 1]], turned: [2], bare: [0] });
+    second.matrices = new Float32Array([...at(0), ...at(1)]);
+    second.links = new Uint32Array([1, 1, 7, 0, 1, 7]);
+    growing.add(second);
+    const whole = growing.scene();
+    expect(whole.info.nodes.map(({ name, hidden = false }) => [name, hidden])).toEqual([
+      ['Top', false],
+      ['A', false],
+      ['B', true],
+    ]);
+    expect([...whole.links]).toEqual([0, 1, 7, 1, 2, 7, 2, 1, 7, 1, 1, 7]);
+    expect(whole.info.meshes.map((mesh) => mesh[7])).toEqual([0, 1, 2]);
+    expect(whole.info.meshes.map((mesh) => mesh[3])).toEqual([2, 0, 2]);
+    expect(whole.blocks).toHaveLength(3);
+    for (const key of ['after', 'turned', 'bare']) expect(whole.info).not.toHaveProperty(key);
+  });
+
+  it('keeps the same model on the screen, unless the engine starts again', () => {
+    const growing = new Growing();
+    growing.add(part([{ name: 'Outline' }], 0));
+    const before = growing.scene();
+    const more = part([{ name: 'A' }], 1);
+    Object.assign(more.info, { after: 1, meshes: [[0, 3, 0, 2, 1, 1, 1, 1]], bounds: [0, 0, 0, 8, 8, 8] });
+    more.links = new Uint32Array([1, 1, 7]);
+    growing.add(more);
+    expect(growing.scene().blocks[0]).toBe(before.blocks[0]);
+    expect(growing.scene().info.bounds).toEqual([0, 0, 0, 8, 8, 8]);
+    growing.add(part([{ name: 'Exact' }], 0));
+    const whole = growing.scene();
+    expect(whole.blocks[0]).not.toBe(before.blocks[0]);
+    expect(whole.info.nodes).toEqual([{ name: 'Exact' }]);
+    expect([...whole.links]).toEqual([0, 0, 7]);
   });
 });
 

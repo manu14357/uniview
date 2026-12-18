@@ -37,6 +37,17 @@ export interface ModelInfo {
   surfaces?: [number, number];
   meshes: MeshRange[];
   nodes: ModelNode[];
+  /**
+   * Of a later part of a model that is still being read: it adds to the parts
+   * before it, which have so many nodes. `meshes` and `nodes` are only the new
+   * ones; all numbers count from the first part on, and `bounds`, `notes` and
+   * `transparent` are those of everything so far.
+   */
+  after?: number;
+  /** The nodes of earlier parts that are hidden or shown now, unlike before. */
+  turned?: number[];
+  /** Meshes of earlier parts that are drawn without edges from now on. */
+  bare?: number[];
 }
 
 /** Geometry of one or more meshes. Indices count from the block's first vertex. */
@@ -78,10 +89,14 @@ export interface WorkerRequest {
   bytes?: ArrayBuffer;
   /** How many other workers can take a share of the work. */
   helpers?: number;
+  /** Send what there is of the model while the rest is read. */
+  looks?: boolean;
 }
 
 export type WorkerResponse =
-  /** `memory` is what the engine holds from now on, in bytes. */
+  /** A part of a model that is still being read. */
+  | { type: 'look'; id: number; scene: ModelScene }
+  /** The model, or what is new since the last look. `memory` is what the engine holds from now on, in bytes. */
   | { type: 'model'; id: number; scene: ModelScene; readMs: number; memory: number }
   /** Work for other workers; the rest follows as a `model`. */
   | { type: 'shares'; id: number; shares: ArrayBuffer[] }

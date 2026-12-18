@@ -1,6 +1,6 @@
 //! The parts of a scene and where they are.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use uniview_model::{Node as Part, Placement, Scene, IDENTITY};
 
@@ -36,6 +36,12 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
     let worlds = if skinned { visits.iter().map(|v| (v.node, v.world)).collect() } else { HashMap::new() };
     let mut reader = Reader { document, data, lost: Default::default() };
     let mut scene = Scene { version: "glTF 2.0".into(), y_up: true, ..Scene::default() };
+    scene.pack_early();
+    let mut triangles = 0;
+    let mut many = expected(document, &visits) > MOST_TRIANGLES_WITH_EDGES;
+    if many {
+        scene.drop_found_edges();
+    }
     // Meshes are stored once, however many nodes show them.
     let mut shared: HashMap<usize, Vec<u32>> = HashMap::new();
     let mut part_of = vec![None; visits.len()];
@@ -55,7 +61,15 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
         let usual = &entry(&document.meshes, mesh, "mesh")?.weights;
         let weights = if node.weights.is_empty() { usual } else { &node.weights };
         let pose = Pose { weights, joints: joints.as_deref() };
-        let mut add = |pose| Ok(reader.mesh(mesh, pose)?.into_iter().map(|m| scene.add_mesh(m)).collect::<Vec<_>>());
+        let mut add = |pose| {
+            let pieces = reader.mesh(mesh, pose)?;
+            triangles += pieces.iter().map(|piece| piece.triangles.len()).sum::<usize>();
+            if !many && triangles > MOST_TRIANGLES_WITH_EDGES {
+                many = true;
+                scene.drop_found_edges();
+            }
+            Ok(pieces.into_iter().map(|piece| scene.add_mesh(piece)).collect::<Vec<_>>())
+        };
         let meshes = if joints.is_some() || weights != usual {
             add(pose)?
         } else if let Some(meshes) = shared.get(&mesh) {
@@ -77,10 +91,7 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
                 }
             }
         }
-    }
-    let many = scene.meshes.iter().map(|m| m.triangles.len()).sum::<usize>() > MOST_TRIANGLES_WITH_EDGES;
-    if many {
-        scene.meshes.iter_mut().for_each(|m| m.edges = Some(m.edges.take().unwrap_or_default()));
+        scene.look();
     }
     let lost = reader.lost;
     if scene.nodes.iter().all(|n| n.meshes.is_empty()) {
@@ -99,6 +110,24 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
     note(many, "Edges are not drawn: the model has too many faces for them.");
     note(lost.faces, "Some faces refer to missing points and are left out.");
     Ok(scene)
+}
+
+/// About how many triangles there will be, without reading them. Compressed
+/// meshes may not say.
+fn expected(document: &Document, visits: &[Visit]) -> usize {
+    let meshes: HashSet<usize> = visits.iter().filter_map(|visit| document.nodes[visit.node].mesh).collect();
+    let primitives = meshes.into_iter().filter_map(|mesh| document.meshes.get(mesh)).flat_map(|mesh| &mesh.primitives);
+    primitives
+        .map(|primitive| {
+            let corners = primitive.indices.or(primitive.attributes.position).and_then(|index| document.accessors.get(index));
+            let corners = corners.map_or(0, |accessor| accessor.count);
+            match primitive.mode.unwrap_or(4) {
+                4 => corners / 3,
+                5 | 6 => corners.saturating_sub(2),
+                _ => 0,
+            }
+        })
+        .fold(0, usize::saturating_add)
 }
 
 /// The nodes of the scene, each after its parent.
