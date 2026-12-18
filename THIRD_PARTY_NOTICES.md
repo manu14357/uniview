@@ -66,6 +66,43 @@ The lists of Parasolid node types and their fields (`src/layouts.txt`) follow
 https://www.apache.org/licenses/LICENSE-2.0. They were rewritten into a table of
 our own; no other code was taken.
 
+## 3D engines (`src/renderers/model/*/engine`, built from `src/renderers/model/`)
+
+Each 3D format has its own small WebAssembly engine, written for UniView. The
+readers are our own code. These Rust crates are compiled into one or more of
+them:
+
+| Crate | Used by | License |
+| --- | --- | --- |
+| wasm-bindgen, js-sys | every engine | MIT or Apache-2.0 |
+| miniz_oxide, adler2 | zip and zlib in many formats | MIT, Apache-2.0 or Zlib (adler2 also 0BSD) |
+| zune-inflate | Inventor, SolidWorks | MIT, Apache-2.0 or Zlib |
+| ruzstd, twox-hash | Inventor, Fusion 360 | MIT |
+| spade, robust | Creo | MIT or Apache-2.0 |
+| lzma-rust2 | JT | Apache-2.0 |
+| draco-core | glTF (Draco meshes) | Apache-2.0 |
+| serde, serde_json, itoa, memchr | glTF | MIT or Apache-2.0 (memchr: Unlicense or MIT) |
+| hsf-core | eDrawings | Apache-2.0 |
+| cadmpeg-core, cadmpeg-ir, cadmpeg-tessellate, cadmpeg-container, cadmpeg-parasolid, cadmpeg-codec-rhino, cadmpeg-codec-sldprt, cadmpeg-derive | the fallback engines for Rhino and SolidWorks files without a stored display shape | Apache-2.0 |
+| the helper crates these pull in (hashbrown, indexmap, smallvec, flate2, crc32fast, sha1, sha2, digest, base64, roxmltree, xmlparser, rmp, libm, num-traits, bytemuck, thiserror, typed-path, and others) | as above | MIT, Apache-2.0, Zlib or Unlicense; see `cargo tree` |
+
+The Apache License 2.0 is at https://www.apache.org/licenses/LICENSE-2.0.
+`cargo tree --workspace -e normal --target wasm32-unknown-unknown -f "{p} {l}"`
+in `src/renderers/model/` lists every crate with its exact version and license.
+
+hsf-core includes this NOTICE:
+
+> hsf-core
+> Copyright 2026 hsf-core contributors
+>
+> Licensed under the Apache License, Version 2.0. See LICENSE.
+> This is an independent HSF parser, not an official HOOPS SDK component.
+> Third-party dependencies retain their respective license terms.
+
+The 3D samples in the demo whose names start with `nist-` are test models of
+the US National Institute of Standards and Technology (NIST), which are in the
+public domain.
+
 ## JavaScript dependencies
 
 These are installed from npm alongside UniView and loaded on demand.
