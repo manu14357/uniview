@@ -1,39 +1,177 @@
-//! The streams of a Solid Edge file, which is a compound file.
+//! The streams of a Solid Edge file, which is a compound file (OLE2,
+//! "structured storage"). Damage is worked around as far as possible: some
+//! programs write folders whose entries are not in the order they should be.
 
-use std::io::Cursor;
+use std::borrow::Cow;
 
-use cadmpeg_container::compound::{CompoundEntry, CompoundSnapshot};
-use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDemand, DecodeDepth, DecodePolicy};
+use crate::bytes::{u16_at, u32_at, utf16};
 
-pub(crate) struct Container<'c, 'a> {
-    ctx: &'c DecodeContext<'a>,
-    file: CompoundSnapshot<'a>,
+const SIGNATURE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+const MINI_SECTOR: usize = 64;
+/// Streams shorter than this are in mini sectors.
+const MINI_LIMIT: usize = 4096;
+const HEADER_TABLES: usize = 109;
+const ENTRY: usize = 128;
+/// From here on a number is a mark and not a sector.
+const LAST_SECTOR: u32 = 0xffff_fffa;
+const STORAGE: u8 = 1;
+const STREAM: u8 = 2;
+
+pub(crate) struct Container<'a> {
+    data: &'a [u8],
+    sector: usize,
+    /// The sector after every sector.
+    next: Vec<u32>,
+    next_mini: Vec<u32>,
+    /// The sectors that hold the mini sectors.
+    mini_stream: Vec<u32>,
+    /// In the order of their paths.
+    streams: Vec<Stream>,
 }
 
-impl<'a> Container<'_, 'a> {
-    /// Opens the file for `take`; `None` when it is not a compound file.
-    pub fn open<T>(bytes: &[u8], take: impl FnOnce(&Container) -> Option<T>) -> Option<T> {
-        let arena = DecodeArena::new();
-        let policy = DecodePolicy::default();
-        let demand = DecodeDemand::at(DecodeDepth::Geometry);
-        let (ctx, root) = DecodeContext::read_root(&mut Cursor::new(bytes), &arena, &policy, demand).ok()?;
-        let file = CompoundSnapshot::new(&ctx, root).ok()?;
-        take(&Container { ctx: &ctx, file })
+struct Stream {
+    /// For example `PARASOLID/STREAM0.P_B`, in capitals.
+    path: String,
+    start: u32,
+    size: usize,
+}
+
+impl<'a> Container<'a> {
+    /// `None` when it is not a compound file.
+    pub fn open(data: &'a [u8]) -> Option<Self> {
+        if !data.starts_with(&SIGNATURE) {
+            return None;
+        }
+        let sector = match u16_at(data, 30)? {
+            9 => 512,
+            12 => 4096,
+            _ => return None,
+        };
+        let none = Vec::new;
+        let mut file = Self { data, sector, next: none(), next_mini: none(), mini_stream: none(), streams: Vec::new() };
+        for table in file.tables()? {
+            file.next.extend(words(file.range(table, 1)));
+        }
+        file.next_mini = words(&file.read(u32_at(data, 60)?, usize::MAX)).collect();
+        let directory = file.read(u32_at(data, 48)?, usize::MAX);
+        file.mini_stream = file.chain(u32_at(&directory, 116)?, usize::MAX);
+        file.streams = streams(&directory)?;
+        Some(file)
     }
 
-    pub fn stream(&self, path: &str) -> Option<&'a [u8]> {
-        Some(self.file.open(self.ctx, self.file.stream(path)?).ok()?.window())
+    /// The bytes of a stream. What a file that was cut short lacks is left out.
+    pub fn stream(&self, path: &str) -> Option<Cow<'a, [u8]>> {
+        let path = path.to_uppercase();
+        let found = self.streams.binary_search_by(|stream| stream.path.as_str().cmp(&path)).ok()?;
+        self.bytes(&self.streams[found])
     }
 
-    /// The streams whose path `wanted` picks.
-    pub fn streams<'s>(&'s self, wanted: fn(&str) -> bool) -> impl Iterator<Item = &'a [u8]> + 's {
-        self.file.entries().iter().filter_map(move |entry| match entry {
-            CompoundEntry::Stream(stream) if wanted(stream.path()) => {
-                Some(self.file.open(self.ctx, stream).ok()?.window())
+    /// The streams of a folder with their names, which are in capitals.
+    pub fn folder<'s>(&'s self, folder: &'s str) -> impl Iterator<Item = (&'s str, Cow<'a, [u8]>)> + 's {
+        let first = self.streams.partition_point(|stream| stream.path.as_str() < folder);
+        let names = self.streams[first..].iter().map_while(move |stream| Some((stream.path.strip_prefix(folder)?, stream)));
+        names.filter_map(|(name, stream)| Some((name, self.bytes(stream)?)))
+    }
+
+    fn bytes(&self, stream: &Stream) -> Option<Cow<'a, [u8]>> {
+        if stream.size >= MINI_LIMIT {
+            return Some(self.read(stream.start, stream.size));
+        }
+        let mut at = stream.start;
+        let mut bytes = Vec::with_capacity(stream.size + MINI_SECTOR);
+        while bytes.len() < stream.size {
+            let offset = at as usize * MINI_SECTOR;
+            let sector = self.range(*self.mini_stream.get(offset / self.sector)?, 1);
+            bytes.extend_from_slice(sector.get(offset % self.sector..)?.get(..MINI_SECTOR)?);
+            at = *self.next_mini.get(at as usize)?;
+        }
+        bytes.truncate(stream.size);
+        Some(Cow::Owned(bytes))
+    }
+
+    fn range(&self, first: u32, count: usize) -> &'a [u8] {
+        let start = (first as usize + 1).saturating_mul(self.sector);
+        let end = start.saturating_add(count * self.sector).min(self.data.len());
+        self.data.get(start..end).unwrap_or_default()
+    }
+
+    /// The sectors of the allocation table. The header has the first of them;
+    /// more are in a chain of their own.
+    fn tables(&self) -> Option<Vec<u32>> {
+        let header = self.data.get(76..)?;
+        let mut tables: Vec<u32> = words(header).take(HEADER_TABLES).take_while(|s| *s < LAST_SECTOR).collect();
+        let mut next = u32_at(self.data, 68)?;
+        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector {
+            let (more, link) = self.range(next, 1).split_at_checked(self.sector - 4)?;
+            tables.extend(words(more).take_while(|s| *s < LAST_SECTOR));
+            next = u32_at(link, 0)?;
+        }
+        Some(tables)
+    }
+
+    /// The sectors from `start` on that hold `size` bytes, or all of them.
+    fn chain(&self, start: u32, size: usize) -> Vec<u32> {
+        let limit = size.div_ceil(self.sector).min(self.next.len());
+        let mut sectors = Vec::new();
+        let mut at = start;
+        while at < LAST_SECTOR && sectors.len() < limit {
+            sectors.push(at);
+            let Some(next) = self.next.get(at as usize) else { break };
+            at = *next;
+        }
+        sectors
+    }
+
+    fn read(&self, start: u32, size: usize) -> Cow<'a, [u8]> {
+        let sectors = self.chain(start, size);
+        let runs = || sectors.chunk_by(|a, b| a.checked_add(1) == Some(*b)).map(|run| self.range(run[0], run.len()));
+        if let (Some(run), None) = (runs().next(), runs().nth(1)) {
+            return Cow::Borrowed(&run[..size.min(run.len())]);
+        }
+        let mut bytes = Vec::with_capacity(sectors.len() * self.sector);
+        runs().for_each(|run| bytes.extend_from_slice(run));
+        bytes.truncate(size);
+        Cow::Owned(bytes)
+    }
+}
+
+fn words(data: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    data.as_chunks().0.iter().map(|b| u32::from_le_bytes(*b))
+}
+
+/// The entries of a folder are a tree: each names one to its left, one to its
+/// right and, for a folder, one in it.
+fn streams(directory: &[u8]) -> Option<Vec<Stream>> {
+    let entries = directory.as_chunks::<ENTRY>().0;
+    let mut streams = Vec::new();
+    let mut is_seen = vec![false; entries.len()];
+    let mut waiting = vec![(u32_at(entries.first()?, 76)?, String::new())];
+    // After the entries that hang together come those that nothing leads to.
+    for lost in 0..entries.len() as u32 {
+        while let Some((index, folder)) = waiting.pop() {
+            let index = index as usize;
+            let Some(false) = is_seen.get(index) else { continue };
+            is_seen[index] = true;
+            let entry = &entries[index];
+            let length = usize::from(entry[64]).saturating_sub(2).min(64);
+            let mut path = format!("{folder}{}", utf16(&entry[..length])).to_uppercase();
+            for side in [68, 72] {
+                waiting.push((u32_at(entry, side)?, folder.clone()));
             }
-            _ => None,
-        })
+            match entry[66] {
+                STREAM => streams.push(Stream { path, start: u32_at(entry, 116)?, size: u32_at(entry, 120)? as usize }),
+                STORAGE => {
+                    path.push('/');
+                    waiting.push((u32_at(entry, 76)?, path));
+                }
+                _ => {}
+            }
+        }
+        waiting.push((lost + 1, String::new()));
     }
+    streams.sort_by(|a, b| a.path.cmp(&b.path));
+    Some(streams)
 }
 
 #[cfg(test)]
@@ -141,12 +279,35 @@ pub(crate) mod tests {
     #[test]
     fn gives_the_streams() {
         let bytes = file(&[("A/one", vec![1; 100]), ("two", vec![2; 70]), ("A/three", vec![])]);
-        let found = Container::open(&bytes, |file| {
-            assert_eq!(file.stream("two"), Some(&[2; 70][..]));
-            assert_eq!(file.stream("three"), None);
-            Some((file.stream("A/one")?.len(), file.streams(|path| path.starts_with("A/")).count()))
-        });
-        assert_eq!(found, Some((100, 2)));
-        assert_eq!(Container::open(b"not a compound file", |_| Some(())), None);
+        let file = Container::open(&bytes).unwrap();
+        assert_eq!(file.stream("two").as_deref(), Some(&[2; 70][..]));
+        assert_eq!(file.stream("three"), None);
+        assert_eq!(file.stream("a/ONE").map(|bytes| bytes.len()), Some(100));
+        assert_eq!(file.folder("A/").map(|(name, _)| name).collect::<Vec<_>>(), ["ONE", "THREE"]);
+        assert!(Container::open(b"not a compound file").is_none());
+    }
+
+    #[test]
+    fn finds_streams_of_a_damaged_directory() {
+        let mut bytes = file(&[("one", vec![1; 100]), ("two", vec![2; 70]), ("six", vec![6; 5])]);
+        // The entries name each other in a circle, or nothing at all.
+        let first = bytes.windows(6).position(|w| w == b"o\0n\0e\0").unwrap();
+        for link in [1u32, 77, NONE] {
+            bytes[first + 72..][..4].copy_from_slice(&link.to_le_bytes());
+            let file = Container::open(&bytes).unwrap();
+            let sizes = ["one", "two", "six"].map(|name| file.stream(name).map(|bytes| bytes.len()));
+            assert_eq!(sizes, [Some(100), Some(70), Some(5)]);
+        }
+    }
+
+    #[test]
+    fn cut_files_do_no_harm() {
+        let bytes = file(&[("A/one", vec![1; 100]), ("two", vec![2; 70])]);
+        for end in 0..bytes.len() {
+            if let Some(file) = Container::open(&bytes[..end]) {
+                file.stream("two");
+                assert!(file.folder("A/").count() <= 1);
+            }
+        }
     }
 }

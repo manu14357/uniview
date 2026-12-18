@@ -15,8 +15,21 @@ pub fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     data.get(at..)?.first_chunk().map(|b| u32::from_le_bytes(*b))
 }
 
-fn f64_at(data: &[u8], at: usize) -> Option<f64> {
+pub fn f64_at(data: &[u8], at: usize) -> Option<f64> {
     data.get(at..)?.first_chunk().map(|b| f64::from_le_bytes(*b))
+}
+
+/// Where `what` is in `data`, at `from` or after it.
+pub fn find(data: &[u8], what: &[u8], from: usize) -> Option<usize> {
+    let first = *what.first()?;
+    let mut at = from;
+    loop {
+        at += data.get(at..)?.iter().position(|b| *b == first)?;
+        if data[at..].starts_with(what) {
+            return Some(at);
+        }
+        at += 1;
+    }
 }
 
 /// The name of a file with zeros at its end: two bytes a character, or one in
@@ -67,6 +80,11 @@ fn placement(axes: [[f64; 3]; 3], shift: [f64; 3]) -> Option<Placement> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_bytes() {
+        assert_eq!([0, 2, 3, 99].map(|from| find(b"abab", b"ab", from)), [Some(0), Some(2), None, None]);
+    }
 
     #[test]
     fn text_is_found_in_both_widths() {

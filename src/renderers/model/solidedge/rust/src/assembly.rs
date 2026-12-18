@@ -16,7 +16,7 @@ const MARK: u16 = 0x5151;
 
 /// The parts of an assembly, or `None` for a file that has none.
 pub(crate) fn read(container: &Container) -> Option<Scene> {
-    let parts = parts(container.stream("JAsmRefAttr")?);
+    let parts = parts(&container.stream("JAsmRefAttr")?);
     if parts.is_empty() {
         return None;
     }
@@ -24,14 +24,15 @@ pub(crate) fn read(container: &Container) -> Option<Scene> {
     if placements.is_empty() {
         return None;
     }
-    let states = container.stream("IOT/Default").map(States::read);
+    let states = container.stream("IOT/Default").map(|stream| States::read(&stream));
     let states: HashMap<u32, &State> = states.iter().flat_map(|s| &s.parts).map(|s| (s.part, s)).collect();
-    let structure = container.stream("Preview/Structure/IDS").map(Structure::read).unwrap_or_default();
+    let structure = container.stream("Preview/Structure/IDS").map(|stream| Structure::read(&stream)).unwrap_or_default();
     let suppressed = suppressed(container, &parts);
 
     let mut scene = Scene { version: "Solid Edge".into(), ..Scene::default() };
     let root = scene.add_node(Node::new("Assembly", None));
     let mut files: HashMap<u32, Option<String>> = HashMap::new();
+    let mut inside = Inside::default();
     let (mut unplaced, mut stored_inside) = (0, 0);
     for part in &parts {
         let Some(placement) = placements.get(&part.number) else {
@@ -39,7 +40,6 @@ pub(crate) fn read(container: &Container) -> Option<Scene> {
             continue;
         };
         let file = files.entry(part.site).or_insert_with(|| file(container, part.site)).clone();
-        stored_inside += usize::from(file.is_none());
         let state = states.get(&part.number);
         let mut node = Node::new(&part.name, Some(root));
         node.placement = *placement;
@@ -48,6 +48,10 @@ pub(crate) fn read(container: &Container) -> Option<Scene> {
             Some((file, state)) => {
                 let node = scene.add_node(node);
                 unplaced += structure.add_parts(&mut scene, node, file, &state.parts);
+            }
+            None if file.is_none() => {
+                let node = scene.add_node(node);
+                stored_inside += usize::from(!inside.add(container, part.site, &mut scene, node));
             }
             None => {
                 node.missing = file;
@@ -62,6 +66,37 @@ pub(crate) fn read(container: &Container) -> Option<Scene> {
     note(&mut scene, unplaced, "could not be placed and");
     note(&mut scene, stored_inside, "stored inside the assembly");
     Some(scene)
+}
+
+/// Parts kept inside the assembly, each read once.
+#[derive(Default)]
+struct Inside {
+    /// The nodes of each part, with their meshes already in the scene.
+    parts: HashMap<u32, Option<Vec<Node>>>,
+}
+
+impl Inside {
+    /// Puts a part under a node; false if there is none to show.
+    fn add(&mut self, container: &Container, site: u32, scene: &mut Scene, under: u32) -> bool {
+        let nodes = self.parts.entry(site).or_insert_with(|| {
+            let part = crate::part(container, &format!("JSite{site}/"))?;
+            let meshes = scene.meshes.len() as u32;
+            scene.meshes.extend(part.meshes);
+            scene.notes.extend(part.notes);
+            let shifted = |mut node: Node| {
+                node.meshes.iter_mut().for_each(|mesh| *mesh += meshes);
+                node
+            };
+            Some(part.nodes.into_iter().map(shifted).collect())
+        });
+        let Some(nodes) = nodes else { return false };
+        let first = scene.nodes.len() as u32;
+        for node in nodes.iter() {
+            let parent = Some(node.parent.map_or(under, |parent| parent + first));
+            scene.add_node(Node { parent, ..node.clone() });
+        }
+        true
+    }
 }
 
 fn note(scene: &mut Scene, count: usize, what: &str) {
@@ -113,8 +148,8 @@ fn part(values: &[u8]) -> Option<Part> {
 fn placements(container: &Container, parts: &[Part]) -> HashMap<u32, Placement> {
     let objects = container.stream("PSMcluster0").unwrap_or_default();
     let sites: HashMap<u32, u32> = parts.iter().map(|part| (part.number, part.site)).collect();
-    let maps = container.streams(|path| path.starts_with("PSMspacemap/"));
-    maps.flat_map(places)
+    let maps = container.folder("PSMSPACEMAP/");
+    maps.flat_map(|(_, map)| places(&map).collect::<Vec<_>>())
         .filter_map(|(number, place)| {
             let object = objects.get(place..)?;
             let is_object = u16_at(object, 0)? == MARK && u32_at(object, 4)? == number;
@@ -144,7 +179,7 @@ fn placement(object: &[u8], site: u32) -> Option<Placement> {
 
 /// The name of the file that a link leads to.
 fn file(container: &Container, site: u32) -> Option<String> {
-    let path = path(container.stream(&format!("JSite{site}/\u{1}Ole"))?)?;
+    let path = path(&container.stream(&format!("JSite{site}/\u{1}Ole"))?)?;
     let name = path.rsplit(['\\', '/']).next()?;
     (1..=MAX_NAME).contains(&name.len()).then(|| name.to_owned())
 }
@@ -168,7 +203,7 @@ fn path(link: &[u8]) -> Option<String> {
 /// Parts that are missing in the list newer versions store for previews. One
 /// that `IOT/Default` does not have either is switched off.
 fn suppressed(container: &Container, parts: &[Part]) -> HashSet<u32> {
-    let Some(states) = container.stream("Preview/Structure/IOT").map(States::read) else { return HashSet::new() };
+    let Some(states) = container.stream("Preview/Structure/IOT").map(|stream| States::read(&stream)) else { return HashSet::new() };
     let used: HashSet<u32> = states.parts.iter().map(|state| state.part).collect();
     let all: HashSet<u32> = parts.iter().map(|part| part.number).collect();
     // Some lists are empty or older than the parts.
@@ -384,7 +419,7 @@ mod tests {
     }
 
     fn open(streams: &[(&str, Vec<u8>)]) -> Option<Scene> {
-        Container::open(&compound(streams), read)
+        read(&Container::open(&compound(streams))?)
     }
 
     #[test]
