@@ -1,15 +1,20 @@
 [package]
 name = "uniview-acis"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "ACIS reader of UniView, for the browser"
+description = "Opens ACIS files and the shapes of Autodesk's ASM for UniView's 3D viewer"
 license = "MIT"
 publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["engine"]
+# The function the viewer calls.
+engine = []
+
 [dependencies]
-cadmpeg-codec-sat = "=0.7.8"
-uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+uniview-brep = { path = "../../brep/rust" }
+uniview-model = { path = "../../shared/rust" }
 wasm-bindgen = "=0.2.121"

@@ -1,0 +1,189 @@
+700 0 1 0
+@7 UniView @7 warm-up @10 2025-01-01
+1 1e-06 1e-10
+body $-1 -1 $-1 $1 $-1 $-1 #
+lump $-1 -1 $-1 $-1 $2 $0 #
+shell $-1 -1 $-1 $-1 $-1 $84 $-1 $1 #
+point $-1 -1 $-1 0 0 0 #
+vertex $-1 -1 $-1 $-1 0 $3 #
+point $-1 -1 $-1 40 0 0 #
+vertex $-1 -1 $-1 $-1 0 $5 #
+straight-curve $-1 -1 $-1 0 0 0 1 0 0 I I #
+edge $-1 -1 $-1 $4 0 $6 40 $-1 $7 forward @7 unknown #
+point $-1 -1 $-1 40 0 0 #
+vertex $-1 -1 $-1 $-1 0 $9 #
+point $-1 -1 $-1 40 30 0 #
+vertex $-1 -1 $-1 $-1 0 $11 #
+straight-curve $-1 -1 $-1 40 0 0 0 1 0 I I #
+edge $-1 -1 $-1 $10 0 $12 30 $-1 $13 forward @7 unknown #
+point $-1 -1 $-1 40 30 0 #
+vertex $-1 -1 $-1 $-1 0 $15 #
+point $-1 -1 $-1 0 30 0 #
+vertex $-1 -1 $-1 $-1 0 $17 #
+straight-curve $-1 -1 $-1 40 30 0 -1 0 0 I I #
+edge $-1 -1 $-1 $16 0 $18 40 $-1 $19 forward @7 unknown #
+point $-1 -1 $-1 0 30 0 #
+vertex $-1 -1 $-1 $-1 0 $21 #
+point $-1 -1 $-1 0 0 0 #
+vertex $-1 -1 $-1 $-1 0 $23 #
+straight-curve $-1 -1 $-1 0 30 0 0 -1 0 I I #
+edge $-1 -1 $-1 $22 0 $24 30 $-1 $25 forward @7 unknown #
+point $-1 -1 $-1 0 0 10 #
+vertex $-1 -1 $-1 $-1 0 $27 #
+point $-1 -1 $-1 40 0 10 #
+vertex $-1 -1 $-1 $-1 0 $29 #
+straight-curve $-1 -1 $-1 0 0 10 1 0 0 I I #
+edge $-1 -1 $-1 $28 0 $30 40 $-1 $31 forward @7 unknown #
+point $-1 -1 $-1 40 0 10 #
+vertex $-1 -1 $-1 $-1 0 $33 #
+point $-1 -1 $-1 40 30 10 #
+vertex $-1 -1 $-1 $-1 0 $35 #
+straight-curve $-1 -1 $-1 40 0 10 0 1 0 I I #
+edge $-1 -1 $-1 $34 0 $36 30 $-1 $37 forward @7 unknown #
+point $-1 -1 $-1 40 30 10 #
+vertex $-1 -1 $-1 $-1 0 $39 #
+point $-1 -1 $-1 0 30 10 #
+vertex $-1 -1 $-1 $-1 0 $41 #
+straight-curve $-1 -1 $-1 40 30 10 -1 0 0 I I #
+edge $-1 -1 $-1 $40 0 $42 40 $-1 $43 forward @7 unknown #
+point $-1 -1 $-1 0 30 10 #
+vertex $-1 -1 $-1 $-1 0 $45 #
+point $-1 -1 $-1 0 0 10 #
+vertex $-1 -1 $-1 $-1 0 $47 #
+straight-curve $-1 -1 $-1 0 30 10 0 -1 0 I I #
+edge $-1 -1 $-1 $46 0 $48 30 $-1 $49 forward @7 unknown #
+point $-1 -1 $-1 0 0 0 #
+vertex $-1 -1 $-1 $-1 0 $51 #
+point $-1 -1 $-1 0 0 10 #
+vertex $-1 -1 $-1 $-1 0 $53 #
+straight-curve $-1 -1 $-1 0 0 0 0 0 1 I I #
+edge $-1 -1 $-1 $52 0 $54 10 $-1 $55 forward @7 unknown #
+point $-1 -1 $-1 40 0 0 #
+vertex $-1 -1 $-1 $-1 0 $57 #
+point $-1 -1 $-1 40 0 10 #
+vertex $-1 -1 $-1 $-1 0 $59 #
+straight-curve $-1 -1 $-1 40 0 0 0 0 1 I I #
+edge $-1 -1 $-1 $58 0 $60 10 $-1 $61 forward @7 unknown #
+point $-1 -1 $-1 40 30 0 #
+vertex $-1 -1 $-1 $-1 0 $63 #
+point $-1 -1 $-1 40 30 10 #
+vertex $-1 -1 $-1 $-1 0 $65 #
+straight-curve $-1 -1 $-1 40 30 0 0 0 1 I I #
+edge $-1 -1 $-1 $64 0 $66 10 $-1 $67 forward @7 unknown #
+point $-1 -1 $-1 0 30 0 #
+vertex $-1 -1 $-1 $-1 0 $69 #
+point $-1 -1 $-1 0 30 10 #
+vertex $-1 -1 $-1 $-1 0 $71 #
+straight-curve $-1 -1 $-1 0 30 0 0 0 1 I I #
+edge $-1 -1 $-1 $70 0 $72 10 $-1 $73 forward @7 unknown #
+point $-1 -1 $-1 25 15 0 #
+vertex $-1 -1 $-1 $-1 0 $75 #
+ellipse-curve $-1 -1 $-1 20 15 0 0 0 1 5 0 0 1 I I #
+edge $-1 -1 $-1 $76 0 $76 6.28318530718 $-1 $77 forward @7 unknown #
+point $-1 -1 $-1 25 15 10 #
+vertex $-1 -1 $-1 $-1 0 $79 #
+ellipse-curve $-1 -1 $-1 20 15 10 0 0 1 5 0 0 1 I I #
+edge $-1 -1 $-1 $80 0 $80 6.28318530718 $-1 $81 forward @7 unknown #
+plane-surface $-1 -1 $-1 0 0 0 0 0 -1 1 0 0 forward_v I I I I #
+face $-1 -1 $-1 $93 $85 $2 $-1 $83 forward single #
+loop $-1 -1 $-1 $90 $86 $84 #
+coedge $-1 -1 $-1 $87 $89 $-1 $26 reversed $85 0 $-1 #
+coedge $-1 -1 $-1 $88 $86 $-1 $20 reversed $85 0 $-1 #
+coedge $-1 -1 $-1 $89 $87 $-1 $14 reversed $85 0 $-1 #
+coedge $-1 -1 $-1 $86 $88 $-1 $8 reversed $85 0 $-1 #
+loop $-1 -1 $-1 $-1 $91 $84 #
+coedge $-1 -1 $-1 $91 $91 $-1 $78 forward $90 0 $-1 #
+plane-surface $-1 -1 $-1 0 0 10 0 0 1 1 0 0 forward_v I I I I #
+face $-1 -1 $-1 $102 $94 $2 $-1 $92 forward single #
+loop $-1 -1 $-1 $99 $95 $93 #
+coedge $-1 -1 $-1 $96 $98 $-1 $32 forward $94 0 $-1 #
+coedge $-1 -1 $-1 $97 $95 $-1 $38 forward $94 0 $-1 #
+coedge $-1 -1 $-1 $98 $96 $-1 $44 forward $94 0 $-1 #
+coedge $-1 -1 $-1 $95 $97 $-1 $50 forward $94 0 $-1 #
+loop $-1 -1 $-1 $-1 $100 $93 #
+coedge $-1 -1 $-1 $100 $100 $-1 $82 reversed $99 0 $-1 #
+plane-surface $-1 -1 $-1 0 0 0 0 -1 0 1 0 0 forward_v I I I I #
+face $-1 -1 $-1 $109 $103 $2 $-1 $101 forward single #
+loop $-1 -1 $-1 $-1 $104 $102 #
+coedge $-1 -1 $-1 $105 $107 $-1 $8 forward $103 0 $-1 #
+coedge $-1 -1 $-1 $106 $104 $-1 $62 forward $103 0 $-1 #
+coedge $-1 -1 $-1 $107 $105 $-1 $32 reversed $103 0 $-1 #
+coedge $-1 -1 $-1 $104 $106 $-1 $56 reversed $103 0 $-1 #
+plane-surface $-1 -1 $-1 40 0 0 1 0 0 0 1 0 forward_v I I I I #
+face $-1 -1 $-1 $116 $110 $2 $-1 $108 forward single #
+loop $-1 -1 $-1 $-1 $111 $109 #
+coedge $-1 -1 $-1 $112 $114 $-1 $14 forward $110 0 $-1 #
+coedge $-1 -1 $-1 $113 $111 $-1 $68 forward $110 0 $-1 #
+coedge $-1 -1 $-1 $114 $112 $-1 $38 reversed $110 0 $-1 #
+coedge $-1 -1 $-1 $111 $113 $-1 $62 reversed $110 0 $-1 #
+plane-surface $-1 -1 $-1 40 30 0 0 1 0 1 0 0 forward_v I I I I #
+face $-1 -1 $-1 $123 $117 $2 $-1 $115 forward single #
+loop $-1 -1 $-1 $-1 $118 $116 #
+coedge $-1 -1 $-1 $119 $121 $-1 $20 forward $117 0 $-1 #
+coedge $-1 -1 $-1 $120 $118 $-1 $74 forward $117 0 $-1 #
+coedge $-1 -1 $-1 $121 $119 $-1 $44 reversed $117 0 $-1 #
+coedge $-1 -1 $-1 $118 $120 $-1 $68 reversed $117 0 $-1 #
+plane-surface $-1 -1 $-1 0 30 0 -1 0 0 0 1 0 forward_v I I I I #
+face $-1 -1 $-1 $130 $124 $2 $-1 $122 forward single #
+loop $-1 -1 $-1 $-1 $125 $123 #
+coedge $-1 -1 $-1 $126 $128 $-1 $26 forward $124 0 $-1 #
+coedge $-1 -1 $-1 $127 $125 $-1 $56 forward $124 0 $-1 #
+coedge $-1 -1 $-1 $128 $126 $-1 $50 reversed $124 0 $-1 #
+coedge $-1 -1 $-1 $125 $127 $-1 $74 reversed $124 0 $-1 #
+cone-surface $-1 -1 $-1 20 15 0 0 0 1 5 0 0 1 I I 0 1 5 forward I I I I #
+face $-1 -1 $-1 $144 $131 $2 $-1 $129 reversed single #
+loop $-1 -1 $-1 $133 $132 $130 #
+coedge $-1 -1 $-1 $132 $132 $-1 $78 reversed $131 0 $-1 #
+loop $-1 -1 $-1 $-1 $134 $130 #
+coedge $-1 -1 $-1 $134 $134 $-1 $82 forward $133 0 $-1 #
+point $-1 -1 $-1 78 15 0 #
+vertex $-1 -1 $-1 $-1 0 $135 #
+ellipse-curve $-1 -1 $-1 70 15 0 0 0 1 8 0 0 1 I I #
+edge $-1 -1 $-1 $136 0 $136 6.28318530718 $-1 $137 forward @7 unknown #
+point $-1 -1 $-1 75 15 6 #
+vertex $-1 -1 $-1 $-1 0 $139 #
+ellipse-curve $-1 -1 $-1 70 15 6 0 0 1 5 0 0 1 I I #
+edge $-1 -1 $-1 $140 0 $140 6.28318530718 $-1 $141 forward @7 unknown #
+cone-surface $-1 -1 $-1 70 15 0 0 0 1 8 0 0 1 I I -0.4472135955 0.894427191 8 forward I I I I #
+face $-1 -1 $-1 $150 $145 $2 $-1 $143 forward single #
+loop $-1 -1 $-1 $147 $146 $144 #
+coedge $-1 -1 $-1 $146 $146 $-1 $138 forward $145 0 $-1 #
+loop $-1 -1 $-1 $-1 $148 $144 #
+coedge $-1 -1 $-1 $148 $148 $-1 $142 reversed $147 0 $-1 #
+sphere-surface $-1 -1 $-1 70 15 20 6 1 0 0 0 0 1 forward_v I I I I #
+face $-1 -1 $-1 $152 $-1 $2 $-1 $149 forward single #
+torus-surface $-1 -1 $-1 100 15 5 0 0 1 9 3 1 0 0 forward_v I I I I #
+face $-1 -1 $-1 $178 $-1 $2 $-1 $151 forward single #
+point $-1 -1 $-1 0 40 12 #
+vertex $-1 -1 $-1 $-1 0 $153 #
+point $-1 -1 $-1 32 40 13.9764534046 #
+vertex $-1 -1 $-1 $-1 0 $155 #
+intcurve-curve $-1 -1 $-1 forward { exact_int_cur nubs 3 open 3 0 3 1 1 2 3 0 40 12 8 40 15.9666592418 16 40 10.9778355919 24 40 8.29674127069 32 40 13.9764534046 0 } I I #
+edge $-1 -1 $-1 $154 0 $156 2 $-1 $157 forward @7 unknown #
+point $-1 -1 $-1 32 40 13.9764534046 #
+vertex $-1 -1 $-1 $-1 0 $159 #
+point $-1 -1 $-1 32 68 8.07625507973 #
+vertex $-1 -1 $-1 $-1 0 $161 #
+intcurve-curve $-1 -1 $-1 forward { exact_int_cur nubs 3 open 3 0 3 1 1 2 3 32 40 13.9764534046 32 47 15.9941733815 32 54 14.3396687716 32 61 10.534083483 32 68 8.07625507973 0 } I I #
+edge $-1 -1 $-1 $160 0 $162 2 $-1 $163 forward @7 unknown #
+point $-1 -1 $-1 0 68 8.97279001877 #
+vertex $-1 -1 $-1 $-1 0 $165 #
+point $-1 -1 $-1 32 68 8.07625507973 #
+vertex $-1 -1 $-1 $-1 0 $167 #
+intcurve-curve $-1 -1 $-1 forward { exact_int_cur nubs 3 open 3 0 3 1 1 2 3 0 68 8.97279001877 8 68 9.79725782961 16 68 15.5948323832 24 68 13.2763934494 32 68 8.07625507973 0 } I I #
+edge $-1 -1 $-1 $166 0 $168 2 $-1 $169 forward @7 unknown #
+point $-1 -1 $-1 0 40 12 #
+vertex $-1 -1 $-1 $-1 0 $171 #
+point $-1 -1 $-1 0 68 8.97279001877 #
+vertex $-1 -1 $-1 $-1 0 $173 #
+intcurve-curve $-1 -1 $-1 forward { exact_int_cur nubs 3 open 3 0 3 1 1 2 3 0 40 12 0 47 15.3658839392 0 54 15.6371897073 0 61 12.5644800322 0 68 8.97279001877 0 } I I #
+edge $-1 -1 $-1 $172 0 $174 2 $-1 $175 forward @7 unknown #
+spline-surface $-1 -1 $-1 forward { exact_spl_sur nubs 3 3 open open none none 3 3 0 3 1 1 2 3 0 3 1 1 2 3 0 40 12 8 40 15.9666592418 16 40 10.9778355919 24 40 8.29674127069 32 40 13.9764534046 0 47 15.3658839392 8 47 13.7095195209 16 47 8.19359170444 24 47 11.2713499829 32 47 15.9941733815 0 54 15.6371897073 8 54 9.88065543637 16 54 8.90894204978 24 54 14.9158761605 32 54 14.3396687716 0 61 12.5644800322 8 61 8.00030696974 16 61 12.4661968194 24 61 15.8795592434 32 61 10.534083483 0 68 8.97279001877 8 68 9.79725782961 16 68 15.5948323832 24 68 13.2763934494 32 68 8.07625507973 0 } I I I I #
+face $184 -1 $-1 $-1 $179 $2 $-1 $177 forward single #
+loop $-1 -1 $-1 $-1 $180 $178 #
+coedge $-1 -1 $-1 $181 $183 $-1 $158 forward $179 0 $-1 #
+coedge $-1 -1 $-1 $182 $180 $-1 $164 forward $179 0 $-1 #
+coedge $-1 -1 $-1 $183 $181 $-1 $170 reversed $179 0 $-1 #
+coedge $-1 -1 $-1 $180 $182 $-1 $176 reversed $179 0 $-1 #
+rgb_color-st-attrib $-1 -1 $-1 $-1 $-1 $178 0.2 0.5 0.9 #
+End-of-ACIS-data
