@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePublishControls } from '../../../core/controls';
 import { useLatest } from '../../../core/hooks';
 import { detectFormat } from '../../../core/formats';
@@ -9,7 +9,7 @@ import { LoadingPanel } from '../../../ui/Panels';
 import { ToolButton } from '../../../ui/Toolbar';
 import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
-import { baseName, mergeParts, readParts } from './assembly';
+import { Assembly, baseName, readParts } from './assembly';
 import {
   allowFolders,
   directoryPicker,
@@ -30,14 +30,23 @@ import { selectedNodes, shownNodes } from './parts';
 import { PartsPanel } from './PartsPanel';
 import type { ModelInfo, ModelScene } from './protocol';
 
-/** The scene with the parts that are in other files, as far as they are given. */
+/** Files downloaded at the same time. The workers read them one after the other, so that none waits for the network. */
+const DOWNLOADS = READERS + 4;
+/** An assembly is first shown after this time with the parts it has by then. */
+const FIRST_LOOK_MS = 250;
+
+/**
+ * The scene with the parts that are in other files, as far as they are given.
+ * `onLook` gets what is there while others are still to come.
+ */
 async function withParts(
   scene: ModelScene,
   resolveFile: ResolveFile,
   signal: AbortSignal,
   onProgress: (done: number, known: number) => void,
+  onLook: (scene: ModelScene) => void,
 ): Promise<ModelScene> {
-  const notes: string[] = [];
+  const assembly = new Assembly(scene);
   const read = async (file: string, path: string) => {
     signal.throwIfAborted();
     try {
@@ -49,17 +58,27 @@ async function withParts(
       const part = await openModel(engineFor(format, data), file, data);
       return part.scene;
     } catch (cause) {
-      notes.push(
-        `${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`,
-      );
+      assembly.note(`${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`);
       return null;
     }
   };
-  const parts = await readParts(scene, read, READERS, onProgress);
+  let nextLook = performance.now() + FIRST_LOOK_MS;
+  let looking: ReturnType<typeof setTimeout> | undefined;
+  const look = () => {
+    looking = undefined;
+    if (signal.aborted) return;
+    const started = performance.now();
+    onLook(assembly.scene());
+    // Showing a large model takes a moment: leave most of the time to the loading.
+    nextLook = performance.now() + Math.max(FIRST_LOOK_MS, 5 * (performance.now() - started));
+  };
+  await readParts(scene, read, DOWNLOADS, onProgress, (file, part) => {
+    assembly.add(file, part);
+    looking ??= setTimeout(look, Math.max(0, nextLook - performance.now()));
+  });
+  clearTimeout(looking);
   signal.throwIfAborted();
-  const merged = mergeParts(scene, parts);
-  merged.info.notes.push(...notes);
-  return merged;
+  return assembly.scene();
 }
 
 export default function ModelRenderer({
@@ -83,10 +102,41 @@ export default function ModelRenderer({
   const [progress, setProgress] = useState<string | null>(null);
   const callbacks = useLatest({ onReady, onFail, resolveFile });
   const themeRef = useLatest(theme);
+  const stateRef = useLatest({ hidden, selected });
   /** The model as its own file holds it, before parts from other files. */
   const baseRef = useRef<ModelScene | null>(null);
   const signalRef = useRef<AbortSignal | null>(null);
   const folderInput = useRef<HTMLInputElement | null>(null);
+
+  /** Shows a scene, and then the same one with ever more parts. */
+  const shows = useCallback(
+    (signal: AbortSignal, onFirst?: (scene: ModelScene) => void) => {
+      let known = 0;
+      return (scene: ModelScene) => {
+        const view = viewRef.current;
+        if (signal.aborted || !view) return;
+        const { nodes } = scene.info;
+        const isFirst = known === 0;
+        // The user may have hidden parts since the last time.
+        const now = new Set(isFirst ? [] : stateRef.current.hidden);
+        nodes.forEach((node, i) => i >= known && node.hidden && now.add(i));
+        known = nodes.length;
+        if (isFirst) view.setScene(scene);
+        else view.growScene(scene);
+        const shown = shownNodes(nodes, now);
+        const marked = selectedNodes(nodes, isFirst ? null : stateRef.current.selected);
+        view.setParts(
+          (node) => shown[node],
+          (node) => marked[node],
+        );
+        if (isFirst) setSelected(null);
+        setHidden(now);
+        setInfo(scene.info);
+        if (isFirst) onFirst?.(scene);
+      };
+    },
+    [stateRef],
+  );
 
   useEffect(() => {
     const host = hostRef.current;
@@ -94,6 +144,7 @@ export default function ModelRenderer({
     const controller = new AbortController();
     signalRef.current = controller.signal;
     let view: ModelView | undefined;
+    const show = shows(controller.signal, ({ info: { version } }) => callbacks.current.onReady({ pageCount: 1, version }));
     const start = () => {
       if (controller.signal.aborted) return;
       // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
@@ -106,10 +157,19 @@ export default function ModelRenderer({
           const resolve = await partResolver(callbacks.current.resolveFile, fileName);
           if (!resolve) return scene;
           const started = performance.now();
-          return withParts(scene, resolve, controller.signal, (done, known) => {
-            // Drawing it would take longer than reading a few parts.
-            if (performance.now() - started > 300) setProgress(`${done} of ${known} parts`);
-          });
+          if (scene.info.meshes.length > 0) show(scene);
+          const whole = await withParts(
+            scene,
+            resolve,
+            controller.signal,
+            (done, known) => {
+              // Drawing it would take longer than reading a few parts.
+              if (performance.now() - started > 300) setProgress(`${done} of ${known} parts`);
+            },
+            show,
+          );
+          setProgress(null);
+          return whole;
         },
       );
       try {
@@ -127,17 +187,9 @@ export default function ModelRenderer({
         });
         return;
       }
-      const shown = view;
-      viewRef.current = shown;
+      viewRef.current = view;
       opening.then(
-        (scene) => {
-          if (controller.signal.aborted) return;
-          shown.setScene(scene);
-          const { nodes, version } = scene.info;
-          setHidden(new Set(nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
-          setInfo(scene.info);
-          callbacks.current.onReady({ pageCount: 1, version });
-        },
+        show,
         (cause) => {
           if (controller.signal.aborted) return;
           const message = cause instanceof Error ? cause.message : 'The model could not be read.';
@@ -152,7 +204,7 @@ export default function ModelRenderer({
       view?.destroy();
       viewRef.current = null;
     };
-  }, [data, fileName, format, callbacks, themeRef]);
+  }, [data, fileName, format, callbacks, themeRef, shows]);
 
   useEffect(() => {
     viewRef.current?.setPalette(modelPalette(theme));
@@ -177,17 +229,17 @@ export default function ModelRenderer({
     const signal = signalRef.current;
     if (!base || !view || !signal) return;
     const shownBefore = info;
+    const show = shows(signal);
     setProgress('Reading parts…');
     setInfo(null);
     partResolver(callbacks.current.resolveFile, fileName)
-      .then((resolve) => (resolve ? withParts(base, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`)) : base))
+      .then((resolve) =>
+        resolve ? withParts(base, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`), show) : base,
+      )
       .then(
         (scene) => {
           if (signal.aborted) return;
-          view.setScene(scene);
-          setHidden(new Set(scene.info.nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
-          setSelected(null);
-          setInfo(scene.info);
+          show(scene);
           setProgress(null);
         },
         () => {
@@ -269,9 +321,9 @@ export default function ModelRenderer({
   }, [info]);
   // Without its parts an assembly would be an empty picture: name them instead.
   const wanted = useMemo(() => {
-    if (!info || info.meshes.length > 0) return [];
+    if (!info || info.meshes.length > 0 || progress) return [];
     return [...new Set(info.nodes.flatMap(({ missing }) => (missing ? [baseName(missing)] : [])))];
-  }, [info]);
+  }, [info, progress]);
   // Folders given on an earlier visit, which the browser wants to confirm.
   const [toAllow, setToAllow] = useState<string[]>([]);
   useEffect(() => {
@@ -387,7 +439,7 @@ export default function ModelRenderer({
       </div>
       <div className="uv-statusbar">
         <div className="uv-model-notes" title={facts?.notes.join('\n')}>
-          {selectedName ?? facts?.notes[0]}
+          {selectedName ?? (info && progress ? `Loading ${progress}…` : facts?.notes[0])}
         </div>
         <div className="uv-status-info">
           {facts && facts.missing > 0 && wanted.length === 0 && (

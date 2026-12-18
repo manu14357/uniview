@@ -1,4 +1,4 @@
-import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type ModelNode, type ModelScene } from './protocol';
+import { LINK_SIZE, MATRIX_SIZE, type MeshRange, type ModelBlock, type ModelNode, type ModelScene } from './protocol';
 
 /** An assembly that repeats itself would otherwise grow without end. */
 const MAX_NODES = 200_000;
@@ -15,13 +15,15 @@ export function fileKey(file: string): string {
 
 /**
  * Reads the files a scene refers to, and those they refer to. `read` is given
- * their names without folders and gives null for a file that is not there. At most `atOnce` are read at a time.
+ * their names without folders and gives null for a file that is not there. At
+ * most `atOnce` are read at a time. `onPart` gets each as soon as it is there.
  */
 export async function readParts(
   scene: ModelScene,
   read: (file: string, path: string) => Promise<ModelScene | null>,
   atOnce: number,
   onProgress?: (done: number, known: number) => void,
+  onPart?: (file: string, part: ModelScene) => void,
 ): Promise<Map<string, ModelScene>> {
   const parts = new Map<string, ModelScene>();
   const known = new Set<string>();
@@ -44,6 +46,7 @@ export async function readParts(
         if (part) {
           parts.set(fileKey(file), part);
           find(part);
+          onPart?.(file, part);
         }
         running.delete(job);
         onProgress?.(++done, known.size);
@@ -73,117 +76,190 @@ function centerOf([x0, y0, z0, x1, y1, z1]: ModelScene['info']['bounds']): [numb
   return [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
 }
 
-function joined<T extends Uint8Array | Uint32Array | Float32Array>(out: T, arrays: T[]): T {
-  let at = 0;
-  for (const array of arrays) {
-    out.set(array, at);
-    at += array.length;
+/** Alpha 0 stands for no colour. */
+const seeThrough = (color: number) => color >>> 24 > 0 && color >>> 24 < 253;
+
+/** Placed meshes with the box around those that can be seen. */
+class Placed {
+  readonly blocks: ModelBlock[] = [];
+  readonly meshes: MeshRange[] = [];
+  private readonly matrices: number[] = [];
+  private readonly links: number[] = [];
+  private readonly low = [Infinity, Infinity, Infinity];
+  private readonly high = [-Infinity, -Infinity, -Infinity];
+  private transparent = false;
+
+  /** Adds the geometry of a scene and gives the number of its first mesh. */
+  addMeshes({ info, blocks }: ModelScene): number {
+    const base = this.meshes.length;
+    const firstBlock = this.blocks.length;
+    this.blocks.push(...blocks);
+    for (const mesh of info.meshes) {
+      const own = [...mesh] as MeshRange;
+      own[7] += firstBlock;
+      this.meshes.push(own);
+    }
+    this.transparent ||= info.transparent;
+    return base;
   }
-  return out;
+
+  /** Places the meshes of a scene, where `at` puts the scene. */
+  place(
+    { info, links, matrices }: ModelScene,
+    at: Placement,
+    base: number,
+    nodeOf: (node: number) => number,
+    isShown: (node: number) => boolean,
+    tint = 0,
+  ): void {
+    const origin = centerOf(info.bounds);
+    const { low, high } = this;
+    for (let i = 0; i * LINK_SIZE < links.length; i++) {
+      const [mesh, inner, color] = links.subarray(i * LINK_SIZE, (i + 1) * LINK_SIZE);
+      const local = Array.from(matrices.subarray(i * MATRIX_SIZE, (i + 1) * MATRIX_SIZE));
+      origin.forEach((value, k) => (local[4 * k + 3] += value));
+      const world = at === IDENTITY ? local : compose(at, local);
+      const node = nodeOf(inner);
+      this.matrices.push(...world);
+      this.links.push(mesh + base, node, tint || color);
+      this.transparent ||= seeThrough(tint || color);
+      if (!isShown(node)) continue;
+      const [, , , , x, y, z] = info.meshes[mesh];
+      for (let k = 0; k < 3; k++) {
+        const center = world[4 * k + 3];
+        const reach = Math.abs(world[4 * k]) * x + Math.abs(world[4 * k + 1]) * y + Math.abs(world[4 * k + 2]) * z;
+        low[k] = Math.min(low[k], center - reach);
+        high[k] = Math.max(high[k], center + reach);
+      }
+    }
+  }
+
+  /** The scene so far. Its geometry is shared with the next one. */
+  scene(root: ModelScene['info'], nodes: ModelNode[], notes: string[]): ModelScene {
+    const { low, high } = this;
+    const bounds = low[0] <= high[0] ? ([...low, ...high] as ModelScene['info']['bounds']) : root.bounds;
+    const origin = centerOf(bounds);
+    const matrices = new Float32Array(this.matrices.length);
+    for (let i = 0; i < matrices.length; i++) {
+      matrices[i] = i % 4 === 3 ? this.matrices[i] - origin[((i - 3) / 4) % 3] : this.matrices[i];
+    }
+    return {
+      info: { ...root, transparent: this.transparent, bounds, notes, meshes: [...this.meshes], nodes },
+      blocks: [...this.blocks],
+      matrices,
+      links: new Uint32Array(this.links),
+    };
+  }
 }
 
-/** The scene with its missing parts filled in from `parts`, by {@link fileKey}. */
-export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelScene>): ModelScene {
-  const scenes: ModelScene[] = [];
-  const meshBase = new Map<ModelScene, number>();
-  const meshes: ModelScene['info']['meshes'] = [];
-  const nodes: ModelNode[] = [];
-  const shown: boolean[] = [];
-  const links: number[] = [];
-  const matrices: number[] = [];
-  const low = [Infinity, Infinity, Infinity];
-  const high = [-Infinity, -Infinity, -Infinity];
-  let vertexBytes = 0;
-  let indexCount = 0;
-  let edgeNumbers = 0;
+/** Where an assembly has a part from another file. */
+interface Gap {
+  node: number;
+  placement: Placement;
+  color: number;
+  /** The files it is in. One that is in itself would have no end. */
+  open: ReadonlySet<ModelScene>;
+}
 
-  const take = (scene: ModelScene): number => {
-    const known = meshBase.get(scene);
-    if (known !== undefined) return known;
-    const base = meshes.length;
-    meshBase.set(scene, base);
-    scenes.push(scene);
-    for (const [index, count, edge, points, ...half] of scene.info.meshes) {
-      meshes.push([index + indexCount, count, edge + edgeNumbers / 3, points, ...half]);
-    }
-    vertexBytes += scene.vertices.length;
-    indexCount += scene.indices.length;
-    edgeNumbers += scene.edges.length;
-    return base;
-  };
+/**
+ * An assembly that grows with every part that is read. The numbers of its
+ * nodes stay the same while it does.
+ */
+export class Assembly {
+  private readonly placed = new Placed();
+  private readonly nodes: ModelNode[] = [];
+  private readonly shown: boolean[] = [];
+  private readonly gaps = new Map<string, Gap[]>();
+  private readonly parts = new Map<string, { part: ModelScene; base: number }>();
+  private readonly notes: string[];
 
-  const place = (scene: ModelScene, at: Placement, owner: number | undefined, open: ReadonlySet<ModelScene>, tint = 0) => {
-    const base = take(scene);
+  constructor(private readonly root: ModelScene) {
+    this.notes = [...root.info.notes];
+    this.place(root, this.placed.addMeshes(root), { node: -1, placement: IDENTITY, color: 0, open: new Set([root]) });
+  }
+
+  add(file: string, part: ModelScene): void {
+    const key = fileKey(file);
+    if (this.parts.has(key)) return;
+    const base = this.placed.addMeshes(part);
+    this.parts.set(key, { part, base });
+    this.notes.push(...part.info.notes.map((note) => `${file}: ${note}`));
+    const gaps = this.gaps.get(key) ?? [];
+    this.gaps.delete(key);
+    for (const gap of gaps) this.fill(gap, part, base);
+  }
+
+  note(text: string): void {
+    this.notes.push(text);
+  }
+
+  scene(): ModelScene {
+    return this.placed.scene(this.root.info, [...this.nodes], [...this.notes]);
+  }
+
+  private fill(gap: Gap, part: ModelScene, base: number) {
+    if (gap.open.has(part) || this.nodes.length >= MAX_NODES) return;
+    const { missing: _file, placement: _at, color: _color, ...node } = this.nodes[gap.node];
+    this.nodes[gap.node] = node;
+    this.place(part, base, { ...gap, open: new Set(gap.open).add(part) });
+  }
+
+  private place(scene: ModelScene, base: number, { node: owner, placement: at, color: tint, open }: Gap) {
+    const { nodes, shown } = this;
     const roots = scene.info.nodes.filter((node) => node.parent === undefined);
     // A part's only root is the part itself.
-    const same = owner !== undefined && roots.length === 1 && !roots[0].hidden && !roots[0].missing;
+    const same = owner >= 0 && roots.length === 1 && !roots[0].hidden && !roots[0].missing;
     const index: number[] = [];
-    const inner: [ModelScene, Placement, number, number][] = [];
+    const gaps: [string, Gap][] = [];
     for (const node of scene.info.nodes) {
       if (same && node.parent === undefined) {
         index.push(owner);
         continue;
       }
-      const { missing, placement, color, ...rest } = node;
       const parent = node.parent === undefined ? owner : index[node.parent];
-      const own = nodes.length;
-      index.push(own);
-      const added: ModelNode = { ...rest, parent };
-      if (parent === undefined) delete added.parent;
-      nodes.push(added);
-      shown.push(!node.hidden && (parent === undefined || shown[parent]));
-      if (missing === undefined) continue;
-      const world = compose(at, placement ?? IDENTITY);
-      const part = parts.get(fileKey(missing));
-      if (part && !open.has(part) && nodes.length < MAX_NODES) inner.push([part, world, own, tint || color || 0]);
-      else Object.assign(added, { missing, placement: world });
+      const number = nodes.length;
+      index.push(number);
+      const { parent: _parent, ...added } = node;
+      nodes.push(parent < 0 ? added : { ...added, parent });
+      shown.push(!node.hidden && (parent < 0 || shown[parent]));
+      if (node.missing === undefined) continue;
+      const placement = compose(at, node.placement ?? IDENTITY);
+      nodes[number].placement = placement;
+      gaps.push([fileKey(node.missing), { node: number, placement, color: tint || node.color || 0, open }]);
     }
-    const origin = centerOf(scene.info.bounds);
-    for (let i = 0; i * LINK_SIZE < scene.links.length; i++) {
-      const [mesh, node, color] = scene.links.subarray(i * LINK_SIZE, (i + 1) * LINK_SIZE);
-      const local = Array.from(scene.matrices.subarray(i * MATRIX_SIZE, (i + 1) * MATRIX_SIZE));
-      origin.forEach((value, k) => (local[4 * k + 3] += value));
-      const world = compose(at, local);
-      matrices.push(...world);
-      links.push(mesh + base, index[node], tint || color);
-      if (!shown[index[node]]) continue;
-      const [, , , , x, y, z] = scene.info.meshes[mesh];
-      for (let k = 0; k < 3; k++) {
-        const [a, b, c, center] = world.slice(4 * k, 4 * k + 4);
-        const reach = Math.abs(a) * x + Math.abs(b) * y + Math.abs(c) * z;
-        low[k] = Math.min(low[k], center - reach);
-        high[k] = Math.max(high[k], center + reach);
-      }
+    this.placed.place(scene, at, base, (node) => index[node], (node) => shown[node], tint);
+    for (const [key, gap] of gaps) {
+      const known = this.parts.get(key);
+      if (known) this.fill(gap, known.part, known.base);
+      else if (this.gaps.has(key)) this.gaps.get(key)!.push(gap);
+      else this.gaps.set(key, [gap]);
     }
-    for (const [part, world, own, color] of inner) place(part, world, own, new Set(open).add(part), color);
-  };
-  place(root, IDENTITY, undefined, new Set([root]));
-
-  const bounds =
-    low[0] <= high[0] ? ([...low, ...high] as ModelScene['info']['bounds']) : root.info.bounds;
-  const origin = centerOf(bounds);
-  for (let i = 3; i < matrices.length; i += 4) matrices[i] -= origin[((i - 3) / 4) % 3];
-
-  const vertices = joined(new Uint8Array(vertexBytes), scenes.map((s) => s.vertices));
-  const indices = new Uint32Array(indexCount);
-  let at = 0;
-  let firstVertex = 0;
-  for (const scene of scenes) {
-    for (const index of scene.indices) indices[at++] = index + firstVertex;
-    firstVertex += scene.vertices.length / VERTEX_STRIDE;
   }
-  // Alpha 0 stands for no colour.
-  const seeThrough = (color: number) => color >>> 24 > 0 && color >>> 24 < 253;
-  const transparent =
-    scenes.some((scene) => scene.info.transparent) || links.some((color, i) => i % LINK_SIZE === 2 && seeThrough(color));
-  const notes = [...root.info.notes];
-  for (const [file, part] of parts) notes.push(...part.info.notes.map((note) => `${file}: ${note}`));
-  return {
-    info: { ...root.info, transparent, bounds, notes, meshes, nodes },
-    vertices,
-    indices,
-    edges: joined(new Float32Array(edgeNumbers), scenes.map((s) => s.edges)),
-    matrices: new Float32Array(matrices),
-    links: new Uint32Array(links),
-  };
+}
+
+/** The scene with its missing parts filled in from `parts`, by {@link fileKey}. */
+export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelScene>): ModelScene {
+  const assembly = new Assembly(root);
+  for (const [file, part] of parts) assembly.add(file, part);
+  return assembly.scene();
+}
+
+/** One scene of the shares that several workers drew. The first has the nodes of all. */
+export function joinShares(shares: ModelScene[]): ModelScene {
+  const { info } = shares[0];
+  const placed = new Placed();
+  const shown: boolean[] = [];
+  for (const { hidden, parent } of info.nodes) shown.push(!hidden && (parent === undefined || shown[parent]));
+  const anyShown = shown.includes(true);
+  let refused = 0;
+  let drawn = 0;
+  for (const share of shares) {
+    placed.place(share, IDENTITY, placed.addMeshes(share), (node) => node, (node) => shown[node] || !anyShown);
+    refused += share.info.surfaces?.[0] ?? 0;
+    drawn += share.info.surfaces?.[1] ?? 0;
+  }
+  const notes = [...info.notes];
+  if (refused > 0) notes.unshift(`${refused} of ${refused + drawn} surfaces could not be drawn.`);
+  const { surfaces: _surfaces, ...rest } = info;
+  return placed.scene(rest, info.nodes, notes);
 }
