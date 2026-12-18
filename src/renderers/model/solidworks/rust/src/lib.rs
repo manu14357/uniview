@@ -1,13 +1,15 @@
 //! SolidWorks parts and assemblies (`.sldprt`, `.sldasm`) for the 3D viewer.
 //!
-//! What is shown is the mesh SolidWorks keeps of every face for its own display;
-//! the exact shape is not read. Assemblies keep the meshes of their parts, too.
+//! What is shown is the mesh SolidWorks keeps of every face for its own display.
+//! Assemblies keep the meshes of their parts, too. Parts without that mesh
+//! are meshed from their exact shape.
 
 mod assembly;
 mod bytes;
 mod compound;
 mod container;
 mod display;
+mod exact;
 mod faces;
 mod looks;
 #[cfg(test)]
@@ -36,11 +38,9 @@ impl std::error::Error for ReadError {}
 const NOT_SOLIDWORKS: ReadError = ReadError("This file is not a SolidWorks part or assembly, or it is damaged.");
 const DRAWING: ReadError = ReadError("This is a SolidWorks drawing. Only parts and assemblies can be shown.");
 const NO_BODY: ReadError = ReadError("This SolidWorks file has no bodies to show. It may hold only sketches.");
-/// The viewer knows the mark at the front and opens the file with the slower
-/// engine, which reads the exact shape.
-const NO_MESH: ReadError = ReadError("NEEDS_EXACT:This SolidWorks file has no display mesh to show. Open it in SolidWorks and save it again.");
-const NOT_WHOLE: ReadError =
-    ReadError("NEEDS_EXACT:The display mesh in this SolidWorks file is not complete. Open it in SolidWorks and save it again.");
+/// The exact shape is read instead.
+const NO_MESH: ReadError = ReadError("This SolidWorks file has no display mesh to show.");
+const NOT_WHOLE: ReadError = ReadError("The display mesh in this SolidWorks file is not complete.");
 /// The version of files that do not say it.
 const ANY_VERSION: u32 = 5000;
 
@@ -50,8 +50,16 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         return Err(DRAWING);
     }
     let version = file.display_version().unwrap_or(ANY_VERSION);
+    match shown(&file, version) {
+        Err(NO_MESH | NOT_WHOLE) => exact::read(&file, new_scene(version)),
+        scene => scene,
+    }
+}
+
+/// The scene from the display mesh.
+fn shown(file: &Container, version: u32) -> Result<Scene, ReadError> {
     let data = file.stream("Contents", "DisplayLists");
-    if let Some(scene) = assembly::read(&file, data.as_deref(), version)? {
+    if let Some(scene) = assembly::read(file, data.as_deref(), version)? {
         return Ok(scene);
     }
     let data = data.ok_or(NO_MESH)?;
@@ -115,6 +123,7 @@ fn new_scene(version: u32) -> Scene {
 #[wasm_bindgen(js_name = warmUp)]
 pub fn warm_up() {
     drop(read(include_bytes!("../assets/warm-up.sldasm")).map(Scene::pack));
+    drop(read(include_bytes!("../assets/warm-up-exact.sldprt")).map(Scene::pack));
 }
 
 #[wasm_bindgen]

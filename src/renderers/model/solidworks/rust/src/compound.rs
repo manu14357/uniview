@@ -1,6 +1,6 @@
 //! Compound files (OLE2, "structured storage"), as far as it takes to read
-//! streams by their name. The streams of SolidWorks that matter here have
-//! names of their own, so the folders around them do not count.
+//! streams by their name. Most streams of SolidWorks that matter here have
+//! names of their own; for the others the folder counts, too.
 
 use std::borrow::Cow;
 
@@ -16,6 +16,9 @@ const DIRECTORY_ENTRY: usize = 128;
 /// From here on a number is a mark and not a sector.
 const LAST_SECTOR: u32 = 0xffff_fffa;
 const ROOT: u8 = 5;
+const FOLDER: u8 = 1;
+/// The mark of no entry in the tree of the directory.
+const NO_ENTRY: u32 = u32::MAX;
 
 pub struct Compound<'a> {
     data: &'a [u8],
@@ -31,6 +34,8 @@ pub struct Compound<'a> {
 /// A stream or a folder.
 pub struct Entry {
     pub name: String,
+    /// The name of the folder it is in; empty at the top.
+    pub folder: String,
     start: u32,
     size: usize,
 }
@@ -56,9 +61,12 @@ impl<'a> Compound<'a> {
         let directory = file.read(u32_at(data, 48)?, usize::MAX);
         let root = directory.get(..DIRECTORY_ENTRY)?;
         file.mini_stream = file.chain(u32_at(root, 116)?, usize::MAX);
-        for raw in directory.chunks_exact(DIRECTORY_ENTRY).filter(|raw| !matches!(raw[66], 0 | ROOT)) {
+        let raws: Vec<&[u8]> = directory.chunks_exact(DIRECTORY_ENTRY).collect();
+        let folders = folders(&raws);
+        for (raw, folder) in raws.iter().zip(folders).filter(|(raw, _)| !matches!(raw[66], 0 | ROOT)) {
             let length = usize::from(u16_at(raw, 64)?).saturating_sub(2).min(64);
-            file.entries.push(Entry { name: utf16(&raw[..length]), start: u32_at(raw, 116)?, size: u32_at(raw, 120)? as usize });
+            let name = utf16(&raw[..length]);
+            file.entries.push(Entry { name, folder: folder.unwrap_or_default(), start: u32_at(raw, 116)?, size: u32_at(raw, 120)? as usize });
         }
         Some(file)
     }
@@ -67,8 +75,10 @@ impl<'a> Compound<'a> {
         self.entries.iter()
     }
 
-    pub fn entry(&self, name: &str) -> Option<&Entry> {
-        self.entries.iter().find(|entry| entry.name == name)
+    /// The entry with this name in this folder, or else in any other.
+    pub fn entry_in(&self, folder: &str, name: &str) -> Option<&Entry> {
+        let mut named = self.entries.iter().filter(|entry| entry.name == name);
+        named.clone().find(|entry| entry.folder == folder).or_else(|| named.next())
     }
 
     /// The bytes of a stream. They are only copied when they are in pieces.
@@ -136,4 +146,24 @@ impl<'a> Compound<'a> {
         bytes.truncate(size);
         Cow::Owned(bytes)
     }
+}
+
+/// The name of the folder each entry of the directory is in. A folder holds
+/// a tree of entries, with its first one in the folder's entry.
+fn folders(raws: &[&[u8]]) -> Vec<Option<String>> {
+    let mut folders: Vec<Option<String>> = vec![None; raws.len()];
+    let link = |entry: usize, at: usize| u32_at(raws[entry], at).filter(|link| *link != NO_ENTRY).map(|link| link as usize);
+    let mut stack: Vec<(usize, String)> = raws.first().and_then(|_| link(0, 76)).map(|first| (first, String::new())).into_iter().collect();
+    // Every entry is visited once at most, also in a damaged tree with loops.
+    while let Some((entry, folder)) = stack.pop() {
+        let Some(slot @ None) = folders.get_mut(entry) else { continue };
+        let raw = raws[entry];
+        *slot = Some(folder.clone());
+        stack.extend([68, 72].into_iter().filter_map(|at| link(entry, at)).map(|next| (next, folder.clone())));
+        if raw[66] == FOLDER {
+            let length = u16_at(raw, 64).map_or(0, |n| usize::from(n).saturating_sub(2).min(64));
+            stack.extend(link(entry, 76).map(|first| (first, utf16(&raw[..length]))));
+        }
+    }
+    folders
 }

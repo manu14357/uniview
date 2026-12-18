@@ -20,7 +20,7 @@ const MOST_PACKED: usize = 1032;
 const ZLIB_HEADER: usize = 2;
 const LARGEST: usize = 1 << 30;
 /// What the packed streams of compound files start with.
-const PACKED: [u8; 16] = [0x23, 0x1d, 0xd5, 0x71, 0xda, 0x81, 0x48, 0xa2, 0xa8, 0x58, 0x98, 0xb2, 0x1b, 0x89, 0xef, 0x99];
+pub const PACKED: [u8; 16] = [0x23, 0x1d, 0xd5, 0x71, 0xda, 0x81, 0x48, 0xa2, 0xa8, 0x58, 0x98, 0xb2, 0x1b, 0x89, 0xef, 0x99];
 
 pub struct Container<'a> {
     data: &'a [u8],
@@ -53,7 +53,7 @@ impl<'a> Container<'a> {
     }
 
     /// The names of streams without their folders, and those of the folders.
-    fn names(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+    pub fn names(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         match &self.streams {
             Streams::Compound(file) => Box::new(file.entries().map(|entry| &*entry.name)),
             Streams::Archive(members) => Box::new(members.iter().flat_map(|member| member.name.split('/'))),
@@ -74,9 +74,9 @@ impl<'a> Container<'a> {
     pub fn stream(&self, folder: &str, name: &str) -> Option<Cow<'a, [u8]>> {
         match &self.streams {
             Streams::Compound(file) => {
-                let packed = file.entries().find(|entry| entry.name.strip_suffix("__ZLB") == Some(name));
-                let Some(entry) = packed else { return file.stream(file.entry(name)?) };
-                unpack_frames(&file.stream(entry)?).map(Cow::Owned)
+                let packed = file.entry_in(folder, &format!("{name}__ZLB"));
+                let Some(entry) = packed else { return file.stream(file.entry_in(folder, name)?) };
+                unpack_frames(file.stream(entry)?.strip_prefix(&PACKED)?).map(Cow::Owned)
             }
             Streams::Archive(members) => {
                 let is_wanted = |member: &&Member| member.name.split_once('/') == Some((folder, name));
@@ -103,9 +103,10 @@ fn unpack(packed: &[u8], size: usize) -> Option<Vec<u8>> {
     (data.len() <= size).then_some(data)
 }
 
-/// Unpacks a stream of a compound file, which is packed one megabyte at a time.
-fn unpack_frames(stream: &[u8]) -> Option<Vec<u8>> {
-    let mut rest = stream.strip_prefix(&PACKED)?;
+/// Unpacks what follows the mark of packed data: frames of up to a megabyte,
+/// each with its size before and after packing. The Parasolid data in a file
+/// is packed the same way.
+pub fn unpack_frames(mut rest: &[u8]) -> Option<Vec<u8>> {
     let mut data = Vec::new();
     while let (Some(size), Some(packed)) = (u32_at(rest, 0), u32_at(rest, 4)) {
         let Some((frame, next)) = rest[8..].split_at_checked(packed as usize) else { break };

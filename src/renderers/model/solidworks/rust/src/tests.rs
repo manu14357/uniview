@@ -1,6 +1,7 @@
 //! Files made here from the parts of the format that are read.
 
 use super::*;
+use crate::container::PACKED;
 
 const CLASS: [u8; 2] = [0xff, 0xff];
 const RED: Color = [255, 0, 0, 255];
@@ -83,15 +84,21 @@ impl Bytes {
     }
 }
 
+/// Deflate data that is not made smaller.
+fn stored(data: &[u8]) -> Vec<u8> {
+    let blocks = data.chunks(60_000).enumerate().fold(Bytes::default(), |all, (i, part)| {
+        let length = part.len() as u16;
+        all.raw(&[u8::from((i + 1) * 60_000 >= data.len())]).u16(length).u16(!length).raw(part)
+    });
+    blocks.0
+}
+
 /// Streams in the newer container, packed without getting smaller.
 fn block_file(streams: &[(&str, &[u8])]) -> Vec<u8> {
     let (mut file, mut list) = (Bytes::default().zeros(8), Bytes::default());
     for (name, data) in streams {
         let name: Vec<u8> = name.bytes().map(|b| b.rotate_left(4)).collect();
-        let packed = data.chunks(60_000).enumerate().fold(Bytes::default(), |all, (i, part)| {
-            let length = part.len() as u16;
-            all.raw(&[u8::from((i + 1) * 60_000 >= data.len())]).u16(length).u16(!length).raw(part)
-        });
+        let packed = Bytes(stored(data));
         let sizes = [packed.0.len() as u32, data.len() as u32];
         let at = file.0.len() as u32 - 8;
         list = list.zeros(10).u16(8).zeros(8).u32s(&sizes).u16(name.len() as u16).zeros(12).u32s(&[at]).raw(&name);
@@ -151,13 +158,99 @@ fn says_why_a_file_is_not_shown() {
     let error = |streams: &[(&str, &[u8])]| read(&block_file(streams)).unwrap_err();
     assert_eq!(read(b"not a file").unwrap_err(), NOT_SOLIDWORKS);
     assert_eq!(error(&[("Other", b"x")]), NOT_SOLIDWORKS);
-    assert_eq!(error(&[("ModelStamps", b"x")]), NO_MESH);
+    assert_eq!(error(&[("ModelStamps", b"x")]), NO_BODY);
     assert_eq!(error(&[("ModelStamps", b"x"), ("DrawingViews/1", b"x")]), DRAWING);
     assert_eq!(error(&[("ModelStamps", b"x"), ("Contents/DisplayLists", &[0; 99])]), NO_BODY);
-    // Only one of two faces is there.
+    // Only one of two faces is there, and there is no exact shape either.
     let data = Bytes::default().first_body(1, 2).square(0.0);
-    assert_eq!(error(&[("ModelStamps", b"x"), ("Contents/DisplayLists", &data.0)]), NOT_WHOLE);
-    assert!(NOT_WHOLE.0.starts_with("NEEDS_EXACT:") && NO_MESH.0.starts_with("NEEDS_EXACT:"));
+    assert_eq!(error(&[("ModelStamps", b"x"), ("Contents/DisplayLists", &data.0)]), NO_BODY);
+    assert_eq!(error(&[("ModelStamps", b"x"), ("Contents/Config-0-Partition", b"not packed")]), exact::OLD);
+    let broken = partition(&[b"PS\0\0 TRANSMIT FILE (partition) **PART1;"]);
+    assert_eq!(error(&[("ModelStamps", b"x"), ("Contents/Config-0-Partition", &broken)]), exact::DAMAGED);
+}
+
+/// The box with a hole of the Parasolid reader, as text.
+const BOX: &[u8] = include_bytes!("../../../parasolid/rust/assets/warm-up.x_t");
+
+/// Parasolid streams as SolidWorks keeps them: each with its length, the mark
+/// of packed data and frames of zlib data.
+fn partition(streams: &[&[u8]]) -> Vec<u8> {
+    streams.iter().fold(Bytes::default().u32s(&[7]), |all, stream| {
+        let zlib = Bytes::default().raw(&[0x78, 0x01]).raw(&stored(stream)).zeros(4);
+        let frames = Bytes::default().u32s(&[stream.len() as u32, zlib.0.len() as u32]).raw(&zlib.0).zeros(8);
+        all.u32s(&[(PACKED.len() + frames.0.len()) as u32]).raw(&PACKED).raw(&frames.0)
+    }).0
+}
+
+/// A part of SolidWorks 2016 without a display mesh: the box is in the
+/// partition of configuration 1 or among its imported bodies.
+fn exact_part(imported: bool) -> Vec<u8> {
+    let deltas: &[u8] = b"PS\0\0 TRANSMIT FILE (deltas)";
+    let features = r#"<swConfigurationList><swConfiguration swID="0" swName="A"/><swConfiguration swID="1" swMostRecentConfiguration="YES"/></swConfigurationList>"#;
+    let (in_partition, local): (&[&[u8]], &[&[u8]]) = if imported { (&[], &[BOX, BOX]) } else { (&[BOX, deltas], &[]) };
+    block_file(&[
+        ("ModelStamps", &[]),
+        ("_DL_VERSION_9000/Stamp", &[0]),
+        ("swXmlContents/Features", features.as_bytes()),
+        ("Contents/Config-0-Partition", &partition(&[BOX])),
+        ("Contents/Config-1-Partition", &partition(in_partition)),
+        ("Config-1-FeatureBodies/LocalBodies", &partition(local)),
+    ])
+}
+
+#[test]
+fn meshes_the_exact_shape_of_parts_without_a_display_mesh() {
+    let scene = read(&exact_part(false)).unwrap();
+    assert_eq!((&*scene.version, scene.y_up, scene.nodes.len(), scene.meshes.len()), ("SolidWorks 2016", true, 1, 1));
+    assert_eq!((&*scene.nodes[0].name, &scene.nodes[0].meshes), ("Part", &vec![0]));
+    // The box is 40 mm wide, with a hole.
+    let mesh = &scene.meshes[0];
+    let widest = mesh.positions.iter().map(|p| p[0]).fold(f64::MIN, f64::max) - mesh.positions.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+    assert!((widest - 40.0).abs() < 1e-6 && mesh.triangles.len() > 20, "{widest}");
+    // Bodies brought in from other files, each in a stream of its own.
+    let scene = read(&exact_part(true)).unwrap();
+    assert_eq!((scene.nodes.len(), scene.meshes.len()), (3, 2));
+    assert_eq!(scene.nodes[1..].iter().map(|node| node.parent).collect::<Vec<_>>(), [Some(0), Some(0)]);
+    // A compound file has the same streams in folders.
+    let compound = compound(&[("Config-1-Partition", "Contents", &partition(&[])), ("LocalBodies", "Config-1-FeatureBodies", &partition(&[BOX]))]);
+    assert_eq!(read(&compound).unwrap().meshes.len(), 1);
+}
+
+/// A compound file with these streams, each in the folder named with it.
+fn compound(streams: &[(&str, &str, &[u8])]) -> Vec<u8> {
+    const SECTOR: usize = 512;
+    const END: u32 = 0xffff_fffe;
+    const FREE: u32 = 0xffff_ffff;
+    let entry = |name: &str, kind: u8, links: [u32; 3], start: u32, size: usize| {
+        let units: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let raw = Bytes::default().raw(&units).zeros(64 - units.len()).u16(units.len() as u16).raw(&[kind, 1]).u32s(&links).zeros(36);
+        raw.u32s(&[start, size as u32, 0]).0
+    };
+    // Sector 0 is the table, then come the directory and the streams, which
+    // are all large enough for sectors of their own.
+    let directory = (2 + 2 * streams.len()).div_ceil(4);
+    let mut entries = vec![entry("Root Entry", 5, [FREE, FREE, 1], END, 0), entry("ModelStamps", 2, [FREE, 2, FREE], END, 0)];
+    let mut table: Vec<u32> = vec![0xffff_fffd];
+    table.extend((2..=directory as u32).chain([END]));
+    let mut data = Vec::new();
+    for (i, (name, folder, stream)) in streams.iter().enumerate() {
+        let mut stream = stream.to_vec();
+        stream.resize(stream.len().max(4096).next_multiple_of(SECTOR), 0);
+        let first = table.len() as u32;
+        table.extend((first + 1..first + (stream.len() / SECTOR) as u32).chain([END]));
+        let at = entries.len() as u32;
+        let next = if i + 1 < streams.len() { at + 2 } else { FREE };
+        entries.push(entry(folder, 1, [FREE, next, at + 1], 0, 0));
+        entries.push(entry(name, 2, [FREE, FREE, FREE], first, stream.len()));
+        data.extend(stream);
+    }
+    entries.resize(directory * 4, vec![0; 128]);
+    assert!(table.len() <= SECTOR / 4);
+    table.resize(SECTOR / 4, FREE);
+    let header = Bytes::default().raw(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).zeros(16).u16(0x3e).u16(3).u16(0xfffe).u16(9).u16(6);
+    let header = header.zeros(10).u32s(&[1, 1, 0, 4096, END, 0, END, 0, 0]).u32s(&[FREE; 108]);
+    let table: Vec<u8> = table.iter().flat_map(|v| v.to_le_bytes()).collect();
+    [header.0, table, entries.concat(), data].concat()
 }
 
 const TREE: &str = r#"<swFile id="1" swPath="a.sldasm"/><swFile id="2" swPath="C:\w\Bolt.SLDPRT"/><swFile id="3" swPath="C:\w\Nut.SLDPRT"/>
@@ -231,9 +324,15 @@ fn reads_triangles_from_streams_of_their_own() {
 }
 
 #[test]
-fn opens_the_warm_up_file() {
+fn opens_the_warm_up_files() {
     let scene = read(include_bytes!("../assets/warm-up.sldasm")).unwrap();
     assert!(scene.meshes.len() > 1 && scene.meshes.iter().all(|mesh| mesh.triangles.len() > 50));
+    // The second is a part without a display mesh.
+    let file = exact_part(false);
+    if std::env::var_os("WRITE_WARM_UP").is_some() {
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/warm-up-exact.sldprt"), &file).expect("written");
+    }
+    assert_eq!(&file[..], include_bytes!("../assets/warm-up-exact.sldprt"));
 }
 
 #[test]
