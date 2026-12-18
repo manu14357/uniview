@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react';
-import { ACCEPTED_EXTENSIONS, formatFamily, preloadCad, preloadModel, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { ACCEPTED_EXTENSIONS, formatFamily, preloadCad, preloadModel, setFileHandle, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
 import { droppedFiles, fileSet, type FileSet } from './files';
 import { GROUPS, LOGOS, logoUrl, SAMPLES, sampleUrl, type Sample } from './samples';
 
@@ -133,7 +133,32 @@ export default function App() {
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(false);
+    // Where the files are, so an assembly finds its parts in a folder given before.
+    for (const item of event.dataTransfer.items) {
+      const withHandle = item as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
+      void withHandle
+        .getAsFileSystemHandle?.()
+        .then((handle) => handle?.kind === 'file' && setFileHandle(handle as FileSystemFileHandle))
+        .catch(() => undefined);
+    }
     void droppedFiles(event.dataTransfer).then(openAll);
+  };
+
+  // Chrome and Edge tell where a picked file is; the plain file input does not.
+  const browse = () => {
+    const pick = (window as { showOpenFilePicker?: (options: { multiple: boolean; id: string }) => Promise<FileSystemFileHandle[]> })
+      .showOpenFilePicker;
+    if (!pick) {
+      inputRef.current?.click();
+      return;
+    }
+    pick({ multiple: true, id: 'uniview-open' }).then(
+      async (handles) => {
+        handles.forEach(setFileHandle);
+        openAll(await Promise.all(handles.map((handle) => handle.getFile())));
+      },
+      () => undefined, // closed without a file
+    );
   };
 
   const onUrl = (event: FormEvent) => {
@@ -197,7 +222,7 @@ export default function App() {
         {menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`}>
           <section className="panel">
-            <button className="dropzone" onClick={() => inputRef.current?.click()}>
+            <button className="dropzone" onClick={browse}>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
               </svg>
@@ -327,7 +352,7 @@ export default function App() {
               />
             </>
           ) : (
-            <Welcome onOpen={(sample) => open(sampleSource(sample.file), sample.file, sample.file)} onBrowse={() => inputRef.current?.click()} />
+            <Welcome onOpen={(sample) => open(sampleSource(sample.file), sample.file, sample.file)} onBrowse={browse} />
           )}
         </main>
       </div>
