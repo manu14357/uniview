@@ -81,3 +81,10 @@ These are installed from npm alongside UniView and loaded on demand.
 | utif | TIFF images | MIT |
 
 Their license texts ship with the packages in `node_modules`.
+
+## Format logos
+
+The format logos in the demo and on the documentation site come from
+**Simple Icons** (https://simpleicons.org), released under CC0 1.0. Product
+names and logos are trademarks of their owners; UniView is not affiliated with
+them.
