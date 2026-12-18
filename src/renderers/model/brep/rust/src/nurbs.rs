@@ -2,6 +2,7 @@
 
 use crate::math::{distance, Point, Uv};
 use crate::surface::Spot;
+use crate::wire::{fields, Wire};
 
 /// Higher degrees do not occur in practice; a file that states one is broken.
 pub const MAX_DEGREE: usize = 25;
@@ -34,6 +35,16 @@ struct Knots {
     degree: usize,
     /// Every knot as often as it counts; `poles + degree + 1` of them.
     values: Vec<f64>,
+}
+
+impl Wire for Knots {
+    fn put(&self, out: &mut Vec<u8>) {
+        (self.degree as u32).put(out);
+        self.values.put(out);
+    }
+    fn get(data: &mut &[u8]) -> Option<Self> {
+        Some(Self { degree: u32::get(data)? as usize, values: Wire::get(data)? })
+    }
 }
 
 impl Knots {
@@ -139,6 +150,8 @@ pub struct NurbsCurve {
     rational: bool,
 }
 
+fields!(NurbsCurve { knots, poles, rational });
+
 impl NurbsCurve {
     /// `knots` lists a knot as often as it counts, `points.len() + degree + 1`
     /// in all.
@@ -242,6 +255,8 @@ pub struct NurbsSurface {
     poles: Vec<Pole>,
     rational: bool,
 }
+
+fields!(NurbsSurface { u, v, poles, rational });
 
 impl NurbsSurface {
     /// `points` and `weights` run along V first: `points[iu * count_v + iv]`.
