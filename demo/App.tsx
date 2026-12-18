@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { ACCEPTED_EXTENSIONS, preloadCad, preloadModel, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react';
+import { ACCEPTED_EXTENSIONS, formatFamily, preloadCad, preloadModel, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
 import { droppedFiles, fileSet, type FileSet } from './files';
-import { SAMPLES, sampleUrl, type Sample } from './samples';
-
-const GROUPS: Sample['group'][] = ['3D models', 'CAD', 'Documents', 'Data', 'Media', 'Text'];
+import { GROUPS, LOGOS, logoUrl, SAMPLES, sampleUrl, type Sample } from './samples';
 
 const extension = (file: string) => file.slice(file.lastIndexOf('.') + 1);
 
@@ -23,7 +21,7 @@ const fetched = new Map<string, ArrayBuffer>();
 
 /** The pointer is on a 3D sample: fetch it and its engine, so that a click shows it at once. */
 function prepareSample({ file, group }: Sample) {
-  if (group !== '3D models' || savesData() || fetched.has(file)) return;
+  if (group !== '3D CAD' || savesData() || fetched.has(file)) return;
   preloadModel(extension(file)).catch(() => undefined);
   fetch(sampleUrl(file))
     .then((response) => (response.ok ? response.arrayBuffer() : undefined))
@@ -54,6 +52,24 @@ function useDarkPreference(theme: ThemeMode) {
     return () => media.removeEventListener('change', update);
   }, []);
   return theme === 'dark' || (theme === 'auto' && systemDark);
+}
+
+/** The maker's logo of a sample's format, or else its extension. */
+function Badge({ sample }: { sample: Sample }) {
+  const ext = extension(sample.file);
+  if (sample.logo) {
+    const { name, color } = LOGOS[sample.logo];
+    return (
+      <span className="sample-ext sample-logo" title={`${name} · .${ext}`}>
+        <span className="logo" role="img" aria-label={name} style={{ '--logo': `url(${logoUrl(sample.logo)})`, '--brand': color } as CSSProperties} />
+      </span>
+    );
+  }
+  return (
+    <span className="sample-ext" data-group={sample.group === '3D CAD' ? '3d' : undefined} data-long={ext.length > 5 || undefined}>
+      {ext}
+    </span>
+  );
 }
 
 export default function App() {
@@ -142,22 +158,25 @@ export default function App() {
       onDrop={onDrop}
     >
       <header className="app-header">
-        <button className="icon-button menu-button" aria-label="Samples and file info" onClick={() => setMenuOpen((v) => !v)}>
+        <button className="icon-button menu-button" aria-label="Samples and file info" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <a className="brand" href="./" onClick={(e) => (e.preventDefault(), setSource(null))}>
+        <a className="brand" href="./" onClick={(e) => (e.preventDefault(), setSource(null), setMenuOpen(false))}>
           <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round">
-              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-              <path d="M14 3v5h5M9 13h6M9 17h4" />
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round">
+              <path d="M12 3 4 7.5v9L12 21l8-4.5v-9z" />
+              <path d="M4 7.5 12 12l8-4.5M12 12v9" />
             </svg>
           </span>
           <span className="brand-name">UniView</span>
-          <span className="brand-tag">v2</span>
+          <span className="brand-tag">demo</span>
         </a>
-        <span className="header-note">3D CAD · DWG · DXF · PDF · Word · Excel · images · email · text, in one React component</span>
+        <nav className="header-links" aria-label="Project">
+          <a href="https://manu14357.github.io/uniview/">Docs</a>
+          <a href="https://www.npmjs.com/package/univiewer">npm</a>
+        </nav>
         <div className="header-actions">
           <div className="segmented" role="radiogroup" aria-label="Theme">
             {(['light', 'auto', 'dark'] as const).map((mode) => (
@@ -175,17 +194,17 @@ export default function App() {
       </header>
 
       <div className="app-main">
+        {menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`}>
           <section className="panel">
-            <h2>Open a file</h2>
             <button className="dropzone" onClick={() => inputRef.current?.click()}>
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
               </svg>
               <span>
-                <strong>Choose a file</strong> or drop it anywhere
+                <strong>Open your own file</strong>
+                <small>or drop files or a folder anywhere</small>
               </span>
-              <small>For an assembly, drop its folder. Files stay in your browser; nothing is uploaded.</small>
             </button>
             <input
               ref={inputRef}
@@ -199,14 +218,21 @@ export default function App() {
               }}
             />
             <form className="url-form" onSubmit={onUrl}>
-              <input type="url" placeholder="…or paste a file URL" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="File URL" />
+              <input type="url" placeholder="or paste a file URL" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="File URL" />
               <button type="submit" disabled={!url.trim()}>
                 Open
               </button>
             </form>
+            <p className="privacy-note">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="5" y="11" width="14" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              Files stay in this tab. Nothing is uploaded.
+            </p>
           </section>
 
-          <section className="panel">
+          <section className="panel samples">
             <h2>Samples</h2>
             {GROUPS.map((group) => (
               <div key={group} className="sample-group">
@@ -216,16 +242,18 @@ export default function App() {
                     <li key={sample.file}>
                       <button
                         className={`sample${source?.sample === sample.file ? ' sample-active' : ''}`}
+                        aria-current={source?.sample === sample.file || undefined}
                         onPointerEnter={() => prepareSample(sample)}
                         onFocus={() => prepareSample(sample)}
                         onClick={() => open(sampleSource(sample.file), sample.file, sample.file)}
                       >
-                        <span className="sample-ext" data-long={extension(sample.file).length > 5 || undefined}>
-                          {extension(sample.file)}
-                        </span>
+                        <Badge sample={sample} />
                         <span className="sample-text">
                           <span className="sample-title">{sample.title}</span>
-                          <span className="sample-detail">{sample.detail}</span>
+                          <span className="sample-detail">
+                            {sample.logo && `.${extension(sample.file)} · `}
+                            {sample.detail}
+                          </span>
                         </span>
                       </button>
                     </li>
@@ -234,66 +262,70 @@ export default function App() {
               </div>
             ))}
           </section>
-
-          {(info || error) && (
-            <section className="panel">
-              <h2>{error ? 'Could not open' : 'File info'}</h2>
-              {error ? (
-                <p className="error-text">
-                  <code>{error.code}</code> {error.message}
-                </p>
-              ) : (
-                info && (
-                  <dl className="info">
-                    <dt>Format</dt>
-                    <dd>{info.format === 'prt' || info.format === 'asm' ? (info.version ?? info.format) : info.format.toUpperCase()}</dd>
-                    <dt>Size</dt>
-                    <dd>{formatBytes(info.fileSize)}</dd>
-                    <dt>Opened in</dt>
-                    <dd>{(info.loadTimeMs ?? 0).toLocaleString()} ms</dd>
-                    {info.pageCount > 1 && (
-                      <>
-                        <dt>{info.format === 'dwg' || info.format === 'dxf' ? 'Layouts' : info.pages ? 'Sheets' : 'Pages'}</dt>
-                        <dd>{info.pageCount}</dd>
-                      </>
-                    )}
-                    {info.layers && (
-                      <>
-                        <dt>Layers</dt>
-                        <dd>{info.layers.length}</dd>
-                      </>
-                    )}
-                    {info.version && (
-                      <>
-                        <dt>{info.format === 'dwg' || info.format === 'dxf' ? 'Version' : 'Encoding'}</dt>
-                        <dd>{info.version}</dd>
-                      </>
-                    )}
-                    {info.title && (
-                      <>
-                        <dt>Title</dt>
-                        <dd>{info.title}</dd>
-                      </>
-                    )}
-                  </dl>
-                )
-              )}
-            </section>
-          )}
         </aside>
 
         <main className="stage">
           {source ? (
-            <UniView
-              key={source.sample ?? (typeof source.file === 'string' ? source.file : undefined)}
-              file={source.file}
-              fileName={source.name}
-              theme={theme}
-              onLoad={onLoad}
-              onError={onError}
-              resolveFile={(name) => source.parts?.get(name.toLowerCase())}
-              className="viewer"
-            />
+            <>
+              <div className="file-bar">
+                {error ? (
+                  <p className="error-text" role="alert">
+                    <code>{error.code}</code> {error.message}
+                  </p>
+                ) : info ? (
+                  <dl className="info">
+                    <div>
+                      <dt>Format</dt>
+                      <dd>{info.format === 'prt' || info.format === 'asm' ? (info.version ?? info.format) : info.format.toUpperCase()}</dd>
+                    </div>
+                    <div>
+                      <dt>Size</dt>
+                      <dd>{formatBytes(info.fileSize)}</dd>
+                    </div>
+                    <div className="info-time">
+                      <dt>Opened in</dt>
+                      <dd>{(info.loadTimeMs ?? 0).toLocaleString()} ms</dd>
+                    </div>
+                    {info.pageCount > 1 && (
+                      <div>
+                        <dt>{info.format === 'dwg' || info.format === 'dxf' ? 'Layouts' : info.pages ? 'Sheets' : 'Pages'}</dt>
+                        <dd>{info.pageCount}</dd>
+                      </div>
+                    )}
+                    {info.layers && (
+                      <div>
+                        <dt>Layers</dt>
+                        <dd>{info.layers.length}</dd>
+                      </div>
+                    )}
+                    {info.version && info.format !== 'prt' && info.format !== 'asm' && (
+                      <div>
+                        <dt>{formatFamily(info.format) === 'cad' || formatFamily(info.format) === 'model' ? 'Version' : 'Encoding'}</dt>
+                        <dd>{info.version}</dd>
+                      </div>
+                    )}
+                    {info.title && (
+                      <div className="info-title">
+                        <dt>Title</dt>
+                        <dd>{info.title}</dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : (
+                  <span className="file-status">Opening…</span>
+                )}
+              </div>
+              <UniView
+                key={source.sample ?? (typeof source.file === 'string' ? source.file : undefined)}
+                file={source.file}
+                fileName={source.name}
+                theme={theme}
+                onLoad={onLoad}
+                onError={onError}
+                resolveFile={(name) => source.parts?.get(name.toLowerCase())}
+                className="viewer"
+              />
+            </>
           ) : (
             <Welcome onOpen={(sample) => open(sampleSource(sample.file), sample.file, sample.file)} onBrowse={() => inputRef.current?.click()} />
           )}
@@ -301,53 +333,83 @@ export default function App() {
       </div>
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">
-          <div>Drop to open</div>
+          <div>Drop files or a folder to open them</div>
         </div>
       )}
     </div>
   );
 }
 
+/** Samples worth trying first, and what to try with each. */
+const TRY: [file: string, label: string, hint: string][] = [
+  ['nist-ftc-06.sldprt', 'SolidWorks part', 'Drag to turn it, scroll to zoom, pick a standard view.'],
+  ['nist-mtc-assembly.jt', 'Assembly, 86 parts', 'Open Parts to find, select and hide parts.'],
+  ['nist-ctc-05.prt', 'Siemens NX part', 'Same viewer, another CAD program. Try Edges.'],
+  ['floor-plan.dwg', 'AutoCAD drawing', 'Turn layers off, switch layouts, export to PDF.'],
+  ['product-brief.pdf', 'PDF document', 'Select text and follow links.'],
+  ['sales-report.xlsx', 'Excel workbook', 'Switch sheets and scroll 480 rows.'],
+];
+
 function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBrowse: () => void }) {
-  const features = [
-    ['3D parts and assemblies', 'SolidWorks, Inventor, NX, CATIA, Solid Edge, STEP, IGES, JT, glTF and more: turn the model, open its parts tree, hide parts. No CAD program and no server needed.'],
-    ['Fast CAD', 'DWG and DXF are read by a Rust engine compiled to WebAssembly, in a worker, and drawn with WebGL2. Most open in well under a tenth of a second.'],
-    ['Layers, layouts, export', 'Toggle layers, switch between model space and paper layouts, and export to vector PDF, SVG or PNG.'],
-    ['CAD text in any script', 'Japanese, Chinese, Korean and full-width text, which AutoCAD draws with SHX bigfonts, shows with your system\'s fonts.'],
-    ['Big files stay smooth', 'PDF pages, spreadsheet cells and text lines are virtualised: only what is on screen is drawn.'],
-    ['Safe by default', 'HTML and email bodies render in a sandbox with scripts and remote content blocked.'],
-    ['Light and dark', 'Light, dark, or following the system. Try the switch at the top right.'],
-  ];
+  const samples = TRY.map(([file, label, hint]) => ({ sample: SAMPLES.find((s) => s.file === file)!, label, hint })).filter((t) => t.sample);
   return (
     <div className="welcome">
       <div className="welcome-inner">
-        <h1>Every file, one viewer.</h1>
+        <p className="eyebrow">React component · MIT</p>
+        <h1>Open CAD models and documents in the browser.</h1>
         <p className="lead">
-          UniView is a React component for viewing 3D models, CAD drawings, documents, spreadsheets, images, email and text, right in the browser. Pick a sample or open your own file.
+          UniView shows 3D CAD parts and assemblies, DWG drawings, PDF, Word, Excel, images and email with one component. The file is read on this page: no plugin, no server, nothing uploaded.
         </p>
         <div className="welcome-actions">
-          <button className="primary" onClick={() => onOpen(SAMPLES[0])}>
-            Open a 3D model
-          </button>
-          <button className="secondary" onClick={onBrowse}>
+          <button className="primary" onClick={onBrowse}>
             Open your own file
           </button>
+          <span className="welcome-or">or drop a file, or the folder of an assembly, anywhere on this page</span>
         </div>
-        <pre className="snippet">
-          <code>{`npm install univiewer
 
-import { UniView } from 'univiewer';
-import 'univiewer/style.css';
-
-<UniView file={fileOrUrl} theme="auto" />`}</code>
-        </pre>
-        <div className="features">
-          {features.map(([title, text]) => (
-            <div key={title} className="feature">
-              <h3>{title}</h3>
-              <p>{text}</p>
-            </div>
+        <h2 className="welcome-heading">Try a sample</h2>
+        <ul className="try-grid">
+          {samples.map(({ sample, label, hint }) => (
+            <li key={sample.file}>
+              <button className="try-card" onPointerEnter={() => prepareSample(sample)} onFocus={() => prepareSample(sample)} onClick={() => onOpen(sample)}>
+                <span className="try-top">
+                  <Badge sample={sample} />
+                  <span className="try-label">{label}</span>
+                </span>
+                <span className="try-hint">{hint}</span>
+              </button>
+            </li>
           ))}
+        </ul>
+
+        <dl className="facts">
+          <div>
+            <dt>20–40 ms</dt>
+            <dd>to open a usual CAD part once its engine is loaded</dd>
+          </div>
+          <div>
+            <dt>Under 1 MB</dt>
+            <dd>for most 3D engines, each loaded only for its own format</dd>
+          </div>
+          <div>
+            <dt>Private</dt>
+            <dd>files stay in the browser; nothing is sent to a server</dd>
+          </div>
+        </dl>
+
+        <div className="install">
+          <pre className="snippet">
+            <code>
+              <span className="code-muted">$</span> npm install univiewer{'\n\n'}
+              <span className="code-key">import</span> {'{ UniView }'} <span className="code-key">from</span> <span className="code-str">'univiewer'</span>;{'\n'}
+              <span className="code-key">import</span> <span className="code-str">'univiewer/style.css'</span>;{'\n\n'}
+              {'<UniView file={fileOrUrl} />'}
+            </code>
+          </pre>
+          <p>
+            One component for every format. Read the <a href="https://manu14357.github.io/uniview/">docs</a> for assemblies, preloading and hosting the engines.
+          </p>
+          <p className="trademarks">Product names and logos are trademarks of their owners; UniView is not affiliated with them. Logos from Simple Icons.</p>
         </div>
       </div>
     </div>
