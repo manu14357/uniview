@@ -10,6 +10,7 @@ import { ToolButton } from '../../../ui/Toolbar';
 import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
 import { baseName, mergeParts, readParts } from './assembly';
+import { directoryPicker, grantedFolder, partResolver, pickedFiles, rememberFolder, type PartFolder } from './folder';
 import { openModel, READERS } from './modelClient';
 import { takeModelRead } from './preload';
 import { ModelView } from './ModelView';
@@ -72,22 +73,30 @@ export default function ModelRenderer({
   const [progress, setProgress] = useState<string | null>(null);
   const callbacks = useLatest({ onReady, onFail, resolveFile });
   const themeRef = useLatest(theme);
+  /** The model as its own file holds it, before parts from other files. */
+  const baseRef = useRef<ModelScene | null>(null);
+  const signalRef = useRef<AbortSignal | null>(null);
+  const folderInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const controller = new AbortController();
+    signalRef.current = controller.signal;
     let view: ModelView | undefined;
     const start = () => {
       if (controller.signal.aborted) return;
       // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
       const read = takeModelRead(data) ?? openModel(engineFor(format, data), fileName, data.slice(0));
       const opening = read.then(
-        ({ scene }) => {
-          const { resolveFile } = callbacks.current;
-          if (!resolveFile || !scene.info.nodes.some((node) => node.missing)) return scene;
+        async ({ scene }) => {
+          baseRef.current = scene;
+          if (!scene.info.nodes.some((node) => node.missing)) return scene;
+          // The host's files, and folders granted earlier in this tab.
+          const resolve = await partResolver(callbacks.current.resolveFile);
+          if (!resolve) return scene;
           const started = performance.now();
-          return withParts(scene, resolveFile, controller.signal, (done, known) => {
+          return withParts(scene, resolve, controller.signal, (done, known) => {
             // Drawing it would take longer than reading a few parts.
             if (performance.now() - started > 300) setProgress(`${done} of ${known} parts`);
           });
@@ -151,6 +160,47 @@ export default function ModelRenderer({
     );
   }, [info, hidden, selected]);
 
+  /** Reads the parts again, now also from `folder`, and shows the result. */
+  const addFolder = (folder: PartFolder) => {
+    rememberFolder(folder);
+    const base = baseRef.current;
+    const view = viewRef.current;
+    const signal = signalRef.current;
+    if (!base || !view || !signal) return;
+    const shownBefore = info;
+    setProgress('Reading parts…');
+    setInfo(null);
+    partResolver(callbacks.current.resolveFile)
+      .then((resolve) => (resolve ? withParts(base, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`)) : base))
+      .then(
+        (scene) => {
+          if (signal.aborted) return;
+          view.setScene(scene);
+          setHidden(new Set(scene.info.nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
+          setSelected(null);
+          setInfo(scene.info);
+          setProgress(null);
+        },
+        () => {
+          if (signal.aborted) return;
+          setInfo(shownBefore);
+          setProgress(null);
+        },
+      );
+  };
+  /** Asks for the folder of the assembly: the browser lets a page read only what the user gives it. */
+  const chooseFolder = () => {
+    const pick = directoryPicker();
+    if (!pick) {
+      folderInput.current?.click();
+      return;
+    }
+    pick({ id: 'uniview-parts', mode: 'read' }).then(
+      (folder) => addFolder(grantedFolder(folder)),
+      () => undefined, // the user closed the picker
+    );
+  };
+
   const toggle = (node: number) =>
     setHidden((previous) => {
       const next = new Set(previous);
@@ -202,7 +252,7 @@ export default function ModelRenderer({
       notes.unshift(
         `${missing.toLocaleString()} ${missing === 1 ? 'part is' : 'parts are'} in files that are not loaded.`,
       );
-    return { size: [x1 - x0, y1 - y0, z1 - z0].map(formatLength).join(' × '), notes };
+    return { size: [x1 - x0, y1 - y0, z1 - z0].map(formatLength).join(' × '), notes, missing };
   }, [info]);
   // Without its parts an assembly would be an empty picture: name them instead.
   const wanted = useMemo(() => {
@@ -215,6 +265,20 @@ export default function ModelRenderer({
     <div className="uv-cad">
       <div className="uv-cad-main">
         <div ref={hostRef} className="uv-cad-host" />
+        <input
+          ref={(input) => {
+            folderInput.current = input;
+            input?.setAttribute('webkitdirectory', ''); // a whole folder, where there is no folder picker
+          }}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = event.target.files;
+            if (files?.length) addFolder(pickedFiles(Array.from(files)));
+            event.target.value = '';
+          }}
+        />
         {!info && (
           <div className="uv-overlay">
             <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
@@ -226,7 +290,13 @@ export default function ModelRenderer({
               <p>
                 <strong>The parts of this assembly are in other files.</strong>
               </p>
-              <p>Open it together with these files, or with its whole folder:</p>
+              <p>For a web page to read them, the browser needs your permission for their folder.</p>
+              <p className="uv-model-wanted-action">
+                <button type="button" className="uv-button" onClick={chooseFolder}>
+                  Choose the assembly's folder
+                </button>
+              </p>
+              <p>It needs these files:</p>
               <ul>
                 {wanted.slice(0, 8).map((file) => (
                   <li key={file}>{file}</li>
@@ -270,6 +340,11 @@ export default function ModelRenderer({
           {selectedName ?? facts?.notes[0]}
         </div>
         <div className="uv-status-info">
+          {facts && facts.missing > 0 && wanted.length === 0 && (
+            <button type="button" className="uv-link" onClick={chooseFolder}>
+              Load the missing parts
+            </button>
+          )}
           {facts && (
             <span className="uv-coords" title="Size of the model in millimetres">
               {facts.size} mm
