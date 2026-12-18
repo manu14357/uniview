@@ -42,13 +42,17 @@ export function nameFromDisposition(header: string | null): string | null {
   return plain ? plain[2].trim() : null;
 }
 
+/** Below this size a download is read in one piece, without progress. */
+const SMALL_DOWNLOAD = 4 * 1024 * 1024;
+
 async function readWithProgress(
   response: Response,
   onProgress: ((fraction: number) => void) | undefined,
   signal: AbortSignal,
 ): Promise<ArrayBuffer> {
   const total = Number(response.headers.get('content-length')) || 0;
-  if (!response.body || !total || !onProgress) return response.arrayBuffer();
+  // A small file comes faster in one piece, and too soon to show progress.
+  if (!response.body || !total || !onProgress || total < SMALL_DOWNLOAD) return response.arrayBuffer();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
