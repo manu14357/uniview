@@ -1,8 +1,8 @@
 import { formatFromName } from '../../../core/formats';
 import type { SupportedFormat } from '../../../core/types';
-import { MODEL_FORMATS } from '../formats';
+import { engineFor, MODEL_FORMATS } from '../formats';
 import { formatLength } from './lengths';
-import { prepareModelEngine } from './modelClient';
+import { openModel, prepareModelEngine } from './modelClient';
 import type { ModelScene } from './protocol';
 
 /** One triangle and one line, drawn once so that the GPU driver builds the shaders. */
@@ -29,6 +29,28 @@ function enginesFor(extension: string): string[] {
 }
 
 let view: Promise<void> | null = null;
+
+/** Reads started before the 3D viewer was shown, by the file's bytes. */
+const started = new WeakMap<ArrayBuffer, ReturnType<typeof openModel>>();
+
+/**
+ * Start reading a 3D file as soon as its bytes are there: the worker reads
+ * while the page shows the viewer. The viewer takes the result with
+ * {@link takeModelRead}. `data` itself is kept; the worker gets a copy.
+ */
+export function startModelRead(format: SupportedFormat, fileName: string, data: ArrayBuffer): void {
+  if (typeof Worker === 'undefined') return;
+  const reading = openModel(engineFor(format, data), fileName, data.slice(0));
+  reading.catch(() => undefined); // reported by the viewer, if it is still shown
+  started.set(data, reading);
+}
+
+/** The read that {@link startModelRead} started for these bytes, once. */
+export function takeModelRead(data: ArrayBuffer): ReturnType<typeof openModel> | undefined {
+  const reading = started.get(data);
+  started.delete(data);
+  return reading;
+}
 
 async function prepareView() {
   const [{ ModelView }, { modelPalette }] = await Promise.all([

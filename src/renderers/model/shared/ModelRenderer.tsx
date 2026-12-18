@@ -11,6 +11,7 @@ import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
 import { baseName, mergeParts, readParts } from './assembly';
 import { openModel, READERS } from './modelClient';
+import { takeModelRead } from './preload';
 import { ModelView } from './ModelView';
 import { formatLength } from './lengths';
 import { modelPalette } from './palette';
@@ -80,7 +81,8 @@ export default function ModelRenderer({
     const start = () => {
       if (controller.signal.aborted) return;
       // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
-      const opening = openModel(engineFor(format, data), fileName, data.slice(0)).then(
+      const read = takeModelRead(data) ?? openModel(engineFor(format, data), fileName, data.slice(0));
+      const opening = read.then(
         ({ scene }) => {
           const { resolveFile } = callbacks.current;
           if (!resolveFile || !scene.info.nodes.some((node) => node.missing)) return scene;
