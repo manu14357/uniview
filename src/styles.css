@@ -345,6 +345,11 @@
   cursor: pointer;
 }
 
+/* Outranks the colour reset of `.uv-root button`. */
+.uv-root .uv-button {
+  color: var(--uv-accent-text);
+}
+
 .uv-button:hover {
   filter: brightness(1.08);
 }
@@ -1361,4 +1366,8 @@
   font-family: var(--uv-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.uv-model-wanted-action {
+  margin: 14px 0 !important;
 }
