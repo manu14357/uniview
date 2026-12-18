@@ -18,12 +18,21 @@ async function prepareFormats() {
   for (const format of ['catpart', 'jt', 'glb']) await preloadModel(format);
 }
 
+/** 3D samples fetched ahead of a click, by file name. */
+const fetched = new Map<string, ArrayBuffer>();
+
 /** The pointer is on a 3D sample: fetch it and its engine, so that a click shows it at once. */
 function prepareSample({ file, group }: Sample) {
-  if (group !== '3D models' || savesData()) return;
+  if (group !== '3D models' || savesData() || fetched.has(file)) return;
   preloadModel(extension(file)).catch(() => undefined);
-  fetch(sampleUrl(file)).catch(() => undefined);
+  fetch(sampleUrl(file))
+    .then((response) => (response.ok ? response.arrayBuffer() : undefined))
+    .then((bytes) => bytes && fetched.set(file, bytes))
+    .catch(() => undefined);
 }
+
+/** A sample's bytes if they are here already (UniView reads a copy), else its address. */
+const sampleSource = (file: string) => fetched.get(file) ?? sampleUrl(file);
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -209,7 +218,7 @@ export default function App() {
                         className={`sample${source?.sample === sample.file ? ' sample-active' : ''}`}
                         onPointerEnter={() => prepareSample(sample)}
                         onFocus={() => prepareSample(sample)}
-                        onClick={() => open(sampleUrl(sample.file), sample.file, sample.file)}
+                        onClick={() => open(sampleSource(sample.file), sample.file, sample.file)}
                       >
                         <span className="sample-ext" data-long={extension(sample.file).length > 5 || undefined}>
                           {extension(sample.file)}
@@ -276,7 +285,7 @@ export default function App() {
         <main className="stage">
           {source ? (
             <UniView
-              key={typeof source.file === 'string' ? source.file : undefined}
+              key={source.sample ?? (typeof source.file === 'string' ? source.file : undefined)}
               file={source.file}
               fileName={source.name}
               theme={theme}
@@ -286,7 +295,7 @@ export default function App() {
               className="viewer"
             />
           ) : (
-            <Welcome onOpen={(sample) => open(sampleUrl(sample.file), sample.file, sample.file)} onBrowse={() => inputRef.current?.click()} />
+            <Welcome onOpen={(sample) => open(sampleSource(sample.file), sample.file, sample.file)} onBrowse={() => inputRef.current?.click()} />
           )}
         </main>
       </div>
