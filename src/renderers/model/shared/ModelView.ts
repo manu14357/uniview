@@ -186,8 +186,7 @@ function returnSurface(surface: Surface) {
     surface.gl.getExtension('WEBGL_lose_context')?.loseContext();
     return;
   }
-  surface.canvas.width = surface.canvas.height = 1;
-  spare = surface;
+  spare = surface; // with its size: making a drawing buffer takes the GPU a while
 }
 
 const MIN_ZOOM = 1 / 20;
@@ -470,11 +469,19 @@ export class ModelView {
     this.renderNow();
   }
 
+  /**
+   * The drawing buffer is at least as big as the window and never shrinks: a
+   * new size makes the GPU allocate a buffer, which takes 20–30 ms. The view
+   * draws into its top-left corner and the host hides the rest.
+   */
   private sizeCanvas() {
-    const width = Math.round(this.cssWidth * this.dpr);
-    const height = Math.round(this.cssHeight * this.dpr);
-    if (this.canvas.width !== width) this.canvas.width = width;
-    if (this.canvas.height !== height) this.canvas.height = height;
+    const { canvas, dpr } = this;
+    const width = Math.ceil(Math.max(this.cssWidth, window.innerWidth) * dpr);
+    const height = Math.ceil(Math.max(this.cssHeight, window.innerHeight) * dpr);
+    if (canvas.width < width) canvas.width = width;
+    if (canvas.height < height) canvas.height = height;
+    canvas.style.width = `${canvas.width / dpr}px`;
+    canvas.style.height = `${canvas.height / dpr}px`;
   }
 
   requestRender(): void {
@@ -534,7 +541,8 @@ export class ModelView {
     const { face, faceU, edge, edgeU } = this.surface.programs;
     const { background, part, accent, edge: edgeColor } = this.colors;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const height = Math.round(this.cssHeight * this.dpr);
+    gl.viewport(0, this.canvas.height - height, Math.round(this.cssWidth * this.dpr), height);
     gl.clearColor(...background, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.scene || !this.faces) return;
