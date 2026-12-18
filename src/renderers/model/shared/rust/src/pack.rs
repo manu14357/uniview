@@ -60,6 +60,9 @@ struct PackedMesh {
     edges: Range,
     bounds: Bounds,
     transparent: bool,
+    has_colors: bool,
+    /// Its edges are not from the file but the sharp ones of its triangles.
+    has_found_edges: bool,
 }
 
 /// Geometry of one or more meshes. Indices count from the block's first vertex.
@@ -90,16 +93,54 @@ pub struct Packer {
     meshes: Vec<PackedMesh>,
     closed: Vec<Closed>,
     open: Block,
+    sent: Sent,
+    /// Meshes that the viewer has with edges that are dropped since.
+    bare: Vec<usize>,
+}
+
+/// What the viewer has of a scene that is still being read.
+#[derive(Debug, Clone, Default)]
+struct Sent {
+    blocks: usize,
+    meshes: usize,
+    /// Of each node how many of its meshes, and whether it is visible.
+    nodes: Vec<(usize, bool)>,
 }
 
 impl Packer {
+    pub(crate) fn len(&self) -> usize {
+        self.meshes.len()
+    }
+
+    pub(crate) fn triangles(&self, mesh: u32) -> usize {
+        self.meshes[mesh as usize].indices.count / 3
+    }
+
+    pub(crate) fn has_colors(&self, mesh: u32) -> bool {
+        self.meshes[mesh as usize].has_colors
+    }
+
+    pub(crate) fn shows(&self, mesh: u32) -> bool {
+        let mesh = &self.meshes[mesh as usize];
+        mesh.indices.count + mesh.edges.count > 0
+    }
+
+    pub(crate) fn drop_found_edges(&mut self) {
+        for (i, mesh) in self.meshes.iter_mut().enumerate().filter(|(_, mesh)| mesh.has_found_edges && mesh.edges.count > 0) {
+            mesh.edges.count = 0;
+            if i < self.sent.meshes {
+                self.bare.push(i);
+            }
+        }
+    }
+
     pub(crate) fn add(&mut self, mesh: Mesh) -> u32 {
         // Edges are not known yet; most meshes have fewer of them.
         let bytes = mesh.positions.len() * VERTEX_STRIDE + mesh.triangles.len() * 12;
         if self.open.bytes() > 0 && self.open.bytes() + bytes > BLOCK {
             self.close();
         }
-        let packed = pack_mesh(mesh, self.closed.len(), &mut self.open);
+        let packed = pack_mesh(mesh, self.sent.blocks + self.closed.len(), &mut self.open);
         self.meshes.push(packed);
         (self.meshes.len() - 1) as u32
     }
@@ -179,18 +220,32 @@ fn byte(value: f32) -> u8 {
 }
 
 impl Scene {
+    /// Everything that was not sent by a look before.
     pub fn pack(mut self) -> PackedModel {
         let mut packer = self.early.take().unwrap_or_default();
         for mesh in std::mem::take(&mut self.meshes) {
             packer.add(mesh);
         }
+        if self.share.is_none() {
+            self.show_hidden_model(|mesh| packer.shows(mesh));
+        }
+        self.part(&mut packer)
+    }
+
+    /// Whether a look would have something new to show.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn has_news(&self) -> bool {
+        let Some(Packer { meshes, sent, .. }) = &self.early else { return false };
+        meshes.len() > sent.meshes || self.nodes.len() > sent.nodes.len()
+    }
+
+    /// What has come to the scene since the last part. `packer` has its meshes.
+    pub(crate) fn part(&self, packer: &mut Packer) -> PackedModel {
         if packer.open.bytes() > 0 {
             packer.close();
         }
-        let Packer { meshes, closed: blocks, .. } = packer;
-        if self.share.is_none() {
-            self.show_hidden_model(|mesh| meshes[mesh as usize].indices.count + meshes[mesh as usize].edges.count > 0);
-        }
+        let blocks = std::mem::take(&mut packer.closed);
+        let Packer { meshes, sent, bare, .. } = packer;
 
         let mut world: Vec<Placement> = Vec::with_capacity(self.nodes.len());
         let mut shown = Vec::with_capacity(self.nodes.len());
@@ -199,10 +254,13 @@ impl Scene {
             world.push(parent.map_or(node.placement, |p| compose(&world[p], &node.placement)));
             shown.push(node.visible && parent.is_none_or(|p| shown[p]));
         }
+        // Of each node how many of its meshes are made already.
+        let there: Vec<usize> =
+            self.nodes.iter().map(|node| node.meshes.iter().take_while(|mesh| (**mesh as usize) < meshes.len()).count()).collect();
         let bounds_of = |all: bool| {
             let mut bounds = Bounds::EMPTY;
             for (i, node) in self.nodes.iter().enumerate().filter(|(i, _)| all || shown[*i]) {
-                for mesh in &node.meshes {
+                for mesh in &node.meshes[..there[i]] {
                     meshes[*mesh as usize].bounds.corners().for_each(|c| bounds.add(apply(&world[i], c)));
                 }
             }
@@ -217,7 +275,8 @@ impl Scene {
         let mut matrices = Vec::new();
         let mut links = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
-            for mesh in &node.meshes {
+            let known = sent.nodes.get(i).map_or(0, |(meshes, _)| *meshes);
+            for mesh in &node.meshes[known..there[i]] {
                 // Vertices are relative to their mesh's centre, and the scene to
                 // its own: 32-bit numbers are then exact enough anywhere.
                 let center = apply(&world[i], meshes[*mesh as usize].bounds.center());
@@ -229,11 +288,14 @@ impl Scene {
         }
         debug_assert_eq!(matrices.len() / MATRIX_SIZE, links.len() / 3);
 
-        let info = self.info(&meshes, &world, &bounds);
+        let info = self.info(meshes, sent, &std::mem::take(bare), &world, &bounds);
+        sent.blocks += blocks.len();
+        sent.meshes = meshes.len();
+        sent.nodes = self.nodes.iter().zip(there).map(|(node, there)| (there, node.visible)).collect();
         PackedModel { info, blocks, matrices, links }
     }
 
-    fn info(&self, meshes: &[PackedMesh], world: &[Placement], bounds: &Bounds) -> String {
+    fn info(&self, meshes: &[PackedMesh], sent: &Sent, bare: &[usize], world: &[Placement], bounds: &Bounds) -> String {
         let mut out = String::with_capacity(self.nodes.len() * 64 + meshes.len() * 80 + 256);
         out.push_str("{\"version\":");
         json::string(&mut out, &self.version);
@@ -255,15 +317,27 @@ impl Scene {
             out.push_str(",\"surfaces\":");
             json::list(&mut out, [refused, drawn], |out, n| json::number(out, n as f64));
         }
+        let known = sent.nodes.len();
+        if known > 0 {
+            out.push_str(",\"after\":");
+            json::number(&mut out, known as f64);
+            let turned = self.nodes.iter().zip(&sent.nodes).enumerate().filter(|(_, (node, (_, visible)))| node.visible != *visible);
+            out.push_str(",\"turned\":");
+            json::list(&mut out, turned, |out, (index, _)| json::number(out, index as f64));
+            if !bare.is_empty() {
+                out.push_str(",\"bare\":");
+                json::list(&mut out, bare, |out, mesh| json::number(out, *mesh as f64));
+            }
+        }
         // [first index, index count, first edge point, edge point count, half size x, y, z, block]
         out.push_str(",\"meshes\":");
-        json::list(&mut out, meshes, |out, mesh| {
+        json::list(&mut out, &meshes[sent.meshes..], |out, mesh| {
             let half = if mesh.bounds.is_empty() { [0.0; 3] } else { [0, 1, 2].map(|k| (mesh.bounds.max[k] - mesh.bounds.min[k]) / 2.0) };
             let ranges = [mesh.indices.start, mesh.indices.count, mesh.edges.start, mesh.edges.count].map(|n| n as f64);
             json::list(out, ranges.into_iter().chain(half).chain([mesh.block as f64]), json::number);
         });
         out.push_str(",\"nodes\":");
-        json::list(&mut out, self.nodes.iter().enumerate(), |out, (index, node)| {
+        json::list(&mut out, self.nodes.iter().enumerate().skip(known), |out, (index, node)| {
             out.push_str("{\"name\":");
             json::string(out, &node.name);
             if let Some(parent) = node.parent {
@@ -298,6 +372,7 @@ fn pack_mesh(mut mesh: Mesh, block: usize, Block { vertices, indices, edges }: &
     if mesh.colors.len() != count {
         mesh.colors.clear();
     }
+    let has_found_edges = mesh.edges.is_none();
     let lines = mesh.edges.take().unwrap_or_else(|| sharp_edges(&mesh.positions, &mesh.triangles));
     if mesh.normals.len() != count {
         mesh.normals = smooth(&mut mesh.positions, &mut mesh.colors, &mut mesh.triangles);
@@ -335,6 +410,8 @@ fn pack_mesh(mut mesh: Mesh, block: usize, Block { vertices, indices, edges }: &
         edges: Range { start: first_edge, count: edges.len() / 3 - first_edge },
         bounds,
         transparent,
+        has_colors: !mesh.colors.is_empty(),
+        has_found_edges,
     }
 }
 
@@ -397,6 +474,60 @@ mod tests {
         node.meshes.push(mesh);
         scene.add_node(node);
         assert!(scene.pack().blocks[0].indices.is_empty());
+    }
+
+    #[test]
+    fn a_growing_scene_sends_only_what_is_new() {
+        let (positions, triangles) = crate::edges::tests::cube();
+        let cube = Mesh { positions, triangles, ..Mesh::default() };
+        let mut scene = Scene::default();
+        let mut packer = Packer::default();
+        let root = scene.add_node(Node::new("root", None));
+        let mut first = Node::new("first", Some(root));
+        first.meshes.push(packer.add(cube.clone()));
+        scene.add_node(first);
+        let part = scene.part(&mut packer);
+        assert_eq!((part.blocks.len(), part.links.len()), (1, 3));
+        assert!(!part.info.contains("after"), "{}", part.info);
+
+        // A node that was there gets a mesh, another shows the first mesh again.
+        scene.nodes[0].meshes.push(packer.add(cube));
+        scene.nodes[1].visible = false;
+        let mut again = Node::new("again", Some(root));
+        again.placement[0][3] = 9.0;
+        again.meshes.push(0);
+        scene.add_node(again);
+        let part = scene.part(&mut packer);
+        assert_eq!(part.links, [1, 0, 0, 0, 2, 0]);
+        assert_eq!(part.blocks.len(), 1);
+        assert!(part.info.contains("\"after\":2,\"turned\":[1],\"meshes\":[[0,36,0,24,0.5,0.5,0.5,1]],\"nodes\":[{\"name\":\"again\""), "{}", part.info);
+        // The bounds are those of everything that is shown.
+        assert!(part.info.contains("\"bounds\":[0,0,0,10,1,1]"), "{}", part.info);
+
+        let part = scene.part(&mut packer);
+        assert!(part.links.is_empty() && part.blocks.is_empty() && part.info.contains("\"turned\":[],\"meshes\":[],\"nodes\":[]"));
+    }
+
+    #[test]
+    fn edges_can_be_dropped_later() {
+        let (positions, triangles) = crate::edges::tests::cube();
+        let cube = Mesh { positions, triangles, ..Mesh::default() };
+        let line = Mesh { edges: Some(vec![vec![[0.0; 3], [1.0; 3]]]), ..Mesh::default() };
+        let mut scene = Scene { early: Some(Packer::default()), ..Scene::default() };
+        let mut node = Node::new("all", None);
+        node.meshes = vec![scene.add_mesh(cube.clone()), scene.add_mesh(line)];
+        scene.add_node(node);
+        let mut packer = scene.early.take().unwrap();
+        scene.part(&mut packer);
+        scene.early = Some(packer);
+        let more = scene.add_mesh(cube.clone());
+        scene.drop_found_edges();
+        let last = scene.add_mesh(cube);
+        scene.nodes[0].meshes.extend([more, last]);
+        let info = scene.pack().info;
+        // Lines that are in the file stay.
+        assert!(info.contains("\"bare\":[0],\"meshes\":[[0,36,0,0,"), "{info}");
+        assert!(info.contains("[36,36,24,0,"), "{info}");
     }
 
     #[test]

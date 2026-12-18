@@ -86,24 +86,74 @@ pub struct Scene {
     pub share: Option<[usize; 2]>,
     /// Takes the meshes as they come; see [`Scene::pack_early`].
     pub early: Option<Packer>,
+    /// Set by [`Scene::drop_found_edges`].
+    pub without_edges: bool,
 }
 
 impl Scene {
     /// In the browser, from here on each mesh is packed when it is added and
-    /// not kept in `meshes`. A large model then needs much less memory. For
-    /// readers that do not look at a mesh again.
+    /// not kept in `meshes`. A large model then needs much less memory, and
+    /// can be shown while it is read; see [`Scene::look`].
     pub fn pack_early(&mut self) {
         if cfg!(target_arch = "wasm32") && self.meshes.is_empty() {
             self.early.get_or_insert_default();
         }
     }
 
-    pub fn add_mesh(&mut self, mesh: Mesh) -> u32 {
+    pub fn add_mesh(&mut self, mut mesh: Mesh) -> u32 {
+        if self.without_edges {
+            mesh.edges.get_or_insert_default();
+        }
         if let Some(packer) = &mut self.early {
             return packer.add(mesh);
         }
         self.meshes.push(mesh);
         (self.meshes.len() - 1) as u32
+    }
+
+    /// Lets the viewer show what there is, if it is time for that again. What it
+    /// has of a node stays as it is: a reader may then only add nodes, add
+    /// meshes to a node, and hide or show it. Nodes can have the numbers of
+    /// meshes that are still to come.
+    pub fn look(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if crate::look::is_due() && self.has_news() {
+            self.look_now();
+        }
+    }
+
+    /// Like [`Scene::look`], whatever the time.
+    pub fn look_now(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(mut packer) = self.early.take_if(|_| crate::look::is_wanted()) {
+            crate::look::send(self.part(&mut packer));
+            self.early = Some(packer);
+        }
+    }
+
+    pub fn mesh_count(&self) -> usize {
+        self.early.as_ref().map_or(self.meshes.len(), Packer::len)
+    }
+
+    /// Whether there is anything in a mesh.
+    pub fn shows(&self, mesh: u32) -> bool {
+        self.early.as_ref().map_or_else(|| !self.meshes[mesh as usize].is_empty(), |packer| packer.shows(mesh))
+    }
+
+    pub fn has_colors(&self, mesh: u32) -> bool {
+        self.early.as_ref().map_or_else(|| !self.meshes[mesh as usize].colors.is_empty(), |packer| packer.has_colors(mesh))
+    }
+
+    /// Draws no edges but those that the file has, for a model with so many
+    /// triangles that finding the sharp ones would take too long.
+    pub fn drop_found_edges(&mut self) {
+        self.without_edges = true;
+        self.meshes.iter_mut().for_each(|mesh| _ = mesh.edges.get_or_insert_default());
+        self.early.iter_mut().for_each(Packer::drop_found_edges);
+    }
+
+    pub fn triangles(&self, mesh: u32) -> usize {
+        self.early.as_ref().map_or_else(|| self.meshes[mesh as usize].triangles.len(), |packer| packer.triangles(mesh))
     }
 
     pub fn add_node(&mut self, node: Node) -> u32 {
