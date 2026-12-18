@@ -55,6 +55,8 @@ export const SAMPLES: Sample[] = [
   { file: 'README.md', title: 'Readme', detail: 'Markdown', group: 'Text', logo: 'markdown' },
 ];
 
-export const logoUrl = (logo: Logo) => `${import.meta.env.BASE_URL}logos/${logo}.svg`;
+// A full address: a url() in a CSS variable is read from the stylesheet's
+// folder, where a relative one would point at assets/logos/.
+export const logoUrl = (logo: Logo) => new URL(`${import.meta.env.BASE_URL}logos/${logo}.svg`, document.baseURI).href;
 
 export const sampleUrl = (file: string) => `${import.meta.env.BASE_URL}samples/${file}`;

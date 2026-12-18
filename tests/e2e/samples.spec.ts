@@ -47,3 +47,33 @@ test('ships the viewer styles', async ({ page }) => {
   await page.goto('./?file=floor-plan.dwg');
   await expect(page.locator('.uv-toolbar')).toHaveCSS('display', 'flex');
 });
+
+// A url() inside a CSS variable is read from the stylesheet's folder in some
+// browsers, so a relative logo address pointed at assets/logos/ on the site.
+test('shows the format logos by full address', async ({ page }) => {
+  const failed: string[] = [];
+  page.on('response', (response) => {
+    if (response.url().includes('/logos/') && !response.ok()) failed.push(`${response.status()} ${response.url()}`);
+  });
+  await page.goto('./');
+  const logo = page.locator('.logo').first();
+  await expect(logo).toBeVisible();
+  expect(await logo.evaluate((element) => getComputedStyle(element).getPropertyValue('--logo'))).toMatch(/^url\("?https?:\/\//);
+  expect(failed).toEqual([]);
+});
+
+// Chrome and Edge open files through showOpenFilePicker; a handle from the
+// browser's own storage stands in for the file the user picks.
+test('opens a file from the open button', async ({ page }) => {
+  await page.goto('./');
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle('notes.md', { create: true });
+    const writable = await handle.createWritable();
+    await writable.write('# Picked\n');
+    await writable.close();
+    Object.assign(window, { showOpenFilePicker: () => Promise.resolve([handle]) });
+  });
+  await page.getByRole('button', { name: /Open your own file/ }).first().click();
+  await expect(page.locator('.info')).toContainText('MD');
+});

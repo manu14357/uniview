@@ -159,13 +159,13 @@ export default function App() {
 
   // Chrome and Edge tell where a picked file is; the plain file input does not.
   const browse = () => {
-    const pick = (window as { showOpenFilePicker?: (options: { multiple: boolean; id: string }) => Promise<FileSystemFileHandle[]> })
-      .showOpenFilePicker;
-    if (!pick) {
+    const picker = window as { showOpenFilePicker?: (options: { multiple: boolean; id: string }) => Promise<FileSystemFileHandle[]> };
+    if (!picker.showOpenFilePicker) {
       inputRef.current?.click();
       return;
     }
-    pick({ multiple: true, id: 'uniview-open' }).then(
+    // Called on window: taken off it, the browser refuses the call.
+    picker.showOpenFilePicker({ multiple: true, id: 'uniview-open' }).then(
       async (handles) => {
         handles.forEach(setFileHandle);
         openAll(await Promise.all(handles.map((handle) => handle.getFile())));
