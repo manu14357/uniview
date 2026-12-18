@@ -2,18 +2,19 @@
  * Makes the small files that the 3D engines open once before the first real
  * file, so that the browser has compiled them by then:
  *
- *   node scripts/make-warm-ups.mjs [NIST part saved by NX] [NIST part saved by Inventor] [NIST part saved by Creo]
+ *   node scripts/make-warm-ups.mjs [NIST part saved by NX] [NIST part saved by Inventor] [NIST part saved by Creo] [NIST MTC assembly]
  *
  * The NX and JT files are cut from "90591A141 HEX NUT.prt" of the NIST MTC
  * assembly, the Inventor file from "INV_nist_ftc_11_asme1_2021.ipt" and the Creo
- * file from "nist_ftc_11_asme1_rb_cr10030.prt.2" of the NIST test cases; all are
- * in the public domain. Without them only the others are
+ * file from "nist_ftc_11_asme1_rb_cr10030.prt.2" of the NIST test cases, the
+ * SolidWorks file from "nist_mtc_crada_assembly_rev-D.SLDASM" of the NIST MTC;
+ * all are in the public domain. Without them only the others are
  * made.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync, inflateSync } from 'node:zlib';
+import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { gearsGlb } from './sample-gears.mjs';
 
 const models = join(dirname(fileURLToPath(import.meta.url)), '../src/renderers/model');
@@ -239,10 +240,86 @@ function creoWarmUp(file) {
   });
   return Buffer.concat([Buffer.from(head + line(`#UGC_TOC 2 ${rows.length} ${width} 17`) + rows.join('')), ...sections.map(({ body }) => body)]);
 }
+/** The streams of a SolidWorks file by path; see `container.rs` of its reader. */
+function solidworksStreams(file) {
+  const isEnd = (at) =>
+    file.readUInt32LE(at + 4) === 0 && file.readUInt16LE(at + 8) > 0 && file.readUInt32LE(at + 12) + file.readUInt32LE(at + 16) + 8 === at;
+  let end = file.length - 22;
+  while (!isEnd(end)) end--;
+  const streams = new Map();
+  let at = file.readUInt32LE(end + 16) + 8;
+  for (let i = 0; i < file.readUInt16LE(end + 8); i++) {
+    const [name, extra, comment] = [28, 30, 32].map((offset) => file.readUInt16LE(at + offset));
+    const path = Buffer.from(file.subarray(at + 46, at + 46 + name).map((byte) => (byte << 4) | (byte >> 4))).toString();
+    const local = file.readUInt32LE(at + 42) + 8;
+    const start = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28);
+    const packed = file.subarray(start, start + file.readUInt32LE(at + 20));
+    streams.set(path, file.readUInt16LE(at + 10) === 8 ? inflateRawSync(packed) : packed);
+    at += 46 + name + extra + comment;
+  }
+  return streams;
+}
+
+function solidworksFile(streams) {
+  const parts = [];
+  const list = [];
+  let at = 0;
+  for (const [path, data] of streams) {
+    const name = Buffer.from(Buffer.from(path).map((byte) => (byte << 4) | (byte >> 4)));
+    const packed = deflateRawSync(data, { level: 9 });
+    const entry = Buffer.alloc(46);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(packed.length, 20);
+    entry.writeUInt32LE(data.length, 24);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(at, 42);
+    list.push(entry, name);
+    const local = Buffer.alloc(30);
+    local.writeUInt16LE(name.length, 26);
+    parts.push(local, name, packed);
+    at += 30 + name.length + packed.length;
+  }
+  const entries = Buffer.concat(list);
+  const end = Buffer.alloc(22);
+  end.writeUInt16LE(streams.size, 8);
+  end.writeUInt16LE(streams.size, 10);
+  end.writeUInt32LE(entries.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([Buffer.alloc(8), ...parts, entries, end]);
+}
+
+/** The box of the assembly with 20 of its faces, and the window. */
+function solidworksWarmUp(file) {
+  const streams = solidworksStreams(file);
+  const data = streams.get('Contents/DisplayLists');
+  // Where a use starts with its name, which its tag comes before.
+  const use = (name, after = 0) => data.lastIndexOf(Buffer.from([0xff, 0xfe, 0xff]), data.indexOf(Buffer.from(name, 'utf16le'), after));
+  const box = use('box_rev-D-1@');
+  const screw = use('SCREW-1@', box);
+  const window = use('window-1@', screw);
+  const next = use('SCREW-1@', window);
+  const faces = [];
+  const first = Buffer.from([4, 0, 0, 0, 8, 0, 0, 0, 2, 0, 0, 0]);
+  for (let at = box; (at = data.indexOf(first, at)) >= 0 && at < screw; ) {
+    const strips = data.readUInt32LE(at + 12);
+    const start = [8, 40].map((before) => at - before).find((start) => data.readUInt32LE(start + 4) === strips);
+    let end = at;
+    for (let i = 0; i < 6 && start; i++) end += 16 + data.readUInt32LE(end) * data.readUInt32LE(end + 12);
+    if (start) faces.push(start - 2);
+    at = start ? end : at + 1;
+  }
+  const kept = 20;
+  const start = Buffer.from(data.subarray(box - 2, faces[kept - 1]));
+  // The count comes before the class of the first face.
+  start.writeUInt16LE(kept, faces[0] - (box - 2) - 26);
+  const display = Buffer.concat([start, data.subarray(faces.at(-1), screw - 2), data.subarray(window - 2, next - 2)]);
+  const wanted = [...streams].filter(([path]) => path.startsWith('_DL_VERSION_') || path === 'swXmlContents/COMPINSTANCETREE');
+  return solidworksFile(new Map([...wanted, ['_MO_VERSION_9000/History', Buffer.alloc(0)], ['Contents/DisplayLists', display]]));
+}
 
 write('gltf', 'warm-up.glb', gearsGlb([10, 6]));
 
-const [, , part, inventorPart, creoPart] = process.argv;
+const [, , part, inventorPart, creoPart, solidworksAssembly] = process.argv;
 if (part) {
   const all = nxStreams(readFileSync(part));
   const wanted = ['FastLoad/RMFastLoad', 'FastLoad/JT', 'UG_PART/ExternalReferences'];
@@ -252,3 +329,4 @@ if (part) {
 }
 if (inventorPart) write('inventor', 'warm-up.ipt', inventorWarmUp(readFileSync(inventorPart)));
 if (creoPart) write('creo', 'warm-up.prt', creoWarmUp(readFileSync(creoPart)));
+if (solidworksAssembly) write('solidworks', 'warm-up.sldasm', solidworksWarmUp(readFileSync(solidworksAssembly)));
