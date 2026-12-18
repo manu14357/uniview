@@ -83,7 +83,6 @@ them:
 | draco-core | glTF (Draco meshes) | Apache-2.0 |
 | serde, serde_json, itoa, memchr | glTF | MIT or Apache-2.0 (memchr: Unlicense or MIT) |
 | hsf-core | eDrawings | Apache-2.0 |
-| cadmpeg-core, cadmpeg-ir, cadmpeg-tessellate, cadmpeg-container, cadmpeg-parasolid, cadmpeg-codec-rhino, cadmpeg-codec-sldprt, cadmpeg-derive | the fallback engines for Rhino and SolidWorks files without a stored display shape | Apache-2.0 |
 | the helper crates these pull in (hashbrown, indexmap, smallvec, flate2, crc32fast, sha1, sha2, digest, base64, roxmltree, xmlparser, rmp, libm, num-traits, bytemuck, thiserror, typed-path, and others) | as above | MIT, Apache-2.0, Zlib or Unlicense; see `cargo tree` |
 
 The Apache License 2.0 is at https://www.apache.org/licenses/LICENSE-2.0.

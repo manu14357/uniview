@@ -290,7 +290,7 @@
     <div class="wrap">
       <dl>
         <div><dt>20&ndash;40 ms</dt><dd>to open a usual CAD part once its engine is ready. Inventor 17 ms, NX 21 ms, CATIA 24 ms, SolidWorks 30 ms in the demo.</dd></div>
-        <div><dt>0.2&ndash;0.8 MB</dt><dd>for most 3D engines. Each is loaded only when its format is opened.</dd></div>
+        <div><dt>0.2&ndash;0.8 MB</dt><dd>for each 3D engine, loaded only when its format is opened.</dd></div>
         <div><dt>Nothing uploaded</dt><dd>Files are read in the browser, in a worker. They never leave the device.</dd></div>
         <div><dt>One component</dt><dd>The same <code>&lt;UniView file /&gt;</code> for every format, in light or dark.</dd></div>
       </dl>
@@ -447,7 +447,7 @@ preloadCad();            <span class="m">// the DWG and DXF engine</span></code>
 
 setModelEngineBase(<span class="s">'https://cdn.example.com/uniview/engines/'</span>); <span class="m">// step_bg.wasm, nx_bg.wasm, ...</span>
 setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.wasm'</span>);</code></pre>
-        <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime. Most 3D engines are 0.2&ndash;0.8 MB, STEP and Parasolid included. A few SolidWorks and Rhino files without a stored display shape need a larger fallback engine, loaded only for those files.</p>
+        <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime. Each 3D engine is 0.2&ndash;0.8 MB (0.06&ndash;0.3 MB compressed), STEP and Parasolid included.</p>
       </div>
 
       <div class="doc">

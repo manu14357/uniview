@@ -50,7 +50,7 @@ plugin or conversion server.
   WebAssembly and written for UniView, in a worker, and drawn with WebGL2.
 - **Fast.** Once its engine is ready, a usual part opens in about 20 to 40 ms
   (in the demo: Inventor 17 ms, NX 21 ms, CATIA 24 ms, glTF 19 ms,
-  SolidWorks 30 ms). Most 3D engines are 0.2 to 0.8 MB, and each is loaded only
+  SolidWorks 30 ms). Every 3D engine is 0.2 to 0.8 MB, and each is loaded only
   when its format is opened.
 - **Assemblies.** A parts tree to find, select, hide and show parts. Parts kept
   in other files are found with [`resolveFile`](#3d-assemblies).
@@ -328,9 +328,8 @@ loaded with `new URL(..., import.meta.url)`. Vite, webpack 5, Rollup and
 esbuild pick them up with no configuration. Each engine is fetched only when
 its format is opened:
 
-- Most 3D engines are 0.2 to 0.8 MB, STEP and Parasolid included. A few
-  SolidWorks and Rhino files that have no stored display shape need a larger
-  fallback engine (about 30 MB), which is loaded only for those files.
+- Each 3D engine is 0.2 to 0.8 MB (0.06 to 0.3 MB compressed), STEP and
+  Parasolid included.
 - The DWG and DXF engine is 7 MB, about 2.3 MB compressed.
 
 Serve `.wasm` files compressed (gzip or Brotli) and with a long cache lifetime.
