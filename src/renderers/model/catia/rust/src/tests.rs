@@ -227,6 +227,24 @@ fn says_why_a_file_cannot_be_shown() {
     assert!(NO_MESH.to_string().starts_with("NEEDS_EXACT:"));
 }
 
+/// A part with a body and a set of ribs: the engine's built-in file, which it
+/// reads before the first real one.
+fn warm_up() -> Vec<u8> {
+    part(group(2, &[group(3, &[group(90, &[square_and_strip()])]), group(4, &[square_and_strip(), square_and_strip()])]))
+}
+
+#[test]
+fn warm_up_file_is_current() {
+    let file = warm_up();
+    let scene = read(&file).unwrap();
+    assert_eq!(scene.meshes.len(), 3);
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/warm-up.CATPart");
+    if std::fs::read(path).ok() != Some(file.clone()) {
+        std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")).unwrap();
+        std::fs::write(path, &file).unwrap();
+    }
+}
+
 #[test]
 fn survives_damage() {
     let whole = part(group(2, &[group(3, &[square_and_strip()])]));

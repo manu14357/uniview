@@ -60,3 +60,10 @@ pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     drop(Vec::<u8>::new().try_reserve_exact(bytes.len().saturating_mul(20).min(1 << 30)));
     Ok(read(bytes)?.pack())
 }
+
+/// Reads a small built-in file. Browsers compile a function when it first runs;
+/// after this the first file opens as fast as later ones.
+#[wasm_bindgen(js_name = warmUp)]
+pub fn warm_up() {
+    drop(read(include_bytes!("../assets/warm-up.easm")).map(Scene::pack));
+}

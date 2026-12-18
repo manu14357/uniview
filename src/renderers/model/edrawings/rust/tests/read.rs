@@ -233,6 +233,31 @@ fn opens_a_stream_without_a_container() {
     assert_eq!(read(&stream).unwrap().meshes.len(), 1);
 }
 
+/// Three components showing one body in three looks: the engine's built-in
+/// file, which it reads before the first real one.
+fn warm_up() -> Vec<u8> {
+    let parts = model(|s| {
+        let s = component(s, 2, "Lid-3", 4.0, |s| s.color([200, 30, 30]).lock());
+        let s = component(s, 1, "Lid-2", 2.0, |s| s.transmission(0x40));
+        component(s, 0, "Lid-1", 0.0, |s| s)
+    });
+    let parts = parts.segment("reference", |s| s.options("refname=C:\\work\\Box.SLDASM"));
+    with_body(parts, |s| s.color([10, 20, 30])).file()
+}
+
+#[test]
+fn warm_up_file_is_current() {
+    let file = warm_up();
+    let scene = read(&file).unwrap();
+    assert_eq!(scene.nodes.len(), 4);
+    assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/warm-up.easm");
+    if std::fs::read(path).ok() != Some(file.clone()) {
+        std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")).unwrap();
+        std::fs::write(path, &file).unwrap();
+    }
+}
+
 #[test]
 fn survives_damage() {
     let build = || with_body(model(|s| component(s, 0, "Lid-1", 0.0, |s| s.color([1, 2, 3]).lock())), |s| s.transmission(9));
