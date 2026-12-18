@@ -13,10 +13,9 @@ export class PackedModel {
      */
     info(): string;
     /**
-     * Edge lines: two points of three numbers each.
+     * Of each block its vertices, indices and edge lines, one after the other.
      */
-    takeEdges(): Float32Array;
-    takeIndices(): Uint32Array;
+    takeBlocks(): Array<any>;
     /**
      * Per placed mesh: mesh, node, and the node's colour as RGBA bytes.
      */
@@ -25,7 +24,6 @@ export class PackedModel {
      * Per placed mesh its 3x4 matrix, row by row.
      */
     takeMatrices(): Float32Array;
-    takeVertices(): Uint8Array;
 }
 
 export function open(bytes: Uint8Array): PackedModel;
@@ -49,11 +47,9 @@ export interface InitOutput {
     readonly warmUp: () => void;
     readonly __wbg_packedmodel_free: (a: number, b: number) => void;
     readonly packedmodel_info: (a: number) => [number, number];
-    readonly packedmodel_takeEdges: (a: number) => any;
-    readonly packedmodel_takeIndices: (a: number) => any;
+    readonly packedmodel_takeBlocks: (a: number) => any;
     readonly packedmodel_takeLinks: (a: number) => any;
     readonly packedmodel_takeMatrices: (a: number) => any;
-    readonly packedmodel_takeVertices: (a: number) => any;
     readonly report_panics: () => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
