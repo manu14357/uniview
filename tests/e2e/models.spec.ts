@@ -95,6 +95,29 @@ test('several workers draw a large STEP file', async ({ page }) => {
   expect(started.filter((url) => url.includes('model.worker')).length).toBeGreaterThan(1);
 });
 
+test('a model in one file grows on the screen while it is read', async ({ page }) => {
+  await page.goto('./');
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    const look = () => {
+      const text = (name: string) => document.querySelector(name)?.textContent ?? '';
+      const now = `${text('.uv-model-notes')} ${text('.uv-coords')}`.trim();
+      if (now && now !== seen.at(-1)) seen.push(now);
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, characterData: true, subtree: true });
+    Object.assign(window, { seen });
+  });
+  await page.locator('input[type=file]').setInputFiles(upload('row.stp', step('row', 6000)));
+  const whole = '119,990 × 10 × 10 mm';
+  await expect(page.locator('.uv-statusbar')).toContainText(whole);
+  await expect(page.locator('.uv-model-notes')).not.toContainText('Loading');
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  // There was a picture of a part of it, and at the end all of it.
+  expect(seen[0]).toMatch(/^Loading model….* mm$/);
+  expect(seen[0]).not.toContain(whole);
+  expect(seen.at(-1)).toBe(whole);
+});
+
 test('an assembly gets its parts from the files it was opened with', async ({ page }) => {
   await page.goto('./');
   await page
