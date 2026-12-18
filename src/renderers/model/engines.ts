@@ -22,6 +22,7 @@ export const ENGINES: Record<string, () => Promise<Engine>> = {
   fusion: () => import('./fusion/engine/fusion.js'),
   freecad: () => import('./freecad/engine/freecad.js'),
   rhino: () => import('./rhino/engine/rhino.js'),
+  rhino_exact: () => import('./rhino/engine/rhino_exact.js'),
   solidedge: () => import('./solidedge/engine/solidedge.js'),
   edrawings: () => import('./edrawings/engine/edrawings.js'),
   onshape: () => import('./onshape/engine/onshape.js'),

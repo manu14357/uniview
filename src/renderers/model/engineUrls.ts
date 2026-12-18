@@ -12,6 +12,7 @@ const ENGINE_URLS: Record<string, () => URL> = {
   fusion: () => new URL('./fusion/engine/fusion_bg.wasm', import.meta.url),
   freecad: () => new URL('./freecad/engine/freecad_bg.wasm', import.meta.url),
   rhino: () => new URL('./rhino/engine/rhino_bg.wasm', import.meta.url),
+  rhino_exact: () => new URL('./rhino/engine/rhino_exact_bg.wasm', import.meta.url),
   solidedge: () => new URL('./solidedge/engine/solidedge_bg.wasm', import.meta.url),
   edrawings: () => new URL('./edrawings/engine/edrawings_bg.wasm', import.meta.url),
   onshape: () => new URL('./onshape/engine/onshape_bg.wasm', import.meta.url),
