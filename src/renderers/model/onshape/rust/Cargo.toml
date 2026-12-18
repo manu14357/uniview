@@ -1,6 +1,6 @@
 [package]
 name = "uniview-onshape"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Onshape reader of UniView, for the browser"
 license = "MIT"
@@ -10,8 +10,9 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-cadmpeg-codec-onshape = "=0.7.8"
-cadmpeg-codec-step = "=0.7.8"
-cadmpeg-ir = "=0.7.8"
-uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+# Unpacks the ZIP archive of a bundle; the same version as the other engines use.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+uniview-model = { path = "../../shared/rust" }
+# A bundle keeps the shapes of each Part Studio as a STEP export.
+uniview-step = { path = "../../step/rust", default-features = false }
 wasm-bindgen = "=0.2.121"
