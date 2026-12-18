@@ -52,6 +52,10 @@ plugin or conversion server.
   (in the demo: Inventor 17 ms, NX 21 ms, CATIA 24 ms, glTF 19 ms,
   SolidWorks 30 ms). Every 3D engine is 0.2 to 0.8 MB, and each is loaded only
   when its format is opened.
+- **Large models.** Several workers draw a large STEP file together and read
+  the parts of an assembly side by side. In the demo on a laptop, a 160 MB STEP
+  file opens in about 2 seconds, and a 260 MB SolidWorks assembly of 10,000
+  components in about 4. While a heavy model turns, its smallest parts are left out.
 - **Assemblies.** A parts tree to find, select, hide and show parts. Parts kept
   in other files are found with [`resolveFile`](#3d-assemblies).
 - **3D tools.** Turn, pan and zoom, standard views, edges on or off, and the
@@ -196,6 +200,9 @@ const byName = new Map(files.map((file) => [file.name.toLowerCase(), file]));
 // or from your server
 <UniView file={url} resolveFile={(name) => `/api/projects/42/files/${encodeURIComponent(name)}`} />
 ```
+
+The assembly is shown as soon as its first parts are there, and grows while the
+others are read. `resolveFile` is called for up to a dozen parts at the same time.
 
 Parts that are not found are marked "not loaded" in the parts tree, and the
 viewer lists the files it needs.
