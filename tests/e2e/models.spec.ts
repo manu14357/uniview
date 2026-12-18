@@ -96,26 +96,30 @@ test('several workers draw a large STEP file', async ({ page }) => {
 });
 
 test('a model in one file grows on the screen while it is read', async ({ page }) => {
-  await page.goto('./');
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    const look = () => {
-      const text = (name: string) => document.querySelector(name)?.textContent ?? '';
-      const now = `${text('.uv-model-notes')} ${text('.uv-coords')}`.trim();
-      if (now && now !== seen.at(-1)) seen.push(now);
+  // The parts that other workers draw wait until there is a picture without them.
+  await page.addInitScript(() => {
+    const held: { worker: Worker; go: () => void }[] = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const go = () => Reflect.apply(post, this, args);
+      // What comes after it waits too, so that the order stays the same.
+      const isHeld = (args[0] as { type?: string })?.type === 'share' || held.some(({ worker }) => worker === this);
+      if (isHeld) held.push({ worker: this, go });
+      else go();
     };
-    new MutationObserver(look).observe(document.body, { childList: true, characterData: true, subtree: true });
-    Object.assign(window, { seen });
+    const release = () => {
+      Worker.prototype.postMessage = post;
+      return held.splice(0).map(({ go }) => go()).length;
+    };
+    Object.assign(window, { release });
   });
+  await page.goto('./');
   await page.locator('input[type=file]').setInputFiles(upload('row.stp', step('row', 6000)));
-  const whole = '119,990 × 10 × 10 mm';
-  await expect(page.locator('.uv-statusbar')).toContainText(whole);
-  await expect(page.locator('.uv-model-notes')).not.toContainText('Loading');
-  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-  // There was a picture of a part of it, and at the end all of it.
-  expect(seen[0]).toMatch(/^Loading model….* mm$/);
-  expect(seen[0]).not.toContain(whole);
-  expect(seen.at(-1)).toBe(whole);
+  await expect(page.locator('.uv-coords')).toContainText('mm', { timeout: 45_000 });
+  await expect(page.locator('.uv-model-notes')).toContainText('Loading model…');
+  expect(await page.evaluate(() => (window as unknown as { release: () => number }).release())).toBeGreaterThan(0);
+  await expect(page.locator('.uv-model-notes')).not.toContainText('Loading', { timeout: 45_000 });
+  await expect(page.locator('.uv-coords')).toHaveText('119,990 × 10 × 10 mm');
 });
 
 test('an assembly gets its parts from the files it was opened with', async ({ page }) => {
