@@ -2,15 +2,21 @@
 name = "uniview-rhino"
 version = "0.1.0"
 edition = "2021"
-description = "Rhino reader of UniView, for the browser"
+description = "Opens Rhino models for UniView's 3D viewer"
 license = "MIT"
 publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["engine"]
+# The functions the viewer calls.
+engine = []
+# Writes small Rhino files for the tests of the exact reader.
+testing = []
+
 [dependencies]
-cadmpeg-codec-rhino = "=0.7.8"
-cadmpeg-ir = "=0.7.8"
-uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+uniview-model = { path = "../../shared/rust" }
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 wasm-bindgen = "=0.2.121"
