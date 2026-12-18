@@ -1,14 +1,125 @@
 //! SolidWorks parts and assemblies (`.sldprt`, `.sldasm`) for the 3D viewer.
+//!
+//! What is shown is the mesh SolidWorks keeps of every face for its own display;
+//! the exact shape is not read. Assemblies keep the meshes of their parts, too.
 
-use cadmpeg_codec_sldprt::SldprtCodec;
-use uniview_model::{PackedModel, ReadError, Scene};
+mod assembly;
+mod bytes;
+mod compound;
+mod container;
+mod display;
+mod faces;
+mod looks;
+#[cfg(test)]
+mod tests;
+mod tree;
+
+use uniview_model::{Mesh, Node, PackedModel, Scene, DEFAULT_COLOR};
 use wasm_bindgen::prelude::*;
 
+use container::Container;
+use faces::Face;
+use looks::{Color, Looks};
+
+/// Why a file cannot be shown, as a sentence for the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadError(&'static str);
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+const NOT_SOLIDWORKS: ReadError = ReadError("This file is not a SolidWorks part or assembly, or it is damaged.");
+const DRAWING: ReadError = ReadError("This is a SolidWorks drawing. Only parts and assemblies can be shown.");
+const NO_BODY: ReadError = ReadError("This SolidWorks file has no bodies to show. It may hold only sketches.");
+/// The viewer knows the mark at the front and opens the file with the slower
+/// engine, which reads the exact shape.
+const NO_MESH: ReadError = ReadError("NEEDS_EXACT:This SolidWorks file has no display mesh to show. Open it in SolidWorks and save it again.");
+const NOT_WHOLE: ReadError =
+    ReadError("NEEDS_EXACT:The display mesh in this SolidWorks file is not complete. Open it in SolidWorks and save it again.");
+/// The version of files that do not say it.
+const ANY_VERSION: u32 = 5000;
+
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
-    uniview_model::read(&SldprtCodec, bytes, "SolidWorks")
+    let file = Container::open(bytes).ok_or(NOT_SOLIDWORKS)?;
+    if file.is_drawing() {
+        return Err(DRAWING);
+    }
+    let version = file.display_version().unwrap_or(ANY_VERSION);
+    let data = file.stream("Contents", "DisplayLists");
+    if let Some(scene) = assembly::read(&file, data.as_deref(), version)? {
+        return Ok(scene);
+    }
+    let data = data.ok_or(NO_MESH)?;
+    let at = faces::first_bodies(&data).ok_or(NO_BODY)?;
+    let bodies = faces::read(&data, at).ok_or(NOT_WHOLE)?;
+    let (looks, color) = looks::read(&data, &bodies, version, &mut looks::Objects::default(), true);
+    let mut scene = new_scene(version);
+    let root = scene.add_node(Node::new("Part", None));
+    let hidden = bodies.iter().filter(|faces| faces.is_empty()).count();
+    match hidden {
+        0 => {}
+        1 => scene.notes.push("1 body has no display mesh and is not shown.".into()),
+        count => scene.notes.push(format!("{count} bodies have no display mesh and are not shown.")),
+    }
+    if hidden == bodies.len() {
+        return Err(NO_MESH);
+    }
+    for (i, (faces, looks)) in bodies.iter().zip(looks).enumerate().filter(|(_, (faces, _))| !faces.is_empty()) {
+        let (mesh, own) = mesh(faces, &looks, color).ok_or(NOT_WHOLE)?;
+        let node = match bodies.len() {
+            1 => root,
+            _ => scene.add_node(Node::new(looks.name.unwrap_or_else(|| format!("Body {}", i + 1)), Some(root))),
+        };
+        let mesh = scene.add_mesh(mesh);
+        let node = &mut scene.nodes[node as usize];
+        node.color = own;
+        node.meshes.push(mesh);
+    }
+    Ok(scene)
+}
+
+/// The mesh of a body, and its colour if that is the same everywhere.
+fn mesh(faces: &[Face], looks: &Looks, part: Option<Color>) -> Option<(Mesh, Option<Color>)> {
+    let (mut mesh, counts) = faces::mesh(faces)?;
+    let own = looks.color.or(part);
+    if looks.faces.iter().all(|color| color.is_none() || *color == own) {
+        return Some((mesh, own));
+    }
+    mesh.colors.reserve_exact(mesh.positions.len());
+    for (color, count) in looks.faces.iter().zip(counts) {
+        mesh.colors.resize(mesh.colors.len() + count, color.or(own).unwrap_or(DEFAULT_COLOR));
+    }
+    Some((mesh, None))
+}
+
+/// The display version counts SolidWorks versions: 9000 is SolidWorks 2016.
+fn new_scene(version: u32) -> Scene {
+    let version = match version {
+        5000.. => format!("SolidWorks {}", version / 1000 + 2007),
+        4700..5000 => "SolidWorks 2011".into(),
+        4400..4700 => "SolidWorks 2010".into(),
+        4100..4400 => "SolidWorks 2009".into(),
+        _ => "SolidWorks".into(),
+    };
+    // In its front view, Y goes up.
+    Scene { version, y_up: true, ..Scene::default() }
+}
+
+/// Reads a small built-in file. Browsers compile a function when it first runs;
+/// after this the first file opens as fast as later ones.
+#[wasm_bindgen(js_name = warmUp)]
+pub fn warm_up() {
+    drop(read(include_bytes!("../assets/warm-up.sldasm")).map(Scene::pack));
 }
 
 #[wasm_bindgen]
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
+    // Growing the memory in one go is a lot faster than bit by bit.
+    drop(Vec::<u8>::new().try_reserve_exact(bytes.len().saturating_mul(8).min(1 << 29)));
     Ok(read(bytes)?.pack())
 }
