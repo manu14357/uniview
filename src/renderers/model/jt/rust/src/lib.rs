@@ -31,7 +31,7 @@ impl std::fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
-    let mut scene = read_embedded(bytes, 1.0)?;
+    let (mut scene, _) = read_document(bytes, 1.0, false, true)?;
     hide_lines(&mut scene);
     if scene.nodes.iter().any(|node| !node.meshes.is_empty() || node.missing.is_some()) {
         return Ok(scene);
@@ -43,7 +43,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
 /// Hides parts of lines only in a model that has solid ones. They are sketches,
 /// axes and the trace lines of an exploded view, often far outside the model.
 fn hide_lines(scene: &mut Scene) {
-    let solid: Vec<bool> = scene.meshes.iter().map(|mesh| !mesh.triangles.is_empty()).collect();
+    let solid: Vec<bool> = (0..scene.mesh_count() as u32).map(|mesh| scene.triangles(mesh) > 0).collect();
     if solid.contains(&true) {
         for node in scene.nodes.iter_mut().filter(|node| !node.meshes.is_empty()) {
             node.visible &= node.meshes.iter().any(|mesh| solid[*mesh as usize]);
@@ -56,20 +56,20 @@ fn hide_lines(scene: &mut Scene) {
 /// in millimetres, for when the document does not state one. The scene may
 /// have no meshes.
 pub fn read_embedded(bytes: &[u8], unit: f64) -> Result<Scene, ReadError> {
-    read_document(bytes, unit, false).map(|(scene, _)| scene)
+    read_document(bytes, unit, false, false).map(|(scene, _)| scene)
 }
 
 /// Like [`read_embedded`], and for every mesh of the scene tells which face
 /// each triangle is part of. Such a list is empty if the file does not say.
 pub fn read_with_faces(bytes: &[u8], unit: f64) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
-    read_document(bytes, unit, true)
+    read_document(bytes, unit, true, false)
 }
 
-fn read_document(bytes: &[u8], unit: f64, with_faces: bool) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
+fn read_document(bytes: &[u8], unit: f64, with_faces: bool, early: bool) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
     let read = || {
         let document = file::Document::open(bytes)?;
         let graph = graph::Graph::read(&document.graph()?, document.generation)?;
-        tree::build(&document, &graph, unit, with_faces)
+        tree::build(&document, &graph, unit, with_faces, early)
     };
     read().map_err(|fault| ReadError(format!("This JT file could not be read: {fault}.")))
 }

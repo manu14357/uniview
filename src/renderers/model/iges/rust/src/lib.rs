@@ -8,8 +8,9 @@ mod tests;
 mod topology;
 
 use std::collections::HashMap;
+use std::ops::Range;
 
-use uniview_brep::{limits, Mesher};
+use uniview_brep::{limits, Extent, Mesher};
 #[cfg(feature = "engine")]
 use uniview_model::PackedModel;
 use uniview_model::{Mesh, Node, Placement, Scene};
@@ -69,13 +70,24 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let geometry = Geometry::new(&iges);
     let shape = &built.shape;
     let unit = iges.global.unit;
-    let sizes: Vec<f64> = (0..shape.body_count() as u32).map(|body| shape.extent(body).size()).collect();
+    let mut sizes: Vec<f64> = (0..shape.body_count() as u32).map(|body| shape.extent(body).size()).collect();
+    for bag in &groups.bags {
+        let mut whole = Extent::NONE;
+        bag.clone().for_each(|body| whole.join(&shape.extent(body as u32)));
+        sizes[bag.clone()].fill(whole.size());
+    }
     let model = sizes.iter().copied().fold(0.0, f64::max);
     let mut mesher = Mesher::new(shape);
     let mut scene = Scene { version: version(&iges), ..Scene::default() };
+    let root = scene.add_node(Node::new("Model", None));
+    let mut numbers = 0..;
+    let holds = |body: &u32| !shape.faces_of(*body).is_empty() || !shape.wires_of(*body).is_empty();
+    let meshes: Vec<Option<u32>> = (0..sizes.len() as u32).map(|body| Some(body).filter(holds).and_then(|_| numbers.next())).collect();
+    let tree = Tree { iges: &iges, geometry: &geometry, groups: &groups, meshes: &meshes, unit };
+    tree.add(&top, root, &mut scene, 0);
+    scene.pack_early();
     let mut refused = built.lost;
-    let mut meshes = Vec::with_capacity(sizes.len());
-    for (body, size) in sizes.iter().enumerate() {
+    for (body, size) in sizes.iter().enumerate().filter(|(body, _)| meshes[*body].is_some()) {
         let mut made = mesher.body(body as u32, limits(model, *size));
         if !built.shells[body].is_empty() {
             made.turn_shells(&built.shells[body]);
@@ -92,11 +104,9 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         if mesh.colors.iter().all(|c| *c == [0; 4]) {
             mesh.colors = Vec::new();
         }
-        meshes.push(if mesh.is_empty() { None } else { Some(scene.add_mesh(mesh)) });
+        scene.add_mesh(mesh);
+        scene.look();
     }
-    let root = scene.add_node(Node::new("Model", None));
-    let tree = Tree { iges: &iges, geometry: &geometry, groups: &groups, meshes: &meshes, unit };
-    tree.add(&top, root, &mut scene, 0);
     if refused > 0 {
         let mut note = format!("{refused} of {} faces could not be drawn", built.faces);
         if !built.unknown.is_empty() {
@@ -155,17 +165,23 @@ fn version(iges: &Iges) -> String {
     }
 }
 
+/// Loose surfaces are meshed so many at a time, to be shown while the rest
+/// is still to come. They have no edges in common.
+const FACES_AT_ONCE: usize = 300;
+
 /// What a level of the model holds: bodies as slots, and subfigures.
 #[derive(Default)]
 struct Group {
     /// Slots with a name for the part, and whether it is shown.
-    bodies: Vec<(usize, String, bool)>,
+    bodies: Vec<(Range<usize>, String, bool)>,
     instances: Vec<u32>,
 }
 
 #[derive(Default)]
 struct Groups {
     slots: Vec<Slot>,
+    /// The slots of loose surfaces that are one part.
+    bags: Vec<Range<usize>>,
     /// Subfigure definitions (308) by entity, with what they hold.
     definitions: HashMap<u32, Group>,
 }
@@ -186,13 +202,13 @@ impl Groups {
                 186 => {
                     solids += 1;
                     let name = iges.name(entity, 3 + 2 * count(iges.params(entity), 2)).unwrap_or_else(|| format!("Solid {solids}"));
-                    group.bodies.push((self.slots.len(), name, visible));
+                    group.bodies.push((self.slots.len()..self.slots.len() + 1, name, visible));
                     self.slots.push(Slot::Solid(entity));
                 }
                 514 => {
                     shells += 1;
                     let name = iges.name(entity, 1 + 2 * count(iges.params(entity), 0)).unwrap_or_else(|| format!("Shell {shells}"));
-                    group.bodies.push((self.slots.len(), name, visible));
+                    group.bodies.push((self.slots.len()..self.slots.len() + 1, name, visible));
                     self.slots.push(Slot::Shell(entity));
                 }
                 408 => group.instances.push(entity),
@@ -208,8 +224,10 @@ impl Groups {
                 continue;
             }
             let name = if visible || !top { "Surfaces" } else { "Hidden surfaces" };
-            group.bodies.push((self.slots.len(), name.to_owned(), visible));
-            self.slots.push(Slot::Surfaces(faces));
+            let start = self.slots.len();
+            self.slots.extend(faces.chunks(FACES_AT_ONCE).map(|faces| Slot::Surfaces(faces.to_vec())));
+            group.bodies.push((start..self.slots.len(), name.to_owned(), visible));
+            self.bags.push(start..self.slots.len());
         }
         // The definitions the instances use, each once.
         for &instance in &group.instances {
@@ -236,16 +254,18 @@ struct Tree<'a> {
     iges: &'a Iges,
     geometry: &'a Geometry<'a>,
     groups: &'a Groups,
+    /// The mesh to come for each slot that has faces.
     meshes: &'a [Option<u32>],
     unit: f64,
 }
 
 impl Tree<'_> {
     fn add(&self, group: &Group, parent: u32, scene: &mut Scene, depth: usize) {
-        for (slot, name, visible) in &group.bodies {
-            let Some(mesh) = self.meshes.get(*slot).copied().flatten() else { continue };
-            let node = scene.add_node(Node { visible: *visible, ..Node::new(name.clone(), Some(parent)) });
-            scene.nodes[node as usize].meshes.push(mesh);
+        for (slots, name, visible) in &group.bodies {
+            let meshes: Vec<u32> = self.meshes[slots.clone()].iter().copied().flatten().collect();
+            if !meshes.is_empty() {
+                scene.add_node(Node { visible: *visible, meshes, ..Node::new(name.clone(), Some(parent)) });
+            }
         }
         if depth >= DEEPEST {
             return;

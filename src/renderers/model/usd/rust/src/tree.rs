@@ -70,6 +70,7 @@ struct Builder<'p, 'a> {
     /// The prims that are being added, each inside the one before it.
     open: Vec<u32>,
     lost: Lost,
+    triangles: usize,
 }
 
 pub fn build(stage: Stage) -> Result<(Scene, Trouble), ReadError> {
@@ -87,12 +88,14 @@ pub fn build(stage: Stage) -> Result<(Scene, Trouble), ReadError> {
         refine: REFINEMENT,
         open: Vec::new(),
         lost: Lost::default(),
+        triangles: 0,
     };
+    builder.scene.pack_early();
     let above = Above { node: None, world: IDENTITY, binding: Rc::default(), color: None, opacity: None };
     for prim in builder.stage.children(0).iter() {
         builder.visit(*prim, &above);
     }
-    let Builder { stage, mut scene, lost, .. } = builder;
+    let Builder { stage, mut scene, lost, triangles, .. } = builder;
     if scene.nodes.is_empty() {
         let only = if lost.points {
             "holds only points, which are not shown"
@@ -105,10 +108,7 @@ pub fn build(stage: Stage) -> Result<(Scene, Trouble), ReadError> {
         };
         return Err(ReadError(format!("This USD file {only}.")));
     }
-    let many = scene.meshes.iter().map(|m| m.triangles.len()).sum::<usize>() > MOST_TRIANGLES_WITH_EDGES;
-    if many {
-        scene.meshes.iter_mut().for_each(|m| m.edges = Some(m.edges.take().unwrap_or_default()));
-    }
+    let many = triangles > MOST_TRIANGLES_WITH_EDGES;
     let mut note = |applies: bool, text: &str| {
         if applies {
             scene.notes.push(text.into());
@@ -218,7 +218,19 @@ impl Builder<'_, '_> {
         // A part with nothing in it is of no use in the list.
         if !holds && self.scene.nodes[start].meshes.is_empty() && self.scene.nodes.len() == start + 1 {
             self.scene.nodes.truncate(start);
+        } else if !self.scene.nodes[start].meshes.is_empty() {
+            // Then every prim that is still open holds something, too.
+            self.scene.look();
         }
+    }
+
+    fn add_mesh(&mut self, mesh: Mesh) -> u32 {
+        let had_few = self.triangles <= MOST_TRIANGLES_WITH_EDGES;
+        self.triangles += mesh.triangles.len();
+        if had_few && self.triangles > MOST_TRIANGLES_WITH_EDGES {
+            self.scene.drop_found_edges();
+        }
+        self.scene.add_mesh(mesh)
     }
 
     /// Adds the part for a prim itself.
@@ -340,7 +352,7 @@ impl Builder<'_, '_> {
             match self.meshes.get(&size.key()) {
                 Some(mesh) => *mesh,
                 None => {
-                    let mesh = Some(self.scene.add_mesh(size.build()));
+                    let mesh = Some(self.add_mesh(size.build()));
                     self.meshes.insert(size.key(), mesh);
                     mesh
                 }
@@ -351,12 +363,12 @@ impl Builder<'_, '_> {
                 "BasisCurves" | "NurbsCurves" | "HermiteCurves" => {
                     let lines = points(&self.stage, prim, self.unit).map(|points| lines(&self.stage, prim, kind, &points));
                     let lines = lines.filter(|lines| !lines.is_empty());
-                    lines.map(|lines| self.scene.add_mesh(Mesh { edges: Some(lines), ..Mesh::default() }))
+                    lines.map(|lines| self.add_mesh(Mesh { edges: Some(lines), ..Mesh::default() }))
                 }
                 "NurbsPatch" => {
                     self.lost.trims |= !integers(&self.stage, prim, "trimCurve:counts").is_empty();
                     let mesh = points(&self.stage, prim, self.unit).and_then(|points| patch(&self.stage, prim, &points));
-                    mesh.map(|mesh| self.scene.add_mesh(mesh))
+                    mesh.map(|mesh| self.add_mesh(mesh))
                 }
                 _ => {
                     self.lost.points |= kind == "Points";
@@ -413,7 +425,7 @@ impl Builder<'_, '_> {
             self.scene.nodes[node].placement = inverse(&above.world).map_or(world, |back| compose(&back, &world));
             self.lost.movement = true;
             let mesh = build_mesh(&self.stage, prim, bent.points, &bent.turns, &paint, &mut self.refine, &mut self.lost.faces);
-            mesh.map(|mesh| self.scene.add_mesh(mesh))
+            mesh.map(|mesh| self.add_mesh(mesh))
         } else {
             let key = key(&self.stage, prim, &paint);
             match self.meshes.get(&key) {
@@ -421,16 +433,17 @@ impl Builder<'_, '_> {
                 None => {
                     let mesh = points(&self.stage, prim, unit)
                         .and_then(|points| build_mesh(&self.stage, prim, points, &[], &paint, &mut self.refine, &mut self.lost.faces))
-                        .map(|mesh| self.scene.add_mesh(mesh));
+                        .map(|mesh| self.add_mesh(mesh));
                     self.meshes.insert(key, mesh);
                     mesh
                 }
             }
         };
         if let Some(mesh) = mesh {
+            let has_colors = self.scene.has_colors(mesh);
             let part = &mut self.scene.nodes[node];
             part.meshes.push(mesh);
-            if self.scene.meshes[mesh as usize].colors.is_empty() {
+            if !has_colors {
                 part.color = color_of(look, here);
             }
         }

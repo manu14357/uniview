@@ -110,11 +110,14 @@ struct Builder<'a> {
     parts: HashMap<Vec<Use>, Vec<u32>>,
     visits: usize,
     lost: Lost,
+    /// There is a part that is not only lines.
+    has_solid: bool,
 }
 
 /// `unit` is for files that do not state one. With the scene come the faces of
-/// the triangles, per mesh, or nothing if `with_faces` is not set.
-pub fn build(document: &Document, graph: &Graph, unit: f64, with_faces: bool) -> Result<(Scene, Vec<Vec<u32>>)> {
+/// the triangles, per mesh, or nothing if `with_faces` is not set. With `early` set, the
+/// scene is shown while it grows.
+pub fn build(document: &Document, graph: &Graph, unit: f64, with_faces: bool, early: bool) -> Result<(Scene, Vec<Vec<u32>>)> {
     let mut builder = Builder {
         document,
         graph,
@@ -126,7 +129,11 @@ pub fn build(document: &Document, graph: &Graph, unit: f64, with_faces: bool) ->
         parts: HashMap::new(),
         visits: 0,
         lost: Lost::default(),
+        has_solid: false,
     };
+    if early {
+        builder.scene.pack_early();
+    }
     let root = Context { parent: None, placement: IDENTITY, name: None, file: None, hidden: false, style: Style::default(), depth: 0 };
     builder.visit(graph.root, &root, &mut Vec::new())?;
     let mut scene = builder.scene;
@@ -258,7 +265,15 @@ impl Builder<'_> {
                 meshes
             }
         };
-        self.scene.nodes[added as usize].meshes = meshes;
+        let is_solid = meshes.iter().any(|mesh| self.scene.triangles(*mesh) > 0);
+        self.has_solid |= is_solid;
+        let part = &mut self.scene.nodes[added as usize];
+        part.meshes = meshes;
+        if self.scene.early.is_some() {
+            // As the whole scene will have it, so that no line comes and goes.
+            part.visible &= is_solid || !self.has_solid;
+            self.scene.look();
+        }
         Ok(())
     }
 
