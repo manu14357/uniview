@@ -30,19 +30,37 @@ npm run dev
 This runs the demo app at `http://localhost:3000` with hot reload.
 
 You need Node.js 20.19 or later (CI uses 22). Rust is needed only to change
-the CAD engine; see below.
+an engine; see below.
 
 ### Project Structure
 
 - `src/core/` — the `UniView` component, format detection, loading, types
-- `src/renderers/` — one renderer per format family: `cad`, `pdf`, `docx`, `sheet`, `image`, `email`, `text`
+- `src/renderers/` — one renderer per format family: `model` (3D), `cad` (2D), `pdf`, `docx`, `sheet`, `image`, `email`, `text`
+- `src/renderers/model/<format>/` — one folder per 3D format: `index.ts` (extensions, MIME types, detection), `rust/` (the engine's source) and `engine/` (its build output)
 - `src/ui/` — toolbar, loading and error panels, icons
 - `src/utils/` — sanitising, text decoding, downloads
 - `cad-engine/` — the Rust bridge to caddyrust, built to WebAssembly with `npm run build:engine`
 - `demo/` — the demo site
 - `tests/unit/` — Vitest tests; `tests/e2e/` — Playwright tests
 
-### The CAD engine
+### The 3D engines
+
+Each 3D format has its own small engine, written in Rust in
+`src/renderers/model/<format>/rust/` and built to WebAssembly in the `engine/`
+folder next to it. The build output is committed, so only people who change an
+engine need Rust. With the tools listed under the 2D engine below:
+
+```bash
+npm run build:model-engines                  # every 3D engine
+node scripts/build-model-engines.mjs step nx # only these
+```
+
+Commit the rebuilt `engine/` files with the Rust change. To add a 3D format,
+add a folder like the others, list it in `src/renderers/model/formats.ts` and
+`src/renderers/model/engineUrls.ts`, and add its format to
+`src/core/types.ts`.
+
+### The 2D CAD engine
 
 The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the
 viewer, built to WebAssembly. caddyrust has a
@@ -96,8 +114,10 @@ the first file is opened. They are generated too:
 The demo samples in `demo/public/samples/` are generated: `npm run samples`
 writes the documents, and
 `cargo run --release --example sample_drawing -- ../demo/public/samples` in
-`cad-engine/` writes the floor plan DWG and DXF. Do not add real customer
-drawings or documents; generate what a test needs.
+`cad-engine/` writes the floor plan DWG and DXF. The `nist-*` 3D models are
+test models by NIST, in the public domain. Do not add real customer drawings,
+models or documents; generate what a test needs, or use files whose licence
+allows it.
 
 ## Code Style
 
@@ -156,7 +176,7 @@ To add support for a new file format:
 - Check existing issues before opening a new one
 - Include browser, OS, and UniView version
 - For rendering bugs, include the file format and a minimal reproduction
-- For CAD issues, note whether the file is DWG or DXF and the AutoCAD version
+- For CAD issues, note the format and the version of the program that saved the file (for example SolidWorks 2022, or AutoCAD 2018 DWG)
 
 ## License
 

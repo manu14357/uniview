@@ -1,7 +1,7 @@
 {
   "name": "univiewer",
   "version": "2.0.0",
-  "description": "React viewer for DWG, DXF, PDF, DOCX, spreadsheets, images, email and text files. CAD drawings render with a WebAssembly engine and WebGL2.",
+  "description": "React component that previews 3D CAD (SolidWorks, Inventor, NX, Creo, CATIA, STEP and more), DWG, DXF, PDF, Word, Excel, images and email in the browser, with no server.",
   "type": "module",
   "main": "dist/uniview.cjs",
   "module": "dist/uniview.js",
@@ -27,17 +27,23 @@
     "access": "public"
   },
   "keywords": [
+    "react",
+    "file viewer",
+    "document viewer",
+    "cad viewer",
+    "3d viewer",
+    "step viewer",
+    "solidworks viewer",
+    "inventor viewer",
+    "catia viewer",
+    "nx viewer",
     "dwg viewer",
     "dxf viewer",
-    "cad viewer",
     "pdf viewer",
     "docx viewer",
     "xlsx viewer",
-    "file viewer",
-    "document viewer",
     "webgl",
-    "webassembly",
-    "react"
+    "webassembly"
   ],
   "license": "MIT",
   "author": "manu14357",
