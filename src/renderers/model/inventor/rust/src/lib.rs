@@ -54,6 +54,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let stream = segment::stream(&file, "UFRxDoc").unwrap_or_default();
     let document = Document::read(&stream);
     let mut scene = Scene { version: version(segment.version), ..Scene::default() };
+    scene.pack_early();
     let name = document.as_ref().map(|document| stem(&document.file)).filter(|name| !name.is_empty());
     let root = scene.add_node(Node::new(name.unwrap_or(if is_assembly { "Assembly" } else { "Part" }), None));
 
@@ -118,6 +119,7 @@ fn add_bodies(scene: &mut Scene, root: u32, bodies: Vec<Body>) {
         node.color = body.color;
         node.visible = !is_covered;
         node.meshes.push(mesh);
+        scene.look();
     }
 }
 
@@ -184,6 +186,7 @@ fn add_parts(
             node.meshes.push(scene.add_mesh(body.mesh));
         }
         scene.add_node(node);
+        scene.look();
     }
     match unknown {
         0 => {}

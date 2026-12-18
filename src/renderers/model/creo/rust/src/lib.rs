@@ -47,6 +47,7 @@ const SCRAMBLED: ReadError = ReadError("This file was saved by an old Pro/ENGINE
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let file = Container::open(bytes).ok_or(NOT_CREO)?;
     let mut scene = Scene { version: file.version(), ..Scene::default() };
+    scene.pack_early();
     let unit = unit::read(&file);
     if unit.is_none() {
         scene.notes.push("The file does not tell its unit of length; millimetres are assumed.".into());
@@ -75,7 +76,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     if file.is_assembly {
         add_components(&mut scene, &mut missing, &file, root, unit);
     }
-    if scene.meshes.is_empty() && scene.nodes.len() == 1 {
+    if scene.mesh_count() == 0 && scene.nodes.len() == 1 {
         return Err(if part.missing + missing > 0 { UNREADABLE } else { NO_SHAPE });
     }
     scene.notes.extend(count(part.missing, "face", "could not be read and is not shown.", "could not be read and are not shown."));
@@ -99,6 +100,7 @@ fn add_mesh(scene: &mut Scene, node: u32, mut mesh: Mesh, unit: f64) {
     }
     let mesh = scene.add_mesh(mesh);
     scene.nodes[node as usize].meshes.push(mesh);
+    scene.look();
 }
 
 fn add_components(scene: &mut Scene, missing: &mut usize, file: &Container, root: u32, unit: f64) {

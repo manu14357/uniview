@@ -43,6 +43,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let references = file.stream("UG_PART/ExternalReferences").and_then(|stream| References::read(&stream));
 
     let mut scene = Scene { version: "Siemens NX".into(), ..Scene::default() };
+    scene.pack_early();
     let name = references.as_ref().map_or("", |r| stem(&r.own_name));
     let root = scene.add_node(Node::new(if name.is_empty() { "Part" } else { name }, None));
 
@@ -55,11 +56,11 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
 
     // The idealized part of a simulation holds the bodies of the part it is
     // for, as it needs them, in place of that part.
-    let is_idealized = !scene.meshes.is_empty() && name_ends(references.as_ref().map_or("", |r| &r.own_name), b"_i.prt");
+    let is_idealized = scene.mesh_count() > 0 && name_ends(references.as_ref().map_or("", |r| &r.own_name), b"_i.prt");
     if let Some(references) = references.filter(|r| !r.parts.is_empty() && !is_idealized) {
         add_parts(&mut scene, root, &objects, &references);
     }
-    if scene.meshes.is_empty() && scene.nodes.len() == 1 {
+    if scene.mesh_count() == 0 && scene.nodes.len() == 1 {
         let is_new = matches!(file, Container::Streams(_));
         return Err(if is_new && bodies.is_empty() { NO_BODY } else { NO_MESH });
     }
@@ -81,6 +82,7 @@ fn add_bodies(scene: &mut Scene, root: u32, display: Display, bodies: &[Body]) {
             let mesh = scene.add_mesh(mesh);
             scene.nodes[index as usize].meshes.push(mesh);
         }
+        scene.look();
     }
     match display.damaged {
         0 => {}
