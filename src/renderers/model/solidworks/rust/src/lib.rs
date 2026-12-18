@@ -77,6 +77,7 @@ fn shown(file: &Container, version: u32) -> Result<Scene, ReadError> {
     if hidden == bodies.len() {
         return Err(NO_MESH);
     }
+    scene.pack_early();
     for (i, (faces, looks)) in bodies.iter().zip(looks).enumerate().filter(|(_, (faces, _))| !faces.is_empty()) {
         let (mesh, own) = mesh(faces, &looks, color).ok_or(NOT_WHOLE)?;
         let node = match bodies.len() {

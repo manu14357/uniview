@@ -1,6 +1,8 @@
 //! Lays a scene out in the buffers the viewer uploads to the GPU.
 
-use js_sys::{Float32Array, Uint32Array, Uint8Array};
+#[cfg(target_arch = "wasm32")]
+use js_sys::{Array, Uint8Array};
+use js_sys::{Float32Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 
 use crate::edges::{sharp_edges, smooth};
@@ -11,8 +13,10 @@ use crate::scene::{apply, compose, Mesh, Placement, Scene, DEFAULT_COLOR};
 const VERTEX_STRIDE: usize = 20;
 /// Numbers per placed mesh: a row-major 3x4 matrix.
 const MATRIX_SIZE: usize = 12;
+/// A block of geometry is closed before it grows beyond this many bytes.
+const BLOCK: usize = 16 << 20;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Bounds {
     min: [f64; 3],
     max: [f64; 3],
@@ -43,25 +47,89 @@ impl Bounds {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 struct Range {
     start: usize,
     count: usize,
 }
 
+#[derive(Debug, Clone)]
 struct PackedMesh {
+    block: usize,
     indices: Range,
     edges: Range,
     bounds: Bounds,
     transparent: bool,
 }
 
+/// Geometry of one or more meshes. Indices count from the block's first vertex.
+#[derive(Debug, Clone, Default)]
+struct Block {
+    vertices: Vec<u8>,
+    indices: Vec<u32>,
+    /// Edge lines: two points of three numbers each.
+    edges: Vec<f32>,
+}
+
+impl Block {
+    fn bytes(&self) -> usize {
+        self.vertices.len() + (self.indices.len() + self.edges.len()) * 4
+    }
+}
+
+/// In the browser a closed block leaves the engine's memory, which can only
+/// grow and has an end.
+#[cfg(target_arch = "wasm32")]
+type Closed = [JsValue; 3];
+#[cfg(not(target_arch = "wasm32"))]
+type Closed = Block;
+
+/// Meshes laid out for the viewer, in blocks of a size that is easy to handle.
+#[derive(Debug, Clone, Default)]
+pub struct Packer {
+    meshes: Vec<PackedMesh>,
+    closed: Vec<Closed>,
+    open: Block,
+}
+
+impl Packer {
+    pub(crate) fn add(&mut self, mesh: Mesh) -> u32 {
+        // Edges are not known yet; most meshes have fewer of them.
+        let bytes = mesh.positions.len() * VERTEX_STRIDE + mesh.triangles.len() * 12;
+        if self.open.bytes() > 0 && self.open.bytes() + bytes > BLOCK {
+            self.close();
+        }
+        let packed = pack_mesh(mesh, self.closed.len(), &mut self.open);
+        self.meshes.push(packed);
+        (self.meshes.len() - 1) as u32
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn close(&mut self) {
+        let Block { vertices, indices, edges } = &mut self.open;
+        self.closed.push([
+            Uint8Array::from(vertices.as_slice()).into(),
+            Uint32Array::from(indices.as_slice()).into(),
+            Float32Array::from(edges.as_slice()).into(),
+        ]);
+        // The memory is used again for the next block.
+        vertices.clear();
+        indices.clear();
+        edges.clear();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn close(&mut self) {
+        self.closed.push(std::mem::take(&mut self.open));
+    }
+}
+
 /// A model ready for the viewer. Each buffer can be taken once.
 #[wasm_bindgen]
 pub struct PackedModel {
     info: String,
-    vertices: Vec<u8>,
-    indices: Vec<u32>,
-    edges: Vec<f32>,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    blocks: Vec<Closed>,
     matrices: Vec<f32>,
     links: Vec<u32>,
 }
@@ -71,22 +139,6 @@ impl PackedModel {
     /// Parts, mesh ranges, bounds and notes as JSON; see `protocol.ts`.
     pub fn info(&self) -> String {
         self.info.clone()
-    }
-
-    #[wasm_bindgen(js_name = takeVertices)]
-    pub fn take_vertices(&mut self) -> Uint8Array {
-        Uint8Array::from(std::mem::take(&mut self.vertices).as_slice())
-    }
-
-    #[wasm_bindgen(js_name = takeIndices)]
-    pub fn take_indices(&mut self) -> Uint32Array {
-        Uint32Array::from(std::mem::take(&mut self.indices).as_slice())
-    }
-
-    /// Edge lines: two points of three numbers each.
-    #[wasm_bindgen(js_name = takeEdges)]
-    pub fn take_edges(&mut self) -> Float32Array {
-        Float32Array::from(std::mem::take(&mut self.edges).as_slice())
     }
 
     /// Per placed mesh its 3x4 matrix, row by row.
@@ -102,20 +154,43 @@ impl PackedModel {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl PackedModel {
+    /// Of each block its vertices, indices and edge lines, one after the other.
+    #[wasm_bindgen(js_name = takeBlocks)]
+    pub fn take_blocks(&mut self) -> Array {
+        std::mem::take(&mut self.blocks).into_iter().flatten().collect()
+    }
+}
+
+impl PackedModel {
+    /// Gives the nodes the numbers they have in the whole model, for a scene
+    /// that is a share of it.
+    pub fn renumber(&mut self, numbers: &[u32]) {
+        for link in self.links.chunks_exact_mut(3) {
+            link[1] = numbers[link[1] as usize];
+        }
+    }
+}
+
 fn byte(value: f32) -> u8 {
     (value.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8
 }
 
 impl Scene {
     pub fn pack(mut self) -> PackedModel {
-        self.show_hidden_model();
-        let mut vertices = Vec::with_capacity(self.meshes.iter().map(|m| m.positions.len()).sum::<usize>() * VERTEX_STRIDE);
-        let mut indices = Vec::with_capacity(self.meshes.iter().map(|m| m.triangles.len() * 3).sum());
-        let mut edges = Vec::new();
-        let meshes: Vec<_> = std::mem::take(&mut self.meshes)
-            .into_iter()
-            .map(|mesh| pack_mesh(mesh, &mut vertices, &mut indices, &mut edges))
-            .collect();
+        let mut packer = self.early.take().unwrap_or_default();
+        for mesh in std::mem::take(&mut self.meshes) {
+            packer.add(mesh);
+        }
+        if packer.open.bytes() > 0 {
+            packer.close();
+        }
+        let Packer { meshes, closed: blocks, .. } = packer;
+        if self.share.is_none() {
+            self.show_hidden_model(|mesh| meshes[mesh as usize].indices.count + meshes[mesh as usize].edges.count > 0);
+        }
 
         let mut world: Vec<Placement> = Vec::with_capacity(self.nodes.len());
         let mut shown = Vec::with_capacity(self.nodes.len());
@@ -155,7 +230,7 @@ impl Scene {
         debug_assert_eq!(matrices.len() / MATRIX_SIZE, links.len() / 3);
 
         let info = self.info(&meshes, &world, &bounds);
-        PackedModel { info, vertices, indices, edges, matrices, links }
+        PackedModel { info, blocks, matrices, links }
     }
 
     fn info(&self, meshes: &[PackedMesh], world: &[Placement], bounds: &Bounds) -> String {
@@ -176,12 +251,16 @@ impl Scene {
         json::list(&mut out, corners, json::number);
         out.push_str(",\"notes\":");
         json::list(&mut out, &self.notes, |out, note| json::string(out, note));
-        // [first index, index count, first edge point, edge point count, half size x, y, z]
+        if let Some([refused, drawn]) = self.share {
+            out.push_str(",\"surfaces\":");
+            json::list(&mut out, [refused, drawn], |out, n| json::number(out, n as f64));
+        }
+        // [first index, index count, first edge point, edge point count, half size x, y, z, block]
         out.push_str(",\"meshes\":");
         json::list(&mut out, meshes, |out, mesh| {
             let half = if mesh.bounds.is_empty() { [0.0; 3] } else { [0, 1, 2].map(|k| (mesh.bounds.max[k] - mesh.bounds.min[k]) / 2.0) };
             let ranges = [mesh.indices.start, mesh.indices.count, mesh.edges.start, mesh.edges.count].map(|n| n as f64);
-            json::list(out, ranges.into_iter().chain(half), json::number);
+            json::list(out, ranges.into_iter().chain(half).chain([mesh.block as f64]), json::number);
         });
         out.push_str(",\"nodes\":");
         json::list(&mut out, self.nodes.iter().enumerate(), |out, (index, node)| {
@@ -211,7 +290,7 @@ impl Scene {
     }
 }
 
-fn pack_mesh(mut mesh: Mesh, vertices: &mut Vec<u8>, indices: &mut Vec<u32>, edges: &mut Vec<f32>) -> PackedMesh {
+fn pack_mesh(mut mesh: Mesh, block: usize, Block { vertices, indices, edges }: &mut Block) -> PackedMesh {
     // A reader passes on what the file says; an index past the end would
     // otherwise end the whole engine.
     let count = mesh.positions.len();
@@ -230,6 +309,7 @@ fn pack_mesh(mut mesh: Mesh, vertices: &mut Vec<u8>, indices: &mut Vec<u32>, edg
     let relative = |p: [f64; 3]| [0, 1, 2].map(|k| (p[k] - center[k]) as f32);
 
     let base = (vertices.len() / VERTEX_STRIDE) as u32;
+    vertices.reserve(count * VERTEX_STRIDE);
     for (i, position) in mesh.positions.iter().enumerate() {
         for value in relative(*position) {
             vertices.extend_from_slice(&value.to_le_bytes());
@@ -242,6 +322,7 @@ fn pack_mesh(mut mesh: Mesh, vertices: &mut Vec<u8>, indices: &mut Vec<u32>, edg
     let first_index = indices.len();
     indices.extend(mesh.triangles.iter().flatten().map(|i| i + base));
     let first_edge = edges.len() / 3;
+    edges.reserve(lines.iter().map(|line| line.len().saturating_sub(1) * 6).sum());
     for line in &lines {
         for pair in line.windows(2) {
             edges.extend(relative(pair[0]));
@@ -249,6 +330,7 @@ fn pack_mesh(mut mesh: Mesh, vertices: &mut Vec<u8>, indices: &mut Vec<u32>, edg
         }
     }
     PackedMesh {
+        block,
         indices: Range { start: first_index, count: indices.len() - first_index },
         edges: Range { start: first_edge, count: edges.len() / 3 - first_edge },
         bounds,
@@ -281,8 +363,8 @@ mod tests {
     fn places_one_mesh_twice_around_the_origin() {
         let model = scene_at(1e7).pack();
         assert_eq!(model.links, [0, 1, 0, 0, 2, 0]);
-        assert_eq!(model.indices.len(), 36);
-        assert_eq!(model.edges.len(), 12 * 2 * 3);
+        assert_eq!(model.blocks[0].indices.len(), 36);
+        assert_eq!(model.blocks[0].edges.len(), 12 * 2 * 3);
         let offset = |i: usize| [model.matrices[i * 12 + 3], model.matrices[i * 12 + 7], model.matrices[i * 12 + 11]];
         assert_eq!(offset(0), [0.0, -5.0, 0.0]);
         assert_eq!(offset(1), [0.0, 5.0, 0.0]);
@@ -314,6 +396,30 @@ mod tests {
         node.placement = IDENTITY;
         node.meshes.push(mesh);
         scene.add_node(node);
-        assert!(scene.pack().indices.is_empty());
+        assert!(scene.pack().blocks[0].indices.is_empty());
+    }
+
+    #[test]
+    fn large_models_come_in_blocks() {
+        let mut scene = Scene::default();
+        let (positions, triangles) = crate::edges::tests::cube();
+        let count = BLOCK / 2 / VERTEX_STRIDE / positions.len() + 1;
+        // Two of these do not fit into one block.
+        let big = Mesh {
+            positions: positions.iter().copied().cycle().take(count * positions.len()).collect(),
+            normals: vec![[0.0; 3]; count * positions.len()],
+            edges: Some(Vec::new()),
+            triangles: triangles.clone(),
+            ..Mesh::default()
+        };
+        for mesh in [big.clone(), big, Mesh { positions, triangles, ..Mesh::default() }] {
+            scene.add_mesh(mesh);
+        }
+        let model = scene.pack();
+        assert_eq!(model.blocks.len(), 2);
+        // The small one is in the block of the second, and counts from its start.
+        let first = (count * 8) as u32;
+        assert!(model.blocks[1].indices[36..].iter().all(|i| *i >= first));
+        assert!(model.info.contains(",36,0,24,0.5,0.5,0.5,1]]"), "{}", &model.info);
     }
 }

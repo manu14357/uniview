@@ -36,6 +36,7 @@ pub fn read(file: &Container, data: Option<&[u8]>, version: u32) -> Result<Optio
     }
     let name = if name.is_empty() { "Assembly".into() } else { name };
     let mut scene = new_scene(version);
+    scene.pack_early();
     let root = scene.add_node(Node::new(name, None));
     add(&mut scene, root, &components, &display);
     Ok(Some(scene))
