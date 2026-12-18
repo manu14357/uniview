@@ -40,17 +40,24 @@ export function pickedFiles(files: Iterable<File>): PartFolder {
   return () => Promise.resolve(resolve);
 }
 
+type Permission = 'granted' | 'denied' | 'prompt';
 interface DirectoryHandle {
   kind: 'directory';
   name: string;
   values(): AsyncIterable<DirectoryHandle | FileHandle>;
+  getDirectoryHandle(name: string): Promise<DirectoryHandle>;
+  resolve?(entry: FileHandle): Promise<string[] | null>;
+  isSameEntry(other: DirectoryHandle): Promise<boolean>;
+  queryPermission?(options: { mode: 'read' }): Promise<Permission>;
+  requestPermission?(options: { mode: 'read' }): Promise<Permission>;
 }
-interface FileHandle {
+/** A file the browser can tell the place of, such as one from `showOpenFilePicker`. */
+export interface FileHandle {
   kind: 'file';
   name: string;
   getFile(): Promise<File>;
 }
-type DirectoryPicker = (options?: { id?: string; mode?: 'read' }) => Promise<DirectoryHandle>;
+export type DirectoryPicker = (options?: { id?: string; mode?: 'read' }) => Promise<DirectoryHandle>;
 
 /** The browser's folder picker, where there is one (Chrome and Edge). */
 export function directoryPicker(): DirectoryPicker | undefined {
@@ -101,17 +108,118 @@ export function grantedFolder(folder: DirectoryHandle): PartFolder {
   return () => Promise.resolve(resolve);
 }
 
-/** Folders granted in this tab, so the next assembly from them needs no new question. */
-const granted: PartFolder[] = [];
+/** Folders granted in this tab or on an earlier visit, newest first. */
+const granted: { handle?: DirectoryHandle; folder: PartFolder }[] = [];
+/** Folders granted on an earlier visit that the browser wants to ask about again. */
+const asking: DirectoryHandle[] = [];
+const KEPT = 8;
 
-export function rememberFolder(folder: PartFolder) {
-  granted.unshift(folder);
-  granted.length = Math.min(granted.length, 4);
+// The browser keeps folder handles in IndexedDB; the permission it may ask again.
+const STORE = 'folders';
+function database(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('uniview', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB is not available.'));
+  });
+}
+async function stored(write?: DirectoryHandle[]): Promise<DirectoryHandle[]> {
+  const db = await database();
+  try {
+    return await new Promise((resolve, reject) => {
+      const store = db.transaction(STORE, write ? 'readwrite' : 'readonly').objectStore(STORE);
+      const request = write ? store.put(write, 'granted') : store.get('granted');
+      request.onsuccess = () => resolve(write ?? (request.result as DirectoryHandle[] | undefined) ?? []);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB failed.'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
-/** The host's `resolveFile` first, then the folders granted in this tab. */
-export async function partResolver(host: ResolveFile | undefined): Promise<ResolveFile | undefined> {
-  const folders = await Promise.all(granted.map((folder) => folder().catch(() => undefined)));
+let restoring: Promise<void> | null = null;
+/** Takes up the folders of earlier visits, once. */
+function restore(): Promise<void> {
+  restoring ??= (async () => {
+    if (typeof indexedDB === 'undefined') return;
+    for (const handle of await stored().catch(() => [])) {
+      const permission = await handle.queryPermission?.({ mode: 'read' }).catch(() => 'denied' as const);
+      if (permission === 'granted') granted.push({ handle, folder: grantedFolder(handle) });
+      else if (permission === 'prompt') asking.push(handle);
+    }
+  })();
+  return restoring;
+}
+
+/** Remembers a folder the user gave, in this tab and, where it can, for later visits. */
+export function rememberFolder(folder: PartFolder, handle?: DirectoryHandle) {
+  granted.unshift({ handle, folder });
+  granted.length = Math.min(granted.length, KEPT);
+  if (!handle || typeof indexedDB === 'undefined') return;
+  void (async () => {
+    const kept = [handle];
+    for (const old of await stored().catch(() => [])) {
+      if (kept.length < KEPT && !(await old.isSameEntry(handle).catch(() => false))) kept.push(old);
+    }
+    await stored(kept);
+  })().catch(() => undefined);
+}
+
+/** The names of folders from earlier visits that need the user's OK again. */
+export async function foldersToAllow(): Promise<string[]> {
+  await restore();
+  return asking.map((handle) => handle.name);
+}
+
+/** Asks the browser again for those folders; call it from a click. True if one was allowed. */
+export async function allowFolders(): Promise<boolean> {
+  const handles = asking.splice(0);
+  // All requests start within the click, which the browser asks for.
+  const answers = await Promise.all(handles.map((handle) => handle.requestPermission?.({ mode: 'read' }).catch(() => 'denied' as const)));
+  handles.forEach((handle, i) => {
+    if (answers[i] === 'granted') granted.unshift({ handle, folder: grantedFolder(handle) });
+    else if (answers[i] === 'prompt') asking.push(handle);
+  });
+  return answers.includes('granted');
+}
+
+/** Where opened files are, by name, as far as the page that opened them knows. */
+const places = new Map<string, FileHandle>();
+
+/**
+ * Tells UniView where a file the user opened is, as `showOpenFilePicker` or a
+ * drop (`DataTransferItem.getAsFileSystemHandle`) gives it. When the file is in
+ * a folder the user granted, an assembly's parts are looked for beside it first.
+ */
+export function setFileHandle(handle: FileHandle) {
+  places.set(handle.name.toLowerCase(), handle);
+}
+
+/** The folder of the opened file, if it is inside a granted folder. */
+async function folderOf(fileName: string): Promise<PartFolder | undefined> {
+  const file = places.get(baseName(fileName).toLowerCase());
+  if (!file) return undefined;
+  for (const { handle } of granted) {
+    const path = handle && (await handle.resolve?.(file).catch(() => null));
+    if (!handle || !path) continue;
+    let folder = handle;
+    for (const name of path.slice(0, -1)) folder = await folder.getDirectoryHandle(name);
+    return grantedFolder(folder);
+  }
+  return undefined;
+}
+
+/**
+ * The host's `resolveFile` first, then the opened file's own folder, then the
+ * folders the user granted in this tab or on an earlier visit.
+ */
+export async function partResolver(host: ResolveFile | undefined, fileName: string): Promise<ResolveFile | undefined> {
+  await restore().catch(() => undefined);
+  const own = await folderOf(fileName).catch(() => undefined);
+  const folders = await Promise.all(
+    [own, ...granted.map(({ folder }) => folder)].map((folder) => folder?.().catch(() => undefined)),
+  );
   const resolvers = [host, ...folders].filter((r): r is ResolveFile => r !== undefined);
   if (resolvers.length === 0) return undefined;
   return async (name) => {

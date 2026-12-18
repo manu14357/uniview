@@ -10,7 +10,17 @@ import { ToolButton } from '../../../ui/Toolbar';
 import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
 import { baseName, mergeParts, readParts } from './assembly';
-import { directoryPicker, grantedFolder, partResolver, pickedFiles, rememberFolder, type PartFolder } from './folder';
+import {
+  allowFolders,
+  directoryPicker,
+  foldersToAllow,
+  grantedFolder,
+  partResolver,
+  pickedFiles,
+  rememberFolder,
+  type DirectoryPicker,
+  type PartFolder,
+} from './folder';
 import { openModel, READERS } from './modelClient';
 import { takeModelRead } from './preload';
 import { ModelView } from './ModelView';
@@ -93,7 +103,7 @@ export default function ModelRenderer({
           baseRef.current = scene;
           if (!scene.info.nodes.some((node) => node.missing)) return scene;
           // The host's files, and folders granted earlier in this tab.
-          const resolve = await partResolver(callbacks.current.resolveFile);
+          const resolve = await partResolver(callbacks.current.resolveFile, fileName);
           if (!resolve) return scene;
           const started = performance.now();
           return withParts(scene, resolve, controller.signal, (done, known) => {
@@ -160,9 +170,8 @@ export default function ModelRenderer({
     );
   }, [info, hidden, selected]);
 
-  /** Reads the parts again, now also from `folder`, and shows the result. */
-  const addFolder = (folder: PartFolder) => {
-    rememberFolder(folder);
+  /** Reads the parts again, with the folders the user has given since, and shows the result. */
+  const reread = () => {
     const base = baseRef.current;
     const view = viewRef.current;
     const signal = signalRef.current;
@@ -170,7 +179,7 @@ export default function ModelRenderer({
     const shownBefore = info;
     setProgress('Reading parts…');
     setInfo(null);
-    partResolver(callbacks.current.resolveFile)
+    partResolver(callbacks.current.resolveFile, fileName)
       .then((resolve) => (resolve ? withParts(base, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`)) : base))
       .then(
         (scene) => {
@@ -188,6 +197,10 @@ export default function ModelRenderer({
         },
       );
   };
+  const addFolder = (folder: PartFolder, handle?: Awaited<ReturnType<DirectoryPicker>>) => {
+    rememberFolder(folder, handle);
+    reread();
+  };
   /** Asks for the folder of the assembly: the browser lets a page read only what the user gives it. */
   const chooseFolder = () => {
     const pick = directoryPicker();
@@ -196,7 +209,7 @@ export default function ModelRenderer({
       return;
     }
     pick({ id: 'uniview-parts', mode: 'read' }).then(
-      (folder) => addFolder(grantedFolder(folder)),
+      (folder) => addFolder(grantedFolder(folder), folder),
       () => undefined, // the user closed the picker
     );
   };
@@ -259,6 +272,25 @@ export default function ModelRenderer({
     if (!info || info.meshes.length > 0) return [];
     return [...new Set(info.nodes.flatMap(({ missing }) => (missing ? [baseName(missing)] : [])))];
   }, [info]);
+  // Folders given on an earlier visit, which the browser wants to confirm.
+  const [toAllow, setToAllow] = useState<string[]>([]);
+  useEffect(() => {
+    if (wanted.length === 0) return;
+    let live = true;
+    void foldersToAllow().then((names) => live && setToAllow(names));
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  const allow = () => {
+    allowFolders().then(
+      (allowed) => {
+        setToAllow([]);
+        if (allowed) reread();
+      },
+      () => setToAllow([]),
+    );
+  };
   const selectedName = selected !== null ? info?.nodes[selected]?.name : undefined;
 
   return (
@@ -292,9 +324,20 @@ export default function ModelRenderer({
               </p>
               <p>For a web page to read them, the browser needs your permission for their folder.</p>
               <p className="uv-model-wanted-action">
-                <button type="button" className="uv-button" onClick={chooseFolder}>
-                  Choose the assembly's folder
-                </button>
+                {toAllow.length > 0 ? (
+                  <>
+                    <button type="button" className="uv-button" onClick={allow}>
+                      Allow access to “{toAllow[0]}”{toAllow.length > 1 ? ` and ${toAllow.length - 1} more` : ''}
+                    </button>{' '}
+                    <button type="button" className="uv-link" onClick={chooseFolder}>
+                      or choose another folder
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="uv-button" onClick={chooseFolder}>
+                    Choose the assembly's folder
+                  </button>
+                )}
               </p>
               <p>It needs these files:</p>
               <ul>
