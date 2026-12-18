@@ -203,33 +203,38 @@ impl<'m> Builder<'m> {
     }
 
     /// Meshes each body once and gives the meshes to the nodes.
-    fn mesh(mut self) -> Result<Scene, &'static str> {
+    fn mesh(self) -> Result<Scene, &'static str> {
         let size = [0, 1, 2].map(|k| (self.high[k] - self.low[k]).max(0.0));
         let whole = (size[0] * size[0] + size[1] * size[1] + size[2] * size[2]).sqrt();
-        let mut made: HashMap<Body, u32> = HashMap::new();
-        let (mut faces, mut missing, mut lost) = (0, 0, 0);
-        for number in 0..self.documents.len() {
-            let mut records: Vec<u64> = self.shown.iter().filter(|(_, body)| body.document == number && !body.is_mesh).map(|(_, body)| body.record).collect();
+        let Self { mut documents, mut scene, shown, cut, .. } = self;
+        let mut uses: HashMap<Body, Vec<u32>> = HashMap::new();
+        for (node, body) in &shown {
+            uses.entry(*body).or_default().push(*node);
+        }
+        scene.pack_early();
+        let mut show = |body: Body, mesh: Mesh| {
+            let nodes = uses.remove(&body).unwrap_or_default();
+            if !nodes.is_empty() {
+                let mesh = scene.add_mesh(mesh);
+                nodes.iter().for_each(|node| scene.nodes[*node as usize].meshes.push(mesh));
+                scene.look();
+            }
+        };
+        let (mut faces, mut missing) = (0, 0);
+        for (number, document) in documents.iter_mut().enumerate() {
+            let mut records: Vec<u64> = shown.iter().filter(|(_, body)| body.document == number && !body.is_mesh).map(|(_, body)| body.record).collect();
             records.sort_unstable();
             records.dedup();
-            self.documents[number].paint();
-            let (meshes, counts) = self.documents[number].mesh(&records, whole);
+            document.paint();
+            let counts = document.mesh(&records, whole, |record, mesh| show(Body { document: number, record, is_mesh: false }, mesh));
             (faces, missing) = (faces + counts[0], missing + counts[1]);
-            for (record, mesh) in meshes {
-                made.insert(Body { document: number, record, is_mesh: false }, self.scene.add_mesh(mesh));
+        }
+        for (_, body) in shown.iter().filter(|(_, body)| body.is_mesh) {
+            if let Some(mesh) = documents[body.document].mesh_body(body.record) {
+                show(*body, mesh);
             }
         }
-        for (node, body) in std::mem::take(&mut self.shown) {
-            if body.is_mesh && !made.contains_key(&body) {
-                if let Some(mesh) = self.documents[body.document].mesh_body(body.record) {
-                    made.insert(body, self.scene.add_mesh(mesh));
-                }
-            }
-            match made.get(&body) {
-                Some(mesh) => self.scene.nodes[node as usize].meshes.push(*mesh),
-                None => lost += 1,
-            }
-        }
+        let lost: usize = uses.values().map(Vec::len).sum();
         let mut notes = Vec::new();
         if missing > 0 {
             notes.push(format!("{missing} of {faces} surfaces could not be drawn."));
@@ -239,13 +244,13 @@ impl<'m> Builder<'m> {
         } else if lost > 1 {
             notes.push(format!("The shapes of {lost} bodies could not be read."));
         }
-        if self.cut {
+        if cut {
             notes.push("The design has more parts in parts than can be shown; some are left out.".to_owned());
         }
-        self.scene.notes = notes;
-        if self.scene.meshes.iter().all(Mesh::is_empty) && self.scene.nodes.iter().all(|node| node.missing.is_none()) {
+        scene.notes = notes;
+        if !(0..scene.mesh_count() as u32).any(|mesh| scene.shows(mesh)) && scene.nodes.iter().all(|node| node.missing.is_none()) {
             return Err(if faces > 0 { "None of the surfaces in this Fusion design could be drawn." } else { "This Fusion design holds no bodies." });
         }
-        Ok(self.scene)
+        Ok(scene)
     }
 }

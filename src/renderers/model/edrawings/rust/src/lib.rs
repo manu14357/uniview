@@ -37,7 +37,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let tree = tree::Tree::read(&stream.parsed.data, stream.mount.as_deref())?;
     let mut scene = place::build(&stream.parsed.data, &tree);
     let is_whole = stream.parsed.unparsed.is_empty();
-    if scene.meshes.is_empty() {
+    if scene.mesh_count() == 0 {
         return Err(ReadError::new(if !is_whole {
             "This eDrawings file uses records that are not supported yet, so it cannot be shown."
         } else if tree.has_drawing {

@@ -122,10 +122,11 @@ impl<'a> Document<'a> {
         (found.size() > 0.0).then(|| [found.low.map(|p| p * shapes.unit), found.high.map(|p| p * shapes.unit)])
     }
 
-    /// Meshes the bodies that `wanted` lists, for a model of the size `whole`.
-    /// Also counts the faces there are and those that are missing.
-    pub fn mesh(&self, wanted: &[u64], whole: f64) -> (Vec<(u64, Mesh)>, [usize; 2]) {
-        let (mut meshes, mut faces) = (Vec::with_capacity(wanted.len()), [0; 2]);
+    /// Meshes the bodies that `wanted` lists, for a model of the size `whole`,
+    /// and gives each to `found` as soon as it is made. Counts the faces there
+    /// are and those that are missing.
+    pub fn mesh(&self, wanted: &[u64], whole: f64, mut found: impl FnMut(u64, Mesh)) -> [usize; 2] {
+        let mut faces = [0; 2];
         let mut places: Vec<(&str, usize, u64)> = Vec::new();
         for body in wanted {
             if let Some((_, number)) = self.find(*body) {
@@ -136,13 +137,14 @@ impl<'a> Document<'a> {
         for group in places.chunk_by(|a, b| a.0 == b.0) {
             let Some(Some(shapes)) = self.shapes.get(group[0].0) else { continue };
             let is_wanted = |number: usize| group.binary_search_by_key(&number, |one| one.1).is_ok();
-            let found = mesh::mesh_some(&shapes.model, shapes.unit, whole / shapes.unit, is_wanted);
-            faces = [faces[0] + found.faces, faces[1] + found.missing];
-            for (_, number, body) in group {
-                meshes.push((*body, found.meshes[*number].clone()));
-            }
+            let [all, missing] = mesh::mesh_each(&shapes.model, shapes.unit, whole / shapes.unit, is_wanted, |number, mesh| {
+                for (.., body) in group.iter().filter(|one| one.1 == number) {
+                    found(*body, mesh.clone());
+                }
+            });
+            faces = [faces[0] + all, faces[1] + missing];
         }
-        (meshes, faces)
+        faces
     }
 
     /// The mesh of a body that is one by itself.

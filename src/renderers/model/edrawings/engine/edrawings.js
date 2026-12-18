@@ -64,6 +64,15 @@ export class PackedModel {
 if (Symbol.dispose) PackedModel.prototype[Symbol.dispose] = PackedModel.prototype.free;
 
 /**
+ * From now on `callback` gets what there is of a scene now and then, each time
+ * only what is new. Without one, scenes are only shown whole.
+ * @param {Function | null} [callback]
+ */
+export function onLook(callback) {
+    wasm.onLook(isLikeNone(callback) ? 0 : addToExternrefTable0(callback));
+}
+
+/**
  * @param {Uint8Array} bytes
  * @returns {PackedModel}
  */
@@ -101,6 +110,10 @@ function __wbg_get_imports() {
         __wbg___wbindgen_throw_9c31b086c2b26051: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_call_dfde26266607c996: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = arg0.call(arg1, arg2);
+            return ret;
+        }, arguments); },
         __wbg_error_a881347c5a7d64c4: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
@@ -118,6 +131,14 @@ function __wbg_get_imports() {
         },
         __wbg_new_from_slice_f92bf65e9a895613: function(arg0, arg1) {
             const ret = new Uint32Array(getArrayU32FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_now_81363d44c96dd239: function() {
+            const ret = Date.now();
+            return ret;
+        },
+        __wbg_packedmodel_new: function(arg0) {
+            const ret = PackedModel.__wrap(arg0);
             return ret;
         },
         __wbg_push_b77c476b01548d0a: function(arg0, arg1) {
@@ -143,6 +164,12 @@ function __wbg_get_imports() {
 const PackedModelFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_packedmodel_free(ptr, 1));
+
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}
 
 function getArrayF32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
@@ -185,6 +212,19 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function handleError(f, args) {
+    try {
+        return f.apply(this, args);
+    } catch (e) {
+        const idx = addToExternrefTable0(e);
+        wasm.__wbindgen_exn_store(idx);
+    }
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray8ToWasm0(arg, malloc) {

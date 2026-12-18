@@ -14,14 +14,6 @@ const MAX_NODES: usize = 200_000;
 /// Blocks in blocks in blocks: deeper ones are left out.
 const DEPTH: usize = 32;
 
-/// Solids that the file has no triangles of, meshed.
-#[derive(Default)]
-pub struct Solids {
-    /// The meshes by the number of their record, in the units of the file.
-    pub meshes: HashMap<usize, Mesh>,
-    pub notes: Vec<String>,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Mesh,
@@ -158,9 +150,33 @@ impl<'a> Builder<'a> {
         for (node, record) in std::mem::take(&mut self.shapes) {
             places.entry(record).or_default().push(node);
         }
-        let mut meshes: BTreeMap<usize, Mesh> = BTreeMap::new();
-        let mut unmeshed = Vec::new();
+        // Meshing takes long, and what a file hides is mostly the steps that
+        // led to the rest: without triangles, they are left out.
         let mut hidden: Vec<u32> = Vec::new();
+        places.retain(|index, nodes| {
+            let record = &self.document.records[*index];
+            let is_left_out = anything
+                && kind(record) == Kind::Solid
+                && !nodes.iter().any(|node| shown[*node as usize])
+                && brep::stored(record.object.data, self.document.writer).is_none_or(|stored| stored.missing > 0);
+            if is_left_out {
+                hidden.append(nodes);
+            }
+            !is_left_out
+        });
+        if !hidden.is_empty() {
+            hidden.sort_unstable();
+            let (parts, are) = if hidden.len() == 1 { ("part", "is") } else { ("parts", "are") };
+            self.scene.notes.push(format!("{} hidden {parts} without triangles {are} left out.", hidden.len()));
+            self.remove(&hidden);
+            places.values_mut().flatten().for_each(|node| *node -= hidden.partition_point(|gone| *gone < *node) as u32);
+        }
+
+        self.scene.pack_early();
+        let mut unmeshed = Vec::new();
+        // What the file has of solids that it has not all triangles of.
+        let mut parts: HashMap<usize, Mesh> = HashMap::new();
+        let mut unread = 0;
         for (index, nodes) in &places {
             let record = &self.document.records[*index];
             let data = record.object.data;
@@ -174,60 +190,32 @@ impl<'a> Builder<'a> {
                 _ => {
                     let stored = brep::stored(data, self.document.writer);
                     if stored.as_ref().is_none_or(|s| s.missing > 0) {
-                        // Meshing takes long, and what a file hides is mostly
-                        // the steps that led to the rest.
-                        if anything && !nodes.iter().any(|n| shown[*n as usize]) {
-                            hidden.extend(nodes);
-                            continue;
-                        }
                         unmeshed.push(*index);
+                        parts.extend(stored.map(|s| (*index, s.mesh)).filter(|(_, mesh)| !mesh.triangles.is_empty()));
+                        continue;
                     }
                     stored.map(|s| s.mesh)
                 }
             };
-            meshes.extend(read.filter(|m| !m.triangles.is_empty()).map(|m| (*index, m)));
-        }
-        let solids = solid::mesh(self.document, &unmeshed);
-        // A few stored faces are better than none.
-        let partly = unmeshed.iter().filter(|i| !solids.meshes.contains_key(i) && meshes.contains_key(i)).count();
-        meshes.extend(solids.meshes);
-        self.scene.notes.extend(solids.notes);
-
-        hidden.sort_unstable();
-        let mut unread = 0;
-        for (index, nodes) in places {
-            let Some(mut mesh) = meshes.remove(&index) else {
-                unread += usize::from(hidden.binary_search(&nodes[0]).is_err());
-                continue;
-            };
-            let record = &self.document.records[index];
-            if self.document.scale != 1.0 {
-                let lines = mesh.edges.iter_mut().flatten().flatten();
-                mesh.positions.iter_mut().chain(lines).flatten().for_each(|v| *v *= self.document.scale);
-            }
-            let own_colors = !mesh.colors.is_empty();
-            if own_colors {
-                if let Some(color) = self.document.color(&record.attributes, None) {
-                    mesh.colors.iter_mut().filter(|c| **c == DEFAULT_COLOR).for_each(|c| *c = color);
-                }
-            }
-            let mesh = self.scene.add_mesh(mesh);
-            for node in nodes {
-                let node = &mut self.scene.nodes[node as usize];
-                node.meshes.push(mesh);
-                if own_colors {
-                    node.color = None;
-                }
+            match read.filter(|mesh| !mesh.triangles.is_empty()) {
+                Some(mesh) => self.show(*index, mesh, nodes),
+                None => unread += 1,
             }
         }
+        let mut partly = 0;
+        let notes = solid::mesh(self.document, &unmeshed, |index, mesh| {
+            // A few stored faces are better than none.
+            let stored = parts.remove(&index).filter(|_| mesh.is_none());
+            partly += usize::from(stored.is_some());
+            match mesh.or(stored) {
+                Some(mesh) => self.show(index, mesh, &places[&index]),
+                None => unread += 1,
+            }
+        });
+        self.scene.notes.extend(notes);
         if unread > 0 {
             let (shapes, are) = if unread == 1 { ("shape", "is") } else { ("shapes", "are") };
             self.scene.notes.push(format!("{unread} {shapes} of this file could not be read and {are} missing here."));
-        }
-        if !hidden.is_empty() {
-            let (parts, are) = if hidden.len() == 1 { ("part", "is") } else { ("parts", "are") };
-            self.scene.notes.push(format!("{} hidden {parts} without triangles {are} left out.", hidden.len()));
-            self.remove(&hidden);
         }
         if partly > 0 {
             self.scene.notes.push("Some surfaces could not be drawn.".to_owned());
@@ -235,6 +223,30 @@ impl<'a> Builder<'a> {
         if self.cut {
             self.scene.notes.push(format!("Only the first {MAX_NODES} parts are shown."));
         }
+    }
+
+    /// Puts the mesh of a record, in the units of the file, into its parts.
+    fn show(&mut self, index: usize, mut mesh: Mesh, nodes: &[u32]) {
+        let record = &self.document.records[index];
+        if self.document.scale != 1.0 {
+            let lines = mesh.edges.iter_mut().flatten().flatten();
+            mesh.positions.iter_mut().chain(lines).flatten().for_each(|v| *v *= self.document.scale);
+        }
+        let own_colors = !mesh.colors.is_empty();
+        if own_colors {
+            if let Some(color) = self.document.color(&record.attributes, None) {
+                mesh.colors.iter_mut().filter(|c| **c == DEFAULT_COLOR).for_each(|c| *c = color);
+            }
+        }
+        let mesh = self.scene.add_mesh(mesh);
+        for node in nodes {
+            let node = &mut self.scene.nodes[*node as usize];
+            node.meshes.push(mesh);
+            if own_colors {
+                node.color = None;
+            }
+        }
+        self.scene.look();
     }
 
     /// Takes parts without parts of their own out of the tree.

@@ -105,45 +105,49 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let model = extent.size();
 
     let mut scene = Scene { version: version(&document), ..Scene::default() };
-    let (mut faces, mut refused) = (0, 0);
-    let mut meshes: HashMap<usize, Vec<(u32, Vec<Matrix>)>> = HashMap::new();
-    for &i in &wanted {
-        let Some(b) = built.remove(&i) else { continue };
-        faces += b.faces;
-        refused += b.lost;
-        let mut mesher = Mesher::new(&b.shape);
-        let mut list = Vec::new();
-        for part in b.parts {
-            let size = b.shape.extent(part.body).size();
-            let made = mesher.body(part.body, limits(model.max(size), size));
-            refused += made.refused.len();
-            let mesh = finished(made, b.stored.get(&part.body));
-            if !mesh.is_empty() {
-                list.push((scene.add_mesh(mesh), part.placements));
-            }
+    // The meshes get their numbers here, and are made at the end.
+    let mut first = 0;
+    let mut meshes: HashMap<usize, (u32, &[shape::Part])> = HashMap::new();
+    for i in &wanted {
+        if let Some(b) = built.get(i) {
+            meshes.insert(*i, (first, &b.parts));
+            first += b.parts.len() as u32;
         }
-        meshes.insert(i, list);
     }
-
     for planned in &plan.nodes {
         let mut node = Node::new(planned.name.clone(), planned.parent);
         node.placement = planned.placement;
         let at = scene.add_node(node);
-        let Some(list) = planned.object.and_then(|i| meshes.get(&i)) else { continue };
-        for (mesh, placements) in list {
-            if let [only] = placements.as_slice() {
+        let Some((first, parts)) = planned.object.and_then(|i| meshes.get(&i)) else { continue };
+        for (mesh, part) in (*first..).zip(*parts) {
+            if let [only] = part.placements.as_slice() {
                 if *only == IDENTITY {
-                    scene.nodes[at as usize].meshes.push(*mesh);
+                    scene.nodes[at as usize].meshes.push(mesh);
                     continue;
                 }
             }
-            for (k, placement) in placements.iter().enumerate() {
+            for (k, placement) in part.placements.iter().enumerate() {
                 let name = format!("{} {}", planned.name, k + 1);
-                scene.add_node(Node { placement: *placement, meshes: vec![*mesh], ..Node::new(name, Some(at)) });
+                scene.add_node(Node { placement: *placement, meshes: vec![mesh], ..Node::new(name, Some(at)) });
             }
         }
     }
-    if scene.meshes.is_empty() {
+
+    scene.pack_early();
+    let (mut faces, mut refused) = (0, 0);
+    for b in wanted.iter().filter_map(|i| built.get(i)) {
+        faces += b.faces;
+        refused += b.lost;
+        let mut mesher = Mesher::new(&b.shape);
+        for part in &b.parts {
+            let size = b.shape.extent(part.body).size();
+            let made = mesher.body(part.body, limits(model.max(size), size));
+            refused += made.refused.len();
+            scene.add_mesh(finished(made, b.stored.get(&part.body)));
+            scene.look();
+        }
+    }
+    if !(0..scene.mesh_count() as u32).any(|mesh| scene.shows(mesh)) {
         return Err(NO_SHAPE);
     }
     if refused > 0 {

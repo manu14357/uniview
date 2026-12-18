@@ -30,6 +30,7 @@ pub(crate) fn read(container: &Container) -> Option<Scene> {
     let suppressed = suppressed(container, &parts);
 
     let mut scene = Scene { version: "Solid Edge".into(), ..Scene::default() };
+    scene.pack_early();
     let root = scene.add_node(Node::new("Assembly", None));
     let mut files: HashMap<u32, Option<String>> = HashMap::new();
     let mut inside = Inside::default();
@@ -58,6 +59,7 @@ pub(crate) fn read(container: &Container) -> Option<Scene> {
                 scene.add_node(node);
             }
         }
+        scene.look();
     }
     let nodes = &mut scene.nodes[1..];
     if nodes.iter().filter(|node| node.parent == Some(root)).all(|node| !node.visible) {
@@ -79,9 +81,12 @@ impl Inside {
     /// Puts a part under a node; false if there is none to show.
     fn add(&mut self, container: &Container, site: u32, scene: &mut Scene, under: u32) -> bool {
         let nodes = self.parts.entry(site).or_insert_with(|| {
-            let part = crate::part(container, &format!("JSite{site}/"))?;
-            let meshes = scene.meshes.len() as u32;
-            scene.meshes.extend(part.meshes);
+            let mut part = Scene::default();
+            crate::part(container, &format!("JSite{site}/"), &mut part)?;
+            let meshes = scene.mesh_count() as u32;
+            for mesh in part.meshes {
+                scene.add_mesh(mesh);
+            }
             scene.notes.extend(part.notes);
             let shifted = |mut node: Node| {
                 node.meshes.iter_mut().for_each(|mesh| *mesh += meshes);

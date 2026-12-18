@@ -10,7 +10,6 @@ use uniview_model::{Mesh, DEFAULT_COLOR};
 use crate::archive::{Object, Reader};
 use crate::document::{opaque, Document};
 use crate::loose::{Loose, LooseEdge, LooseFace};
-use crate::model::Solids;
 use crate::shapes::{self, Converted};
 
 /// Parts of one solid beyond this are refused.
@@ -23,14 +22,14 @@ const DOMAINS: i64 = 200_206_180;
 /// The bytes of a trim.
 const TRIM: usize = 132;
 
-/// Meshes the solids of these records.
-pub fn mesh(document: &Document, records: &[usize]) -> Solids {
+/// Meshes the solids of these records, in the units of the file, and gives each
+/// to `found` as soon as it is made: `None` for one that cannot be read. Says
+/// what is missing.
+pub fn mesh(document: &Document, records: &[usize], mut found: impl FnMut(usize, Option<Mesh>)) -> Option<String> {
     let mut shape = Shape::default();
     let mut bodies = Vec::with_capacity(records.len());
     let mut placed = Vec::with_capacity(records.len());
     let (mut left_out, mut faces) = (0, 0);
-    // Solids that cannot be read are missing from the meshes, which the
-    // caller says.
     for record in records {
         let data = document.records[*record].object.data;
         let (body, missing, closed) = match read(data, document) {
@@ -44,38 +43,34 @@ pub fn mesh(document: &Document, records: &[usize]) -> Solids {
                 faces += solid.faces.len();
                 solid.add_to(&mut shape)
             }
-            None => continue,
+            None => {
+                found(*record, None);
+                continue;
+            }
         };
         left_out += missing;
         bodies.push((body, closed));
         placed.push(*record);
     }
-    let (meshes, refused) = mesh_bodies(&shape, &bodies);
-    left_out += refused;
-    let mut solids = Solids::default();
-    solids.meshes.extend(placed.into_iter().zip(meshes).filter_map(|(record, mesh)| Some((record, mesh?))));
-    if left_out > 0 {
-        solids.notes.push(format!("{left_out} of {faces} faces of solids could not be drawn."));
-    }
-    solids
+    left_out += mesh_bodies(&shape, &bodies, |i, mesh| found(placed[i], mesh));
+    (left_out > 0).then(|| format!("{left_out} of {faces} faces of solids could not be drawn."))
 }
 
 /// Meshes bodies of `shape`, each with whether it is closed. Gives a mesh for
-/// each body that has triangles, and the number of faces refused.
-pub fn mesh_bodies(shape: &Shape, bodies: &[(u32, bool)]) -> (Vec<Option<Mesh>>, usize) {
+/// each body that has triangles to `found`, and the number of faces refused.
+pub fn mesh_bodies(shape: &Shape, bodies: &[(u32, bool)], mut found: impl FnMut(usize, Option<Mesh>)) -> usize {
     let sizes: Vec<f64> = bodies.iter().map(|(body, _)| shape.extent(*body).size()).collect();
     let model = sizes.iter().copied().fold(0.0, f64::max);
     let mut mesher = Mesher::new(shape);
     let mut refused = 0;
-    let mut meshes = Vec::with_capacity(bodies.len());
-    for ((body, closed), size) in bodies.iter().zip(sizes) {
+    for (i, ((body, closed), size)) in bodies.iter().zip(sizes).enumerate() {
         let mut made = mesher.body(*body, limits(model, size));
         refused += made.refused.len();
         if *closed {
             made.turn_shells(&[shape.faces_of(*body)]);
         }
         if made.triangles.is_empty() {
-            meshes.push(None);
+            found(i, None);
             continue;
         }
         let mut colors = made.colors;
@@ -83,9 +78,9 @@ pub fn mesh_bodies(shape: &Shape, bodies: &[(u32, bool)]) -> (Vec<Option<Mesh>>,
             colors.clear();
         }
         colors.iter_mut().filter(|c| **c == [0; 4]).for_each(|c| *c = DEFAULT_COLOR);
-        meshes.push(Some(Mesh { positions: made.positions, normals: made.normals, colors, triangles: made.triangles, edges: Some(made.edges) }));
+        found(i, Some(Mesh { positions: made.positions, normals: made.normals, colors, triangles: made.triangles, edges: Some(made.edges) }));
     }
-    (meshes, refused)
+    refused
 }
 
 enum Read {
