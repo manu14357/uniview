@@ -13,7 +13,7 @@ const savesData = () =>
 /** Gets ready for the formats people open most; their engines are small. */
 async function prepareFormats() {
   await preloadModel();
-  for (const format of ['prt', 'ipt']) await preloadModel(format);
+  for (const format of ['prt', 'ipt', 'sldprt']) await preloadModel(format);
   await preloadCad();
   for (const format of ['catpart', 'jt', 'glb']) await preloadModel(format);
 }
