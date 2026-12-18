@@ -77,56 +77,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cadmpeg-codec-freecad"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15ff9fb9d4421655670abf2af3a7afda616313248b40332a6c9c356d24f85242"
-dependencies = [
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-derive",
- "cadmpeg-ir",
- "crc32fast",
- "flate2",
- "roxmltree",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "zip",
-]
-
-[[package]]
-name = "cadmpeg-codec-iges"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59c0c3c39de4023b681e34a581f84352e88580adfbd56cbe76049452b65e4073"
-dependencies = [
- "cadmpeg-core",
- "cadmpeg-ir",
- "memchr",
- "serde",
- "serde_json",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "cadmpeg-codec-onshape"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "867dc652bd65dc327a97d5e545d47473ddbb05bda635b67d1755ade1771cd4e4"
-dependencies = [
- "base64",
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-ir",
- "flate2",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "cadmpeg-codec-rhino"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -163,24 +113,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
-]
-
-[[package]]
-name = "cadmpeg-codec-step"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6768f7c0ca699a1b801eba0c04a6c8ed83f50b914008cf607da9c01f594818b4"
-dependencies = [
- "base64",
- "cadmpeg-container",
- "cadmpeg-core",
- "cadmpeg-ir",
- "encoding_rs",
- "hashbrown 0.17.2",
- "itoa",
- "serde",
- "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -288,12 +220,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "core_detect"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
-
-[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -367,20 +293,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9e72b31bd28988cf679d8327143002dfa27d8884877fd5779a20a4b59dddbf7"
 dependencies = [
  "bytemuck",
-]
-
-[[package]]
-name = "encoding_rs"
-version = "0.8.44"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
-dependencies = [
- "cfg-if",
- "core_detect",
- "multiversion_no_op",
- "rustversion",
- "scopeguard",
- "simdutf8",
 ]
 
 [[package]]
@@ -553,12 +465,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "multiversion_no_op"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -655,12 +561,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "scopeguard"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
-
-[[package]]
 name = "self_cell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -710,15 +610,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_spanned"
-version = "1.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -756,12 +647,6 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
-
-[[package]]
-name = "simdutf8"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "slab"
@@ -830,45 +715,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "toml"
-version = "1.2.3+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
-dependencies = [
- "indexmap",
- "serde_core",
- "serde_spanned",
- "toml_datetime",
- "toml_parser",
- "toml_writer",
- "winnow",
-]
-
-[[package]]
-name = "toml_datetime"
-version = "1.1.3+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
-name = "toml_parser"
-version = "1.1.7+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
-dependencies = [
- "winnow",
-]
-
-[[package]]
-name = "toml_writer"
-version = "1.2.0+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
-
-[[package]]
 name = "twox-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -934,10 +780,10 @@ dependencies = [
 
 [[package]]
 name = "uniview-freecad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "cadmpeg-codec-freecad",
- "cadmpeg-ir",
+ "miniz_oxide",
+ "uniview-brep",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -969,7 +815,7 @@ dependencies = [
 name = "uniview-iges"
 version = "0.1.0"
 dependencies = [
- "cadmpeg-codec-iges",
+ "uniview-brep",
  "uniview-model",
  "wasm-bindgen",
 ]
@@ -1017,12 +863,11 @@ dependencies = [
 
 [[package]]
 name = "uniview-onshape"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "cadmpeg-codec-onshape",
- "cadmpeg-codec-step",
- "cadmpeg-ir",
+ "miniz_oxide",
  "uniview-model",
+ "uniview-step",
  "wasm-bindgen",
 ]
 
@@ -1166,12 +1011,6 @@ checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
 ]
-
-[[package]]
-name = "winnow"
-version = "1.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
 name = "xmlparser"
