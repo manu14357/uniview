@@ -415,7 +415,7 @@
 
       <div class="doc">
         <h3>Assemblies whose parts are in other files</h3>
-        <p>A SolidWorks, Inventor, CATIA, Creo or NX assembly often keeps its parts in separate files. When the assembly needs one, UniView calls <code>resolveFile</code> with the part's file name, without folders. Return the file, its bytes or a URL; return nothing to show the assembly without that part.</p>
+        <p>A SolidWorks, Inventor, CATIA, Creo or NX assembly often keeps its parts in separate files. When the assembly needs one, UniView calls <code>resolveFile</code> with the part's file name, without folders, and the full path the assembly stores for it. Return the file, its bytes or a URL; return nothing to show the assembly without that part.</p>
 <pre><code><span class="m">// files: everything the user picked or dropped, such as a whole folder</span>
 <span class="k">const</span> byName = <span class="k">new</span> Map(files.map((f) =&gt; [f.name.toLowerCase(), f]));
 
@@ -424,9 +424,9 @@
   resolveFile={(name) =&gt; byName.get(name.toLowerCase())}
 /&gt;
 
-<span class="m">// or from your server</span>
-&lt;UniView file={url} resolveFile={(name) =&gt; `/api/projects/42/files/${encodeURIComponent(name)}`} /&gt;</code></pre>
-        <p class="after">Parts that cannot be found are marked &ldquo;not loaded&rdquo; in the parts tree, and the viewer lists the files it needs.</p>
+<span class="m">// or from your server, by name or by the path the assembly stores</span>
+&lt;UniView file={url} resolveFile={(name, { path }) =&gt; `/api/parts?path=${encodeURIComponent(path)}`} /&gt;</code></pre>
+        <p class="after">Parts that cannot be found are marked &ldquo;not loaded&rdquo; in the parts tree, and the viewer lists the files it needs. Stored paths are often out of date once a project is copied or archived, so a server should also look beside the assembly; the README has an example.</p>
       </div>
 
       <div class="doc">
@@ -459,7 +459,7 @@ setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.w
               <tr><td><code>file</code></td><td><code>File | Blob | ArrayBuffer | Uint8Array | string</code></td><td>The file, its bytes, or a URL to fetch</td></tr>
               <tr><td><code>fileName</code></td><td><code>string</code></td><td>Name for detection and downloads when <code>file</code> has none, as with an API route</td></tr>
               <tr><td><code>format</code></td><td><code>SupportedFormat</code></td><td>Skip detection and use this format</td></tr>
-              <tr><td><code>resolveFile</code></td><td><code>(name) =&gt; FileSource | Promise</code></td><td>3D assemblies: gives a part file by its name</td></tr>
+              <tr><td><code>resolveFile</code></td><td><code>(name, { path }) =&gt; FileSource | Promise</code></td><td>3D assemblies: gives a part file by its name or stored path</td></tr>
               <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td>Colour theme; <code>auto</code> follows the system. Default <code>light</code></td></tr>
               <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>

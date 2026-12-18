@@ -183,8 +183,9 @@ Every prop is listed under [Props](#props).
 
 A SolidWorks, Inventor, CATIA, Creo or NX assembly often keeps its parts in
 separate files. When the assembly needs one, UniView calls `resolveFile` with
-the part's file name, without folders. Return a `File`, `Blob`, bytes or a URL,
-or a promise of one; return nothing to show the assembly without that part.
+the part's file name, without folders, and the full path the assembly stores
+for it. Return a `File`, `Blob`, bytes or a URL, or a promise of one; return
+nothing to show the assembly without that part.
 
 ```tsx
 // files: everything the user picked or dropped, such as a whole folder
@@ -198,6 +199,49 @@ const byName = new Map(files.map((file) => [file.name.toLowerCase(), file]));
 
 Parts that are not found are marked "not loaded" in the parts tree, and the
 viewer lists the files it needs.
+
+**Reading parts by their stored path.** An assembly stores each part's full
+path from the computer that saved it, such as
+`W:\Projects\Pump\Parts\impeller.ipt`. A web page may not read files by path,
+but a server you run beside your files can. Projects get copied and archived,
+so a stored path is often out of date while the part still sits beside the
+assembly: look there too.
+
+```tsx
+<UniView
+  file={assemblyUrl}
+  resolveFile={(name, { path }) =>
+    `/api/parts?assembly=${encodeURIComponent(assemblyPath)}&path=${encodeURIComponent(path)}`}
+/>
+```
+
+```ts
+// app/api/parts/route.ts (Next.js): only below folders you allow
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+
+const ROOTS = ['D:\\Projects'];
+const allowed = (file: string) => ROOTS.some((root) => resolve(file).startsWith(root + '\\'));
+
+export async function GET(request: Request) {
+  const query = new URL(request.url).searchParams;
+  const stored = query.get('path') ?? '';
+  const beside = join(dirname(query.get('assembly') ?? ''), basename(stored.replaceAll('\\', '/')));
+  for (const file of [stored, beside]) {
+    if (!allowed(file)) continue;
+    const bytes = await readFile(file).catch(() => null);
+    if (bytes) return new Response(bytes);
+  }
+  return new Response(null, { status: 404 });
+}
+```
+
+The demo does this on its dev server (`npm run dev`): open an assembly and its
+parts load from this computer with no question, even after the project moved,
+because the dev server finds where the assembly was picked from (Windows
+Recent items, or `recently-used.xbel` on Linux) and learns the new root from
+the first part it finds. See `scripts/vite-local-files.ts`; it answers only
+the demo page on this computer, and only for CAD files.
 
 **When there is no `resolveFile`**, or it does not have a part, the viewer
 offers to read the parts from the assembly's folder. A web page may read only
@@ -257,7 +301,7 @@ file's first bytes. Pass `format` to override it.
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word and multi-page TIFF |
-| `resolveFile` | `(fileName: string) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders; see [3D assemblies](#3d-assemblies) |
+| `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
 | `onError` | `(error: ViewerError) => void` | | It could not be loaded |
 | `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, TIFF) or sheet changed; 1-based |
