@@ -1,0 +1,8 @@
+import type { ModelFormat } from '../shared/format';
+
+export const usd: ModelFormat = {
+  engine: 'usd',
+  extensions: { usd: ['usd', 'usda', 'usdc'], usdz: ['usdz'] },
+  mime: { 'model/vnd.usdz+zip': 'usdz', 'model/vnd.usda': 'usd' },
+  detect: (_head, ascii) => (/^(#usda |PXR-USDC)/.test(ascii) ? 'usd' : null),
+};

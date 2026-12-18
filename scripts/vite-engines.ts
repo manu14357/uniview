@@ -1,0 +1,44 @@
+import { readFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
+import type { Plugin } from 'vite';
+
+/** Files that hand an engine's URL to a worker. */
+const CLIENTS = ['/src/renderers/cad/cadClient.ts', '/src/renderers/model/engineUrls.ts'];
+const ENGINE_URL = /new URL\('(\.\/[\w/-]+_bg\.wasm)', import\.meta\.url\)/g;
+const LOADER = /\/src\/renderers\/[\w/-]+\/engine\/\w+\.js$/;
+const LOADER_DEFAULT = /new URL\('\w+_bg\.wasm', import\.meta\.url\)/;
+
+/**
+ * Ship the WebAssembly engines as `<name>_bg.wasm` next to the library chunks.
+ *
+ * Library mode inlines every `new URL(..., import.meta.url)` asset as base64,
+ * which would put the engines into the main chunk and again into the workers.
+ * The clients' URLs become emitted files instead, and the default of the
+ * wasm-bindgen loaders is dropped: the workers always pass a URL.
+ */
+export function engineAssets(): Plugin {
+  return {
+    name: 'uniview:engine-assets',
+    enforce: 'pre',
+    apply: 'build',
+    transform(code, id) {
+      const file = id.replace(/\\/g, '/');
+      if (CLIENTS.some((client) => file.endsWith(client))) {
+        let found = 0;
+        const changed = code.replace(ENGINE_URL, (_, path: string) => {
+          found++;
+          const source = readFileSync(resolve(dirname(id), path));
+          const ref = this.emitFile({ type: 'asset', fileName: basename(path), source });
+          return `new URL(import.meta.ROLLUP_FILE_URL_${ref})`;
+        });
+        if (!found) this.error(`${basename(file)} no longer builds its engine URL as expected`);
+        return { code: changed, map: null };
+      }
+      if (LOADER.test(file) && LOADER_DEFAULT.test(code)) {
+        const fallback = "(() => { throw new Error('The engine URL is required'); })()";
+        return { code: code.replace(LOADER_DEFAULT, fallback), map: null };
+      }
+      return null;
+    },
+  };
+}

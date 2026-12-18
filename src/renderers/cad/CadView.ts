@@ -1,3 +1,4 @@
+import { createProgram, parseColor, uniforms, type Uniforms } from '../../utils/webgl';
 import { drawLabels, type LabelView } from './labels';
 import { PATTERN_ROW, PATTERNS_PER_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
 
@@ -180,48 +181,6 @@ uniform vec4 uColor;
 out vec4 outColor;
 void main() { outColor = uColor; }`;
 
-function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
-  const program = gl.createProgram();
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vs],
-    [gl.FRAGMENT_SHADER, fs],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      throw new Error(`Shader compile failed: ${gl.getShaderInfoLog(shader)}`);
-    }
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`Shader link failed: ${gl.getProgramInfoLog(program)}`);
-  }
-  return program;
-}
-
-function uniforms(gl: WebGL2RenderingContext, program: WebGLProgram, names: string[]) {
-  const out: Record<string, WebGLUniformLocation | null> = {};
-  for (const name of names) out[name] = gl.getUniformLocation(program, name);
-  return out;
-}
-
-/** Parse `#rgb`, `#rrggbb` or `rgb(r, g, b)` into 0..1 floats. */
-export function parseColor(value: string): [number, number, number] {
-  const hex = value.trim().replace('#', '');
-  if (/^[0-9a-f]{3}$/i.test(hex)) {
-    return [0, 1, 2].map((i) => parseInt(hex[i] + hex[i], 16) / 255) as [number, number, number];
-  }
-  if (/^[0-9a-f]{6}$/i.test(hex)) {
-    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
-  }
-  const rgb = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(value);
-  if (rgb) return [Number(rgb[1]) / 255, Number(rgb[2]) / 255, Number(rgb[3]) / 255];
-  return [1, 1, 1];
-}
-
 /** Scale that fits `bounds` into a viewport with a margin. */
 export function fitScale(
   bounds: readonly [number, number, number, number],
@@ -236,8 +195,6 @@ export function fitScale(
   return Math.min(usableW / w, usableH / h);
 }
 
-type Uniforms = Record<string, WebGLUniformLocation | null>;
-
 /** The shader programs of a context. */
 interface Programs {
   segment: WebGLProgram;
@@ -249,9 +206,9 @@ interface Programs {
 }
 
 function createPrograms(gl: WebGL2RenderingContext): Programs {
-  const segment = compile(gl, SEGMENT_VS, SEGMENT_FS);
-  const vertex = compile(gl, VERTEX_VS, VERTEX_FS);
-  const rect = compile(gl, RECT_VS, RECT_FS);
+  const segment = createProgram(gl, SEGMENT_VS, SEGMENT_FS);
+  const vertex = createProgram(gl, VERTEX_VS, VERTEX_FS);
+  const rect = createProgram(gl, RECT_VS, RECT_FS);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);

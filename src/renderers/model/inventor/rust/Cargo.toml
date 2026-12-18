@@ -1,0 +1,18 @@
+[package]
+name = "uniview-inventor"
+version = "0.1.0"
+edition = "2021"
+description = "Opens Autodesk Inventor parts and assemblies for UniView's 3D viewer"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+uniview-model = { path = "../../shared/rust" }
+# Twice as fast as miniz_oxide, and unpacking is most of the work.
+zune-inflate = { version = "=0.2.54", default-features = false, features = ["zlib"] }
+# Inventor compresses with Zstandard since version 2026.
+ruzstd = { version = "=0.9.1", default-features = false }
+wasm-bindgen = "=0.2.121"

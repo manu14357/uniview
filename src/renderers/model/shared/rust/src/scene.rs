@@ -1,0 +1,183 @@
+//! The scene a reader fills in.
+
+/// Row-major 3x4 affine matrix in millimetres.
+pub type Placement = [[f64; 4]; 3];
+
+/// Leaves a mesh where it is.
+pub const IDENTITY: Placement = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+
+/// Colour of a part whose file states none. The viewer follows its theme.
+pub const DEFAULT_COLOR: [u8; 4] = [0, 0, 0, 0];
+
+/// Triangles and edge lines that one or more parts show.
+#[derive(Debug, Clone, Default)]
+pub struct Mesh {
+    pub positions: Vec<[f64; 3]>,
+    /// One per position, or empty to have them computed from the triangles.
+    pub normals: Vec<[f32; 3]>,
+    /// One per position, or empty for [`DEFAULT_COLOR`] everywhere.
+    pub colors: Vec<[u8; 4]>,
+    pub triangles: Vec<[u32; 3]>,
+    /// Edge polylines, or `None` to find the sharp edges of the triangles.
+    pub edges: Option<Vec<Vec<[f64; 3]>>>,
+}
+
+impl Mesh {
+    /// Adds the triangles of one face, all in one colour.
+    pub fn add_face(&mut self, positions: &[[f64; 3]], normals: &[[f32; 3]], triangles: &[[u32; 3]], color: [u8; 4]) {
+        let base = u32::try_from(self.positions.len()).expect("more than 4 billion vertices");
+        self.positions.extend_from_slice(positions);
+        self.normals.extend_from_slice(normals);
+        self.colors.resize(self.positions.len(), color);
+        self.triangles.extend(triangles.iter().map(|t| t.map(|i| i + base)));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.triangles.is_empty() && self.edges.as_ref().is_none_or(Vec::is_empty)
+    }
+}
+
+/// One line of the parts tree. A parent comes before its children.
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub name: String,
+    pub parent: Option<u32>,
+    /// Placement relative to the parent.
+    pub placement: Placement,
+    /// Indices into [`Scene::meshes`].
+    pub meshes: Vec<u32>,
+    /// Colour that holds over what the meshes state.
+    pub color: Option<[u8; 4]>,
+    /// Whether the file shows the part.
+    pub visible: bool,
+    /// File this part is stored in, when that file was not given.
+    pub missing: Option<String>,
+}
+
+impl Node {
+    pub fn new(name: impl Into<String>, parent: Option<u32>) -> Self {
+        Self {
+            name: name.into(),
+            parent,
+            placement: IDENTITY,
+            meshes: Vec::new(),
+            color: None,
+            visible: true,
+            missing: None,
+        }
+    }
+}
+
+/// A whole model.
+#[derive(Debug, Clone, Default)]
+pub struct Scene {
+    pub meshes: Vec<Mesh>,
+    pub nodes: Vec<Node>,
+    /// Format and version, for example "STEP AP214".
+    pub version: String,
+    /// The model's up axis is Y and not Z.
+    pub y_up: bool,
+    /// Plain sentences about what could not be shown.
+    pub notes: Vec<String>,
+}
+
+impl Scene {
+    pub fn add_mesh(&mut self, mesh: Mesh) -> u32 {
+        self.meshes.push(mesh);
+        (self.meshes.len() - 1) as u32
+    }
+
+    pub fn add_node(&mut self, node: Node) -> u32 {
+        self.nodes.push(node);
+        (self.nodes.len() - 1) as u32
+    }
+
+    /// Shows all parts of a file that hides every one of them, rather than an
+    /// empty view.
+    pub(crate) fn show_hidden_model(&mut self) {
+        let mut shown: Vec<bool> = Vec::with_capacity(self.nodes.len());
+        let (mut any, mut seen) = (false, false);
+        for node in &self.nodes {
+            let visible = node.visible && node.parent.is_none_or(|parent| shown[parent as usize]);
+            shown.push(visible);
+            let holds = node.missing.is_some() || node.meshes.iter().any(|mesh| !self.meshes[*mesh as usize].is_empty());
+            any |= holds;
+            seen |= holds && visible;
+        }
+        if any && !seen {
+            self.nodes.iter_mut().for_each(|node| node.visible = true);
+            self.notes.push("Every part of this file is hidden in it; all are shown here.".to_owned());
+        }
+    }
+
+    /// Adds everything `other` holds next to what is here.
+    pub fn append(&mut self, other: Self) {
+        let (meshes, nodes) = (self.meshes.len() as u32, self.nodes.len() as u32);
+        self.meshes.extend(other.meshes);
+        self.nodes.extend(other.nodes.into_iter().map(|mut node| {
+            node.parent = node.parent.map(|parent| parent + nodes);
+            node.meshes.iter_mut().for_each(|mesh| *mesh += meshes);
+            node
+        }));
+        self.notes.extend(other.notes);
+    }
+}
+
+/// `outer` after `inner`.
+pub(crate) fn compose(outer: &Placement, inner: &Placement) -> Placement {
+    let mut result = [[0.0; 4]; 3];
+    for (row, target) in outer.iter().zip(&mut result) {
+        for (column, value) in target.iter_mut().enumerate() {
+            *value = row[0] * inner[0][column] + row[1] * inner[1][column] + row[2] * inner[2][column];
+        }
+        target[3] += row[3];
+    }
+    result
+}
+
+pub(crate) fn apply(placement: &Placement, point: [f64; 3]) -> [f64; 3] {
+    placement.map(|row| row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + row[3])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composes_in_order() {
+        let mut shift = IDENTITY;
+        shift[0][3] = 5.0;
+        let turn = [[0.0, -1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+        let both = compose(&turn, &shift);
+        assert_eq!(apply(&both, [1.0, 0.0, 0.0]), [0.0, 6.0, 0.0]);
+        assert_eq!(apply(&turn, apply(&shift, [1.0, 0.0, 0.0])), [0.0, 6.0, 0.0]);
+    }
+
+    #[test]
+    fn appends_with_the_right_numbers() {
+        let mut first = Scene::default();
+        let mesh = first.add_mesh(Mesh::default());
+        let root = first.add_node(Node::new("A", None));
+        let child = first.add_node(Node::new("B", Some(root)));
+        first.nodes[child as usize].meshes.push(mesh);
+        let mut both = first.clone();
+        both.append(first);
+        assert_eq!((both.meshes.len(), both.nodes.len()), (2, 4));
+        assert_eq!((both.nodes[2].parent, both.nodes[3].parent), (None, Some(2)));
+        assert_eq!(both.nodes[3].meshes, [1]);
+    }
+
+    #[test]
+    fn shows_a_model_that_hides_everything() {
+        let edges = Some(vec![vec![[0.0; 3], [1.0; 3]]]);
+        let mut scene = Scene { meshes: vec![Mesh { edges, ..Mesh::default() }], ..Scene::default() };
+        let root = scene.add_node(Node { visible: false, ..Node::new("A", None) });
+        scene.add_node(Node { meshes: vec![0], ..Node::new("B", Some(root)) });
+        let mut partly = scene.clone();
+        scene.show_hidden_model();
+        assert!(scene.nodes.iter().all(|node| node.visible) && scene.notes.len() == 1);
+        partly.add_node(Node { meshes: vec![0], ..Node::new("C", None) });
+        partly.show_hidden_model();
+        assert!(!partly.nodes[0].visible && partly.notes.is_empty());
+    }
+}

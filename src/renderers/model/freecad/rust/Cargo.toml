@@ -1,0 +1,17 @@
+[package]
+name = "uniview-freecad"
+version = "0.2.0"
+edition = "2021"
+description = "FreeCAD reader of UniView, for the browser"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Unpacks the ZIP archive of a document; the same version as the other engines use.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+uniview-brep = { path = "../../brep/rust" }
+uniview-model = { path = "../../shared/rust" }
+wasm-bindgen = "=0.2.121"

@@ -1,4 +1,5 @@
 // Generates the demo's sample files in demo/public/samples.
+// The nist-*.* samples are test models by NIST (public domain) and are not generated.
 // The CAD samples come from cad-engine/examples/sample_drawing.rs:
 //   cd cad-engine && cargo run --release --example sample_drawing -- ../demo/public/samples
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { gearsGlb } from './sample-gears.mjs';
 
 const out = join(import.meta.dirname, '..', 'demo', 'public', 'samples');
 mkdirSync(out, { recursive: true });
@@ -469,6 +471,7 @@ import 'univiewer/style.css';
 }
 
 console.log(`Writing samples to ${out}`);
+write('gears.glb', gearsGlb());
 spreadsheet();
 pdf();
 await docx();

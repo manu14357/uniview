@@ -1,0 +1,19 @@
+[package]
+name = "uniview-fusion"
+version = "0.2.0"
+edition = "2021"
+description = "Fusion 360 reader of UniView, for the browser"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+# Newer Fusion versions pack their files with Zstandard.
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+uniview-acis = { path = "../../acis/rust", default-features = false }
+uniview-brep = { path = "../../brep/rust" }
+uniview-model = { path = "../../shared/rust" }
+wasm-bindgen = "=0.2.121"

@@ -9,3 +9,4 @@ demo-1/
 .github/copilot-instructions.md
 docs/demo/
 cad-engine/.cargo/
+src/renderers/model/target/

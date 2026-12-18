@@ -345,6 +345,11 @@
   cursor: pointer;
 }
 
+/* Outranks the colour reset of `.uv-root button`. */
+.uv-root .uv-button {
+  color: var(--uv-accent-text);
+}
+
 .uv-button:hover {
   filter: brightness(1.08);
 }
@@ -710,6 +715,114 @@
     width: min(300px, 90%);
     box-shadow: var(--uv-shadow-lg);
   }
+}
+
+/* ---------- 3D models ---------- */
+
+.uv-model-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.uv-model-canvas.uv-dragging {
+  cursor: grabbing;
+}
+
+.uv-model-views {
+  width: 160px;
+}
+
+.uv-model-wanted {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  color: var(--uv-muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.uv-model-wanted p {
+  margin: 0;
+}
+
+.uv-model-wanted strong {
+  color: var(--uv-text);
+}
+
+.uv-model-notes {
+  flex: 1;
+  overflow: hidden;
+  color: var(--uv-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-part {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.uv-part:hover {
+  background: var(--uv-hover);
+}
+
+.uv-part-selected {
+  background: var(--uv-accent-soft);
+}
+
+.uv-part button {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.uv-part svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--uv-muted);
+}
+
+.uv-part-open svg {
+  transform: rotate(90deg);
+}
+
+.uv-part .uv-part-name {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-part.uv-layer-hidden .uv-part-name {
+  opacity: 0.45;
+}
+
+.uv-part-missing {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--uv-surface-2);
+  color: var(--uv-muted);
+  font-size: 11px;
 }
 
 /* ---------- PDF ---------- */
@@ -1253,4 +1366,8 @@
   font-family: var(--uv-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.uv-model-wanted-action {
+  margin: 14px 0 !important;
 }

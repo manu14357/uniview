@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
 import { defineConfig } from 'vitest/config';
-import { cadEngineAsset } from './scripts/vite-cad-engine';
+import { engineAssets } from './scripts/vite-engines';
 
 const root = import.meta.dirname;
 
@@ -15,11 +15,11 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    cadEngineAsset(root),
+    engineAssets(),
     dts({
       tsconfigPath: resolve(root, 'tsconfig.json'),
       include: ['src'],
-      exclude: ['src/**/*.test.ts', 'src/renderers/cad/engine/*.js'],
+      exclude: ['src/**/*.test.ts', 'src/renderers/**/engine/*.js'],
       rollupTypes: false,
       entryRoot: 'src',
     }),
@@ -39,14 +39,14 @@ export default defineConfig({
       // require('univiewer') gives { UniView, default: UniView, ... }.
       output: { exports: 'named' },
     },
-    // Keep the 7 MB CAD engine and the workers as files, not base64.
+    // Keep the engines and the workers as files, not base64.
     assetsInlineLimit: 0,
     target: 'es2022',
     sourcemap: true,
   },
   worker: {
     format: 'es',
-    plugins: () => [cadEngineAsset(root)],
+    plugins: () => [engineAssets()],
   },
   test: {
     include: ['tests/unit/**/*.test.{ts,tsx}'],

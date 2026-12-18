@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fitScale, parseColor } from '../../src/renderers/cad/CadView';
+import { fitScale } from '../../src/renderers/cad/CadView';
+import { parseColor } from '../../src/utils/webgl';
 import { outputScale, pageAt, pageOffsets, rotatedSize } from '../../src/renderers/pdf/pdfjs';
 import { columnName, indexAt, prefixSums } from '../../src/renderers/sheet/protocol';
 

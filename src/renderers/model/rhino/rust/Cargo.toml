@@ -1,0 +1,21 @@
+[package]
+name = "uniview-rhino"
+version = "0.1.0"
+edition = "2021"
+description = "Opens Rhino models for UniView's 3D viewer"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["engine"]
+# The functions the viewer calls.
+engine = []
+
+[dependencies]
+uniview-model = { path = "../../shared/rust" }
+uniview-brep = { path = "../../brep/rust" }
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+wasm-bindgen = "=0.2.121"

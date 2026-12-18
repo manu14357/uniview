@@ -1,0 +1,400 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePublishControls } from '../../../core/controls';
+import { useLatest } from '../../../core/hooks';
+import { detectFormat } from '../../../core/formats';
+import { loadSource } from '../../../core/loadSource';
+import type { RendererProps, ResolveFile } from '../../../core/types';
+import { CubeIcon, EdgesIcon, PartsIcon } from '../../../ui/icons';
+import { LoadingPanel } from '../../../ui/Panels';
+import { ToolButton } from '../../../ui/Toolbar';
+import { engineFor } from '../formats';
+import { STANDARD_VIEWS, type StandardView } from './camera';
+import { baseName, mergeParts, readParts } from './assembly';
+import {
+  allowFolders,
+  directoryPicker,
+  foldersToAllow,
+  grantedFolder,
+  partResolver,
+  pickedFiles,
+  rememberFolder,
+  type DirectoryPicker,
+  type PartFolder,
+} from './folder';
+import { openModel, READERS } from './modelClient';
+import { takeModelRead } from './preload';
+import { ModelView } from './ModelView';
+import { formatLength } from './lengths';
+import { modelPalette } from './palette';
+import { selectedNodes, shownNodes } from './parts';
+import { PartsPanel } from './PartsPanel';
+import type { ModelInfo, ModelScene } from './protocol';
+
+/** The scene with the parts that are in other files, as far as they are given. */
+async function withParts(
+  scene: ModelScene,
+  resolveFile: ResolveFile,
+  signal: AbortSignal,
+  onProgress: (done: number, known: number) => void,
+): Promise<ModelScene> {
+  const notes: string[] = [];
+  const read = async (file: string, path: string) => {
+    signal.throwIfAborted();
+    try {
+      const source = await resolveFile(file, { path });
+      if (!source) return null;
+      const { data, mime } = await loadSource(source, { fileName: file, signal });
+      const format = detectFormat({ data, name: file, mime });
+      if (!format) return null;
+      const part = await openModel(engineFor(format, data), file, data);
+      return part.scene;
+    } catch (cause) {
+      notes.push(
+        `${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`,
+      );
+      return null;
+    }
+  };
+  const parts = await readParts(scene, read, READERS, onProgress);
+  signal.throwIfAborted();
+  const merged = mergeParts(scene, parts);
+  merged.info.notes.push(...notes);
+  return merged;
+}
+
+export default function ModelRenderer({
+  data,
+  fileName,
+  format,
+  theme,
+  onReady,
+  onFail,
+  resolveFile,
+}: RendererProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<ModelView | null>(null);
+  const [info, setInfo] = useState<ModelInfo | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  const [selected, setSelected] = useState<number | null>(null);
+  const [edges, setEdges] = useState(true);
+  const [partsOpen, setPartsOpen] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const callbacks = useLatest({ onReady, onFail, resolveFile });
+  const themeRef = useLatest(theme);
+  /** The model as its own file holds it, before parts from other files. */
+  const baseRef = useRef<ModelScene | null>(null);
+  const signalRef = useRef<AbortSignal | null>(null);
+  const folderInput = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const controller = new AbortController();
+    signalRef.current = controller.signal;
+    let view: ModelView | undefined;
+    const start = () => {
+      if (controller.signal.aborted) return;
+      // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
+      const read = takeModelRead(data) ?? openModel(engineFor(format, data), fileName, data.slice(0));
+      const opening = read.then(
+        async ({ scene }) => {
+          baseRef.current = scene;
+          if (!scene.info.nodes.some((node) => node.missing)) return scene;
+          // The host's files, and folders granted earlier in this tab.
+          const resolve = await partResolver(callbacks.current.resolveFile, fileName);
+          if (!resolve) return scene;
+          const started = performance.now();
+          return withParts(scene, resolve, controller.signal, (done, known) => {
+            // Drawing it would take longer than reading a few parts.
+            if (performance.now() - started > 300) setProgress(`${done} of ${known} parts`);
+          });
+        },
+      );
+      try {
+        view = new ModelView(host, modelPalette(themeRef.current), {
+          onZoom: setZoom,
+          onPick: setSelected,
+        });
+      } catch (cause) {
+        opening.catch(() => undefined);
+        callbacks.current.onFail({
+          code: 'WEBGL_UNAVAILABLE',
+          message: 'This model needs WebGL2, which is turned off or not supported in this browser.',
+          format,
+          cause,
+        });
+        return;
+      }
+      const shown = view;
+      viewRef.current = shown;
+      opening.then(
+        (scene) => {
+          if (controller.signal.aborted) return;
+          shown.setScene(scene);
+          const { nodes, version } = scene.info;
+          setHidden(new Set(nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
+          setInfo(scene.info);
+          callbacks.current.onReady({ pageCount: 1, version });
+        },
+        (cause) => {
+          if (controller.signal.aborted) return;
+          const message = cause instanceof Error ? cause.message : 'The model could not be read.';
+          callbacks.current.onFail({ code: 'PARSE_FAILED', message, format, cause });
+        },
+      );
+    };
+    // React's strict mode runs each effect twice at once; read the file only once.
+    queueMicrotask(start);
+    return () => {
+      controller.abort();
+      view?.destroy();
+      viewRef.current = null;
+    };
+  }, [data, fileName, format, callbacks, themeRef]);
+
+  useEffect(() => {
+    viewRef.current?.setPalette(modelPalette(theme));
+  }, [theme]);
+  useEffect(() => {
+    viewRef.current?.setEdges(edges);
+  }, [edges]);
+  useEffect(() => {
+    if (!info) return;
+    const shown = shownNodes(info.nodes, hidden);
+    const marked = selectedNodes(info.nodes, selected);
+    viewRef.current?.setParts(
+      (node) => shown[node],
+      (node) => marked[node],
+    );
+  }, [info, hidden, selected]);
+
+  /** Reads the parts again, with the folders the user has given since, and shows the result. */
+  const reread = () => {
+    const base = baseRef.current;
+    const view = viewRef.current;
+    const signal = signalRef.current;
+    if (!base || !view || !signal) return;
+    const shownBefore = info;
+    setProgress('Reading parts…');
+    setInfo(null);
+    partResolver(callbacks.current.resolveFile, fileName)
+      .then((resolve) => (resolve ? withParts(base, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`)) : base))
+      .then(
+        (scene) => {
+          if (signal.aborted) return;
+          view.setScene(scene);
+          setHidden(new Set(scene.info.nodes.flatMap((node, i) => (node.hidden ? [i] : []))));
+          setSelected(null);
+          setInfo(scene.info);
+          setProgress(null);
+        },
+        () => {
+          if (signal.aborted) return;
+          setInfo(shownBefore);
+          setProgress(null);
+        },
+      );
+  };
+  const addFolder = (folder: PartFolder, handle?: Awaited<ReturnType<DirectoryPicker>>) => {
+    rememberFolder(folder, handle);
+    reread();
+  };
+  /** Asks for the folder of the assembly: the browser lets a page read only what the user gives it. */
+  const chooseFolder = () => {
+    const pick = directoryPicker();
+    if (!pick) {
+      folderInput.current?.click();
+      return;
+    }
+    pick({ id: 'uniview-parts', mode: 'read' }).then(
+      (folder) => addFolder(grantedFolder(folder), folder),
+      () => undefined, // the user closed the picker
+    );
+  };
+
+  const toggle = (node: number) =>
+    setHidden((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(node)) next.add(node);
+      return next;
+    });
+  const showAll = (visible: boolean) =>
+    setHidden(
+      new Set(
+        visible ? [] : info?.nodes.flatMap((node, i) => (node.parent === undefined ? [i] : [])),
+      ),
+    );
+
+  usePublishControls(
+    info
+      ? {
+          zoom,
+          zoomIn: () => viewRef.current?.zoomBy(1.25),
+          zoomOut: () => viewRef.current?.zoomBy(0.8),
+          fit: () => viewRef.current?.fit(),
+          fitLabel: 'Fit model',
+          tools: (
+            <>
+              <ToolButton label="Parts" active={partsOpen} onClick={() => setPartsOpen((v) => !v)}>
+                <PartsIcon />
+              </ToolButton>
+              <ToolButton label="Edges" active={edges} onClick={() => setEdges((v) => !v)}>
+                <EdgesIcon />
+              </ToolButton>
+              <ToolButton
+                label="Standard views"
+                active={viewsOpen}
+                onClick={() => setViewsOpen((v) => !v)}
+              >
+                <CubeIcon />
+              </ToolButton>
+            </>
+          ),
+        }
+      : {},
+  );
+
+  const facts = useMemo(() => {
+    if (!info) return null;
+    const [x0, y0, z0, x1, y1, z1] = info.bounds;
+    const missing = info.nodes.filter((node) => node.missing).length;
+    const notes = [...info.notes];
+    if (missing > 0)
+      notes.unshift(
+        `${missing.toLocaleString()} ${missing === 1 ? 'part is' : 'parts are'} in files that are not loaded.`,
+      );
+    return { size: [x1 - x0, y1 - y0, z1 - z0].map(formatLength).join(' × '), notes, missing };
+  }, [info]);
+  // Without its parts an assembly would be an empty picture: name them instead.
+  const wanted = useMemo(() => {
+    if (!info || info.meshes.length > 0) return [];
+    return [...new Set(info.nodes.flatMap(({ missing }) => (missing ? [baseName(missing)] : [])))];
+  }, [info]);
+  // Folders given on an earlier visit, which the browser wants to confirm.
+  const [toAllow, setToAllow] = useState<string[]>([]);
+  useEffect(() => {
+    if (wanted.length === 0) return;
+    let live = true;
+    void foldersToAllow().then((names) => live && setToAllow(names));
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  const allow = () => {
+    allowFolders().then(
+      (allowed) => {
+        setToAllow([]);
+        if (allowed) reread();
+      },
+      () => setToAllow([]),
+    );
+  };
+  const selectedName = selected !== null ? info?.nodes[selected]?.name : undefined;
+
+  return (
+    <div className="uv-cad">
+      <div className="uv-cad-main">
+        <div ref={hostRef} className="uv-cad-host" />
+        <input
+          ref={(input) => {
+            folderInput.current = input;
+            input?.setAttribute('webkitdirectory', ''); // a whole folder, where there is no folder picker
+          }}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = event.target.files;
+            if (files?.length) addFolder(pickedFiles(Array.from(files)));
+            event.target.value = '';
+          }}
+        />
+        {!info && (
+          <div className="uv-overlay">
+            <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
+          </div>
+        )}
+        {wanted.length > 0 && (
+          <div className="uv-model-wanted">
+            <div>
+              <p>
+                <strong>The parts of this assembly are in other files.</strong>
+              </p>
+              <p>For a web page to read them, the browser needs your permission for their folder.</p>
+              <p className="uv-model-wanted-action">
+                {toAllow.length > 0 ? (
+                  <>
+                    <button type="button" className="uv-button" onClick={allow}>
+                      Allow access to “{toAllow[0]}”{toAllow.length > 1 ? ` and ${toAllow.length - 1} more` : ''}
+                    </button>{' '}
+                    <button type="button" className="uv-link" onClick={chooseFolder}>
+                      or choose another folder
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="uv-button" onClick={chooseFolder}>
+                    Choose the assembly's folder
+                  </button>
+                )}
+              </p>
+              <p>It needs these files:</p>
+              <ul>
+                {wanted.slice(0, 8).map((file) => (
+                  <li key={file}>{file}</li>
+                ))}
+                {wanted.length > 8 && <li>and {(wanted.length - 8).toLocaleString()} more</li>}
+              </ul>
+            </div>
+          </div>
+        )}
+        {viewsOpen && info && (
+          <div className="uv-popover uv-model-views" role="dialog" aria-label="Standard views">
+            {(Object.keys(STANDARD_VIEWS) as StandardView[]).map((name) => (
+              <button
+                key={name}
+                type="button"
+                className="uv-menu-item"
+                onClick={() => {
+                  viewRef.current?.setView(name);
+                  setViewsOpen(false);
+                }}
+              >
+                <span className="uv-menu-label">{name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {partsOpen && info && (
+          <PartsPanel
+            nodes={info.nodes}
+            hidden={hidden}
+            selected={selected}
+            onSelect={setSelected}
+            onToggle={toggle}
+            onAll={showAll}
+            onClose={() => setPartsOpen(false)}
+          />
+        )}
+      </div>
+      <div className="uv-statusbar">
+        <div className="uv-model-notes" title={facts?.notes.join('\n')}>
+          {selectedName ?? facts?.notes[0]}
+        </div>
+        <div className="uv-status-info">
+          {facts && facts.missing > 0 && wanted.length === 0 && (
+            <button type="button" className="uv-link" onClick={chooseFolder}>
+              Load the missing parts
+            </button>
+          )}
+          {facts && (
+            <span className="uv-coords" title="Size of the model in millimetres">
+              {facts.size} mm
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

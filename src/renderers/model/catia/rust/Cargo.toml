@@ -1,0 +1,14 @@
+[package]
+name = "uniview-catia"
+version = "0.1.0"
+edition = "2021"
+description = "Opens CATIA V5 parts and assemblies for UniView's 3D viewer"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+uniview-model = { path = "../../shared/rust" }
+wasm-bindgen = "=0.2.121"

@@ -15,12 +15,14 @@ import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniVie
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
 import { preloadCad } from '../renderers/cad/preload';
+import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
 
 const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   cad: () => import('../renderers/cad/CadRenderer'),
+  model: () => import('../renderers/model/shared/ModelRenderer'),
   pdf: () => import('../renderers/pdf/PdfRenderer'),
   word: () => import('../renderers/docx/DocxRenderer'),
   spreadsheet: () => import('../renderers/sheet/SheetRenderer'),
@@ -37,7 +39,8 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
 function preloadRenderer(format: SupportedFormat | null) {
   if (!format) return;
   const family = formatFamily(format);
-  const loading = family === 'cad' ? preloadCad() : RENDERERS[family]();
+  const loading =
+    family === 'cad' ? preloadCad() : family === 'model' ? preloadModel(format) : RENDERERS[family]();
   loading.catch(() => undefined);
 }
 
@@ -87,6 +90,7 @@ export function UniView({
   onError,
   onPageChange,
   onZoomChange,
+  resolveFile,
   className,
   style,
 }: UniViewProps) {
@@ -119,7 +123,10 @@ export function UniView({
     loadSource(file, {
       fileName,
       signal: controller.signal,
-      onProgress: (progress) => setState({ phase: 'loading', progress }),
+      // Only a slow download is worth a progress bar; each one costs a render.
+      onProgress: (progress) => {
+        if (performance.now() - startedAt > 150) setState({ phase: 'loading', progress });
+      },
     })
       .then(async (source) => {
         if (controller.signal.aborted) return;
@@ -139,6 +146,8 @@ export function UniView({
           );
           return;
         }
+        // The worker reads while the viewer is set up and shown.
+        if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         // Awaited here rather than with Suspense, which holds back content that
         // arrives soon after its fallback was shown.
         try {
@@ -253,6 +262,7 @@ export function UniView({
           initialPage={initialPage}
           onReady={onReady}
           onFail={onFail}
+          resolveFile={resolveFile}
         />
       </RendererBoundary>
     );
