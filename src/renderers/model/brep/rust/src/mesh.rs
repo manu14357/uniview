@@ -256,7 +256,7 @@ impl<'a> Mesher<'a> {
                 let outlines: Vec<Outline> =
                     loops.iter().map(|l| Outline { corners: l.iter().map(corner).collect(), kind: OUTLINE }).collect();
                 let points = outlines.iter().map(|o| o.corners.len()).sum::<usize>();
-                if points == 3 || points == 4 && outlines.len() == 1 && is_convex(&outlines[0].corners) {
+                if outlines.len() == 1 && (points == 3 || points == 4 && is_convex(&outlines[0].corners)) {
                     for c in &outlines[0].corners {
                         paint.add(mesh, c.point, normal);
                     }
