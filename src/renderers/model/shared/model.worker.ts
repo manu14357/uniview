@@ -1,6 +1,14 @@
 /// <reference lib="webworker" />
 import { ENGINES, type Engine } from '../engines';
-import { NEEDS_EXACT, type EngineMessage, type ModelInfo, type ModelScene, type WorkerRequest, type WorkerResponse } from './protocol';
+import {
+  NEEDS_EXACT,
+  type EngineMessage,
+  type ModelBlock,
+  type ModelInfo,
+  type ModelScene,
+  type WorkerRequest,
+  type WorkerResponse,
+} from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -8,6 +16,7 @@ const ready = new Map<string, Promise<Engine>>();
 /** Asked for before the page has sent them. */
 const expected = new Map<string, (message: EngineMessage) => void>();
 const warm = new Set<string>();
+const memories: WebAssembly.Memory[] = [];
 
 function post(message: WorkerResponse, transfer: Transferable[] = []) {
   self.postMessage(message, transfer);
@@ -23,7 +32,7 @@ function load(name: string, wasmUrl?: string): Promise<Engine> {
           expected.set(name, ({ module, error }) => (module ? resolve(module) : reject(new Error(error)))),
         );
     engine = Promise.all([ENGINES[name](), source]).then(async ([loaded, module_or_path]) => {
-      await loaded.default({ module_or_path });
+      memories.push((await loaded.default({ module_or_path })).memory);
       return loaded;
     });
     engine.catch(() => ready.delete(name)); // a later file may find the network back
@@ -41,28 +50,40 @@ function warmUp(name: string, engine: Engine) {
 
 const textOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Opens a file; large ones in two steps, so that other workers can draw a part of it. */
+function open(engine: Engine, bytes: Uint8Array, { id, helpers }: WorkerRequest) {
+  if (!helpers || !engine.begin) return engine.open(bytes);
+  const file = engine.begin(bytes);
+  const shares = file.shareOut(helpers).map((share) => share.buffer as ArrayBuffer);
+  if (shares.length > 0) post({ type: 'shares', id, shares }, shares);
+  return file.finish();
+}
+
 async function read(message: WorkerRequest): Promise<ModelScene> {
   const bytes = new Uint8Array(message.bytes!);
   let engine = await load(message.engine);
   let model;
-  try {
-    model = engine.open(bytes);
-    warm.add(message.engine);
-  } catch (error) {
-    const text = textOf(error);
-    if (!text.startsWith(NEEDS_EXACT)) throw error;
-    if (!message.exact) throw new Error(text.slice(NEEDS_EXACT.length).trim());
-    engine = await load(message.exact.engine, message.exact.wasmUrl);
-    model = engine.open(bytes);
+  if (message.type === 'share') {
+    model = engine.openShare!(bytes);
+  } else {
+    try {
+      model = open(engine, bytes, message);
+      warm.add(message.engine);
+    } catch (error) {
+      const text = textOf(error);
+      if (!text.startsWith(NEEDS_EXACT)) throw error;
+      if (!message.exact) throw new Error(text.slice(NEEDS_EXACT.length).trim());
+      engine = await load(message.exact.engine, message.exact.wasmUrl);
+      model = engine.open(bytes);
+    }
   }
-  const scene = {
-    info: JSON.parse(model.info()) as ModelInfo,
-    vertices: model.takeVertices(),
-    indices: model.takeIndices(),
-    edges: model.takeEdges(),
-    matrices: model.takeMatrices(),
-    links: model.takeLinks(),
-  } as ModelScene;
+  const info = JSON.parse(model.info()) as ModelInfo;
+  const arrays = model.takeBlocks();
+  const blocks: ModelBlock[] = [];
+  for (let i = 0; i < arrays.length; i += 3) {
+    blocks.push({ vertices: arrays[i], indices: arrays[i + 1], edges: arrays[i + 2] });
+  }
+  const scene = { info, blocks, matrices: model.takeMatrices(), links: model.takeLinks() } as ModelScene;
   model.free();
   return scene;
 }
@@ -83,8 +104,10 @@ self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | EngineMe
     const started = performance.now();
     const scene = await read(message);
     const readMs = performance.now() - started;
-    const { vertices, indices, edges, matrices, links } = scene;
-    post({ type: 'model', id, scene, readMs }, [vertices, indices, edges, matrices, links].map((a) => a.buffer));
+    const { blocks, matrices, links } = scene;
+    const arrays = [matrices, links, ...blocks.flatMap(({ vertices, indices, edges }) => [vertices, indices, edges])];
+    const memory = memories.reduce((sum, { buffer }) => sum + buffer.byteLength, 0);
+    post({ type: 'model', id, scene, readMs, memory }, arrays.map((a) => a.buffer));
   } catch (error) {
     // A trap (panic, out of memory) leaves the wasm instance unusable.
     const fatal = error instanceof WebAssembly.RuntimeError;

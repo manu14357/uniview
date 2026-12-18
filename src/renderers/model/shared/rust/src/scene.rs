@@ -1,5 +1,7 @@
 //! The scene a reader fills in.
 
+use crate::pack::Packer;
+
 /// Row-major 3x4 affine matrix in millimetres.
 pub type Placement = [[f64; 4]; 3];
 
@@ -79,10 +81,27 @@ pub struct Scene {
     pub y_up: bool,
     /// Plain sentences about what could not be shown.
     pub notes: Vec<String>,
+    /// The scene is one share of a model that several workers read: how many
+    /// surfaces could not be drawn, and how many could.
+    pub share: Option<[usize; 2]>,
+    /// Takes the meshes as they come; see [`Scene::pack_early`].
+    pub early: Option<Packer>,
 }
 
 impl Scene {
+    /// In the browser, from here on each mesh is packed when it is added and
+    /// not kept in `meshes`. A large model then needs much less memory. For
+    /// readers that do not look at a mesh again.
+    pub fn pack_early(&mut self) {
+        if cfg!(target_arch = "wasm32") && self.meshes.is_empty() {
+            self.early.get_or_insert_default();
+        }
+    }
+
     pub fn add_mesh(&mut self, mesh: Mesh) -> u32 {
+        if let Some(packer) = &mut self.early {
+            return packer.add(mesh);
+        }
         self.meshes.push(mesh);
         (self.meshes.len() - 1) as u32
     }
@@ -93,14 +112,14 @@ impl Scene {
     }
 
     /// Shows all parts of a file that hides every one of them, rather than an
-    /// empty view.
-    pub(crate) fn show_hidden_model(&mut self) {
+    /// empty view. `shows` tells whether there is anything in a mesh.
+    pub fn show_hidden_model(&mut self, shows: impl Fn(u32) -> bool) {
         let mut shown: Vec<bool> = Vec::with_capacity(self.nodes.len());
         let (mut any, mut seen) = (false, false);
         for node in &self.nodes {
             let visible = node.visible && node.parent.is_none_or(|parent| shown[parent as usize]);
             shown.push(visible);
-            let holds = node.missing.is_some() || node.meshes.iter().any(|mesh| !self.meshes[*mesh as usize].is_empty());
+            let holds = node.missing.is_some() || node.meshes.iter().any(|mesh| shows(*mesh));
             any |= holds;
             seen |= holds && visible;
         }
@@ -174,10 +193,10 @@ mod tests {
         let root = scene.add_node(Node { visible: false, ..Node::new("A", None) });
         scene.add_node(Node { meshes: vec![0], ..Node::new("B", Some(root)) });
         let mut partly = scene.clone();
-        scene.show_hidden_model();
+        scene.show_hidden_model(|_| true);
         assert!(scene.nodes.iter().all(|node| node.visible) && scene.notes.len() == 1);
         partly.add_node(Node { meshes: vec![0], ..Node::new("C", None) });
-        partly.show_hidden_model();
+        partly.show_hidden_model(|_| true);
         assert!(!partly.nodes[0].visible && partly.notes.is_empty());
     }
 }

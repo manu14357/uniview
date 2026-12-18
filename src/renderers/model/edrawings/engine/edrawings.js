@@ -37,18 +37,11 @@ export class PackedModel {
         }
     }
     /**
-     * Edge lines: two points of three numbers each.
-     * @returns {Float32Array}
+     * Of each block its vertices, indices and edge lines, one after the other.
+     * @returns {Array<any>}
      */
-    takeEdges() {
-        const ret = wasm.packedmodel_takeEdges(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * @returns {Uint32Array}
-     */
-    takeIndices() {
-        const ret = wasm.packedmodel_takeIndices(this.__wbg_ptr);
+    takeBlocks() {
+        const ret = wasm.packedmodel_takeBlocks(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -65,13 +58,6 @@ export class PackedModel {
      */
     takeMatrices() {
         const ret = wasm.packedmodel_takeMatrices(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * @returns {Uint8Array}
-     */
-    takeVertices() {
-        const ret = wasm.packedmodel_takeVertices(this.__wbg_ptr);
         return ret;
     }
 }
@@ -118,6 +104,10 @@ function __wbg_get_imports() {
         __wbg_error_a881347c5a7d64c4: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_new_310879b66b6e95e1: function() {
+            const ret = new Array();
+            return ret;
+        },
         __wbg_new_from_slice_269e35316ed2d061: function(arg0, arg1) {
             const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
             return ret;
@@ -128,6 +118,10 @@ function __wbg_get_imports() {
         },
         __wbg_new_from_slice_f92bf65e9a895613: function(arg0, arg1) {
             const ret = new Uint32Array(getArrayU32FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_push_b77c476b01548d0a: function(arg0, arg1) {
+            const ret = arg0.push(arg1);
             return ret;
         },
         __wbindgen_init_externref_table: function() {

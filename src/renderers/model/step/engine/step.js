@@ -1,6 +1,50 @@
 /* @ts-self-types="./step.d.ts" */
 
 /**
+ * A file that was read, but not drawn yet.
+ */
+export class Opened {
+    static __wrap(ptr) {
+        const obj = Object.create(Opened.prototype);
+        obj.__wbg_ptr = ptr;
+        OpenedFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        OpenedFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_opened_free(ptr, 0);
+    }
+    /**
+     * Draws what was not given away.
+     * @returns {PackedModel}
+     */
+    finish() {
+        const ptr = this.__destroy_into_raw();
+        const ret = wasm.opened_finish(ptr);
+        return PackedModel.__wrap(ret);
+    }
+    /**
+     * Gives shares of the work away to at most so many other workers, as bytes
+     * for `openShare`. A small file has none to give.
+     * @param {number} helpers
+     * @returns {Uint8Array[]}
+     */
+    shareOut(helpers) {
+        const ret = wasm.opened_shareOut(this.__wbg_ptr, helpers);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+}
+if (Symbol.dispose) Opened.prototype[Symbol.dispose] = Opened.prototype.free;
+
+/**
  * A model ready for the viewer. Each buffer can be taken once.
  */
 export class PackedModel {
@@ -37,18 +81,11 @@ export class PackedModel {
         }
     }
     /**
-     * Edge lines: two points of three numbers each.
-     * @returns {Float32Array}
+     * Of each block its vertices, indices and edge lines, one after the other.
+     * @returns {Array<any>}
      */
-    takeEdges() {
-        const ret = wasm.packedmodel_takeEdges(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * @returns {Uint32Array}
-     */
-    takeIndices() {
-        const ret = wasm.packedmodel_takeIndices(this.__wbg_ptr);
+    takeBlocks() {
+        const ret = wasm.packedmodel_takeBlocks(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -67,15 +104,23 @@ export class PackedModel {
         const ret = wasm.packedmodel_takeMatrices(this.__wbg_ptr);
         return ret;
     }
-    /**
-     * @returns {Uint8Array}
-     */
-    takeVertices() {
-        const ret = wasm.packedmodel_takeVertices(this.__wbg_ptr);
-        return ret;
-    }
 }
 if (Symbol.dispose) PackedModel.prototype[Symbol.dispose] = PackedModel.prototype.free;
+
+/**
+ * The first half of `open`.
+ * @param {Uint8Array} bytes
+ * @returns {Opened}
+ */
+export function begin(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.begin(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return Opened.__wrap(ret[0]);
+}
 
 /**
  * @param {Uint8Array} bytes
@@ -85,6 +130,21 @@ export function open(bytes) {
     const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.open(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return PackedModel.__wrap(ret[0]);
+}
+
+/**
+ * Draws one share of a file.
+ * @param {Uint8Array} bytes
+ * @returns {PackedModel}
+ */
+export function openShare(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.openShare(ptr0, len0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -118,6 +178,10 @@ function __wbg_get_imports() {
         __wbg_error_a881347c5a7d64c4: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_new_310879b66b6e95e1: function() {
+            const ret = new Array();
+            return ret;
+        },
         __wbg_new_from_slice_269e35316ed2d061: function(arg0, arg1) {
             const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
             return ret;
@@ -128,6 +192,10 @@ function __wbg_get_imports() {
         },
         __wbg_new_from_slice_f92bf65e9a895613: function(arg0, arg1) {
             const ret = new Uint32Array(getArrayU32FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_push_b77c476b01548d0a: function(arg0, arg1) {
+            const ret = arg0.push(arg1);
             return ret;
         },
         __wbindgen_init_externref_table: function() {
@@ -146,6 +214,9 @@ function __wbg_get_imports() {
     };
 }
 
+const OpenedFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_opened_free(ptr, 1));
 const PackedModelFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_packedmodel_free(ptr, 1));
@@ -153,6 +224,17 @@ const PackedModelFinalization = (typeof FinalizationRegistry === 'undefined')
 function getArrayF32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayJsValueFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    const mem = getDataViewMemory0();
+    const result = [];
+    for (let i = ptr; i < ptr + 4 * len; i += 4) {
+        result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
+    }
+    wasm.__externref_drop_slice(ptr, len);
+    return result;
 }
 
 function getArrayU32FromWasm0(ptr, len) {
@@ -163,6 +245,14 @@ function getArrayU32FromWasm0(ptr, len) {
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
+let cachedDataViewMemory0 = null;
+function getDataViewMemory0() {
+    if (cachedDataViewMemory0 === null || cachedDataViewMemory0.buffer.detached === true || (cachedDataViewMemory0.buffer.detached === undefined && cachedDataViewMemory0.buffer !== wasm.memory.buffer)) {
+        cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
+    }
+    return cachedDataViewMemory0;
 }
 
 let cachedFloat32ArrayMemory0 = null;
@@ -227,6 +317,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedDataViewMemory0 = null;
     cachedFloat32ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;

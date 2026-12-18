@@ -7,8 +7,8 @@ export const MATRIX_SIZE = 12;
 /** Numbers per placed mesh in `links`: mesh, node, colour. */
 export const LINK_SIZE = 3;
 
-/** First index, index count, first edge point, edge point count, half size. */
-export type MeshRange = [number, number, number, number, number, number, number];
+/** First index, index count, first edge point, edge point count, half size, block. */
+export type MeshRange = [number, number, number, number, number, number, number, number];
 
 export interface ModelNode {
   name: string;
@@ -33,16 +33,24 @@ export interface ModelInfo {
   bounds: [number, number, number, number, number, number];
   /** Plain sentences about what could not be shown. */
   notes: string[];
+  /** Of one share of a model: how many surfaces could not be drawn, and how many could. */
+  surfaces?: [number, number];
   meshes: MeshRange[];
   nodes: ModelNode[];
+}
+
+/** Geometry of one or more meshes. Indices count from the block's first vertex. */
+export interface ModelBlock {
+  vertices: Uint8Array<ArrayBuffer>;
+  indices: Uint32Array<ArrayBuffer>;
+  /** Edge lines: two points of three numbers each. */
+  edges: Float32Array<ArrayBuffer>;
 }
 
 /** A model as the viewer uploads it. */
 export interface ModelScene {
   info: ModelInfo;
-  vertices: Uint8Array<ArrayBuffer>;
-  indices: Uint32Array<ArrayBuffer>;
-  edges: Float32Array<ArrayBuffer>;
+  blocks: ModelBlock[];
   matrices: Float32Array<ArrayBuffer>;
   links: Uint32Array<ArrayBuffer>;
 }
@@ -59,7 +67,8 @@ export interface EngineMessage {
 }
 
 export interface WorkerRequest {
-  type: 'open' | 'prepare';
+  /** `share` draws a share of a file that another worker gave away. */
+  type: 'open' | 'share' | 'prepare';
   id: number;
   /** Its module comes with an {@link EngineMessage}. */
   engine: string;
@@ -67,9 +76,14 @@ export interface WorkerRequest {
   exact?: { engine: string; wasmUrl: string };
   fileName: string;
   bytes?: ArrayBuffer;
+  /** How many other workers can take a share of the work. */
+  helpers?: number;
 }
 
 export type WorkerResponse =
-  | { type: 'model'; id: number; scene: ModelScene; readMs: number }
+  /** `memory` is what the engine holds from now on, in bytes. */
+  | { type: 'model'; id: number; scene: ModelScene; readMs: number; memory: number }
+  /** Work for other workers; the rest follows as a `model`. */
+  | { type: 'shares'; id: number; shares: ArrayBuffer[] }
   | { type: 'ready'; id: number }
   | { type: 'error'; id: number; message: string; fatal: boolean };

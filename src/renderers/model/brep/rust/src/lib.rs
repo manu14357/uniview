@@ -34,6 +34,7 @@ mod shape;
 mod size;
 mod smooth;
 mod surface;
+mod wire;
 
 pub use curve::{Curve, CustomCurve, Limits};
 pub use mesh::{Mesh, Mesher};
@@ -41,4 +42,5 @@ pub use nurbs::{BadSpline, NurbsCurve, NurbsSurface, MAX_DEGREE};
 pub use outline::Refusal;
 pub use shape::{Body, Coedge, Edge, Face, Shape, Trace, NONE};
 pub use size::{limits, Extent};
+pub use wire::Wire;
 pub use surface::{Chart, CustomSurface, Finder, Spot, Surface};

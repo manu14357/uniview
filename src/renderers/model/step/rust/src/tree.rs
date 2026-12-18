@@ -1,14 +1,13 @@
 //! Products, what they look like, and where assemblies place them.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
-use uniview_brep::{limits, Extent, Mesher};
-use uniview_model::{Mesh, Node, Placement, Scene, IDENTITY};
+use uniview_model::{Node, Placement, Scene, IDENTITY};
 
 use crate::file::{Entity, File};
 use crate::geometry::{Geometry, Units};
 use crate::kind::Kind;
+use crate::plan::{Plan, Solid, Source};
 use crate::style::{Color, Styles};
 use crate::tessellated::Reader;
 
@@ -49,21 +48,6 @@ struct Look {
     visible: bool,
     /// Only curves, such as sketches and axes.
     curves: bool,
-}
-
-/// Where the triangles of a mesh come from.
-enum Source {
-    Body(Solid),
-    Stored(Mesh),
-}
-
-struct Solid {
-    /// Number of the body.
-    body: u32,
-    /// It is made of flat facets only.
-    faceted: bool,
-    /// The faces of each shell, if these are closed.
-    shells: Vec<Range<u32>>,
 }
 
 /// Links between representations.
@@ -117,7 +101,8 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub fn build(mut self) -> Scene {
+    /// The parts of the file, and what has to be done to draw them.
+    pub fn build(mut self) -> Plan {
         self.read_products();
         for i in 0..self.definitions.len() {
             if !self.definitions[i].used {
@@ -130,8 +115,14 @@ impl<'a> Builder<'a> {
         }
         self.add_rest();
         self.tidy_roots();
-        self.mesh();
-        self.scene
+        if self.unread > 0 {
+            let solids = if self.unread == 1 { "solid" } else { "solids" };
+            self.scene.notes.push(format!("{} {solids} made of simple solids or sweeps (CSG) cannot be drawn yet.", self.unread));
+        }
+        if self.scene.nodes.len() >= MOST_NODES {
+            self.scene.notes.push(format!("Only the first {MOST_NODES} parts are shown."));
+        }
+        Plan::new(self.geometry.shape, self.geometry.lost, self.sources, self.scene)
     }
 
     fn read_products(&mut self) {
@@ -589,49 +580,10 @@ impl<'a> Builder<'a> {
         let at = self.scene.add_node(Node::new("Model", None));
         self.add_looks(at, &looks, None);
     }
-
-    /// Turns every shape into triangles. All sizes have to be known for that.
-    fn mesh(&mut self) {
-        let shape = &self.geometry.shape;
-        let extents: Vec<Extent> = (0..shape.body_count()).map(|b| shape.extent(b as u32)).collect();
-        let mut whole = Extent::NONE;
-        extents.iter().for_each(|extent| whole.join(extent));
-        let mut mesher = Mesher::new(shape);
-        let (mut drawn, mut refused) = (0, self.geometry.lost);
-        for source in std::mem::take(&mut self.sources) {
-            self.scene.add_mesh(match source {
-                Source::Stored(mesh) => mesh,
-                Source::Body(Solid { body, faceted, shells }) => {
-                    let mut mesh = mesher.body(body, limits(whole.size(), extents[body as usize].size()));
-                    mesh.turn_shells(&shells);
-                    drawn += mesh.faces.len();
-                    refused += mesh.refused.len();
-                    Mesh {
-                        positions: mesh.positions,
-                        normals: mesh.normals,
-                        colors: mesh.colors,
-                        triangles: mesh.triangles,
-                        // Of facets only the sharp sides are edges.
-                        edges: if faceted { None } else { Some(mesh.edges) },
-                    }
-                }
-            });
-        }
-        if refused > 0 {
-            self.scene.notes.push(format!("{refused} of {} surfaces could not be drawn.", refused + drawn));
-        }
-        if self.unread > 0 {
-            let solids = if self.unread == 1 { "solid" } else { "solids" };
-            self.scene.notes.push(format!("{} {solids} made of simple solids or sweeps (CSG) cannot be drawn yet.", self.unread));
-        }
-        if self.scene.nodes.len() >= MOST_NODES {
-            self.scene.notes.push(format!("Only the first {MOST_NODES} parts are shown."));
-        }
-    }
 }
 
 /// `outer` after `inner`.
-fn compose(outer: &Placement, inner: &Placement) -> Placement {
+pub fn compose(outer: &Placement, inner: &Placement) -> Placement {
     outer.map(|row| {
         let part = |k: usize| row[0] * inner[0][k] + row[1] * inner[1][k] + row[2] * inner[2][k];
         [part(0), part(1), part(2), part(3) + row[3]]

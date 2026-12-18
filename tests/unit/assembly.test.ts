@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileKey, mergeParts, readParts } from '../../src/renderers/model/shared/assembly';
+import { Assembly, fileKey, joinShares, mergeParts, readParts } from '../../src/renderers/model/shared/assembly';
 import { VERTEX_STRIDE, type ModelNode, type ModelScene } from '../../src/renderers/model/shared/protocol';
 
 const at = (x: number, y = 0, z = 0) => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
@@ -13,12 +13,12 @@ function part(nodes: ModelNode[], owner: number, center = 0): ModelScene {
       transparent: false,
       bounds: [center - 1, -1, -1, center + 1, 1, 1],
       notes: [],
-      meshes: [[0, 3, 0, 2, 1, 1, 1]],
+      meshes: [[0, 3, 0, 2, 1, 1, 1, 0]],
       nodes,
     },
-    vertices: new Uint8Array(3 * VERTEX_STRIDE),
-    indices: new Uint32Array([0, 1, 2]),
-    edges: new Float32Array(6),
+    blocks: [
+      { vertices: new Uint8Array(3 * VERTEX_STRIDE), indices: new Uint32Array([0, 1, 2]), edges: new Float32Array(6) },
+    ],
     matrices: new Float32Array(at(0)),
     links: new Uint32Array([0, owner, 7]),
   };
@@ -29,9 +29,7 @@ function assembly(nodes: ModelNode[]): ModelScene {
   return {
     ...empty,
     info: { ...empty.info, bounds: [0, 0, 0, 0, 0, 0], meshes: [] },
-    vertices: new Uint8Array(),
-    indices: new Uint32Array(),
-    edges: new Float32Array(),
+    blocks: [],
     matrices: new Float32Array(),
     links: new Uint32Array(),
   };
@@ -90,11 +88,8 @@ describe('mergeParts', () => {
       ['a', 3],
       ['b', 3],
     ]);
-    expect(deep.info.meshes.map(([index, , edge]) => [index, edge])).toEqual([
-      [0, 0],
-      [3, 2],
-    ]);
-    expect([...deep.indices]).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(deep.info.meshes.map((mesh) => mesh[7])).toEqual([0, 1]);
+    expect(deep.blocks[0]).toBe(outer.blocks[0]); // not copied
     expect(deep.info.bounds.slice(0, 4)).toEqual([-1, -1, -1, 111]);
     expect(deep.info.nodes[4].placement).toEqual(at(150));
   });
@@ -121,6 +116,46 @@ describe('mergeParts', () => {
   it('stops at an assembly that contains itself', () => {
     const loop = assembly([{ name: 'Loop' }, { name: 'Again', parent: 0, missing: 'loop.asm', placement: at(1) }]);
     expect(mergeParts(loop, new Map([['loop.asm', loop]])).info.nodes).toHaveLength(2);
+  });
+});
+
+describe('Assembly', () => {
+  it('grows part by part and keeps the numbers of its nodes', () => {
+    const root = assembly([
+      { name: 'Top' },
+      { name: 'Sub', parent: 0, missing: 'sub.asm', placement: at(100) },
+      { name: 'Bolt', parent: 0, missing: 'bolt.prt', placement: at(-5) },
+    ]);
+    const whole = new Assembly(root);
+    whole.add('bolt.prt', part([{ name: 'bolt' }], 0));
+    const first = whole.scene();
+    expect([...first.links]).toEqual([0, 2, 7]);
+    expect(first.info.nodes[1].missing).toBe('sub.asm');
+    // Its bolt is known already.
+    whole.add('sub.asm', assembly([{ name: 'S' }, { name: 'B', parent: 0, missing: 'bolt.prt', placement: at(1) }]));
+    const second = whole.scene();
+    expect([...second.links]).toEqual([0, 2, 7, 0, 3, 7]);
+    expect(second.info.nodes.slice(0, 3).map(({ name }) => name)).toEqual(['Top', 'Sub', 'Bolt']);
+    expect(second.info.nodes.some(({ missing }) => missing)).toBe(false);
+    expect(second.blocks).toEqual(first.blocks);
+    expect(second.info.bounds).toEqual([-6, -1, -1, 102, 1, 1]);
+  });
+});
+
+describe('joinShares', () => {
+  it('puts the shares of several workers back together', () => {
+    const own = part([{ name: 'Top' }, { name: 'A', parent: 0 }, { name: 'B', parent: 0, hidden: true }], 1);
+    own.info.surfaces = [0, 10];
+    const shown = part([], 0, 20);
+    shown.info.surfaces = [2, 8];
+    const whole = joinShares([own, shown, part([], 2, 500)]);
+    expect([...whole.links]).toEqual([0, 1, 7, 1, 0, 7, 2, 2, 7]);
+    expect(whole.info.meshes.map((mesh) => mesh[7])).toEqual([0, 1, 2]);
+    // The hidden one does not count.
+    expect(whole.info.bounds).toEqual([-1, -1, -1, 21, 1, 1]);
+    expect([whole.matrices[3], whole.matrices[15], whole.matrices[27]]).toEqual([-10, 10, 490]);
+    expect(whole.info.notes).toEqual(['2 of 20 surfaces could not be drawn.']);
+    expect(whole.info.surfaces).toBeUndefined();
   });
 });
 

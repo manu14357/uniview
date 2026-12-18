@@ -1,6 +1,6 @@
 import { createProgram, parseColor, uniforms, type Uniforms } from '../../../utils/webgl';
 import { cameraBasis, fitModelScale, STANDARD_VIEWS, type Camera, type StandardView, type Vec3 } from './camera';
-import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type ModelScene } from './protocol';
+import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type ModelBlock, type ModelScene } from './protocol';
 
 export interface ModelPalette {
   background: string;
@@ -200,7 +200,36 @@ interface Batch {
   mesh: number;
   first: number;
   count: number;
+  /** Diagonal of the largest one. */
+  size: number;
+  /** The box around all of them, in the scene. */
+  center: Vec3;
+  half: Vec3;
 }
+
+/** A block of geometry on the GPU. */
+interface Uploaded {
+  faces: WebGLVertexArrayObject;
+  lines: WebGLVertexArrayObject;
+  buffers: WebGLBuffer[];
+}
+
+/** Parts below these sizes in pixels are left out. */
+interface Detail {
+  face: number;
+  edge: number;
+}
+const FULL_DETAIL: Detail = { face: 0.5, edge: 12 };
+/** While a large model moves, so that it follows the pointer. */
+const MOVING_DETAIL: Detail = { face: 8, edge: 80 };
+/** Placed triangles that every GPU draws in time, whatever their size. */
+const LARGE_MODEL = 4e6;
+/** A model that has not moved for so long is drawn in full again. */
+const STILL_MS = 140;
+/** While a model moves, slower frames than this leave out more, and faster ones less. */
+const SLOW_FRAME_MS = 28;
+const FAST_FRAME_MS = 20;
+const MOST_COARSE = 6;
 
 /**
  * WebGL2 view of a 3D model: shaded faces, edge lines, part visibility and
@@ -217,9 +246,14 @@ export class ModelView {
   /** Node of each placed mesh, in drawing order. */
   private nodeOf: Uint32Array = new Uint32Array(0);
   private states = new Uint8Array(0);
-  private faces: WebGLVertexArrayObject | null = null;
-  private lines: WebGLVertexArrayObject | null = null;
-  private buffers: WebGLBuffer[] = [];
+  private readonly uploaded = new Map<ModelBlock, Uploaded>();
+  private isLarge = false;
+  private moving: ReturnType<typeof setTimeout> | undefined;
+  /** How many times larger a part has to be to be drawn while the model moves. */
+  private coarse = 1;
+  private lastMove = 0;
+  /** The user has chosen what to look at. */
+  private isCameraOwn = false;
   private instanceTexture: WebGLTexture | null = null;
   private stateTexture: WebGLTexture | null = null;
   private pickTarget: WebGLFramebuffer | null = null;
@@ -264,6 +298,20 @@ export class ModelView {
     this.renderNow();
   }
 
+  /** The same scene with more parts in it. What the user looks at stays in place. */
+  growScene(scene: ModelScene): void {
+    const centerOf = (b: number[]) => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
+    const before = centerOf(this.scene?.info.bounds ?? scene.info.bounds);
+    const after = centerOf(scene.info.bounds);
+    this.scene = scene;
+    this.upload();
+    if (this.isCameraOwn) {
+      this.camera.target = this.camera.target.map((v, k) => v + before[k] - after[k]) as Vec3;
+      this.fitScale = fitModelScale(this.half(), this.basis(), this.cssWidth, this.cssHeight);
+      this.changed();
+    } else this.fit();
+  }
+
   setPalette(palette: ModelPalette): void {
     this.colors = {
       background: parseColor(palette.background),
@@ -289,13 +337,25 @@ export class ModelView {
     this.requestRender();
   }
 
-  private releaseBuffers() {
+  private releaseInstances() {
     const gl = this.gl;
-    gl.deleteVertexArray(this.faces);
-    gl.deleteVertexArray(this.lines);
-    for (const buffer of this.buffers) gl.deleteBuffer(buffer);
     gl.deleteTexture(this.instanceTexture);
     gl.deleteTexture(this.stateTexture);
+    this.instanceTexture = this.stateTexture = null;
+  }
+
+  private releaseBlock(block: ModelBlock) {
+    const { faces, lines, buffers } = this.uploaded.get(block)!;
+    this.gl.deleteVertexArray(faces);
+    this.gl.deleteVertexArray(lines);
+    for (const buffer of buffers) this.gl.deleteBuffer(buffer);
+    this.uploaded.delete(block);
+  }
+
+  private releaseBuffers() {
+    const gl = this.gl;
+    for (const block of [...this.uploaded.keys()]) this.releaseBlock(block);
+    this.releaseInstances();
     gl.deleteFramebuffer(this.pickTarget);
     gl.deleteTexture(this.pickTexture);
     gl.deleteRenderbuffer(this.pickDepth);
@@ -303,41 +363,47 @@ export class ModelView {
   }
 
   private forgetBuffers() {
-    this.faces = this.lines = null;
-    this.buffers = [];
+    this.uploaded.clear();
     this.instanceTexture = this.stateTexture = this.pickTexture = null;
     this.pickTarget = null;
     this.pickDepth = null;
   }
 
-  private buffer(target: number, data: AllowSharedBufferSource) {
+  private buffer(target: number, data: AllowSharedBufferSource): WebGLBuffer {
     const buffer = this.gl.createBuffer()!;
-    this.buffers.push(buffer);
     this.gl.bindBuffer(target, buffer);
     this.gl.bufferData(target, data, this.gl.STATIC_DRAW);
+    return buffer;
   }
 
-  private upload() {
-    this.releaseBuffers();
-    const scene = this.scene;
-    if (!scene) return;
+  private uploadBlock({ vertices, indices, edges }: ModelBlock): Uploaded {
     const gl = this.gl;
-    this.faces = gl.createVertexArray();
-    gl.bindVertexArray(this.faces);
-    this.buffer(gl.ARRAY_BUFFER, scene.vertices);
+    const faces = gl.createVertexArray()!;
+    gl.bindVertexArray(faces);
+    const buffers = [this.buffer(gl.ARRAY_BUFFER, vertices)];
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE, 0);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.BYTE, true, VERTEX_STRIDE, 12);
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, VERTEX_STRIDE, 16);
-    this.buffer(gl.ELEMENT_ARRAY_BUFFER, scene.indices);
-    this.lines = gl.createVertexArray();
-    gl.bindVertexArray(this.lines);
-    this.buffer(gl.ARRAY_BUFFER, scene.edges);
+    buffers.push(this.buffer(gl.ELEMENT_ARRAY_BUFFER, indices));
+    const lines = gl.createVertexArray()!;
+    gl.bindVertexArray(lines);
+    buffers.push(this.buffer(gl.ARRAY_BUFFER, edges));
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
     gl.bindVertexArray(null);
+    return { faces, lines, buffers };
+  }
+
+  private upload() {
+    const scene = this.scene;
+    const blocks = new Set(scene?.blocks);
+    for (const block of [...this.uploaded.keys()]) if (!blocks.has(block)) this.releaseBlock(block);
+    this.releaseInstances();
+    if (!scene) return;
+    for (const block of blocks) if (!this.uploaded.has(block)) this.uploaded.set(block, this.uploadBlock(block));
     this.uploadInstances(scene);
   }
 
@@ -359,9 +425,37 @@ export class ModelView {
     const starts = new Uint32Array(info.meshes.length + 1);
     for (let i = 0; i < count; i++) starts[links[i * LINK_SIZE] + 1]++;
     for (let m = 0; m < info.meshes.length; m++) starts[m + 1] += starts[m];
+    const low = new Float32Array(info.meshes.length * 3).fill(Infinity);
+    const high = new Float32Array(info.meshes.length * 3).fill(-Infinity);
+    const sizes = new Float32Array(info.meshes.length);
+    for (let i = 0; i < count; i++) {
+      const mesh = links[i * LINK_SIZE];
+      const half = info.meshes[mesh];
+      let size = 0;
+      for (let k = 0; k < 3; k++) {
+        const at = i * MATRIX_SIZE + 4 * k;
+        const reach =
+          Math.abs(matrices[at]) * half[4] + Math.abs(matrices[at + 1]) * half[5] + Math.abs(matrices[at + 2]) * half[6];
+        low[mesh * 3 + k] = Math.min(low[mesh * 3 + k], matrices[at + 3] - reach);
+        high[mesh * 3 + k] = Math.max(high[mesh * 3 + k], matrices[at + 3] + reach);
+        size += 4 * reach * reach;
+      }
+      sizes[mesh] = Math.max(sizes[mesh], Math.sqrt(size));
+    }
     this.batches = info.meshes
-      .map((_, mesh) => ({ mesh, first: starts[mesh], count: starts[mesh + 1] - starts[mesh] }))
+      .map((_, mesh) => {
+        const ends = [0, 1, 2].map((k) => [low[mesh * 3 + k], high[mesh * 3 + k]]);
+        return {
+          mesh,
+          first: starts[mesh],
+          count: starts[mesh + 1] - starts[mesh],
+          size: sizes[mesh],
+          center: ends.map(([a, b]) => (a + b) / 2) as Vec3,
+          half: ends.map(([a, b]) => (b - a) / 2) as Vec3,
+        };
+      })
       .filter((batch) => batch.count > 0);
+    this.isLarge = this.batches.reduce((sum, { mesh, count }) => sum + (info.meshes[mesh][1] / 3) * count, 0) > LARGE_MODEL;
 
     const rows = (texels: number) => Math.max(1, Math.ceil(texels / TEXTURE_WIDTH));
     const data = new Float32Array(rows(count * INSTANCE_TEXELS) * TEXTURE_WIDTH * 4);
@@ -417,6 +511,7 @@ export class ModelView {
     this.fitScale = fitModelScale(this.half(), this.basis(), this.cssWidth, this.cssHeight);
     this.camera.scale = this.fitScale;
     this.camera.target = [0, 0, 0];
+    this.isCameraOwn = false;
     this.changed();
   }
 
@@ -426,24 +521,37 @@ export class ModelView {
     const shift = 1 / this.camera.scale - 1 / scale;
     this.moveTarget((px - this.cssWidth / 2) * shift, (this.cssHeight / 2 - py) * shift);
     this.camera.scale = scale;
-    this.changed();
+    this.moved();
   }
 
   panBy(dx: number, dy: number): void {
     this.moveTarget(-dx / this.camera.scale, dy / this.camera.scale);
-    this.changed();
+    this.moved();
   }
 
   turnBy(dx: number, dy: number): void {
     const limit = Math.PI / 2;
     this.camera.yaw -= dx * TURN_SPEED;
     this.camera.pitch = Math.min(Math.max(this.camera.pitch + dy * TURN_SPEED, -limit), limit);
-    this.changed();
+    this.moved();
   }
 
   private moveTarget(right: number, up: number) {
     const basis = this.basis();
     this.camera.target = this.camera.target.map((v, k) => v + basis.right[k] * right + basis.up[k] * up) as Vec3;
+  }
+
+  /** The user moves the model. */
+  private moved() {
+    this.isCameraOwn = true;
+    if (this.isLarge) {
+      clearTimeout(this.moving);
+      this.moving = setTimeout(() => {
+        this.moving = undefined;
+        this.requestRender();
+      }, STILL_MS);
+    }
+    this.changed();
   }
 
   private changed() {
@@ -511,28 +619,66 @@ export class ModelView {
     gl.uniform3f(u.uScale, (2 * scale) / this.cssWidth, (2 * scale) / this.cssHeight, 1 / (radius * 4));
   }
 
-  private drawFaces(u: Uniforms) {
+  /**
+   * The batches that can be seen: of at least `least` pixels and, at least in
+   * part, inside a box of the view. That is given in CSS pixels around its centre.
+   */
+  private *visible(least: number, [x0, y0, x1, y1]: readonly number[]): Generator<Batch> {
+    const { right, up } = this.basis();
+    const { scale, target } = this.camera;
+    const smallest = least / (scale * this.dpr);
+    const isOutside = ({ center, half }: Batch, axis: Vec3, from: number, to: number) => {
+      const at = (center[0] - target[0]) * axis[0] + (center[1] - target[1]) * axis[1] + (center[2] - target[2]) * axis[2];
+      const reach = half[0] * Math.abs(axis[0]) + half[1] * Math.abs(axis[1]) + half[2] * Math.abs(axis[2]);
+      return (at + reach) * scale < from - 1 || (at - reach) * scale > to + 1;
+    };
+    for (const batch of this.batches) {
+      if (batch.size < smallest || isOutside(batch, right, x0, x1) || isOutside(batch, up, y0, y1)) continue;
+      yield batch;
+    }
+  }
+
+  private wholeView(): number[] {
+    return [-this.cssWidth / 2, -this.cssHeight / 2, this.cssWidth / 2, this.cssHeight / 2];
+  }
+
+  private drawFaces(u: Uniforms, least: number, view = this.wholeView()) {
     const gl = this.gl;
-    const meshes = this.scene!.info.meshes;
-    gl.bindVertexArray(this.faces);
-    for (const { mesh, first, count } of this.batches) {
-      const [start, size] = meshes[mesh];
+    const { blocks, info } = this.scene!;
+    let bound = -1;
+    for (const { mesh, first, count } of this.visible(least, view)) {
+      const [start, size, , , , , , block] = info.meshes[mesh];
       if (!size) continue;
+      if (block !== bound) gl.bindVertexArray(this.uploaded.get(blocks[block])!.faces);
+      bound = block;
       gl.uniform1i(u.uFirst, first);
       gl.drawElementsInstanced(gl.TRIANGLES, size, gl.UNSIGNED_INT, start * 4, count);
     }
   }
 
-  private drawEdges(u: Uniforms) {
+  private drawEdges(u: Uniforms, least: number) {
     const gl = this.gl;
-    const meshes = this.scene!.info.meshes;
-    gl.bindVertexArray(this.lines);
-    for (const { mesh, first, count } of this.batches) {
-      const [, , start, size] = meshes[mesh];
+    const { blocks, info } = this.scene!;
+    let bound = -1;
+    for (const { mesh, first, count } of this.visible(least, this.wholeView())) {
+      const [, , start, size, , , , block] = info.meshes[mesh];
       if (!size) continue;
+      if (block !== bound) gl.bindVertexArray(this.uploaded.get(blocks[block])!.lines);
+      bound = block;
       gl.uniform1i(u.uFirst, first);
       gl.drawArraysInstanced(gl.LINES, start, size, count);
     }
+  }
+
+  private detail(): Detail {
+    if (this.moving === undefined) return FULL_DETAIL;
+    const now = performance.now();
+    const frame = now - this.lastMove;
+    this.lastMove = now;
+    // Longer than that, and the user paused.
+    if (frame > SLOW_FRAME_MS && frame < STILL_MS) this.coarse = Math.min(this.coarse * 1.5, MOST_COARSE);
+    else if (frame < FAST_FRAME_MS) this.coarse = Math.max(this.coarse / 1.05, 1);
+    return { face: MOVING_DETAIL.face * this.coarse, edge: MOVING_DETAIL.edge * this.coarse };
   }
 
   renderNow(): void {
@@ -545,26 +691,27 @@ export class ModelView {
     gl.viewport(0, this.canvas.height - height, Math.round(this.cssWidth * this.dpr), height);
     gl.clearColor(...background, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!this.scene || !this.faces) return;
+    if (!this.scene || !this.instanceTexture) return;
+    const detail = this.detail();
 
     this.use(face, faceU);
     gl.uniform3fv(faceU.uPart, part);
     gl.uniform1f(faceU.uPixel, 1 / this.camera.scale);
     gl.uniform3fv(faceU.uAccent, accent);
     gl.uniform1i(faceU.uPass, 0);
-    this.drawFaces(faceU);
+    this.drawFaces(faceU, detail.face);
     if (this.showEdges) {
       this.use(edge, edgeU);
       gl.uniform3fv(edgeU.uEdge, edgeColor);
       gl.uniform3fv(edgeU.uAccent, accent);
-      this.drawEdges(edgeU);
+      this.drawEdges(edgeU, detail.edge);
     }
     if (this.scene.info.transparent) {
       this.use(face, faceU);
       gl.uniform1i(faceU.uPass, 1);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
-      this.drawFaces(faceU);
+      this.drawFaces(faceU, detail.face);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
@@ -573,7 +720,7 @@ export class ModelView {
 
   /** The node whose part is at this point of the canvas, in CSS pixels. */
   private pick(x: number, y: number): number | null {
-    if (!this.scene || !this.faces || this.contextLost) return null;
+    if (!this.scene || !this.instanceTexture || this.contextLost) return null;
     const gl = this.gl;
     if (!this.pickTarget) {
       this.pickTarget = gl.createFramebuffer();
@@ -594,7 +741,8 @@ export class ModelView {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const { pick, pickU } = this.surface.programs;
     this.use(pick, pickU);
-    this.drawFaces(pickU);
+    const [px, py] = [Math.floor(x) - this.cssWidth / 2, this.cssHeight / 2 - Math.floor(y)];
+    this.drawFaces(pickU, FULL_DETAIL.face, [px - 1, py - 2, px + 2, py + 1]);
     gl.bindVertexArray(null);
     const pixel = new Uint8Array(4);
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -692,6 +840,7 @@ export class ModelView {
   destroy(): void {
     this.destroyed = true;
     if (this.frame) cancelAnimationFrame(this.frame);
+    clearTimeout(this.moving);
     this.resizeObserver.disconnect();
     this.releaseBuffers();
     this.listening.abort();

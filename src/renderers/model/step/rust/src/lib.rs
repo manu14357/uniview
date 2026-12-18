@@ -4,6 +4,7 @@ mod file;
 mod geometry;
 mod kind;
 mod packed;
+mod plan;
 mod style;
 mod tessellated;
 mod tree;
@@ -26,14 +27,16 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
-pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
+/// What is in the file, before its shapes are made into triangles.
+fn plan(bytes: &[u8]) -> Result<plan::Plan, ReadError> {
     let bytes = packed::unpack(bytes)?;
     let file = file::File::new(&bytes).ok_or_else(|| ReadError("This is not a STEP file.".to_owned()))?;
     let styles = style::Styles::new(&file);
-    let mut scene = tree::Builder::new(&file, &styles).build();
+    let mut plan = tree::Builder::new(&file, &styles).build();
+    let scene = plan.scene();
     scene.version = format!("STEP {}", file.schema).trim_end().to_owned();
     if scene.nodes.iter().any(|node| !node.meshes.is_empty() || node.missing.is_some()) {
-        return Ok(scene);
+        return Ok(plan);
     }
     if !scene.notes.is_empty() {
         return Err(ReadError(format!("No 3D shape could be drawn. {}", scene.notes.join(" "))));
@@ -41,13 +44,64 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     Err(ReadError("No 3D shape was found in this STEP file. It may hold only sketches, or a kind of shape that cannot be read yet.".to_owned()))
 }
 
+pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
+    Ok(plan(bytes)?.finish())
+}
+
+/// WebAssembly memory is slow to grow in the many small steps the allocator
+/// takes, so it grows once, to what most files need.
+#[cfg(feature = "engine")]
+fn make_room(bytes: usize) {
+    drop(Vec::<u8>::new().try_reserve_exact(bytes.min(1 << 29)));
+}
+
 #[cfg(feature = "engine")]
 #[wasm_bindgen]
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
-    // WebAssembly memory is slow to grow in the many small steps the
-    // allocator takes, so it grows once, to what most files need.
-    drop(Vec::<u8>::new().try_reserve_exact(bytes.len().saturating_mul(6).min(1 << 29)));
+    make_room(bytes.len().saturating_mul(6));
     Ok(read(bytes)?.pack())
+}
+
+/// A file that was read, but not drawn yet.
+#[cfg(feature = "engine")]
+#[wasm_bindgen]
+pub struct Opened {
+    plan: plan::Plan,
+}
+
+#[cfg(feature = "engine")]
+#[wasm_bindgen]
+impl Opened {
+    /// Gives shares of the work away to at most so many other workers, as bytes
+    /// for `openShare`. A small file has none to give.
+    #[wasm_bindgen(js_name = shareOut)]
+    pub fn share_out(&mut self, helpers: usize) -> Vec<js_sys::Uint8Array> {
+        self.plan.share_out(helpers).iter().map(|share| js_sys::Uint8Array::from(share.as_slice())).collect()
+    }
+
+    /// Draws what was not given away.
+    pub fn finish(self) -> PackedModel {
+        self.plan.finish().pack()
+    }
+}
+
+/// The first half of `open`.
+#[cfg(feature = "engine")]
+#[wasm_bindgen]
+pub fn begin(bytes: &[u8]) -> Result<Opened, JsError> {
+    make_room(bytes.len().saturating_mul(4));
+    Ok(Opened { plan: plan(bytes)? })
+}
+
+/// Draws one share of a file.
+#[cfg(feature = "engine")]
+#[wasm_bindgen(js_name = openShare)]
+pub fn open_share(bytes: &[u8]) -> Result<PackedModel, JsError> {
+    make_room(bytes.len().saturating_mul(4));
+    let (scene, numbers) = plan::open_share(bytes).ok_or_else(|| JsError::new("A share of this STEP file is damaged."))?;
+    let mut model = scene.pack();
+    model.renumber(&numbers);
+    Ok(model)
 }
 
 /// Opens a small file with every kind of surface, so that the engine's code is
@@ -97,6 +151,29 @@ mod tests {
         let far = mesh.positions.iter().flatten().fold(0.0f64, |a, b| a.max(*b));
         assert!((far - 254.0).abs() < 1e-9, "{far}");
         assert!(mesh.colors.iter().all(|c| *c == [0, 0, 255, 255]));
+        assert_eq!(scene.nodes.iter().find(|n| !n.meshes.is_empty()).map(|n| n.name.as_str()), Some("tetra"));
+    }
+
+    #[test]
+    fn short_names_mean_the_same() {
+        // Some programs write only the short names of ISO 10303-214.
+        let mut text = file("#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#61),#60);");
+        let names = [
+            ("=CARTESIAN_POINT(", "=CRTPNT("),
+            ("=POLY_LOOP(", "=PLYLP("),
+            ("=FACE_OUTER_BOUND(", "=FCOTBN("),
+            ("=CLOSED_SHELL(", "=CLSSHL("),
+            ("=FACETED_BREP(", "=FCTBR("),
+            ("=PRODUCT(", "=PRDCT("),
+            ("=PRODUCT_DEFINITION(", "=PRDDFN("),
+            ("=SHAPE_DEFINITION_REPRESENTATION(", "=SHDFRP("),
+        ];
+        for (long, short) in names {
+            assert!(text.contains(long), "{long}");
+            text = text.replace(long, short);
+        }
+        let scene = read(text.as_bytes()).unwrap();
+        assert_eq!(scene.meshes[0].triangles.len(), 4);
         assert_eq!(scene.nodes.iter().find(|n| !n.meshes.is_empty()).map(|n| n.name.as_str()), Some("tetra"));
     }
 
@@ -156,6 +233,35 @@ mod tests {
         // A shell that holds itself.
         let text = file("#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#61),#60);").replace("#40=CLOSED_SHELL('',(#31", "#40=CLOSED_SHELL('',(#40");
         let _ = read(text.as_bytes());
+    }
+
+    #[test]
+    fn shares_give_the_same_as_the_whole() {
+        // Four boxes' worth of bodies from one file, placed by their products.
+        let bodies: String = (0..4).map(|i| format!("#{}=FACETED_BREP('b{i}',#40);", 200 + i)).collect();
+        let text = file(&format!("{bodies}#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#200,#201,#202,#203,#61),#60);"));
+        let whole = read(text.as_bytes()).unwrap();
+        let mut plan = super::plan(text.as_bytes()).unwrap();
+        let shares = plan.share_out_by(2, 1);
+        assert_eq!(shares.len(), 2);
+        let mut found = Vec::new();
+        let mut collect = |scene: &uniview_model::Scene, numbers: &dyn Fn(usize) -> u32| {
+            for (i, node) in scene.nodes.iter().enumerate() {
+                found.extend(node.meshes.iter().map(|mesh| (numbers(i), scene.meshes[*mesh as usize].positions.clone())));
+            }
+        };
+        for share in &shares {
+            let (scene, numbers) = crate::plan::open_share(share).unwrap();
+            assert_eq!(scene.share, Some([0, scene.meshes.len() * 4]));
+            collect(&scene, &|i| numbers[i]);
+        }
+        collect(&plan.finish(), &|i| i as u32);
+        found.sort_by_key(|(node, _)| *node);
+        let wanted: Vec<_> = whole.nodes.iter().enumerate()
+            .flat_map(|(i, node)| node.meshes.iter().map(|mesh| (i as u32, whole.meshes[*mesh as usize].positions.clone())).collect::<Vec<_>>())
+            .collect();
+        assert_eq!(wanted.len(), 5); // and the tetra of the file itself
+        assert_eq!(found, wanted);
     }
 
     #[test]
