@@ -9,7 +9,14 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["engine"]
+# The functions the viewer calls; readers that embed STEP leave them out.
+engine = []
+
 [dependencies]
-cadmpeg-codec-step = "=0.7.8"
-uniview-model = { path = "../../shared/rust", features = ["cadmpeg"] }
+uniview-brep = { path = "../../brep/rust" }
+uniview-model = { path = "../../shared/rust" }
+# Unpacks gzip and zip; the same version as the other engines use.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 wasm-bindgen = "=0.2.121"
