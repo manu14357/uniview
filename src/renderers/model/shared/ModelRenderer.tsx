@@ -38,10 +38,10 @@ async function withParts(
   onProgress: (done: number, known: number) => void,
 ): Promise<ModelScene> {
   const notes: string[] = [];
-  const read = async (file: string) => {
+  const read = async (file: string, path: string) => {
     signal.throwIfAborted();
     try {
-      const source = await resolveFile(file);
+      const source = await resolveFile(file, { path });
       if (!source) return null;
       const { data, mime } = await loadSource(source, { fileName: file, signal });
       const format = detectFormat({ data, name: file, mime });

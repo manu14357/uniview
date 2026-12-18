@@ -19,18 +19,19 @@ export function fileKey(file: string): string {
  */
 export async function readParts(
   scene: ModelScene,
-  read: (file: string) => Promise<ModelScene | null>,
+  read: (file: string, path: string) => Promise<ModelScene | null>,
   atOnce: number,
   onProgress?: (done: number, known: number) => void,
 ): Promise<Map<string, ModelScene>> {
   const parts = new Map<string, ModelScene>();
   const known = new Set<string>();
-  const waiting: string[] = [];
+  /** Names without folders, and the paths the assemblies give. */
+  const waiting: { file: string; path: string }[] = [];
   const find = ({ info }: ModelScene) => {
     for (const { missing } of info.nodes) {
       if (!missing || known.has(fileKey(missing))) continue;
       known.add(fileKey(missing));
-      waiting.push(baseName(missing));
+      waiting.push({ file: baseName(missing), path: missing });
     }
   };
   find(scene);
@@ -38,8 +39,8 @@ export async function readParts(
   const running = new Set<Promise<void>>();
   while (waiting.length > 0 || running.size > 0) {
     while (waiting.length > 0 && running.size < atOnce) {
-      const file = waiting.shift()!;
-      const job: Promise<void> = read(file).then((part) => {
+      const { file, path } = waiting.shift()!;
+      const job: Promise<void> = read(file, path).then((part) => {
         if (part) {
           parts.set(fileKey(file), part);
           find(part);

@@ -41,11 +41,11 @@ describe('part folders', () => {
         parts: { 'nut.prt': 'nut' },
       }, listed),
     )();
-    expect(await text(await resolve('BOLT.PRT'))).toBe('new bolt');
-    expect(await text(await resolve('plate.ipt'))).toBe('plate');
+    expect(await text(await resolve('BOLT.PRT', { path: 'BOLT.PRT' }))).toBe('new bolt');
+    expect(await text(await resolve('plate.ipt', { path: 'plate.ipt' }))).toBe('plate');
     expect(listed).toEqual(['job']); // nothing below was needed yet
-    expect(await text(await resolve('nut.prt'))).toBe('nut');
-    expect(await resolve('missing.ipt')).toBeNull();
+    expect(await text(await resolve('nut.prt', { path: 'nut.prt' }))).toBe('nut');
+    expect(await resolve('missing.ipt', { path: 'missing.ipt' })).toBeNull();
   });
 
   it('finds parts among picked files, nearest to the top', async () => {
@@ -58,6 +58,6 @@ describe('part folders', () => {
       file('a.ipt', 'job/old/a.ipt', 'deep'),
       file('a.ipt', 'job/a.ipt', 'top'),
     ])();
-    expect(await text(await resolve('A.IPT'))).toBe('top');
+    expect(await text(await resolve('A.IPT', { path: 'A.IPT' }))).toBe('top');
   });
 });

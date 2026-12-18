@@ -222,9 +222,9 @@ export async function partResolver(host: ResolveFile | undefined, fileName: stri
   );
   const resolvers = [host, ...folders].filter((r): r is ResolveFile => r !== undefined);
   if (resolvers.length === 0) return undefined;
-  return async (name) => {
+  return async (name, part) => {
     for (const resolve of resolvers) {
-      const source = await Promise.resolve(resolve(name)).catch(() => null);
+      const source = await Promise.resolve(resolve(name, part)).catch(() => null);
       if (source) return source;
     }
     return null;

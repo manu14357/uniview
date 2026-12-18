@@ -113,8 +113,14 @@ export interface UniViewProps {
   style?: CSSProperties;
 }
 
+/**
+ * Gives a part of a 3D assembly. `fileName` has no folders; `part.path` is the
+ * path as the assembly stores it, often the full path on the computer that
+ * saved it, such as `W:\\Jobs\\21839\\bolt.ipt`, or only the name.
+ */
 export type ResolveFile = (
   fileName: string,
+  part: { path: string },
 ) => FileSource | null | undefined | Promise<FileSource | null | undefined>;
 
 export interface DocumentInfo {
