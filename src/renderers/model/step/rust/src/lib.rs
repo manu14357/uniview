@@ -101,6 +101,29 @@ mod tests {
     }
 
     #[test]
+    fn short_names_mean_the_same() {
+        // Some programs write only the short names of ISO 10303-214.
+        let mut text = file("#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#61),#60);");
+        let names = [
+            ("=CARTESIAN_POINT(", "=CRTPNT("),
+            ("=POLY_LOOP(", "=PLYLP("),
+            ("=FACE_OUTER_BOUND(", "=FCOTBN("),
+            ("=CLOSED_SHELL(", "=CLSSHL("),
+            ("=FACETED_BREP(", "=FCTBR("),
+            ("=PRODUCT(", "=PRDCT("),
+            ("=PRODUCT_DEFINITION(", "=PRDDFN("),
+            ("=SHAPE_DEFINITION_REPRESENTATION(", "=SHDFRP("),
+        ];
+        for (long, short) in names {
+            assert!(text.contains(long), "{long}");
+            text = text.replace(long, short);
+        }
+        let scene = read(text.as_bytes()).unwrap();
+        assert_eq!(scene.meshes[0].triangles.len(), 4);
+        assert_eq!(scene.nodes.iter().find(|n| !n.meshes.is_empty()).map(|n| n.name.as_str()), Some("tetra"));
+    }
+
+    #[test]
     fn hidden_bodies_stay_hidden() {
         let text = file(
             "#42=FACETED_BREP('ghost',#40);#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#42,#61),#60);\

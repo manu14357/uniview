@@ -140,6 +140,111 @@ kinds! {
     SweptDiskSolid = "SWEPT_DISK_SOLID",
 }
 
+/// The short names that ISO 10303 gives long ones. Siemens NX writes files with
+/// only these when asked for small ones.
+const SHORT_NAMES: &[(&str, Kind)] = &[
+    ("ADVFC", Kind::AdvancedFace),
+    ("AX1PLC", Kind::Axis1),
+    ("A2PL3D", Kind::Axis2),
+    ("BZRCRV", Kind::BezierCurve),
+    ("BZRSRF", Kind::BezierSurface),
+    ("BLNRSL", Kind::BooleanResult),
+    ("BRWTVD", Kind::BrepWithVoids),
+    ("CRTPNT", Kind::CartesianPoint),
+    ("CLSSHL", Kind::ClosedShell),
+    ("CLRRGB", Kind::ColourRgb),
+    ("CMPCRV", Kind::CompositeCurve),
+    ("CCOS", Kind::CompositeOnSurface),
+    ("CSGSLD", Kind::CsgSolid),
+    ("CNCSRF", Kind::ConicalSurface),
+    ("CNEDST", Kind::ConnectedEdgeSet),
+    ("CNFCST", Kind::ConnectedFaceSet),
+    ("CFSS", Kind::ConnectedFaceSubSet),
+    ("CDSR", Kind::ContextShape),
+    ("CDORSI", Kind::ContextStyledItem),
+    ("CNBSUN", Kind::ConversionUnit),
+    ("CRBNSR", Kind::CurveBoundedSurface),
+    ("CRVRPL", Kind::CurveReplica),
+    ("CYLSRF", Kind::CylindricalSurface),
+    ("PDWAD", Kind::DefinitionWithDocuments),
+    ("DGTRSR", Kind::DegenerateTorus),
+    ("DCMFL", Kind::DocumentFile),
+    ("APDCRF", Kind::DocumentReference),
+    ("DPDC", Kind::DraughtingColour),
+    ("EBWM", Kind::EdgeBasedWireframe),
+    ("EDGCRV", Kind::EdgeCurve),
+    ("EDGLP", Kind::EdgeLoop),
+    ("ELLPS", Kind::Ellipse),
+    ("AEIA", Kind::ExternalId),
+    ("SL", Kind::Extrusion),
+    ("FCSRF", Kind::FaceSurface),
+    ("FCTBR", Kind::FacetedBrep),
+    ("GMCRST", Kind::GeometricCurveSet),
+    ("GMTST", Kind::GeometricSet),
+    ("HYPRBL", Kind::Hyperbola),
+    ("INTCRV", Kind::IntersectionCurve),
+    ("INVSBL", Kind::Invisibility),
+    ("BSCWK", Kind::KnotCurve),
+    ("BSSWK", Kind::KnotSurface),
+    ("PRLYAS", Kind::Layer),
+    ("LNGUNT", Kind::LengthUnit),
+    ("MNSLBR", Kind::ManifoldSolid),
+    ("MPPITM", Kind::MappedItem),
+    ("OFCR3D", Kind::OffsetCurve),
+    ("OFFSRF", Kind::OffsetSurface),
+    ("OPNSHL", Kind::OpenShell),
+    ("CTO3", Kind::Operator),
+    ("ORCLSH", Kind::OrientedClosedShell),
+    ("ORNEDG", Kind::OrientedEdge),
+    ("ORNFC", Kind::OrientedFace),
+    ("OROPSH", Kind::OrientedOpenShell),
+    ("ORSI", Kind::OverridingStyledItem),
+    ("PRBL", Kind::Parabola),
+    ("PLANUN", Kind::PlaneAngleUnit),
+    ("PLYLP", Kind::PolyLoop),
+    ("PLYLN", Kind::Polyline),
+    ("PRDFCL", Kind::PreDefinedColour),
+    ("PRDDFN", Kind::ProductDefinition),
+    ("PRDFSH", Kind::ProductShape),
+    ("PRPDFN", Kind::PropertyDefinition),
+    ("QSUNCR", Kind::QuasiUniformCurve),
+    ("QSUNSR", Kind::QuasiUniformSurface),
+    ("RBSC", Kind::RationalCurve),
+    ("RBSS", Kind::RationalSurface),
+    ("RCTRSR", Kind::RectangularTrimmed),
+    ("RPRRLT", Kind::Relationship),
+    ("SROFRV", Kind::Revolution),
+    ("SMCRV", Kind::SeamCurve),
+    ("FLARST", Kind::FillArea),
+    ("FASC", Kind::FillAreaColour),
+    ("PRSTAS", Kind::StyleAssignment),
+    ("SSFA", Kind::StyleFillArea),
+    ("SRSDST", Kind::StyleOfSide),
+    ("SRSTUS", Kind::StyleUsage),
+    ("SHDFRP", Kind::ShapeDefinition),
+    ("SHRPRL", Kind::ShapeRelationship),
+    ("SBSM", Kind::ShellBasedModel),
+    ("SUNT", Kind::SiUnit),
+    ("SPHSRF", Kind::SphericalSurface),
+    ("BSPCR", Kind::SplineCurve),
+    ("BSPSR", Kind::SplineSurface),
+    ("PSBC", Kind::StyleByContext),
+    ("STYITM", Kind::StyledItem),
+    ("SRFCRV", Kind::SurfaceCurve),
+    ("SRFRPL", Kind::SurfaceReplica),
+    ("TRDSRF", Kind::ToroidalSurface),
+    ("RRWT", Kind::TransformedRelationship),
+    ("TRMCRV", Kind::TrimmedCurve),
+    ("UNFCRV", Kind::UniformCurve),
+    ("UNFSRF", Kind::UniformSurface),
+    ("GUAC", Kind::UnitContext),
+    ("NAUO", Kind::Usage),
+    ("VRTLP", Kind::VertexLoop),
+    ("VRTPNT", Kind::VertexPoint),
+    ("EXARSL", Kind::ExtrudedSolid),
+    ("RVARSL", Kind::RevolvedSolid),
+];
+
 /// Finds the kind of a name, which is asked for every entity of a file.
 pub struct Names {
     slots: Vec<(&'static [u8], Kind)>,
@@ -158,7 +263,7 @@ fn slot(name: &[u8]) -> usize {
 impl Names {
     pub fn new() -> Self {
         let mut slots = vec![(&b""[..], Kind::Other); SLOTS];
-        for (name, kind) in NAMES {
+        for (name, kind) in NAMES.iter().chain(SHORT_NAMES) {
             let mut at = slot(name.as_bytes());
             while !slots[at].0.is_empty() {
                 at = (at + 1) % SLOTS;
@@ -187,7 +292,7 @@ mod tests {
     #[test]
     fn every_name_is_found() {
         let names = Names::new();
-        for (name, kind) in NAMES {
+        for (name, kind) in NAMES.iter().chain(SHORT_NAMES) {
             assert_eq!(names.find(name.as_bytes()), *kind);
         }
         assert_eq!(names.find(b"CIRCLES"), Kind::Other);
