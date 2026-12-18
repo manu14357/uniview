@@ -3,438 +3,508 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UniView — Universal Document & CAD Viewer for React</title>
-  <meta name="description" content="Open-source React component to view DWG, DXF, PDF, Word, Excel, images, email and text files in the browser. No backend needed." />
-  <meta name="theme-color" content="#2563eb" />
+  <title>UniView: CAD models and documents in any React app</title>
+  <meta name="description" content="UniView is an open-source React component that shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, images and email in the browser. No server, nothing uploaded." />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)" />
   <link rel="canonical" href="https://manu14357.github.io/uniview/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="UniView" />
-  <meta property="og:title" content="UniView: a file viewer for React" />
-  <meta property="og:description" content="One React component for DWG, DXF, PDF, Word, Excel, images, email and text. Runs in the browser, no server." />
+  <meta property="og:title" content="UniView: CAD models and documents in any React app" />
+  <meta property="og:description" content="One React component for 3D CAD, DWG, PDF, Office files, images and email. Runs in the browser; nothing is uploaded." />
   <meta property="og:url" content="https://manu14357.github.io/uniview/" />
-  <meta name="twitter:card" content="summary" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <meta property="og:image" content="https://manu14357.github.io/uniview/img/demo.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232563eb'/%3E%3Cpath d='M12 5 6 8.4v7.2l6 3.4 6-3.4V8.4zM6 8.4l6 3.4 6-3.4M12 11.8V19' fill='none' stroke='white' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --blue-50: #eff6ff; --blue-100: #dbeafe; --blue-200: #bfdbfe;
-      --blue-500: #3b82f6; --blue-600: #2563eb; --blue-700: #1d4ed8;
-      --gray-50: #f9fafb; --gray-100: #f3f4f6; --gray-200: #e5e7eb;
-      --gray-300: #d1d5db; --gray-400: #9ca3af; --gray-500: #6b7280;
-      --gray-600: #4b5563; --gray-700: #374151; --gray-800: #1f2937;
-      --gray-900: #111827;
-      --orange-500: #f97316; --red-500: #ef4444; --green-500: #22c55e;
-      --purple-500: #a855f7;
+      --bg: #ffffff;
+      --bg-2: #f7f8fa;
+      --border: #e4e7ec;
+      --text: #101828;
+      --muted: #5d6779;
+      --accent: #2563eb;
+      --accent-soft: rgb(37 99 235 / 0.08);
+      --accent-line: rgb(37 99 235 / 0.3);
+      --on-accent: #ffffff;
+      --code-bg: #0f1420;
+      --code-text: #dbe2ee;
+      --code-muted: #7d8799;
+      --code-key: #8fb3ff;
+      --code-str: #7dd3a6;
+      --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 12px 40px rgb(16 24 40 / 0.1);
+      --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+      color-scheme: light;
     }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0e14;
+        --bg-2: #10141c;
+        --border: #232a36;
+        --text: #e8eaee;
+        --muted: #9aa4b5;
+        --accent: #6b9bff;
+        --accent-soft: rgb(107 155 255 / 0.1);
+        --accent-line: rgb(107 155 255 / 0.35);
+        --on-accent: #0b0e14;
+        --code-bg: #131822;
+        --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 40px rgb(0 0 0 / 0.4);
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 72px; }
     body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      color: var(--gray-800); background: #fff; line-height: 1.6;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
       -webkit-font-smoothing: antialiased;
     }
-    a { color: var(--blue-600); text-decoration: none; }
+    a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    code {
-      font-family: 'SF Mono', SFMono-Regular, ui-monospace, Menlo, Consolas, monospace;
-      font-size: 0.85em; background: var(--gray-100); padding: 0.15em 0.45em; border-radius: 5px;
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    h1, h2, h3 { margin: 0; letter-spacing: -0.02em; line-height: 1.2; }
+    p { margin: 0; }
+    code { font-family: var(--mono); font-size: 0.875em; }
+    p code, li code, td code, dd code {
+      padding: 0.1em 0.35em; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-2);
     }
     pre {
-      background: var(--gray-900); color: #e2e8f0; padding: 1.25rem 1.5rem; border-radius: 10px;
-      overflow-x: auto; font-size: 0.875rem; line-height: 1.7; margin: 1rem 0;
+      margin: 0; padding: 18px 20px; overflow-x: auto;
+      border-radius: 12px; background: var(--code-bg); color: var(--code-text);
+      font-family: var(--mono); font-size: 13.5px; line-height: 1.7;
     }
-    pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+    @media (prefers-color-scheme: dark) { pre { border: 1px solid var(--border); } }
+    pre .m { color: var(--code-muted); }
+    pre .k { color: var(--code-key); }
+    pre .s { color: var(--code-str); }
 
-    /* NAV */
-    nav {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-      background: rgba(255,255,255,0.9); backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--gray-200); height: 60px;
-    }
-    .nav-inner {
-      max-width: 1100px; margin: 0 auto; padding: 0 1.5rem;
-      display: flex; align-items: center; justify-content: space-between; height: 100%;
-    }
-    .nav-logo { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 1.125rem; color: var(--gray-900); text-decoration: none; }
-    .nav-logo:hover { text-decoration: none; }
-    .nav-logo-icon {
-      width: 30px; height: 30px; background: var(--blue-600); border-radius: 8px;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .nav-links { display: flex; gap: 1.75rem; align-items: center; }
-    .nav-links a { color: var(--gray-500); font-size: 0.875rem; font-weight: 500; text-decoration: none; transition: color 0.15s; }
-    .nav-links a:hover { color: var(--gray-900); text-decoration: none; }
-    .btn-gh {
-      background: var(--gray-900); color: #fff !important; padding: 0.45rem 1rem;
-      border-radius: 8px; font-size: 0.8125rem; font-weight: 600; transition: background 0.15s;
-    }
-    .btn-gh:hover { background: var(--gray-700); text-decoration: none !important; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    .narrow { max-width: 760px; }
 
-    /* HERO */
-    .hero {
-      padding: 9rem 1.5rem 5rem; text-align: center;
-      background: linear-gradient(180deg, var(--blue-50) 0%, #fff 100%);
+    /* Nav */
+    .nav {
+      position: sticky; top: 0; z-index: 10;
+      border-bottom: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(12px);
     }
-    .hero-badge {
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      background: var(--blue-100); color: var(--blue-700);
-      padding: 0.35rem 1rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
-      margin-bottom: 1.75rem;
-    }
-    .hero h1 {
-      font-size: 3.25rem; font-weight: 800; letter-spacing: -0.035em;
-      line-height: 1.1; color: var(--gray-900); max-width: 700px; margin: 0 auto;
-    }
-    .hero h1 span {
-      background: linear-gradient(135deg, var(--blue-600), var(--purple-500));
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-    .hero-desc {
-      font-size: 1.15rem; color: var(--gray-500); max-width: 540px;
-      margin: 1.5rem auto 0; line-height: 1.7;
-    }
-    .hero-actions { display: flex; gap: 0.75rem; justify-content: center; margin-top: 2.25rem; flex-wrap: wrap; }
-    .btn-primary {
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      background: var(--blue-600); color: #fff; padding: 0.7rem 1.75rem;
-      border-radius: 10px; font-weight: 600; font-size: 0.9375rem; border: none; cursor: pointer; transition: background 0.15s;
-    }
-    .btn-primary:hover { background: var(--blue-700); text-decoration: none; }
-    .btn-secondary {
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      background: #fff; color: var(--gray-700); padding: 0.7rem 1.75rem;
-      border-radius: 10px; font-weight: 600; font-size: 0.9375rem; border: 1px solid var(--gray-300); cursor: pointer; transition: all 0.15s;
-    }
-    .btn-secondary:hover { background: var(--gray-50); border-color: var(--gray-400); text-decoration: none; }
-    .hero-install {
-      margin-top: 1.75rem; display: inline-flex; align-items: center; gap: 0.75rem;
-      background: var(--gray-900); color: #a5b4fc; padding: 0.65rem 1.5rem;
-      border-radius: 10px; font-family: monospace; font-size: 0.9rem;
-    }
-    .hero-install .dollar { color: var(--gray-500); }
+    .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+    .logo { display: flex; align-items: center; gap: 9px; color: var(--text); font-weight: 700; font-size: 17px; }
+    .logo:hover { text-decoration: none; }
+    .logo-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--accent); color: var(--on-accent); }
+    .nav-links { display: flex; gap: 22px; margin-left: auto; align-items: center; }
+    .nav-links a { color: var(--muted); font-size: 14px; font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .nav-links .gh { display: grid; place-items: center; color: var(--text); }
 
-    /* FORMAT PILLS */
-    .formats { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 2.25rem; }
-    .format-badge {
-      padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.7rem;
-      font-weight: 700; border: 1px solid; letter-spacing: 0.03em;
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px;
+      border-radius: 9px; font-size: 15px; font-weight: 600; white-space: nowrap;
     }
-    .fmt-cad { background: #fff7ed; color: var(--orange-500); border-color: #fed7aa; }
-    .fmt-doc { background: #fef2f2; color: var(--red-500); border-color: #fecaca; }
-    .fmt-sheet { background: #f0fdf4; color: var(--green-500); border-color: #bbf7d0; }
-    .fmt-img { background: #faf5ff; color: var(--purple-500); border-color: #e9d5ff; }
-    .fmt-text { background: var(--gray-50); color: var(--gray-500); border-color: var(--gray-200); }
+    .btn:hover { text-decoration: none; }
+    .btn-primary { background: var(--accent); color: var(--on-accent); }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-ghost { border: 1px solid var(--border); color: var(--text); }
+    .btn-ghost:hover { border-color: var(--accent-line); }
 
-    /* SECTIONS */
-    .container { max-width: 1100px; margin: 0 auto; padding: 0 1.5rem; }
-    section { padding: 5rem 0; }
-    .section-title { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.025em; text-align: center; color: var(--gray-900); }
-    .section-sub { font-size: 1.0625rem; color: var(--gray-500); text-align: center; max-width: 520px; margin: 0.75rem auto 0; }
-
-    /* FEATURES */
-    .features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 2.75rem; }
-    .feature-card {
-      background: #fff; border: 1px solid var(--gray-200); border-radius: 12px;
-      padding: 1.5rem; transition: box-shadow 0.2s, border-color 0.2s;
+    /* Hero */
+    .hero { padding: 88px 0 64px; }
+    .eyebrow { margin-bottom: 18px; color: var(--accent); font-size: 14px; font-weight: 600; }
+    .hero h1 { max-width: 780px; font-size: clamp(36px, 5.4vw, 60px); font-weight: 750; letter-spacing: -0.035em; line-height: 1.06; }
+    .hero .lead { max-width: 640px; margin-top: 22px; color: var(--muted); font-size: 19px; line-height: 1.6; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 34px; }
+    .install {
+      display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px;
+      border: 1px solid var(--border); border-radius: 9px; background: var(--bg-2);
+      font-family: var(--mono); font-size: 14px;
     }
-    .feature-card:hover { box-shadow: 0 4px 20px rgba(0,0,0,0.05); border-color: var(--gray-300); }
-    .feature-icon {
-      width: 38px; height: 38px; border-radius: 9px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 1.125rem; margin-bottom: 0.875rem;
+    .install span { color: var(--muted); }
+    .shot {
+      display: block; margin-top: 64px; overflow: hidden;
+      border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); background: var(--bg-2);
     }
-    .feature-card h3 { font-size: 0.9375rem; font-weight: 700; color: var(--gray-900); margin-bottom: 0.375rem; }
-    .feature-card p { font-size: 0.875rem; color: var(--gray-500); line-height: 1.6; }
-
-    /* FORMAT TABLE */
-    .format-table { width: 100%; border-collapse: collapse; margin-top: 2.25rem; font-size: 0.9rem; }
-    .format-table th {
-      text-align: left; padding: 0.65rem 1rem; background: var(--gray-100);
-      font-weight: 600; color: var(--gray-600); border-bottom: 2px solid var(--gray-200); font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em;
+    .shot img { display: block; width: 100%; height: auto; }
+    .shot .dark { display: none; }
+    @media (prefers-color-scheme: dark) {
+      .shot .light { display: none; }
+      .shot .dark { display: block; }
     }
-    .format-table td { padding: 0.65rem 1rem; border-bottom: 1px solid var(--gray-100); vertical-align: middle; }
-    .format-table td:first-child { font-weight: 600; white-space: nowrap; }
-    .format-table td:last-child { color: var(--gray-500); }
-    .format-table .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.5rem; vertical-align: middle; }
 
-    /* QUICK START */
-    .quickstart { max-width: 720px; margin: 2.5rem auto 0; }
-    .quickstart h3 { font-size: 1rem; font-weight: 700; color: var(--gray-800); margin-top: 1.75rem; margin-bottom: 0.25rem; }
-    .quickstart h3:first-child { margin-top: 0; }
-    .quickstart p { font-size: 0.9rem; color: var(--gray-500); margin-top: 0.25rem; }
+    /* Facts strip */
+    .facts { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg-2); }
+    .facts dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin: 0; padding: 36px 0; }
+    .facts dt { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+    .facts dd { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 
-    /* EXPORTS GRID */
-    .exports-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem; margin-top: 2.25rem; }
-    .export-item {
-      display: flex; align-items: center; gap: 0.75rem;
-      padding: 0.75rem 1rem; background: #fff; border: 1px solid var(--gray-200);
-      border-radius: 10px; font-size: 0.875rem;
+    /* Sections */
+    section.block { padding: 96px 0 0; }
+    .kicker { margin-bottom: 10px; color: var(--accent); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
+    .block h2 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; }
+    .block .sub { max-width: 640px; margin-top: 12px; color: var(--muted); font-size: 17px; }
+
+    .cases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
+    .case { padding: 24px; border: 1px solid var(--border); border-radius: 12px; }
+    .case h3 { font-size: 17px; font-weight: 650; }
+    .case p { margin-top: 8px; color: var(--muted); font-size: 15px; }
+    .case .tag { display: inline-block; margin-bottom: 12px; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+
+    .formats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
+    .group { padding: 24px; border: 1px solid var(--border); border-radius: 12px; }
+    .group-3d { grid-row: span 3; border-color: var(--accent-line); }
+    .group h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 17px; font-weight: 650; }
+    .group h3 small { color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
+    .group ul { margin: 14px 0 0; padding: 0; list-style: none; }
+    .group li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14.5px; }
+    .group li:first-child { border-top: 0; }
+    .group li > span:last-child { color: var(--muted); font-family: var(--mono); font-size: 12.5px; text-align: right; }
+    .group .name { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+    .group .note { margin-top: 14px; color: var(--muted); font-size: 13.5px; }
+    /* The maker's logo, in its brand colour; lighter on dark backgrounds. */
+    .mark {
+      flex: none; width: 34px; height: 16px;
+      background: var(--brand);
+      -webkit-mask: var(--logo) center / contain no-repeat;
+      mask: var(--logo) center / contain no-repeat;
     }
-    .export-item code { font-size: 0.8125rem; font-weight: 600; color: var(--blue-600); background: var(--blue-50); padding: 0.2em 0.5em; border-radius: 5px; }
-    .export-item .export-kind { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-400); white-space: nowrap; }
-    .export-item .export-desc { color: var(--gray-600); flex: 1; }
-
-    /* FOOTER */
-    footer {
-      padding: 2.5rem 1.5rem; text-align: center; border-top: 1px solid var(--gray-200);
-      color: var(--gray-400); font-size: 0.8125rem;
+    @media (prefers-color-scheme: dark) {
+      .mark { background: color-mix(in srgb, var(--brand) 45%, #e8eaee); }
     }
-    footer a { color: var(--gray-500); font-weight: 500; }
-    footer .footer-links { margin-top: 0.5rem; }
-    footer .footer-links a { margin: 0 0.75rem; }
-
-    /* RESPONSIVE */
-    @media (max-width: 768px) {
-      .hero h1 { font-size: 2.25rem; }
-      .hero-desc { font-size: 1rem; }
-      .nav-links a:not(.btn-gh) { display: none; }
-      .features-grid { grid-template-columns: 1fr; }
-      .format-table { font-size: 0.8125rem; }
-      .exports-grid { grid-template-columns: 1fr; }
+    .mark-none { -webkit-mask: none; mask: none; background: none; }
+    .mark-none::before {
+      content: ''; display: block; width: 6px; height: 6px; margin: 5px auto; border-radius: 50%; background: var(--border);
     }
-    @media (min-width: 769px) and (max-width: 1024px) {
-      .features-grid { grid-template-columns: repeat(2, 1fr); }
+
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; margin-top: 40px; }
+    .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .steps li { position: relative; padding: 0 0 22px 40px; counter-increment: step; color: var(--muted); font-size: 15px; }
+    .steps li::before {
+      content: counter(step); position: absolute; left: 0; top: 0;
+      display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+      background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700;
+    }
+    .steps strong { display: block; color: var(--text); font-weight: 600; }
+
+    /* Docs */
+    .doc { margin-top: 48px; }
+    .doc + .doc { margin-top: 56px; padding-top: 48px; border-top: 1px solid var(--border); }
+    .doc h3 { font-size: 21px; font-weight: 650; }
+    .doc > p { max-width: 720px; margin-top: 10px; color: var(--muted); }
+    .doc pre { margin-top: 18px; }
+    .doc .after { margin-top: 14px; }
+    .table-wrap { margin-top: 18px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    th { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; text-transform: uppercase; letter-spacing: 0.06em; }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    td:first-child { white-space: nowrap; }
+    td:nth-child(2) code { white-space: nowrap; }
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 32px; margin: 18px 0 0; }
+    .controls div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14.5px; }
+    .controls dt { color: var(--muted); }
+    .controls dd { margin: 0; text-align: right; }
+
+    /* Closing */
+    .closing { margin-top: 112px; padding: 72px 0; border-top: 1px solid var(--border); text-align: center; }
+    .closing h2 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; }
+    .closing p { margin-top: 12px; color: var(--muted); font-size: 17px; }
+    .closing .actions { justify-content: center; }
+    footer { padding: 28px 0 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+    footer nav { display: flex; gap: 20px; }
+    footer a { color: var(--muted); }
+    footer .legal { flex-basis: 100%; font-size: 12.5px; }
+
+    @media (max-width: 900px) {
+      .facts dl { grid-template-columns: repeat(2, 1fr); }
+      .two { grid-template-columns: 1fr; gap: 32px; }
+      .controls { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 720px) {
+      .nav-links a:not(.gh):not(.nav-demo) { display: none; }
+      .hero { padding: 56px 0 40px; }
+      .hero .lead { font-size: 17px; }
+      .shot { margin-top: 40px; }
+      .cases, .formats { grid-template-columns: 1fr; }
+      .group-3d { grid-row: auto; }
+      section.block { padding-top: 72px; }
+      .controls { grid-template-columns: 1fr; }
+      .facts dl { gap: 24px; padding: 28px 0; }
+      .facts dt { font-size: 22px; }
     }
   </style>
 </head>
 <body>
 
-<!-- NAV -->
-<nav>
-  <div class="nav-inner">
-    <a href="#" class="nav-logo">
-      <div class="nav-logo-icon">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-      </div>
+<header class="nav">
+  <div class="wrap">
+    <a href="#" class="logo">
+      <span class="logo-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>
+      </span>
       UniView
     </a>
-    <div class="nav-links">
-      <a href="#features">Features</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#use-cases">Use cases</a>
       <a href="#formats">Formats</a>
-      <a href="#get-started">Get Started</a>
-      <a href="./demo/" target="_blank">Demo</a>
-      <a href="https://github.com/manu14357/uniview" class="btn-gh" target="_blank">GitHub</a>
+      <a href="#quick-start">Quick start</a>
+      <a href="#docs">Docs</a>
+      <a href="./demo/" class="nav-demo">Demo</a>
+      <a href="https://github.com/manu14357/uniview" class="gh" aria-label="GitHub repository">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Open-source React component &middot; MIT</p>
+      <h1>Preview CAD models and documents in any React app.</h1>
+      <p class="lead">
+        UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG drawings, PDF,
+        Word, Excel, images and email with one component. Everything runs in the browser: no plugin,
+        no conversion server, and the file is never uploaded.
+      </p>
+      <div class="actions">
+        <a href="./demo/" class="btn btn-primary">Open the live demo</a>
+        <a href="#quick-start" class="btn btn-ghost">Quick start</a>
+        <code class="install"><span>$</span> npm install univiewer</code>
+      </div>
+      <a class="shot" href="./demo/?file=nist-mtc-assembly.jt" aria-label="Open this assembly in the demo">
+        <img class="light" src="./img/demo.jpg" width="1400" height="820" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" />
+        <img class="dark" src="./img/demo-dark.jpg" width="1400" height="820" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" loading="lazy" />
+      </a>
+    </div>
+  </section>
+
+  <div class="facts">
+    <div class="wrap">
+      <dl>
+        <div><dt>20&ndash;40 ms</dt><dd>to open a usual CAD part once its engine is ready. Inventor 17 ms, NX 21 ms, CATIA 24 ms, SolidWorks 30 ms in the demo.</dd></div>
+        <div><dt>0.2&ndash;0.8 MB</dt><dd>for most 3D engines. Each is loaded only when its format is opened.</dd></div>
+        <div><dt>Nothing uploaded</dt><dd>Files are read in the browser, in a worker. They never leave the device.</dd></div>
+        <div><dt>One component</dt><dd>The same <code>&lt;UniView file /&gt;</code> for every format, in light or dark.</dd></div>
+      </dl>
     </div>
   </div>
-</nav>
 
-<!-- HERO -->
-<section class="hero">
-  <div class="hero-badge">v2.0 — Open Source</div>
-  <h1>View Any File in the <span>Browser</span></h1>
-  <p class="hero-desc">
-    One React component for DWG, DXF, PDF, Word, Excel, images, email and text. Everything runs in the browser.
-  </p>
-  <div class="hero-actions">
-    <a href="#get-started" class="btn-primary">Get Started</a>
-    <a href="./demo/" target="_blank" class="btn-secondary">Live Demo</a>
-  </div>
-  <div class="hero-install">
-    <span class="dollar">$</span> npm install univiewer
-  </div>
-  <div class="formats">
-    <span class="format-badge fmt-cad">DWG</span>
-    <span class="format-badge fmt-cad">DXF</span>
-    <span class="format-badge fmt-doc">PDF</span>
-    <span class="format-badge fmt-doc">DOCX</span>
-    <span class="format-badge fmt-sheet">XLSX</span>
-    <span class="format-badge fmt-sheet">XLSB</span>
-    <span class="format-badge fmt-sheet">CSV</span>
-    <span class="format-badge fmt-img">PNG</span>
-    <span class="format-badge fmt-img">SVG</span>
-    <span class="format-badge fmt-img">TIFF</span>
-    <span class="format-badge fmt-doc">EML</span>
-    <span class="format-badge fmt-doc">MSG</span>
-    <span class="format-badge fmt-text">HTML</span>
-    <span class="format-badge fmt-text">TXT</span>
-  </div>
-</section>
-
-<!-- FEATURES -->
-<section id="features">
-  <div class="container">
-    <h2 class="section-title">Why UniView?</h2>
-    <p class="section-sub">One component. Every file type. Zero backend.</p>
-    <div class="features-grid">
-      <div class="feature-card">
-        <div class="feature-icon" style="background:#faf5ff;color:var(--purple-500)">&#x26a1;</div>
-        <h3>Fast CAD</h3>
-        <p>DWG and DXF are read by a Rust engine (caddyrust) compiled to WebAssembly and drawn with WebGL2. Once the engine is loaded, most drawings open in well under a tenth of a second.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon" style="background:#eff6ff;color:var(--blue-600)">&#x1f4d0;</div>
-        <h3>Layers, Layouts, Export</h3>
-        <p>Toggle layers, switch between model space and paper layouts, and export drawings to vector PDF, SVG or PNG.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon" style="background:#fff7ed;color:var(--orange-500)">&#x6587;</div>
-        <h3>CAD Text in Any Script</h3>
-        <p>Japanese, Chinese, Korean and full-width text, which AutoCAD draws with SHX bigfonts, shows with the system's fonts, on screen and in exports.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon" style="background:#f0fdf4;color:var(--green-500)">&#x1f9f5;</div>
-        <h3>Smooth on Big Files</h3>
-        <p>Parsing runs in workers, PDF pages and spreadsheet cells are virtualised, and each renderer loads the first time its format is opened.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon" style="background:#fef2f2;color:var(--red-500)">&#x1f512;</div>
-        <h3>Safe by Default</h3>
-        <p>HTML and email bodies render in a sandboxed frame with scripts and remote content blocked.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon" style="background:#eff6ff;color:var(--blue-600)">&#x1f319;</div>
-        <h3>Themes &amp; TypeScript</h3>
-        <p>Light, dark and auto themes. Fully typed with strict TypeScript.</p>
+  <section class="block" id="use-cases">
+    <div class="wrap">
+      <p class="kicker">What it is for</p>
+      <h2>Show the file where people already work.</h2>
+      <p class="sub">Customers and colleagues send CAD files and documents that most people cannot open. UniView shows them inside your app, without a CAD licence, a desktop viewer or a conversion step.</p>
+      <div class="cases">
+        <div class="case">
+          <span class="tag">PLM &middot; ERP &middot; supplier portals</span>
+          <h3>Engineering and customer portals</h3>
+          <p>Preview the parts and assemblies customers and suppliers upload, next to the order or the quote. Buyers and planners see the model without a CAD seat.</p>
+        </div>
+        <div class="case">
+          <span class="tag">Helpdesk &middot; ticketing</span>
+          <h3>Support tools</h3>
+          <p>Open the drawing, PDF, spreadsheet or email attached to a ticket in place, instead of downloading it and hoping a program on the laptop can read it.</p>
+        </div>
+        <div class="case">
+          <span class="tag">DMS &middot; archives &middot; intranets</span>
+          <h3>Document management</h3>
+          <p>One preview pane for every file in the archive: models, drawings, Office files, images and mail. Each format's code loads only when it is needed.</p>
+        </div>
+        <div class="case">
+          <span class="tag">Internal tools &middot; reviews</span>
+          <h3>Private by design</h3>
+          <p>Files are read on the page, so confidential designs never go to a third-party viewer. There is no server to run and nothing to install for the people using it.</p>
+        </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- FORMATS -->
-<section id="formats" style="background:var(--gray-50)">
-  <div class="container">
-    <h2 class="section-title">Supported Formats</h2>
-    <p class="section-sub">One component handles them all with dedicated rendering engines.</p>
-    <table class="format-table">
-      <thead><tr><th>Category</th><th>Formats</th><th>Engine</th></tr></thead>
-      <tbody>
-        <tr><td><span class="dot" style="background:var(--orange-500)"></span>CAD</td><td>DWG, DXF</td><td>caddyrust (Rust → WebAssembly) + WebGL2</td></tr>
-        <tr><td><span class="dot" style="background:var(--red-500)"></span>Documents</td><td>PDF</td><td>Mozilla PDF.js, with selectable text and links</td></tr>
-        <tr><td><span class="dot" style="background:var(--blue-600)"></span>Documents</td><td>DOCX</td><td>docx-preview</td></tr>
-        <tr><td><span class="dot" style="background:var(--green-500)"></span>Spreadsheets</td><td>XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV</td><td>SheetJS in a worker, virtualised grid</td></tr>
-        <tr><td><span class="dot" style="background:var(--purple-500)"></span>Images</td><td>PNG, JPG, GIF, WebP, BMP, SVG, TIFF</td><td>Browser decoding, UTIF for TIFF</td></tr>
-        <tr><td><span class="dot" style="background:var(--blue-600)"></span>Email</td><td>EML, MSG</td><td>postal-mime, msgreader</td></tr>
-        <tr><td><span class="dot" style="background:var(--gray-400)"></span>Web &amp; Text</td><td>HTML, TXT, LOG, MD, JSON, XML, YAML, RTF</td><td>Sandboxed frame / virtualised text with search</td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<!-- GET STARTED -->
-<section id="get-started">
-  <div class="container">
-    <h2 class="section-title">Get Started</h2>
-    <p class="section-sub">Up and running in under a minute.</p>
-    <div class="quickstart">
-      <h3>1. Install</h3>
-<pre><code>npm install univiewer</code></pre>
-      <p>That is all: the CAD engine ships prebuilt as WebAssembly, so there is no Rust or other build tool to install. Your app needs <code>react</code> and <code>react-dom</code> 18 or later.</p>
-
-      <h3>2. Show a file the user picks</h3>
-<pre><code>import { useState } from 'react';
-import { UniView, ACCEPTED_EXTENSIONS } from 'univiewer';
-import 'univiewer/style.css';
-
-export function FileViewer() {
-  const [file, setFile] = useState&lt;File | null&gt;(null);
-
-  return (
-    &lt;div&gt;
-      &lt;input
-        type="file"
-        accept={ACCEPTED_EXTENSIONS.join(',')}
-        onChange={(event) =&gt; setFile(event.target.files?.[0] ?? null)}
-      /&gt;
-      {/* The viewer fills its parent, so the parent needs a height. */}
-      &lt;div style={{ height: 600 }}&gt;
-        &lt;UniView file={file} /&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-  );
-}</code></pre>
-      <p>Import <code>univiewer/style.css</code> once, anywhere in your app; the viewer has no styles without it. Until a file is chosen, the viewer shows &ldquo;No file selected&rdquo;.</p>
-
-      <h3>3. Or show a file from a URL</h3>
-<pre><code>&lt;div style={{ height: 600 }}&gt;
-  &lt;UniView file="https://example.com/plans/level-2.dwg" /&gt;
-&lt;/div&gt;</code></pre>
-      <p>The browser downloads the file with <code>fetch</code>, so it must be on the same site as your app or served with CORS headers. When the URL does not end in the file's name, as with an API route, pass <code>fileName</code>; it names downloads and helps detect the format:</p>
-<pre><code>&lt;UniView file="/api/files/42" fileName="report.xlsx" /&gt;</code></pre>
-      <p><code>file</code> also takes a <code>Blob</code>, an <code>ArrayBuffer</code> or a <code>Uint8Array</code>, for requests that need headers such as a login token.</p>
-
-      <h3>4. Options</h3>
-<pre><code>&lt;UniView
-  file={file}
-  theme="auto"           // 'light' (default), 'dark', or 'auto' to follow the system
-  toolbar                // show the toolbar (default true)
-  allowDownload={false}  // hide the download button
-  initialPage={3}        // open a PDF, Word file or multi-page TIFF at page 3
-  onLoad={(info) =&gt; console.log(info.fileName, info.pageCount, info.loadTimeMs)}
-  onError={(error) =&gt; console.error(error.code, error.message)}
-/&gt;</code></pre>
-      <p>Every prop is described in the <a href="https://github.com/manu14357/uniview#props">README</a>.</p>
-
-      <h3>5. Bundling</h3>
-      <p>Vite, webpack 5, Rollup and esbuild pick up the workers and the CAD engine with no configuration. The 7 MB engine is fetched only when a DWG or DXF is opened; call <code>preloadCad()</code> to have it ready before that. <code>setCadEngineUrl</code> serves it from your own URL, such as a CDN.</p>
-    </div>
-  </div>
-</section>
-
-<!-- EXPORTS -->
-<section id="api" style="background:var(--gray-50)">
-  <div class="container">
-    <h2 class="section-title">What's Included</h2>
-    <p class="section-sub">Everything you can import from <code>univiewer</code>.</p>
-    <div class="exports-grid">
-      <div class="export-item">
-        <code>UniView</code>
-        <span class="export-desc">Main viewer component</span>
-        <span class="export-kind">Component</span>
-      </div>
-      <div class="export-item">
-        <code>detectFormat</code>
-        <span class="export-desc">Format from name, MIME type and bytes</span>
-        <span class="export-kind">Function</span>
-      </div>
-      <div class="export-item">
-        <code>isSupportedFormat</code>
-        <span class="export-desc">Type guard for supported formats</span>
-        <span class="export-kind">Function</span>
-      </div>
-      <div class="export-item">
-        <code>formatFamily</code>
-        <span class="export-desc">The renderer family of a format</span>
-        <span class="export-kind">Function</span>
-      </div>
-      <div class="export-item">
-        <code>ACCEPTED_EXTENSIONS</code>
-        <span class="export-desc">Extensions for a file input</span>
-        <span class="export-kind">Constant</span>
-      </div>
-      <div class="export-item">
-        <code>preloadCad</code>
-        <span class="export-desc">Load the CAD engine before a drawing is opened</span>
-        <span class="export-kind">Function</span>
-      </div>
-      <div class="export-item">
-        <code>setCadEngineUrl</code>
-        <span class="export-desc">Serve the CAD engine from your own URL</span>
-        <span class="export-kind">Function</span>
-      </div>
-      <div class="export-item">
-        <code>DocumentInfo</code>
-        <span class="export-desc">Pages, layouts, layers, load time</span>
-        <span class="export-kind">Type</span>
-      </div>
-      <div class="export-item">
-        <code>ViewerError</code>
-        <span class="export-desc">Error code and message</span>
-        <span class="export-kind">Type</span>
+  <section class="block" id="formats">
+    <div class="wrap">
+      <p class="kicker">Formats</p>
+      <h2>Native CAD files, not just exports.</h2>
+      <p class="sub">3D files are read by small Rust engines compiled to WebAssembly, one per format and written for UniView. Assemblies show their parts tree.</p>
+      <div class="formats">
+        <div class="group group-3d">
+          <h3>3D CAD <small>parts and assemblies</small></h3>
+          <ul>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/dassaultsystemes.svg);--brand:#005386"></span>SolidWorks</span><span>.sldprt .sldasm</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/autodesk.svg);--brand:#000000"></span>Autodesk Inventor</span><span>.ipt .iam</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/siemens.svg);--brand:#009999"></span>Siemens NX</span><span>.prt</span></li>
+            <li><span class="name"><span class="mark mark-none"></span>Creo, Pro/ENGINEER</span><span>.prt .asm</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/dassaultsystemes.svg);--brand:#005386"></span>CATIA V5</span><span>.CATPart .CATProduct .cgr</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/siemens.svg);--brand:#009999"></span>Solid Edge</span><span>.par .psm .asm</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/autodesk.svg);--brand:#000000"></span>Fusion 360</span><span>.f3d .f3z</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/rhinoceros.svg);--brand:#801010"></span>Rhino</span><span>.3dm</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/freecad.svg);--brand:#418FDE"></span>FreeCAD</span><span>.FCStd</span></li>
+            <li><span class="name"><span class="mark mark-none"></span>Onshape</span><span>.onshape-bundle</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/dassaultsystemes.svg);--brand:#005386"></span>eDrawings</span><span>.eprt .easm</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/siemens.svg);--brand:#009999"></span>Parasolid</span><span>.x_t .x_b</span></li>
+            <li><span class="name"><span class="mark mark-none"></span>ACIS</span><span>.sat .sab</span></li>
+            <li><span class="name"><span class="mark mark-none"></span>STEP</span><span>.step .stp .stpz</span></li>
+            <li><span class="name"><span class="mark mark-none"></span>IGES</span><span>.iges .igs</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/siemens.svg);--brand:#009999"></span>JT</span><span>.jt</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/gltf.svg);--brand:#87C540"></span>glTF</span><span>.glb .gltf</span></li>
+            <li><span class="name"><span class="mark mark-none"></span>OpenUSD</span><span>.usdz .usdc .usda</span></li>
+          </ul>
+          <p class="note">Turn, zoom and pan; standard views; edges on or off; a parts tree to find, select and hide parts; model size in millimetres.</p>
+        </div>
+        <div class="group">
+          <h3>2D CAD <small>drawings</small></h3>
+          <ul>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/autocad.svg);--brand:#E51050"></span>AutoCAD DWG</span><span>.dwg</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/autocad.svg);--brand:#E51050"></span>DXF</span><span>.dxf</span></li>
+          </ul>
+          <p class="note">Layers, model space and paper layouts, linetypes and lineweights. Export to vector PDF, SVG or PNG.</p>
+        </div>
+        <div class="group">
+          <h3>Office and PDF</h3>
+          <ul>
+            <li><span>PDF</span><span>.pdf</span></li>
+            <li><span>Word</span><span>.docx</span></li>
+            <li><span>Excel, OpenDocument</span><span>.xlsx .xlsm .xlsb .xls .ods</span></li>
+            <li><span>CSV, TSV</span><span>.csv .tsv</span></li>
+            <li><span>Email</span><span>.eml .msg</span></li>
+          </ul>
+        </div>
+        <div class="group">
+          <h3>Images and other</h3>
+          <ul>
+            <li><span>Images</span><span>.png .jpg .gif .webp .bmp .svg .tiff</span></li>
+            <li><span>Web pages, sandboxed</span><span>.html .htm</span></li>
+            <li><span>Text and data</span><span>.txt .log .md .json .xml .yaml</span></li>
+          </ul>
+        </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- FOOTER -->
+  <section class="block" id="quick-start">
+    <div class="wrap">
+      <p class="kicker">Quick start</p>
+      <h2>Five lines to a working viewer.</h2>
+      <div class="two">
+<pre><code><span class="m">$</span> npm install univiewer
+
+<span class="k">import</span> { UniView } <span class="k">from</span> <span class="s">'univiewer'</span>;
+<span class="k">import</span> <span class="s">'univiewer/style.css'</span>;
+
+&lt;div style={{ height: 600 }}&gt;&lt;UniView file={fileOrUrl} /&gt;&lt;/div&gt;</code></pre>
+        <ol class="steps">
+          <li><strong>Give it a file</strong>A <code>File</code> from an input or a drop, a <code>Blob</code>, an <code>ArrayBuffer</code>, or a URL. The format is detected from the name, the MIME type and the first bytes.</li>
+          <li><strong>Give its parent a height</strong>The viewer fills its parent. Import the stylesheet once, anywhere in your app.</li>
+          <li><strong>Nothing else to set up</strong>The engines ship prebuilt in the package. Vite, webpack 5, Rollup and esbuild bundle them with no configuration. React 18 or later.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="docs">
+    <div class="wrap">
+      <p class="kicker">Docs</p>
+      <h2>Everything else you may need.</h2>
+      <p class="sub">The full reference, with every prop and type, is in the <a href="https://github.com/manu14357/uniview#readme">README</a>.</p>
+
+      <div class="doc">
+        <h3>Assemblies whose parts are in other files</h3>
+        <p>A SolidWorks, Inventor, CATIA, Creo or NX assembly often keeps its parts in separate files. When the assembly needs one, UniView calls <code>resolveFile</code> with the part's file name, without folders. Return the file, its bytes or a URL; return nothing to show the assembly without that part.</p>
+<pre><code><span class="m">// files: everything the user picked or dropped, such as a whole folder</span>
+<span class="k">const</span> byName = <span class="k">new</span> Map(files.map((f) =&gt; [f.name.toLowerCase(), f]));
+
+&lt;UniView
+  file={assemblyFile}
+  resolveFile={(name) =&gt; byName.get(name.toLowerCase())}
+/&gt;
+
+<span class="m">// or from your server</span>
+&lt;UniView file={url} resolveFile={(name) =&gt; `/api/projects/42/files/${encodeURIComponent(name)}`} /&gt;</code></pre>
+        <p class="after">Parts that cannot be found are marked &ldquo;not loaded&rdquo; in the parts tree, and the viewer lists the files it needs.</p>
+      </div>
+
+      <div class="doc">
+        <h3>Have an engine ready before the click</h3>
+        <p>UniView loads the engine of a format the first time such a file is opened. If you know what people are likely to open, load it earlier, for example when the page is idle or when the pointer is on a file in a list.</p>
+<pre><code><span class="k">import</span> { preloadCad, preloadModel } <span class="k">from</span> <span class="s">'univiewer'</span>;
+
+preloadModel();          <span class="m">// the 3D viewer only</span>
+preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// and the SolidWorks engine</span>
+preloadCad();            <span class="m">// the DWG and DXF engine</span></code></pre>
+        <p class="after">Both return a promise and are safe to call more than once. They do nothing during server rendering.</p>
+      </div>
+
+      <div class="doc">
+        <h3>Host the engines yourself</h3>
+        <p>The engines are <code>.wasm</code> files next to the package's chunks, found with <code>new URL(..., import.meta.url)</code>. To serve them from a CDN or another folder, copy them there and point UniView at them before the first file is opened.</p>
+<pre><code><span class="k">import</span> { setCadEngineUrl, setModelEngineBase } <span class="k">from</span> <span class="s">'univiewer'</span>;
+
+setModelEngineBase(<span class="s">'https://cdn.example.com/uniview/engines/'</span>); <span class="m">// step_bg.wasm, nx_bg.wasm, ...</span>
+setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.wasm'</span>);</code></pre>
+        <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime. Most 3D engines are 0.2&ndash;0.8 MB, STEP and Parasolid included. A few SolidWorks and Rhino files without a stored display shape need a larger fallback engine, loaded only for those files.</p>
+      </div>
+
+      <div class="doc">
+        <h3>Props</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Prop</th><th>Type</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>file</code></td><td><code>File | Blob | ArrayBuffer | Uint8Array | string</code></td><td>The file, its bytes, or a URL to fetch</td></tr>
+              <tr><td><code>fileName</code></td><td><code>string</code></td><td>Name for detection and downloads when <code>file</code> has none, as with an API route</td></tr>
+              <tr><td><code>format</code></td><td><code>SupportedFormat</code></td><td>Skip detection and use this format</td></tr>
+              <tr><td><code>resolveFile</code></td><td><code>(name) =&gt; FileSource | Promise</code></td><td>3D assemblies: gives a part file by its name</td></tr>
+              <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td>Colour theme; <code>auto</code> follows the system. Default <code>light</code></td></tr>
+              <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
+              <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
+              <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word and multi-page TIFF</td></tr>
+              <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
+              <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>
+              <tr><td><code>onPageChange</code>, <code>onZoomChange</code></td><td><code>(n: number) =&gt; void</code></td><td>The visible page or sheet, or the zoom, changed</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="doc">
+        <h3>Mouse and keys</h3>
+        <dl class="controls">
+          <div><dt>Turn a 3D model</dt><dd>Drag, one finger</dd></div>
+          <div><dt>Pan</dt><dd>Right or middle drag, Shift+drag, two fingers</dd></div>
+          <div><dt>Zoom</dt><dd>Wheel, pinch, <code>+</code> <code>-</code></dd></div>
+          <div><dt>Fit to the view</dt><dd>Double-click, <code>0</code></dd></div>
+          <div><dt>Select a part</dt><dd>Click it, or pick it in Parts</dd></div>
+          <div><dt>Pages</dt><dd><code>Page Up</code> <code>Page Down</code></dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="wrap narrow">
+      <h2>Try it with your own files.</h2>
+      <p>The demo reads them on your device, as your app will.</p>
+      <div class="actions">
+        <a href="./demo/" class="btn btn-primary">Open the live demo</a>
+        <a href="https://github.com/manu14357/uniview" class="btn btn-ghost">View on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
 <footer>
-  <p><strong>UniView</strong> v2.0 &mdash; Open source under the <a href="https://github.com/manu14357/uniview/blob/main/LICENSE">MIT License</a></p>
-  <div class="footer-links">
-    <a href="https://github.com/manu14357/uniview">GitHub</a>
-    <a href="https://www.npmjs.com/package/univiewer">NPM</a>
-    <a href="./demo/">Demo</a>
+  <div class="wrap">
+    <span>UniView &middot; MIT License</span>
+    <nav aria-label="Links">
+      <a href="./demo/">Demo</a>
+      <a href="https://github.com/manu14357/uniview">GitHub</a>
+      <a href="https://www.npmjs.com/package/univiewer">npm</a>
+      <a href="https://github.com/manu14357/uniview/issues">Issues</a>
+    </nav>
+    <p class="legal">Product names and logos are trademarks of their owners; UniView is not affiliated with them. Logos from <a href="https://simpleicons.org/">Simple Icons</a> (CC0).</p>
   </div>
 </footer>
 
