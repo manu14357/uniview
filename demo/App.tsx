@@ -16,6 +16,19 @@ async function prepareFormats() {
   for (const format of ['catpart', 'jt', 'glb']) await preloadModel(format);
 }
 
+/**
+ * A part of the assembly `from`, read by the dev server on this computer from
+ * the path the assembly stores or next to the assembly (see
+ * scripts/vite-local-files.ts). The published demo has no server.
+ */
+async function localPart(path: string, from: FileSource, name?: string): Promise<Blob | null> {
+  if (!import.meta.env.DEV || !path) return null;
+  const assembly = name ?? (from instanceof File ? from.name : '');
+  const query = new URLSearchParams({ path, from: assembly, size: from instanceof Blob ? String(from.size) : '' });
+  const response = await fetch(`/@uniview/local-file?${query}`).catch(() => null);
+  return response?.ok ? response.blob() : null;
+}
+
 /** 3D samples fetched ahead of a click, by file name. */
 const fetched = new Map<string, ArrayBuffer>();
 
@@ -347,7 +360,7 @@ export default function App() {
                 theme={theme}
                 onLoad={onLoad}
                 onError={onError}
-                resolveFile={(name) => source.parts?.get(name.toLowerCase())}
+                resolveFile={(name, { path }) => source.parts?.get(name.toLowerCase()) ?? localPart(path, source.file, source.name)}
                 className="viewer"
               />
             </>
