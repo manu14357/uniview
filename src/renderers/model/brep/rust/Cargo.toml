@@ -1,0 +1,7 @@
+[package]
+name = "uniview-brep"
+version = "0.1.0"
+edition = "2021"
+description = "Turns the exact shapes of CAD files into triangles and edge lines, for UniView's 3D viewer"
+license = "MIT"
+publish = false
