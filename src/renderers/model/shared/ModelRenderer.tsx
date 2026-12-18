@@ -322,7 +322,10 @@ export default function ModelRenderer({
               <p>
                 <strong>The parts of this assembly are in other files.</strong>
               </p>
-              <p>For a web page to read them, the browser needs your permission for their folder.</p>
+              <p>
+                A web page may read only the files you give it. Open the assembly together with its parts, or
+                allow their folder once.
+              </p>
               <p className="uv-model-wanted-action">
                 {toAllow.length > 0 ? (
                   <>
@@ -338,6 +341,10 @@ export default function ModelRenderer({
                     Choose the assembly's folder
                   </button>
                 )}
+              </p>
+              <p className="uv-model-wanted-tip">
+                Choose a folder above your projects, such as the whole drive's work folder, and every assembly in
+                it opens with its parts. Chrome and Edge remember it.
               </p>
               <p>It needs these files:</p>
               <ul>
