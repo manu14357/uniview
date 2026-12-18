@@ -89,25 +89,35 @@ class Placed {
   private readonly high = [-Infinity, -Infinity, -Infinity];
   private transparent = false;
 
-  /** Adds the geometry of a scene and gives the number of its first mesh. */
-  addMeshes({ info, blocks }: ModelScene): number {
+  /** Whether some of it can be seen. */
+  get isVisible(): boolean {
+    return this.low[0] <= this.high[0];
+  }
+
+  /** Adds the geometry of a scene and gives the number of its first mesh. Its blocks count from 0, unless `blockOf` tells more. */
+  addMeshes({ info, blocks }: ModelScene, blockOf?: (block: number) => number): number {
     const base = this.meshes.length;
-    const firstBlock = this.blocks.length;
+    const first = this.blocks.length;
     this.blocks.push(...blocks);
     for (const mesh of info.meshes) {
       const own = [...mesh] as MeshRange;
-      own[7] += firstBlock;
+      own[7] = blockOf ? blockOf(own[7]) : own[7] + first;
       this.meshes.push(own);
     }
     this.transparent ||= info.transparent;
     return base;
   }
 
+  dropEdges(mesh: number): void {
+    const [first, count, , , ...rest] = this.meshes[mesh];
+    this.meshes[mesh] = [first, count, 0, 0, ...rest];
+  }
+
   /** Places the meshes of a scene, where `at` puts the scene. */
   place(
     { info, links, matrices }: ModelScene,
     at: Placement,
-    base: number,
+    meshOf: (mesh: number) => number,
     nodeOf: (node: number) => number,
     isShown: (node: number) => boolean,
     tint = 0,
@@ -121,10 +131,10 @@ class Placed {
       const world = at === IDENTITY ? local : compose(at, local);
       const node = nodeOf(inner);
       this.matrices.push(...world);
-      this.links.push(mesh + base, node, tint || color);
+      this.links.push(meshOf(mesh), node, tint || color);
       this.transparent ||= seeThrough(tint || color);
       if (!isShown(node)) continue;
-      const [, , , , x, y, z] = info.meshes[mesh];
+      const [, , , , x, y, z] = this.meshes[meshOf(mesh)];
       for (let k = 0; k < 3; k++) {
         const center = world[4 * k + 3];
         const reach = Math.abs(world[4 * k]) * x + Math.abs(world[4 * k + 1]) * y + Math.abs(world[4 * k + 2]) * z;
@@ -135,9 +145,9 @@ class Placed {
   }
 
   /** The scene so far. Its geometry is shared with the next one. */
-  scene(root: ModelScene['info'], nodes: ModelNode[], notes: string[]): ModelScene {
-    const { low, high } = this;
-    const bounds = low[0] <= high[0] ? ([...low, ...high] as ModelScene['info']['bounds']) : root.bounds;
+  scene(root: ModelScene['info'], nodes: ModelNode[], notes: string[], known?: ModelScene['info']['bounds']): ModelScene {
+    const own = this.isVisible ? ([...this.low, ...this.high] as ModelScene['info']['bounds']) : root.bounds;
+    const bounds = known ?? own;
     const origin = centerOf(bounds);
     const matrices = new Float32Array(this.matrices.length);
     for (let i = 0; i < matrices.length; i++) {
@@ -227,7 +237,7 @@ export class Assembly {
       nodes[number].placement = placement;
       gaps.push([fileKey(node.missing), { node: number, placement, color: tint || node.color || 0, open }]);
     }
-    this.placed.place(scene, at, base, (node) => index[node], (node) => shown[node], tint);
+    this.placed.place(scene, at, (mesh) => mesh + base, (node) => index[node], (node) => shown[node], tint);
     for (const [key, gap] of gaps) {
       const known = this.parts.get(key);
       if (known) this.fill(gap, known.part, known.base);
@@ -244,22 +254,73 @@ export function mergeParts(root: ModelScene, parts: ReadonlyMap<string, ModelSce
   return assembly.scene();
 }
 
-/** One scene of the shares that several workers drew. The first has the nodes of all. */
-export function joinShares(shares: ModelScene[]): ModelScene {
-  const { info } = shares[0];
-  const placed = new Placed();
-  const shown: boolean[] = [];
-  for (const { hidden, parent } of info.nodes) shown.push(!hidden && (parent === undefined || shown[parent]));
-  const anyShown = shown.includes(true);
-  let refused = 0;
-  let drawn = 0;
-  for (const share of shares) {
-    placed.place(share, IDENTITY, placed.addMeshes(share), (node) => node, (node) => shown[node] || !anyShown);
-    refused += share.info.surfaces?.[0] ?? 0;
-    drawn += share.info.surfaces?.[1] ?? 0;
+/**
+ * A model that grows while its file is read: the engine gives it in parts, and
+ * other workers draw shares of it. Its nodes keep their numbers.
+ */
+export class Growing {
+  private placed = new Placed();
+  private info: ModelScene['info'] | undefined;
+  private nodes: ModelNode[] = [];
+  private shown: boolean[] = [];
+  /** The numbers here of the meshes and blocks that the engine counts. */
+  private meshes: number[] = [];
+  private blocks: number[] = [];
+  private hasShares = false;
+  private refused = 0;
+  private drawn = 0;
+
+  /** Whether there is something to see. */
+  get isVisible(): boolean {
+    return this.placed.isVisible;
   }
-  const notes = [...info.notes];
-  if (refused > 0) notes.unshift(`${refused} of ${refused + drawn} surfaces could not be drawn.`);
-  const { surfaces: _surfaces, ...rest } = info;
-  return placed.scene(rest, info.nodes, notes);
+
+  /** Adds what the engine has read since the last part. One that starts again replaces all before it. */
+  add(part: ModelScene): void {
+    const { info } = part;
+    if (info.after === undefined) {
+      this.placed = new Placed();
+      [this.nodes, this.shown, this.meshes, this.blocks] = [[], [], [], []];
+    }
+    this.info = info;
+    const { placed, nodes, shown } = this;
+    for (const node of info.turned ?? []) {
+      const { hidden, ...same } = nodes[node];
+      nodes[node] = hidden ? same : { ...same, hidden: true };
+    }
+    nodes.push(...info.nodes);
+    for (let i = info.turned?.length ? 0 : shown.length; i < nodes.length; i++) {
+      const { hidden, parent } = nodes[i];
+      shown[i] = !hidden && (parent === undefined || shown[parent]);
+    }
+    for (const mesh of info.bare ?? []) placed.dropEdges(this.meshes[mesh]);
+    part.blocks.forEach((_, i) => this.blocks.push(placed.blocks.length + i));
+    // A mesh with nothing in it can name a block that never comes.
+    const base = placed.addMeshes(part, (block) => this.blocks[block] ?? 0);
+    info.meshes.forEach((_, i) => this.meshes.push(base + i));
+    placed.place(part, IDENTITY, (mesh) => this.meshes[mesh], (node) => node, (node) => shown[node]);
+    this.count(info);
+  }
+
+  /** Adds what another worker has drawn. The engine has given all nodes before. */
+  addShare(share: ModelScene): void {
+    this.hasShares = true;
+    const base = this.placed.addMeshes(share);
+    this.placed.place(share, IDENTITY, (mesh) => mesh + base, (node) => node, (node) => this.shown[node]);
+    this.count(share.info);
+  }
+
+  private count({ surfaces = [0, 0] }: ModelScene['info']) {
+    this.refused += surfaces[0];
+    this.drawn += surfaces[1];
+  }
+
+  /** The model so far. */
+  scene(): ModelScene {
+    const { surfaces: _surfaces, after: _after, turned: _turned, bare: _bare, ...info } = this.info!;
+    const notes = [...info.notes];
+    if (this.refused > 0) notes.unshift(`${this.refused} of ${this.refused + this.drawn} surfaces could not be drawn.`);
+    // The engine knows the bounds of all that it has drawn itself.
+    return this.placed.scene(info, [...this.nodes], notes, this.hasShares ? undefined : info.bounds);
+  }
 }

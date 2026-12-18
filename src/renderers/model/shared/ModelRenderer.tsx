@@ -35,6 +35,39 @@ const DOWNLOADS = READERS + 4;
 /** An assembly is first shown after this time with the parts it has by then. */
 const FIRST_LOOK_MS = 250;
 
+/** Shows a model that is still loading now and then. `soFar` gives what there is. */
+class Looks {
+  private next = performance.now();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly show: (scene: ModelScene) => void,
+    private readonly signal: AbortSignal,
+  ) {}
+
+  /** Tells that there is more to see. */
+  offer(soFar: () => ModelScene): void {
+    this.timer ??= setTimeout(() => {
+      this.timer = undefined;
+      if (this.signal.aborted) return;
+      const started = performance.now();
+      this.show(soFar());
+      // Showing a large model takes a moment: leave most of the time to the loading.
+      this.next = performance.now() + Math.max(FIRST_LOOK_MS, 5 * (performance.now() - started));
+    }, Math.max(0, this.next - performance.now()));
+  }
+
+  /** The next look is not before that. */
+  wait(ms: number): void {
+    this.next = performance.now() + ms;
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
+
 /**
  * The scene with the parts that are in other files, as far as they are given.
  * `onLook` gets what is there while others are still to come.
@@ -62,21 +95,13 @@ async function withParts(
       return null;
     }
   };
-  let nextLook = performance.now() + FIRST_LOOK_MS;
-  let looking: ReturnType<typeof setTimeout> | undefined;
-  const look = () => {
-    looking = undefined;
-    if (signal.aborted) return;
-    const started = performance.now();
-    onLook(assembly.scene());
-    // Showing a large model takes a moment: leave most of the time to the loading.
-    nextLook = performance.now() + Math.max(FIRST_LOOK_MS, 5 * (performance.now() - started));
-  };
+  const looks = new Looks(onLook, signal);
+  looks.wait(FIRST_LOOK_MS);
   await readParts(scene, read, DOWNLOADS, onProgress, (file, part) => {
     assembly.add(file, part);
-    looking ??= setTimeout(look, Math.max(0, nextLook - performance.now()));
+    looks.offer(() => assembly.scene());
   });
-  clearTimeout(looking);
+  looks.stop();
   signal.throwIfAborted();
   return assembly.scene();
 }
@@ -108,19 +133,25 @@ export default function ModelRenderer({
   const signalRef = useRef<AbortSignal | null>(null);
   const folderInput = useRef<HTMLInputElement | null>(null);
 
-  /** Shows a scene, and then the same one with ever more parts. */
+  /** Shows a scene, and then the same one with ever more parts. Another one, with other geometry, takes its place. */
   const shows = useCallback(
     (signal: AbortSignal, onFirst?: (scene: ModelScene) => void) => {
-      let known = 0;
+      let before: ModelScene | null = null;
       return (scene: ModelScene) => {
         const view = viewRef.current;
         if (signal.aborted || !view) return;
         const { nodes } = scene.info;
-        const isFirst = known === 0;
-        // The user may have hidden parts since the last time.
+        const known = before && before.blocks[0] === scene.blocks[0] ? before.info.nodes : [];
+        const isFirst = known.length === 0;
+        // The user may have hidden parts since the last time, and the file shows others.
         const now = new Set(isFirst ? [] : stateRef.current.hidden);
-        nodes.forEach((node, i) => i >= known && node.hidden && now.add(i));
-        known = nodes.length;
+        nodes.forEach(({ hidden = false }, i) => {
+          if (hidden === (known[i]?.hidden ?? false)) return;
+          if (hidden) now.add(i);
+          else now.delete(i);
+        });
+        const isStart = before === null;
+        before = scene;
         if (isFirst) view.setScene(scene);
         else view.growScene(scene);
         const shown = shownNodes(nodes, now);
@@ -132,7 +163,7 @@ export default function ModelRenderer({
         if (isFirst) setSelected(null);
         setHidden(now);
         setInfo(scene.info);
-        if (isFirst) onFirst?.(scene);
+        if (isStart) onFirst?.(scene);
       };
     },
     [stateRef],
@@ -148,9 +179,16 @@ export default function ModelRenderer({
     const start = () => {
       if (controller.signal.aborted) return;
       // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
-      const read = takeModelRead(data) ?? openModel(engineFor(format, data), fileName, data.slice(0));
+      const looks = new Looks((scene) => {
+        show(scene);
+        setProgress('model');
+      }, controller.signal);
+      const onLook = (soFar: () => ModelScene) => looks.offer(soFar);
+      const read = takeModelRead(data, onLook) ?? openModel(engineFor(format, data), fileName, data.slice(0), onLook);
       const opening = read.then(
         async ({ scene }) => {
+          looks.stop();
+          setProgress(null);
           baseRef.current = scene;
           if (!scene.info.nodes.some((node) => node.missing)) return scene;
           // The host's files, and folders granted earlier in this tab.
@@ -442,7 +480,7 @@ export default function ModelRenderer({
           {selectedName ?? (info && progress ? `Loading ${progress}…` : facts?.notes[0])}
         </div>
         <div className="uv-status-info">
-          {facts && facts.missing > 0 && wanted.length === 0 && (
+          {facts && facts.missing > 0 && wanted.length === 0 && !progress && (
             <button type="button" className="uv-link" onClick={chooseFolder}>
               Load the missing parts
             </button>
