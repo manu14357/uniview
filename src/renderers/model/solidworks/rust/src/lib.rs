@@ -88,6 +88,7 @@ fn shown(file: &Container, version: u32) -> Result<Scene, ReadError> {
         let node = &mut scene.nodes[node as usize];
         node.color = own;
         node.meshes.push(mesh);
+        scene.look();
     }
     Ok(scene)
 }

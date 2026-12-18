@@ -44,8 +44,7 @@ impl std::error::Error for ReadError {}
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let mut scene = Scene::default();
-    let mut names: Vec<Option<String>> = Vec::new();
-    let mut all = mesh::Meshes::default();
+    let mut models = Vec::new();
     let (mut unit, mut damaged) = (None, false);
     let mut next = Stream::open(bytes);
     if next.is_none() {
@@ -58,29 +57,17 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         }
         let model = topology::read(&stream);
         unit = unit.or(stream.unit);
-        let found = mesh::mesh(&model, stream.unit.unwrap_or(1.0), 0.0);
-        for (body, mesh) in model.bodies.into_iter().zip(found.meshes) {
-            if !mesh.is_empty() {
-                names.push(body.name);
-                scene.add_mesh(mesh);
-            }
-        }
-        all.faces += found.faces;
-        all.missing += found.missing;
+        models.push((model, stream.unit.unwrap_or(1.0)));
         damaged |= stream.damaged;
         next = stream.following();
     }
-    scene.notes.extend(all.note());
-    if damaged {
-        scene.notes.push("The file is damaged or cut off; what could be read is shown.".to_owned());
-    }
-    if unit.is_none() {
-        scene.notes.push("The file does not say its unit; millimetres are assumed.".to_owned());
-    }
-    if names.is_empty() {
-        let why = if all.faces > 0 { "None of the surfaces in this ACIS file could be drawn." } else { "This ACIS file holds no 3D shape." };
-        return Err(ReadError(why.to_owned()));
-    }
+    let holds = |model: &topology::Model, body: usize| {
+        !model.shape.faces_of(body as u32).is_empty() || !model.shape.wires_of(body as u32).is_empty()
+    };
+    let names: Vec<Option<String>> = models
+        .iter()
+        .flat_map(|(model, _)| model.bodies.iter().enumerate().filter(|(body, _)| holds(model, *body)).map(|(_, body)| body.name.clone()))
+        .collect();
     let root = (names.len() > 1).then(|| scene.add_node(Node::new("Model", None)));
     let mut unnamed = 0;
     for (i, name) in names.into_iter().enumerate() {
@@ -89,6 +76,30 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
             if root.is_some() { format!("Body {unnamed}") } else { "Model".to_owned() }
         });
         scene.add_node(Node { meshes: vec![i as u32], ..Node::new(name, root) });
+    }
+    scene.pack_early();
+    let (mut faces, mut missing) = (0, 0);
+    for (model, unit) in &models {
+        let unread: usize = model.bodies.iter().enumerate().filter(|(body, _)| !holds(model, *body)).map(|(_, body)| body.faces as usize).sum();
+        let found = mesh::mesh_each(model, *unit, 0.0, |body| holds(model, body), |_, mesh| {
+            scene.add_mesh(mesh);
+            scene.look();
+        });
+        faces += found[0] + unread;
+        missing += found[1] + unread;
+    }
+    if missing > 0 {
+        scene.notes.push(format!("{missing} of {faces} surfaces could not be drawn."));
+    }
+    if damaged {
+        scene.notes.push("The file is damaged or cut off; what could be read is shown.".to_owned());
+    }
+    if unit.is_none() {
+        scene.notes.push("The file does not say its unit; millimetres are assumed.".to_owned());
+    }
+    if !(0..scene.mesh_count() as u32).any(|mesh| scene.shows(mesh)) {
+        let why = if faces > 0 { "None of the surfaces in this ACIS file could be drawn." } else { "This ACIS file holds no 3D shape." };
+        return Err(ReadError(why.to_owned()));
     }
     Ok(scene)
 }

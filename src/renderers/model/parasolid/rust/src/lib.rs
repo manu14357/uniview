@@ -54,10 +54,21 @@ pub struct Model {
 /// Reads a Parasolid file or a Parasolid part stored in the file of another
 /// program.
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
-    read_model(bytes).map(|model| model.scene)
+    let mut scene = Scene::default();
+    scene.pack_early();
+    add_to(bytes, &mut scene, None)?;
+    Ok(scene)
 }
 
 pub fn read_model(bytes: &[u8]) -> Result<Model, ReadError> {
+    let mut scene = Scene::default();
+    let faces = add_to(bytes, &mut scene, None)?;
+    Ok(Model { scene, faces })
+}
+
+/// Adds what a file shows to a scene, below `parent`. Without one it gets a
+/// root of its own. Gives the faces as in [`Model`].
+pub fn add_to(bytes: &[u8], scene: &mut Scene, parent: Option<u32>) -> Result<Vec<Vec<(u32, u32)>>, ReadError> {
     let nodes = Nodes::read(bytes).map_err(|fault| match fault {
         Fault::NotParasolid => ReadError("This is not a Parasolid file that can be read."),
         Fault::Damaged => ReadError("This Parasolid file is damaged."),
@@ -67,11 +78,17 @@ pub fn read_model(bytes: &[u8]) -> Result<Model, ReadError> {
     let sizes: Vec<f64> = (0..found.bodies.len() as u32).map(|body| found.shape.extent(body).size()).collect();
     let model = sizes.iter().copied().fold(0.0, f64::max);
     let mut mesher = Mesher::new(&found.shape);
-    let mut scene = Scene { version: format!("Parasolid, schema {}", nodes.schema), ..Scene::default() };
+    let root = parent.unwrap_or_else(|| {
+        scene.version = format!("Parasolid, schema {}", nodes.schema);
+        scene.add_node(Node::new("Part", None))
+    });
+    let first = scene.mesh_count() as u32;
+    let meshes = found.bodies.iter().zip(first..).map(|(body, mesh)| (*body, mesh)).collect();
+    Parts { nodes: &nodes, looks: &looks, meshes: &meshes }.add_to(scene, root);
+    let is_single = found.bodies.len() == 1;
     let mut faces = Vec::new();
     let mut refused = found.lost.len();
-    let mut meshes = HashMap::new();
-    for (i, body) in found.bodies.iter().enumerate() {
+    for i in 0..found.bodies.len() {
         let made = mesher.body(i as u32, limits(model, sizes[i]));
         refused += made.refused.len();
         let mut mesh = Mesh {
@@ -94,9 +111,12 @@ pub fn read_model(bytes: &[u8]) -> Result<Model, ReadError> {
         if mesh.colors.iter().all(|color| *color == [0; 4]) {
             mesh.colors = Vec::new();
         }
-        meshes.insert(*body, scene.add_mesh(mesh));
+        scene.add_mesh(mesh);
+        // Of a single body there is nothing more to come.
+        if !is_single {
+            scene.look();
+        }
     }
-    Parts { nodes: &nodes, looks: &looks, meshes: &meshes }.add_to(&mut scene);
     let all = found.faces.len() + found.lost.len();
     if refused > 0 {
         scene.notes.push(format!("{refused} of {all} faces could not be drawn."));
@@ -104,7 +124,7 @@ pub fn read_model(bytes: &[u8]) -> Result<Model, ReadError> {
     if !nodes.is_whole {
         scene.notes.push("The file breaks off, so parts of the model may be missing.".into());
     }
-    Ok(Model { scene, faces })
+    Ok(faces)
 }
 
 /// The tree of parts: assemblies place bodies and other assemblies.
@@ -119,14 +139,13 @@ struct Parts<'a> {
 const DEEPEST: usize = 32;
 
 impl Parts<'_> {
-    fn add_to(&self, scene: &mut Scene) {
+    fn add_to(&self, scene: &mut Scene, root: u32) {
         let instances: Vec<_> = self.nodes.of(kind::INSTANCE).collect();
         let used: std::collections::HashSet<u32> = instances.iter().map(|instance| instance.link(Name::Part)).collect();
         let mut by_assembly: HashMap<u32, Vec<_>> = HashMap::new();
         for instance in &instances {
             by_assembly.entry(instance.link(Name::Assembly)).or_default().push(*instance);
         }
-        let root = scene.add_node(Node::new("Part", None));
         for assembly in self.nodes.of(kind::ASSEMBLY).filter(|assembly| !used.contains(&assembly.index)) {
             self.assembly(assembly.index, root, &by_assembly, scene, 0);
         }

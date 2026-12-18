@@ -28,14 +28,15 @@ pub fn read(file: &Container, mut scene: Scene) -> Result<Scene, ReadError> {
     if let Some(active) = active.filter(|active| configurations.contains(active)) {
         configurations = vec![active];
     }
+    scene.pack_early();
     let root = scene.add_node(Node::new("Part", None));
     let mut found = Found::default();
     for n in configurations {
         found.add(&file.stream("Contents", &format!("Config-{n}-Partition")).unwrap_or_default(), &mut scene, root);
-        if scene.meshes.is_empty() {
+        if scene.mesh_count() == 0 {
             found.add(&file.stream(&format!("Config-{n}-FeatureBodies"), "LocalBodies").unwrap_or_default(), &mut scene, root);
         }
-        if !scene.meshes.is_empty() {
+        if scene.mesh_count() > 0 {
             single_body(&mut scene);
             return Ok(scene);
         }
@@ -97,32 +98,9 @@ impl Found {
                 continue;
             }
             self.streams += 1;
-            match uniview_parasolid::read(&stream) {
-                Ok(bodies) => add_under(scene, bodies, root),
-                Err(_) => self.damaged = true,
-            }
+            self.damaged |= uniview_parasolid::add_to(&stream, scene, Some(root)).is_err();
         }
     }
-}
-
-/// Adds the bodies of one stream below `root`, without the stream's own root.
-fn add_under(scene: &mut Scene, bodies: Scene, root: u32) {
-    let (meshes, start) = (scene.meshes.len() as u32, scene.nodes.len() as u32);
-    let mut numbers = Vec::with_capacity(bodies.nodes.len());
-    let mut skipped = 0;
-    for mut node in bodies.nodes {
-        if node.parent.is_none() && node.meshes.is_empty() {
-            numbers.push(root);
-            skipped += 1;
-            continue;
-        }
-        numbers.push(start + numbers.len() as u32 - skipped);
-        node.parent = Some(node.parent.and_then(|parent| numbers.get(parent as usize).copied()).unwrap_or(root));
-        node.meshes.iter_mut().for_each(|mesh| *mesh += meshes);
-        scene.nodes.push(node);
-    }
-    scene.meshes.extend(bodies.meshes);
-    scene.notes.extend(bodies.notes);
 }
 
 /// A part of one body is shown as that body, as with a display mesh.
