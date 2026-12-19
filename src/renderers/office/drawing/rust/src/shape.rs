@@ -11,6 +11,7 @@ use crate::fill::{Fill, Gradient, GradientShape, PictureFill, Spread};
 use crate::geometry::{point, Matrix, Path, Point, Rect};
 use crate::line::LineStyle;
 use crate::list::{Image, List, Rule};
+use crate::media::PictureSource;
 use crate::outline::{Outline, Shade, EMU};
 use crate::text::{draw_body, read_body, Look, TextLevels};
 use crate::theme::StyleList;
@@ -369,7 +370,7 @@ impl<'a> Drawer<'a, '_> {
     /// Fill `path` in `rect`, also with pictures made of drawing commands.
     pub fn fill(&mut self, list: &mut List, path: &Path, rect: Rect, fill: &Fill) {
         match fill {
-            Fill::Picture(picture) => draw_picture(list, picture, path, rect, &self.look),
+            Fill::Picture(picture) => draw_picture(list, picture, path, rect, &self.look.links),
             fill => fill.draw(list, path, rect, Rule::EvenOdd),
         }
     }
@@ -388,7 +389,7 @@ impl<'a> Drawer<'a, '_> {
             for part in &outline.parts {
                 drawer.fill(list, &part.path, bounds, &looks.fill);
                 if let Some(picture) = &picture {
-                    draw_picture(list, picture, &part.path, bounds, &drawer.look);
+                    draw_picture(list, picture, &part.path, bounds, &drawer.look.links);
                 }
                 if let Some(line) = looks.line.as_ref().filter(|_| part.stroke) {
                     line.draw(list, &part.path, bounds);
@@ -530,9 +531,10 @@ fn text_place(place: &Placing, text: Rect, upright: bool) -> (Rect, Matrix) {
 }
 
 /// Paint a picture into `path`, which is the outline of something in `rect`.
-pub fn draw_picture(list: &mut List, picture: &PictureFill, path: &Path, rect: Rect, look: &Look) {
-    if let Some(name) = &picture.metafile {
-        let Some(drawing) = look.links.media.metafile(look.links.package, name) else { return };
+pub fn draw_picture<'a>(list: &mut List, picture: &PictureFill, path: &Path, rect: Rect, from: impl Into<PictureSource<'a>>) {
+    if picture.metafile {
+        let PictureSource { media, package } = from.into();
+        let Some(drawing) = media.metafile_at(package, picture.picture) else { return };
         let whole = picture.whole(rect);
         list.scope(|list| {
             list.clip(path, Rule::EvenOdd);

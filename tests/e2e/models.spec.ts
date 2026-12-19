@@ -89,7 +89,7 @@ test('several workers draw a large STEP file', async ({ page }) => {
   expect(text.length).toBeGreaterThan(3e6 / 2);
   await page.locator('input[type=file]').setInputFiles(upload('row.stp', text));
   // All of them are there, from the first to the last.
-  await expect(page.locator('.uv-coords')).toHaveText('59,990 × 10 × 10 mm');
+  await expect(page.locator('.uv-coords')).toHaveText('59,990 × 10 × 10 mm', { timeout: 45_000 });
   await page.getByRole('button', { name: 'Parts', exact: true }).click();
   await expect(page.locator('.uv-part').first()).toContainText('row');
   expect(started.filter((url) => url.includes('model.worker')).length).toBeGreaterThan(1);

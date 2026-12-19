@@ -54,6 +54,8 @@ export type SupportedFormat =
   | 'gif'
   | 'webp'
   | 'bmp'
+  | 'avif'
+  | 'ico'
   | 'svg'
   | 'tiff'
   | 'eml'

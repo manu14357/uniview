@@ -320,7 +320,7 @@ impl<'a> Chart<'a, '_> {
             list.layer(rect.grown(2.0), 1.0, effects);
         }
         match &looks.fill {
-            Fill::Picture(picture) => draw_picture(list, picture, path, rect, &self.look),
+            Fill::Picture(picture) => draw_picture(list, picture, path, rect, &self.look.links),
             fill => fill.draw(list, path, rect, Rule::NonZero),
         }
         if let Some(line) = &looks.line {
