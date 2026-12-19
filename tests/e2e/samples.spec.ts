@@ -62,7 +62,11 @@ test('shows the format logos by full address', async ({ page }) => {
   expect(failed).toEqual([]);
 });
 
-// A picked drawing is read by the worker before the page has loaded it.
+// A picked drawing is read by the worker before the page has loaded it. These
+// files are picked while the page still prepares for other formats, which can
+// take seconds without a GPU.
+const OPENED = { timeout: 45_000 };
+
 test('opens picked drawings one after the other', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -70,7 +74,7 @@ test('opens picked drawings one after the other', async ({ page }) => {
   const input = page.locator('input[type=file]');
   for (const name of ['floor-plan.dwg', 'floor-plan.dxf', 'floor-plan.dwg']) {
     await input.setInputFiles(`demo/public/samples/${name}`);
-    await expect(page.locator('.info')).toContainText(name.split('.').pop()!.toUpperCase());
+    await expect(page.locator('.info')).toContainText(name.split('.').pop()!.toUpperCase(), OPENED);
     await expect(page.locator('.error-text')).toHaveCount(0);
   }
   expect(errors).toEqual([]);
@@ -80,9 +84,9 @@ test('says so when a picked drawing is damaged, and opens the next one', async (
   await page.goto('./');
   const input = page.locator('input[type=file]');
   await input.setInputFiles({ name: 'damaged.dwg', mimeType: '', buffer: Buffer.from('AC1032 and nothing else') });
-  await expect(page.locator('.error-text')).toBeVisible();
+  await expect(page.locator('.error-text')).toBeVisible(OPENED);
   await input.setInputFiles('demo/public/samples/floor-plan.dwg');
-  await expect(page.locator('.info')).toContainText('DWG');
+  await expect(page.locator('.info')).toContainText('DWG', OPENED);
   await expect(page.locator('.error-text')).toHaveCount(0);
 });
 
