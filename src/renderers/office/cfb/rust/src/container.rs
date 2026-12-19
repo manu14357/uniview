@@ -234,13 +234,13 @@ impl<'a> Sectors<'a> {
 
     /// The bytes of a sector: fewer at the end of a file that was cut off.
     fn get(&self, sector: u32) -> &'a [u8] {
-        let start = (sector as usize).saturating_add(1).checked_mul(1 << self.shift).unwrap_or(usize::MAX);
+        let start = (sector as usize).saturating_add(1).saturating_mul(1 << self.shift);
         let end = start.saturating_add(1 << self.shift).min(self.data.len());
         self.data.get(start..end).unwrap_or(&[])
     }
 
     fn words(&self, sector: u32) -> impl Iterator<Item = u32> + 'a {
-        self.get(sector).chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        self.get(sector).as_chunks().0.iter().map(|&word| u32::from_le_bytes(word))
     }
 }
 
@@ -310,7 +310,7 @@ fn read_directory(sectors: &Sectors, fat: &[u32], start: u32) -> Result<Director
     let mut links: Vec<[u32; 3]> = Vec::new();
     let version_3 = sectors.shift == 9;
     for sector in chain(fat, start, sectors.count()) {
-        for raw in sectors.get(sector).chunks_exact(DIR_ENTRY) {
+        for raw in sectors.get(sector).as_chunks().0 {
             if entries.len() >= MAX_ENTRIES {
                 break;
             }
@@ -367,7 +367,7 @@ fn read_directory(sectors: &Sectors, fat: &[u32], start: u32) -> Result<Director
 }
 
 /// An entry and its links: left and right sibling, and first child.
-fn read_entry(raw: &[u8], version_3: bool) -> (Option<Entry>, [u32; 3]) {
+fn read_entry(raw: &[u8; DIR_ENTRY], version_3: bool) -> (Option<Entry>, [u32; 3]) {
     let word = |at: usize| u32_at(raw, at).unwrap_or(NONE);
     let long = |at: usize| word(at) as u64 | (word(at + 4) as u64) << 32;
     let links = [word(68), word(72), word(76)];
@@ -377,7 +377,7 @@ fn read_entry(raw: &[u8], version_3: bool) -> (Option<Entry>, [u32; 3]) {
         _ => return (None, links),
     };
     // The stored length of the name is sometimes wrong, its closing zero never.
-    let units = raw[..64].chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).take_while(|&unit| unit != 0);
+    let units = raw[..64].as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit)).take_while(|&unit| unit != 0);
     let name = char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
     let mut class_id = [0; 16];
     class_id.copy_from_slice(&raw[80..96]);

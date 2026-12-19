@@ -13,7 +13,8 @@ pub enum Kind {
     PowerPoint,
     /// `.msg`
     Outlook,
-    /// A `.docx`, `.xlsx` or `.pptx` protected with a password.
+    /// A `.docx`, `.xlsx` or `.pptx` protected with a password; see
+    /// [`crate::decrypt_office`].
     Protected,
     /// An Office file whose rights are managed by a server; nobody else can open it.
     RightsManaged,

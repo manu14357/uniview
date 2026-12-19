@@ -120,7 +120,7 @@ pub fn code_page_of_charset(charset: u8) -> Option<u16> {
 
 /// Decode UTF-16 with the low byte first. Broken pairs become `U+FFFD`.
 pub fn decode_utf16_le(bytes: &[u8]) -> String {
-    let units = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let units = bytes.as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit));
     char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
 }
 

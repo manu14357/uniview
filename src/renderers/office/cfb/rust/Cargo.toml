@@ -13,3 +13,9 @@ wasm-bindgen.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 encoding_rs = "=0.8.44"
+
+[dependencies]
+aes = "=0.9.4"
+md-5 = { version = "=0.11.0", default-features = false }
+sha1 = { version = "=0.11.0", default-features = false }
+sha2 = { version = "=0.11.0", default-features = false }
