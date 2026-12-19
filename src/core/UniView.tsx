@@ -18,6 +18,7 @@ import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../rendere
 import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -39,11 +40,13 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   cad: preloadCad,
   model: preloadModel,
   email: preloadEmail,
+  pdf: preloadPdf,
 };
 
 /** Families whose worker reads the file while the page sets up the viewer. */
 const READS: Partial<Record<FormatFamily, { start: (data: ArrayBuffer) => void; drop: (data: ArrayBuffer) => void }>> = {
   email: { start: startEmailRead, drop: dropEmailRead },
+  pdf: { start: startPdfRead, drop: dropPdfRead },
 };
 
 /**
