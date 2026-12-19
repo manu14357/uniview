@@ -26,11 +26,25 @@ function printColor(r: number, g: number, b: number, flags: number): string {
   return luminance > 0.82 ? '#000000' : hex(r, g, b);
 }
 
+/** Append the end of a segment, after points on its arc if it is the chord of a curve. */
+function pushSegment(points: number[], x0: number, y0: number, x1: number, y1: number, bend: number) {
+  const turn = (bend / 32767) * 0.5;
+  if (Math.abs(turn) > 0.02) {
+    for (const t of [0.25, 0.5, 0.75]) {
+      // Height of the arc over the chord, to its right for a turn to the left.
+      const rise = -0.5 * turn * t * (1 - t);
+      points.push(x0 + (x1 - x0) * t - (y1 - y0) * rise, y0 + (y1 - y0) * t + (x1 - x0) * rise);
+    }
+  }
+  points.push(x1, y1);
+}
+
 /** Join consecutive segments back into polylines, skipping hidden layers. */
 export function scenePolylines(scene: CadScene, visible: (layerIndex: number) => boolean): Polyline[] {
   const f32 = new Float32Array(scene.segments);
   const u8 = new Uint8Array(scene.segments);
   const u16 = new Uint16Array(scene.segments);
+  const i16 = new Int16Array(scene.segments);
   const lines: Polyline[] = [];
   let current = null as Polyline | null;
   let key = '';
@@ -49,22 +63,24 @@ export function scenePolylines(scene: CadScene, visible: (layerIndex: number) =>
     const color = printColor(u8[byte + 24], u8[byte + 25], u8[byte + 26], u8[byte + 32]);
     const pattern = u16[(byte + 30) >> 1];
     const weight = u8[byte + 33];
+    const bend = i16[(byte + 34) >> 1];
     const segmentKey = `${color}|${pattern}|${weight}`;
     const points = current ? current.points : null;
     if (points && segmentKey === key && points[points.length - 2] === x0 && points[points.length - 1] === y0) {
-      points.push(x1, y1);
+      pushSegment(points, x0, y0, x1, y1, bend);
       continue;
     }
     const length = Math.hypot(x1 - x0, y1 - y0);
     const dashSpan = f32[f + 5] - f32[f + 4];
     current = {
-      points: [x0, y0, x1, y1],
+      points: [x0, y0],
       color,
       weight,
       pattern,
       dashStart: f32[f + 4],
       stretch: pattern && Math.abs(dashSpan) > 1e-12 ? length / dashSpan : 1,
     };
+    pushSegment(current.points, x0, y0, x1, y1, bend);
     key = segmentKey;
     lines.push(current);
   }

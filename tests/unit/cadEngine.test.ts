@@ -57,12 +57,35 @@ describe('CAD export', () => {
     const scene = compileScene(d, 'Model');
     d.free();
     const all = scenePolylines(scene, () => true);
-    const segments = all.reduce((n, line) => n + line.points.length / 2 - 1, 0);
-    expect(segments).toBe(scene.segmentCount);
+    // Every segment is there; the chord of an arc may come as several pieces.
+    const pieces = all.reduce((n, line) => n + line.points.length / 2 - 1, 0);
+    expect(pieces).toBeGreaterThanOrEqual(scene.segmentCount);
     expect(all.length).toBeLessThan(scene.segmentCount);
     const wall = scene.layerNames.indexOf('A-WALL');
     const withoutWalls = scenePolylines(scene, (layer) => layer !== wall);
     expect(withoutWalls.length).toBeLessThan(all.length);
+  });
+
+  it('keeps straight lines in one piece and puts every point of a circle on the circle', () => {
+    const dxf = [
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LINE', '8', 'LINES', '10', 0, '20', 0, '30', 0, '11', 300, '21', 0, '31', 0,
+      '0', 'CIRCLE', '8', 'ROUND', '10', 150, '20', 120, '30', 0, '40', 100,
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+    const d = new Drawing(new TextEncoder().encode(dxf), true);
+    const scene = compileScene(d, 'Model');
+    d.free();
+    const only = (name: string) => scenePolylines(scene, (layer) => scene.layerNames[layer] === name);
+    const [line] = only('LINES');
+    expect(line.points).toHaveLength(4);
+    const [circle] = only('ROUND');
+    // The scene has its own origin: find the centre from the line's start.
+    const [cx, cy] = [line.points[0] + 150, line.points[1] + 120];
+    for (let i = 0; i < circle.points.length; i += 2) {
+      const radius = Math.hypot(circle.points[i] - cx, circle.points[i + 1] - cy);
+      expect(Math.abs(radius - 100)).toBeLessThan(0.01);
+    }
   });
 
   it('turns patterns into dash arrays that start with a dash', () => {
