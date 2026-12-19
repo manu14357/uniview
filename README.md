@@ -292,7 +292,7 @@ setFile(await handle.getFile());
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
 | 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
 | PDF | PDF | PDF.js, with selectable text and links |
-| Word | DOCX | docx-preview |
+| Word | DOCX, DOCM, DOTX, DOTM | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
 | Images | PNG, JPG, GIF, WebP, BMP, SVG, TIFF | the browser, UTIF for TIFF |
 | Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
@@ -486,7 +486,7 @@ test models by NIST, in the public domain.
 ```
 src/
   core/        UniView component, format detection, loading, types
-  renderers/   model (3D, one folder per format), cad, pdf, docx, sheet, image, email, text
+  renderers/   model (3D, one folder per format), cad, pdf, word, sheet, image, email, text
   ui/          toolbar, panels, icons
   utils/       sanitising, text decoding, downloads
 cad-engine/    Rust bridge to caddyrust, built to WebAssembly
