@@ -11,9 +11,12 @@
 pub mod color;
 pub mod geometry;
 pub mod list;
+pub mod outline;
 pub mod paint;
+pub mod theme;
 
 pub use color::Color;
 pub use geometry::{Matrix, Path, Point, Rect};
 pub use list::{Encoded, List};
+pub use outline::{Outline, Shade, EMU};
 pub use paint::{Cap, Font, GradientStop, Join, Paint, PictureEffect, Stroke, TextRun};
