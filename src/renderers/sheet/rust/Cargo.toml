@@ -15,6 +15,7 @@ memchr.workspace = true
 miniz_oxide.workspace = true
 uniview-cfb.workspace = true
 uniview-opc.workspace = true
+uniview-text.workspace = true
 wasm-bindgen.workspace = true
 
 [dev-dependencies]

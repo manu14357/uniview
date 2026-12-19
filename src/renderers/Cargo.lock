@@ -355,6 +355,7 @@ dependencies = [
  "miniz_oxide",
  "uniview-cfb",
  "uniview-opc",
+ "uniview-text",
  "wasm-bindgen",
 ]
 
