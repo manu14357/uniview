@@ -3,7 +3,7 @@ import { basename, dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 /** Files that hand an engine's URL to a worker. */
-const CLIENTS = ['/src/renderers/cad/cadClient.ts', '/src/renderers/model/engineUrls.ts'];
+const CLIENT = /\/src\/renderers\/(cad\/cadClient|model\/engineUrls|[\w-]+\/engineUrl)\.ts$/;
 const ENGINE_URL = /new URL\('(\.\/[\w/-]+_bg\.wasm)', import\.meta\.url\)/g;
 const LOADER = /\/src\/renderers\/[\w/-]+\/engine\/\w+\.js$/;
 const LOADER_DEFAULT = /new URL\('\w+_bg\.wasm', import\.meta\.url\)/;
@@ -23,7 +23,7 @@ export function engineAssets(): Plugin {
     apply: 'build',
     transform(code, id) {
       const file = id.replace(/\\/g, '/');
-      if (CLIENTS.some((client) => file.endsWith(client))) {
+      if (CLIENT.test(file)) {
         let found = 0;
         const changed = code.replace(ENGINE_URL, (_, path: string) => {
           found++;
