@@ -362,7 +362,7 @@ fn pages_and_their_small_versions() {
 #[test]
 fn pieces_fit_together_whichever_way_the_page_is_turned() {
     let (width, height) = (37, 23);
-    for bits in [1, 8] {
+    for bits in [1usize, 8] {
         let row = (width * bits).div_ceil(8);
         let data: Vec<u8> = (0..row * height).map(|i| (i * 89 + i / 7 * 31) as u8).collect();
         for orientation in 1..=8 {
