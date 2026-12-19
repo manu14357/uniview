@@ -17,6 +17,7 @@ import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import { preloadCad } from '../renderers/cad/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -41,7 +42,13 @@ function preloadRenderer(format: SupportedFormat | null) {
   if (!format) return;
   const family = formatFamily(format);
   const loading =
-    family === 'cad' ? preloadCad() : family === 'model' ? preloadModel(format) : RENDERERS[family]();
+    family === 'cad'
+      ? preloadCad()
+      : family === 'model'
+        ? preloadModel(format)
+        : family === 'pdf'
+          ? preloadPdf()
+          : RENDERERS[family]();
   loading.catch(() => undefined);
 }
 
@@ -134,6 +141,7 @@ export function UniView({
     setState({ phase: 'loading' });
     const expected = explicitFormat ?? expectedFormat(file, fileName);
     let drawing = startPickedDrawing(file, expected);
+    let pdf: ArrayBuffer | null = null;
     preloadRenderer(expected);
     loadSource(file, {
       fileName,
@@ -163,6 +171,7 @@ export function UniView({
         }
         // The worker reads while the viewer is set up and shown.
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
+        if (formatFamily(format) === 'pdf') startPdfRead((pdf = source.data));
         if (formatFamily(format) === 'cad') {
           drawing ??= startCadRead(source.data.slice(0), format === 'dxf');
         } else if (drawing) {
@@ -191,6 +200,7 @@ export function UniView({
       controller.abort();
       if (drawing) dropCadRead(drawing);
       drawing = null;
+      if (pdf) dropPdfRead(pdf);
     };
   }, [file, fileName, explicitFormat, fail]);
 
