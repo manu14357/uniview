@@ -17,6 +17,7 @@ import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
+import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
 import { dropWordRead, preloadWord, startWordRead } from '../renderers/word/preload';
@@ -43,14 +44,20 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   cad: preloadCad,
   model: preloadModel,
   email: preloadEmail,
+  image: preloadImage,
   pdf: preloadPdf,
   word: preloadWord,
   slides: preloadSlides,
 };
 
 /** Families whose worker reads the file while the page sets up the viewer. */
-const READS: Partial<Record<FormatFamily, { start: (data: ArrayBuffer) => void; drop: (data: ArrayBuffer) => void }>> = {
+interface Read {
+  start: (data: ArrayBuffer, format: SupportedFormat) => void;
+  drop: (data: ArrayBuffer) => void;
+}
+const READS: Partial<Record<FormatFamily, Read>> = {
   email: { start: startEmailRead, drop: dropEmailRead },
+  image: { start: startImageRead, drop: dropImageRead },
   pdf: { start: startPdfRead, drop: dropPdfRead },
   word: { start: startWordRead, drop: dropWordRead },
   slides: { start: startSlidesRead, drop: dropSlidesRead },
@@ -186,7 +193,7 @@ export function UniView({
         }
         // The worker reads while the viewer is set up and shown.
         const read = READS[formatFamily(format)];
-        read?.start(source.data);
+        read?.start(source.data, format);
         dropRead = () => read?.drop(source.data);
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         if (formatFamily(format) === 'cad') {

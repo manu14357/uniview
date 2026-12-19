@@ -1155,15 +1155,26 @@
   cursor: grabbing;
 }
 
-.uv-image-img {
+.uv-image-sheet {
   position: absolute;
   top: 0;
   left: 0;
-  max-width: none;
+}
+
+.uv-image-scaled {
   will-change: transform;
 }
 
-.uv-pixelated {
+.uv-image-sheet > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+}
+
+.uv-pixelated > * {
   image-rendering: pixelated;
 }
 
@@ -1176,6 +1187,11 @@
   background: color-mix(in srgb, var(--uv-surface) 85%, transparent);
   font-size: 12px;
   pointer-events: none;
+}
+
+.uv-image-problem {
+  right: auto;
+  left: 10px;
 }
 
 /* ---------- Text ---------- */

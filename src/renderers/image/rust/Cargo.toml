@@ -11,4 +11,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 js-sys.workspace = true
+miniz_oxide.workspace = true
 wasm-bindgen.workspace = true
+zune-jpeg = { version = "=0.5.17", default-features = false }
