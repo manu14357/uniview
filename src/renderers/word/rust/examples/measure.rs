@@ -1,5 +1,6 @@
 //! How close the pages are to those of the program that saved each file, and
 //! how long they take: `cargo run --release --example measure -- <files or folders>`.
+//! With `--breaks` first, also how many lines each page is off.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -21,7 +22,12 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
 
 fn main() {
     let mut files = Vec::new();
-    std::env::args().skip(1).for_each(|argument| collect(Path::new(&argument), &mut files));
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    let with_breaks = arguments.first().is_some_and(|first| first == "--breaks");
+    if with_breaks {
+        arguments.remove(0);
+    }
+    arguments.iter().for_each(|argument| collect(Path::new(argument), &mut files));
     let mut fonts = Fonts::new(Box::new(FixedWidths));
     let (mut opened, mut refused, mut panicked) = (0, 0, 0);
     let (mut same, mut counted, mut hits, mut breaks) = (0, 0, 0, 0);
@@ -53,7 +59,7 @@ fn main() {
                 opened += 1;
                 let pages = file.page_count();
                 let found = file.saved_breaks();
-                let hit = found.iter().filter(|(_, first)| *first).count();
+                let hit = found.iter().filter(|found| found.above == 0).count();
                 hits += hit;
                 breaks += found.len();
                 if let Some(saved) = file.saved_pages() {
@@ -68,6 +74,9 @@ fn main() {
                     laid_out.as_secs_f64() * 1000.0,
                     drawn.as_secs_f64() * 1000.0,
                 );
+                for found in found.iter().filter(|_| with_breaks) {
+                    println!("      page {:3}: {:3} lines above, {:3} below", found.page + 1, found.above, found.below);
+                }
             }
         }
     }

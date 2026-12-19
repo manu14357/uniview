@@ -4,7 +4,7 @@ use crate::document::Document;
 use crate::draw::{self, Shared};
 use crate::layout::item::Item;
 use crate::layout::para::Mark;
-use crate::layout::Layouter;
+use crate::layout::{Layouter, SavedBreak};
 use crate::docx;
 use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Kind};
 use uniview_drawing::media::PictureFile;
@@ -120,9 +120,8 @@ impl WordFile {
         self.layouter.document.saved_pages
     }
 
-    /// Where the program that saved the file started pages: the page here, and
-    /// whether it starts there here too.
-    pub fn saved_breaks(&self) -> Vec<(usize, bool)> {
+    /// Where the program that saved the file started pages.
+    pub fn saved_breaks(&self) -> Vec<SavedBreak> {
         self.layouter.saved_breaks()
     }
 

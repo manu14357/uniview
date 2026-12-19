@@ -20,3 +20,4 @@ mod styles;
 mod web;
 
 pub use file::{PageInfo, WordFile};
+pub use layout::SavedBreak;

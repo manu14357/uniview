@@ -23,6 +23,16 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use uniview_text::Fonts;
 
+/// Where the program that saved the file started a page, in the pages made here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SavedBreak {
+    pub page: usize,
+    /// Lines of the page that come before it: 0 if the page starts there here too.
+    pub above: usize,
+    /// Lines that come after it.
+    pub below: usize,
+}
+
 pub struct Layouter {
     pub document: Document,
     pub fonts: Fonts,
@@ -175,32 +185,34 @@ impl Layouter {
         }
     }
 
-    /// Where the program that saved the file started pages, as (page, whether a
-    /// page starts there here too). For measuring how close the layout is.
-    pub fn saved_breaks(&self) -> Vec<(usize, bool)> {
-        fn look(items: &[Item], page: usize, first: &mut bool, found: &mut Vec<(usize, bool)>) {
+    /// For measuring how close the layout is to that of the program that saved the file.
+    pub fn saved_breaks(&self) -> Vec<SavedBreak> {
+        /// Counts the lines in `items`, and how many there were at each break.
+        fn look(items: &[Item], lines: &mut usize, found: &mut Vec<usize>) {
             for item in items {
                 match item {
-                    Item::Group { items, .. } => look(items, page, first, found),
+                    Item::Group { items, .. } => look(items, lines, found),
                     Item::Text(text) => {
                         let para = &text.para;
                         let (from, to) = (para.text.position(text.line.start), para.text.position(text.line.end));
                         let last = text.line.end >= para.text.len();
                         for (at, mark) in &para.marks {
                             if matches!(mark, Mark::SavedPage) && *at >= from && (*at < to || last) {
-                                found.push((page, *first));
+                                found.push(*lines);
                             }
                         }
-                        *first = false;
+                        *lines += 1;
                     }
                     _ => {}
                 }
             }
         }
-        let mut found = Vec::new();
-        for (i, page) in self.pages.iter().enumerate() {
-            look(&page.body.main, i, &mut true, &mut found);
+        let mut breaks = Vec::new();
+        for (page, laid_out) in self.pages.iter().enumerate() {
+            let (mut lines, mut found) = (0, Vec::new());
+            look(&laid_out.body.main, &mut lines, &mut found);
+            breaks.extend(found.into_iter().map(|above| SavedBreak { page, above, below: lines - above }));
         }
-        found
+        breaks
     }
 }

@@ -35,14 +35,18 @@ impl Word {
         Self { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), files: HashMap::new(), next: 1 }
     }
 
-    /// Open a file and lay out its first page: `{ id, title, author }`.
+    /// Open a file and lay out its first page: `{ id, title, author, savedPages }`.
     pub fn open(&mut self, bytes: Vec<u8>, password: Option<String>) -> Result<JsValue, JsValue> {
         let mut file = WordFile::open(bytes, password.as_deref())?;
         file.next_page(&mut self.fonts);
         let id = self.next;
         self.next += 1;
-        let opened =
-            object(&[("id", id.into()), ("title", file.title.as_str().into()), ("author", file.author.as_str().into())]);
+        let opened = object(&[
+            ("id", id.into()),
+            ("title", file.title.as_str().into()),
+            ("author", file.author.as_str().into()),
+            ("savedPages", file.saved_pages().unwrap_or(0).into()),
+        ]);
         self.files.insert(id, file);
         Ok(opened)
     }
