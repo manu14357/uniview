@@ -1,6 +1,8 @@
 //! Finds out what kind of spreadsheet a file is. Its content decides; the
 //! ending of its name only helps with text files.
 
+use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Error, Kind};
+
 use crate::book::{refused, Book, Source};
 use crate::parts::Parts;
 use crate::{text, xlsx};
@@ -16,10 +18,29 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
     if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") {
         return xlsx::open(Parts::open(data).ok_or(refused::DAMAGED)?);
     }
+    if is_compound_file(&data) {
+        return compound(data);
+    }
     if !is_text(&data) {
         return Err(refused::NOT_A_SHEET.into());
     }
     Ok(text::open(data, (kind == "tsv").then_some(b'\t')))
+}
+
+/// The container of old workbooks and of protected new ones.
+fn compound(data: Vec<u8>) -> Result<Workbook, String> {
+    let file = CompoundFile::open(data).map_err(|_| refused::DAMAGED)?;
+    match Kind::of(&file) {
+        // Excel protects some workbooks with a password that it knows itself.
+        Kind::Protected => match decrypt_office(&file, None) {
+            Ok(inside) => xlsx::open(Parts::open(inside).ok_or(refused::DAMAGED)?),
+            Err(Error::Password(_)) => Err(refused::PASSWORD.into()),
+            Err(error) => Err(error.to_string()),
+        },
+        Kind::RightsManaged => Err(refused::RIGHTS.into()),
+        Kind::Excel | Kind::ExcelOld => Err(refused::OLD.into()),
+        _ => Err(refused::NOT_A_SHEET.into()),
+    }
 }
 
 /// No text has many control characters; UTF-16 has zeros, but a mark or a pattern as well.
