@@ -93,7 +93,7 @@ export interface CadScene {
   patternCount: number;
   labels: CadLabel[];
   layerNames: string[];
-  stats: { strokes: number; fills: number; pictures: number; skipped: number; truncated: boolean };
+  stats: { strokes: number; fills: number; skipped: number; truncated: boolean };
   compileMs: number;
 }
 

@@ -17,7 +17,7 @@ const FIRST_SCENE: CadScene = {
   patternCount: 1,
   labels: [],
   layerNames: ['0'],
-  stats: { strokes: 1, fills: 1, pictures: 0, skipped: 0, truncated: false },
+  stats: { strokes: 1, fills: 1, skipped: 0, truncated: false },
   compileMs: 0,
 };
 

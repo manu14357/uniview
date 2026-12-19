@@ -9,7 +9,7 @@ declare const self: DedicatedWorkerGlobalScope;
  * Built-in drawings to open before the engine counts as warm. Browsers
  * optimise a function after it has run for a while, so one is not enough.
  */
-const WARM_UP_RUNS = 12;
+const WARM_UP_RUNS = 16;
 
 let ready: Promise<unknown> | null = null;
 let warmUpsLeft = WARM_UP_RUNS;
