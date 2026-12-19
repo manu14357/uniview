@@ -13,18 +13,19 @@
 
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
 mod alloc;
+mod bends;
 mod labels;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::Arc;
 
+use caddyrust::entities::EntityType;
 use caddyrust::objects::ObjectType;
 use caddyrust::render::{
     compile, glyph_run_strokes, CompileOptions, DisplaySpace, DrawPath, EntityRef, GlyphRun,
     LinetypeMode, Scene, Stroke, Style,
 };
-use caddyrust::entities::EntityType;
 use caddyrust::types::Vector3;
 use caddyrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader, DxfReaderConfiguration};
 use wasm_bindgen::prelude::*;
@@ -38,6 +39,9 @@ static ALLOCATOR: alloc::SmallBlocks = alloc::SmallBlocks::new();
 const FLAG_ADAPTIVE: u8 = 1;
 /// Vertex flag: a background fill (wipeout) painted in the background colour.
 const FLAG_BACKGROUND: u8 = 2;
+/// Vertex flag: an arrowhead, a wide line or a letter, which keeps the same
+/// contrast to the background as the lines.
+const FLAG_LINEWORK: u8 = 4;
 
 /// Upper bound on compiled vertices, so a pathological file cannot exhaust
 /// the 4 GiB wasm address space. Entities past it are reported as skipped.
@@ -99,9 +103,6 @@ impl Drawing {
                 .read()
                 .map_err(js_error)?
         };
-        let mut doc = doc;
-        expand_mtext_symbols(&mut doc);
-        labels::fit_stroke_text(&mut doc);
         let needs_labels = labels::drawing_needs_labels(&doc);
         Ok(Drawing { doc, needs_labels })
     }
@@ -263,7 +264,8 @@ struct Segment {
     flags: u8,
     /// Hundredths of a millimetre, 0 for a hairline.
     weight: u8,
-    padding: [u8; 2],
+    /// How far a curve turns over this chord of it; see [`bends`].
+    bend: i16,
 }
 
 /// One point, or one corner of a fill triangle, as the GPU reads it.
@@ -307,6 +309,7 @@ pub struct CompiledScene {
     pattern_offsets: Vec<u32>,
     /// Scene pattern index -> 1-based id in the de-duplicated table (0 = solid).
     pattern_ids: Vec<u16>,
+    bends: bends::Bends,
     /// JSON array of text runs the browser draws; see [`labels`].
     labels: String,
     layer_names: Vec<String>,
@@ -455,6 +458,7 @@ impl CompiledScene {
             pattern_elements: Vec::new(),
             pattern_offsets: Vec::new(),
             pattern_ids: Vec::new(),
+            bends: bends::Bends::default(),
             labels: String::new(),
             layer_names: Vec::new(),
             stats: String::new(),
@@ -488,7 +492,7 @@ impl CompiledScene {
                 Some(look) if Arc::ptr_eq(&look.style, &stroke.style) => &*look,
                 other => &*other.insert(Look::new(&stroke.style, &mut layers)),
             };
-            out.push_stroke(stroke, look);
+            out.push_stroke(doc, stroke, look);
         }
 
         for fill in &scene.fills {
@@ -499,6 +503,8 @@ impl CompiledScene {
             let mut flags = style_flags(&fill.style);
             if fill.background {
                 flags |= FLAG_BACKGROUND;
+            } else if !matches!(doc.get_entity(fill.source.handle), Some(EntityType::Hatch(_))) {
+                flags |= FLAG_LINEWORK;
             }
             let base = style_rgba(&fill.style);
             let usable = fill.triangles.len() - fill.triangles.len() % 3;
@@ -526,10 +532,13 @@ impl CompiledScene {
             budget_hit
         );
         let mut labels_json = String::from("[");
-        for run in &label_runs {
-            let layer = layers.get(labels::run_layer(doc, &run.source));
-            let fit = labels::run_fit(doc, run, origin);
-            labels::push_label_json(&mut labels_json, run, origin, layer, fit);
+        if !label_runs.is_empty() {
+            let attributes = labels::Attributes::of(doc);
+            for run in &label_runs {
+                let layer = layers.get(labels::run_layer(doc, &attributes, &run.source));
+                let fit = labels::run_fit(doc, &attributes, run, origin);
+                labels::push_label_json(&mut labels_json, run, origin, layer, fit);
+            }
         }
         labels_json.push(']');
         out.labels = labels_json;
@@ -537,7 +546,7 @@ impl CompiledScene {
         out
     }
 
-    fn push_stroke(&mut self, stroke: &Stroke, look: &Look) {
+    fn push_stroke(&mut self, doc: &CadDocument, stroke: &Stroke, look: &Look) {
         let points = &stroke.points;
         if points.is_empty() || look.rgba[3] == 0 {
             return;
@@ -570,8 +579,20 @@ impl CompiledScene {
             pattern: pattern_id,
             flags: look.flags,
             weight: look.weight,
-            padding: [0; 2],
+            bend: 0,
         };
+        let bends = self.bends.of(points, stroke.closed && points.len() > 2, || {
+            matches!(
+                doc.get_entity(stroke.source.handle),
+                Some(
+                    EntityType::Circle(_)
+                        | EntityType::Arc(_)
+                        | EntityType::Ellipse(_)
+                        | EntityType::Spline(_)
+                )
+            )
+        });
+        let bend_of = |index: usize| bends.get(index).copied().unwrap_or(0);
         let closing = (stroke.closed && points.len() > 2).then(|| &points[0]);
         let ends = points[1..].iter().chain(closing);
         match pattern {
@@ -582,7 +603,8 @@ impl CompiledScene {
                 let mut previous = &points[0];
                 let dash_at = |distance: f64| ((distance + pattern.phase) / pattern.stretch) as f32;
                 segment.dash[0] = dash_at(0.0);
-                for end in ends {
+                for (index, end) in ends.enumerate() {
+                    segment.bend = bend_of(index);
                     distance += ((end.x - previous.x).powi(2) + (end.y - previous.y).powi(2)).sqrt();
                     previous = end;
                     segment.end = relative(end, origin);
@@ -593,7 +615,8 @@ impl CompiledScene {
                 }
             }
             _ => {
-                for end in ends {
+                for (index, end) in ends.enumerate() {
+                    segment.bend = bend_of(index);
                     segment.end = relative(end, origin);
                     self.segments.push(segment);
                     segment.start = segment.end;
@@ -690,49 +713,6 @@ impl Sources {
     fn contains(&self, source: &EntityRef) -> bool {
         self.handles.contains(&source.handle.value()) && self.paths.contains(&Self::key(source))
     }
-}
-
-/// Expand `%%p`, `%%d` and `%%c` in MTEXT. AutoCAD reads them there too, and
-/// caddyrust leaves them as typed inside stacked tolerances (`\S%%p0.1^;`).
-fn expand_mtext_symbols(doc: &mut CadDocument) {
-    let needs = doc.entities().any(|entity| matches!(entity, EntityType::MText(text) if text.value.contains("%%")));
-    if !needs {
-        return;
-    }
-    for entity in doc.entities_mut() {
-        if let EntityType::MText(text) = entity {
-            if text.value.contains("%%") {
-                text.value = replace_percent_codes(&text.value);
-            }
-        }
-    }
-}
-
-fn replace_percent_codes(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut rest = value;
-    while let Some(at) = rest.find("%%") {
-        out.push_str(&rest[..at]);
-        let code = rest[at + 2..].chars().next();
-        let symbol = match code {
-            Some('p' | 'P') => Some('\u{00B1}'),
-            Some('d' | 'D') => Some('\u{00B0}'),
-            Some('c' | 'C') => Some('\u{2300}'),
-            _ => None,
-        };
-        match symbol {
-            Some(symbol) => {
-                out.push(symbol);
-                rest = &rest[at + 3..];
-            }
-            None => {
-                out.push_str("%%");
-                rest = &rest[at + 2..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 fn push_json_string(out: &mut String, value: &str) {

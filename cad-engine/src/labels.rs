@@ -12,9 +12,11 @@
 //! with a system font. The stroke-font version of the same entities is left
 //! out, so nothing is drawn twice.
 
-use caddyrust::entities::{EntityType, Text, TextHorizontalAlignment, TextVerticalAlignment};
-use caddyrust::render::{glyph_run_strokes, stroke_font_has, EntityRef, GlyphRun};
-use caddyrust::types::{Handle, Vector3};
+use std::collections::HashMap;
+
+use caddyrust::entities::{AttributeEntity, EntityType};
+use caddyrust::render::{stroke_font_has, EntityRef, GlyphRun};
+use caddyrust::types::Handle;
 use caddyrust::CadDocument;
 
 /// File name the metrics font is registered under.
@@ -90,128 +92,82 @@ impl StyleSwap {
     }
 }
 
-/// Width factor of a text style, 1 when unset.
-fn style_width(doc: &CadDocument, style: &str) -> f64 {
-    doc.text_styles
-        .get(style)
-        .map(|style| style.width_factor)
-        .filter(|&width| width > 0.0)
-        .unwrap_or(1.0)
+/// What decides how a text between two points is stretched.
+struct Fitted {
+    height: f64,
+    width_factor: f64,
+    /// Length from the insertion to the alignment point.
+    span: f64,
 }
 
-/// Length from the insertion to the alignment point of fit or aligned text.
-fn fit_span(text: &Text) -> Option<f64> {
-    if !matches!(
-        text.horizontal_alignment,
-        TextHorizontalAlignment::Aligned | TextHorizontalAlignment::Fit
-    ) {
-        return None;
-    }
-    let end = text.alignment_point?;
-    let span = ((end.x - text.insertion_point.x).powi(2)
-        + (end.y - text.insertion_point.y).powi(2))
-    .sqrt();
-    (span > 1e-9 && span.is_finite()).then_some(span)
-}
-
-/// Ink width of `text` in the stroke font at height 1 and width factor 1.
-fn stroke_width(text: &str) -> f64 {
-    let run = GlyphRun {
-        text: text.to_string(),
-        anchor: Vector3::ZERO,
-        rotation: 0.0,
-        height: 1.0,
-        width_factor: 1.0,
-        horizontal: 0,
-        vertical: 0,
-        normal: Vector3::UNIT_Z,
-        axis_x: Vector3::UNIT_X,
-        axis_y: Vector3::UNIT_Y,
-        oblique: 0.0,
-        backward: false,
-        upside_down: false,
-        font: String::new(),
-        font_path: std::path::PathBuf::new(),
-        rgb: [0, 0, 0],
-        aci7: false,
-        opacity: 1.0,
-        source: EntityRef {
-            handle: Handle::NULL,
-            insert_path: Vec::new().into(),
-        },
-        order: 0,
+/// The text a run comes from, when it is fit or aligned.
+fn fitted(doc: &CadDocument, attributes: &Attributes, handle: Handle) -> Option<Fitted> {
+    let (fits, from, to, fitted) = if let Some(attribute) = attributes.0.get(&handle) {
+        (
+            matches!(attribute.horizontal_alignment as u8, 3 | 5),
+            attribute.insertion_point,
+            attribute.alignment_point,
+            Fitted {
+                height: attribute.height,
+                width_factor: attribute.width_factor,
+                span: 0.0,
+            },
+        )
+    } else {
+        let EntityType::Text(text) = doc.get_entity(handle)? else {
+            return None;
+        };
+        (
+            matches!(text.horizontal_alignment as u8, 3 | 5),
+            text.insertion_point,
+            text.alignment_point?,
+            Fitted {
+                height: text.height,
+                width_factor: text.width_factor,
+                span: 0.0,
+            },
+        )
     };
-    glyph_run_strokes(&run)
-        .iter()
-        .flat_map(|stroke| stroke.points.iter())
-        .map(|point| point.x)
-        .fold(0.0, f64::max)
+    let span = (to.x - from.x).hypot(to.y - from.y);
+    (fits && fitted.height > 1e-12 && span > 1e-9 && span.is_finite()).then_some(Fitted { span, ..fitted })
 }
 
-/// Fit and aligned TEXT stretch between two points. caddyrust places them like
-/// left-aligned text at the second point, so turn them into left-aligned text
-/// at the first point with the width factor (fit) or height (aligned) that
-/// fills the span in the stroke font. Text that becomes a label keeps its
-/// alignment; the browser fits it.
-pub fn fit_stroke_text(doc: &mut CadDocument) {
-    let style_widths: std::collections::HashMap<Handle, f64> = doc
-        .entities()
-        .filter_map(|entity| match entity {
-            EntityType::Text(text) if !needs_label(&text.value) && fit_span(text).is_some() => {
-                Some((text.common.handle, style_width(doc, &text.style)))
-            }
+/// The attributes of all block references by handle: a drawing keeps them with
+/// their insert, not among its own objects.
+pub struct Attributes<'a>(HashMap<Handle, &'a AttributeEntity>);
+
+impl<'a> Attributes<'a> {
+    pub fn of(doc: &'a CadDocument) -> Self {
+        let inserts = doc.entities().filter_map(|entity| match entity {
+            EntityType::Insert(insert) => Some(&insert.attributes),
             _ => None,
-        })
-        .collect();
-    if style_widths.is_empty() {
-        return;
-    }
-    for entity in doc.entities_mut() {
-        let EntityType::Text(text) = entity else {
-            continue;
-        };
-        let (Some(&style), Some(span)) = (style_widths.get(&text.common.handle), fit_span(text))
-        else {
-            continue;
-        };
-        let natural = stroke_width(&text.value);
-        if natural <= 1e-9 || text.height <= 1e-12 {
-            continue;
-        }
-        let width = if text.width_factor > 0.0 {
-            text.width_factor
-        } else {
-            1.0
-        };
-        match text.horizontal_alignment {
-            TextHorizontalAlignment::Fit => {
-                text.width_factor = span / (natural * text.height) / style
-            }
-            _ => text.height = span / (natural * width * style),
-        }
-        text.horizontal_alignment = TextHorizontalAlignment::Left;
-        text.vertical_alignment = TextVerticalAlignment::Baseline;
+        });
+        Attributes(
+            inserts
+                .flatten()
+                .map(|attribute| (attribute.common.handle, attribute))
+                .collect(),
+        )
     }
 }
 
 /// For a fit or aligned run: where the text starts, relative to `origin`, and
 /// the length it fills, in drawing units.
-pub fn run_fit(doc: &CadDocument, run: &GlyphRun, origin: [f64; 2]) -> Option<([f64; 2], f64)> {
-    let Some(EntityType::Text(text)) = doc.get_entity(run.source.handle) else {
-        return None;
-    };
-    let span = fit_span(text)?;
-    if text.height <= 1e-12 {
-        return None;
-    }
+pub fn run_fit(
+    doc: &CadDocument,
+    attributes: &Attributes,
+    run: &GlyphRun,
+    origin: [f64; 2],
+) -> Option<([f64; 2], f64)> {
+    let text = fitted(doc, attributes, run.source.handle)?;
     let width = if text.width_factor > 0.0 {
         text.width_factor
     } else {
         1.0
     };
     let scale_y = run.height / text.height;
-    let scale_x = run.width_factor * scale_y / (width * style_width(doc, &text.style));
-    let length = span * scale_x;
+    let scale_x = run.width_factor * scale_y / width;
+    let length = text.span * scale_x;
     let start = [
         run.anchor.x - run.axis_x.x * length - origin[0],
         run.anchor.y - run.axis_x.y * length - origin[1],
@@ -221,11 +177,17 @@ pub fn run_fit(doc: &CadDocument, run: &GlyphRun, origin: [f64; 2]) -> Option<([
 
 /// Layer a run is drawn on: its entity's layer, or for an entity on layer 0
 /// inside a block, the layer of the insert that places it.
-pub fn run_layer<'a>(doc: &'a CadDocument, source: &EntityRef) -> &'a str {
-    let mut layer = doc
-        .get_entity(source.handle)
-        .map(|entity| entity.common().layer.as_str())
-        .unwrap_or("0");
+pub fn run_layer<'a>(
+    doc: &'a CadDocument,
+    attributes: &Attributes<'a>,
+    source: &EntityRef,
+) -> &'a str {
+    let mut layer = match attributes.0.get(&source.handle) {
+        Some(attribute) => attribute.common.layer.as_str(),
+        None => doc
+            .get_entity(source.handle)
+            .map_or("0", |entity| entity.common().layer.as_str()),
+    };
     for insert in source.insert_path.iter().rev() {
         if !layer.eq_ignore_ascii_case("0") {
             break;
@@ -350,7 +312,7 @@ mod tests {
     #[test]
     fn the_stroke_font_has_all_of_ascii() {
         let missing: Vec<char> = ('!'..='~')
-            .filter(|ch| !stroke_font_chars().contains(ch))
+            .filter(|ch| !stroke_font_has(*ch))
             .collect();
         assert!(missing.is_empty(), "{missing:?}");
     }
