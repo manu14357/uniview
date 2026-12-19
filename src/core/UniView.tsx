@@ -19,6 +19,8 @@ import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
+import { preloadSheet } from '../renderers/sheet/preload';
+import { dropSheetRead, startSheetRead } from '../renderers/sheet/sheetClient';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -41,12 +43,16 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   model: preloadModel,
   email: preloadEmail,
   pdf: preloadPdf,
+  spreadsheet: preloadSheet,
 };
 
+type StartRead = (data: ArrayBuffer, format: SupportedFormat, firstPage: number) => void;
+
 /** Families whose worker reads the file while the page sets up the viewer. */
-const READS: Partial<Record<FormatFamily, { start: (data: ArrayBuffer) => void; drop: (data: ArrayBuffer) => void }>> = {
+const READS: Partial<Record<FormatFamily, { start: StartRead; drop: (data: ArrayBuffer) => void }>> = {
   email: { start: startEmailRead, drop: dropEmailRead },
   pdf: { start: startPdfRead, drop: dropPdfRead },
+  spreadsheet: { start: startSheetRead, drop: dropSheetRead },
 };
 
 /**
@@ -129,6 +135,7 @@ export function UniView({
   const store = useMemo(createControlsStore, []);
   const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
   const loadCounter = useRef(0);
+  const firstPage = useLatest(initialPage);
 
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
@@ -179,7 +186,7 @@ export function UniView({
         }
         // The worker reads while the viewer is set up and shown.
         const read = READS[formatFamily(format)];
-        read?.start(source.data);
+        read?.start(source.data, format, firstPage.current);
         dropRead = () => read?.drop(source.data);
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         if (formatFamily(format) === 'cad') {
@@ -212,7 +219,7 @@ export function UniView({
       drawing = null;
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, fail]);
+  }, [file, fileName, explicitFormat, fail, firstPage]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
