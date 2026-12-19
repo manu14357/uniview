@@ -11,4 +11,5 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 js-sys.workspace = true
+uniview-cfb.workspace = true
 wasm-bindgen.workspace = true
