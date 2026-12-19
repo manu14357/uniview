@@ -8,6 +8,7 @@ export { preloadEmail } from './renderers/email/preload';
 export { setModelEngineBase } from './renderers/model/engineUrls';
 export { preloadModel } from './renderers/model/shared/preload';
 export { preloadPdf } from './renderers/pdf/preload';
+export { preloadWord } from './renderers/word/preload';
 export { setDocumentEngineBase } from './renderers/shared/engineBase';
 export { setFileHandle } from './renderers/model/shared/folder';
 
