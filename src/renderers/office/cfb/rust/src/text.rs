@@ -23,10 +23,40 @@ pub fn decode_code_page(bytes: &[u8], code_page: u16) -> String {
 /// `"GB2312"`. None when the name is unknown.
 pub fn decode_label(bytes: &[u8], label: &str) -> Option<String> {
     let label = label.trim_matches(|c: char| matches!(c, '"' | '\'') || c.is_whitespace()).to_ascii_lowercase();
+    match label.as_str() {
+        "hz-gb-2312" | "hz" => return decode(&shifted_to_high(bytes, b"~{", b"~}"), "gbk"),
+        "iso-2022-kr" | "csiso2022kr" => return decode(&shifted_to_high(bytes, b"\x0e", b"\x0f"), "euc-kr"),
+        _ => {}
+    }
     match code_page_of(&label) {
         Some(page) => Some(decode_code_page(bytes, page)),
         None => decode(bytes, &label),
     }
+}
+
+/// Two old sets for mail write Chinese and Korean with the letters of ASCII,
+/// between two marks. Browsers no longer read them, but do read the same
+/// characters with the high bit set.
+fn shifted_to_high(bytes: &[u8], open: &[u8], close: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut high = 0;
+    let mut at = 0;
+    while at < bytes.len() {
+        let rest = &bytes[at..];
+        if rest.starts_with(open) {
+            high = 0x80;
+            at += open.len();
+        } else if rest.starts_with(close) {
+            high = 0;
+            at += close.len();
+        } else if rest.starts_with(b"\x1b$)C") {
+            at += 4; // announces the set
+        } else {
+            out.push(if rest[0] > b' ' { rest[0] | high } else { rest[0] });
+            at += 1;
+        }
+    }
+    out
 }
 
 /// Names of character sets that browsers do not know, or only under another name.
