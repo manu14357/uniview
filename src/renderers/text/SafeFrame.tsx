@@ -60,6 +60,9 @@ export function wrapUntrustedHtml(html: string, allowRemote: boolean): string {
   // The policy does not cover links that only look up or open a connection. As
   // a `meta` without meaning they can stay where they are.
   if (!allowRemote) body = body.replace(/<link(?=[\s/>])/gi, '<meta');
+  // Frames never load, but browsers connect to their address before the policy
+  // stops them. A `template` stays just as empty and asks for nothing.
+  body = body.replace(/<(\/?)iframe(?=[\s/>])/gi, '<$1template').replace(/<frame(?=[\s/>])/gi, '<meta');
   const doctype = /^\s*<!doctype[^>]*>/i.exec(body)?.[0] ?? '';
   // The policy counts only in the head, so it comes before all of the page. The
   // parser adds the page's own `html`, `head` and `body` to the ones that are open.
