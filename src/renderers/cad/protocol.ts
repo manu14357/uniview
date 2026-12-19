@@ -71,7 +71,8 @@ export interface CadLabel {
  *   16 f32 dash0, f32 dash1             pattern coordinate at each end
  *   24 u8 r, g, b, a
  *   28 u16 layer, u16 pattern (0 = solid, n = pattern row n - 1)
- *   32 u8 flags, u8 weight (1/100 mm), 2 bytes padding
+ *   32 u8 flags, u8 weight (1/100 mm)
+ *   34 i16 turn of the curve this is a chord of, 32767 = 0.5 rad to the left, 0 = straight
  * Point and fill vertex layout (16 bytes):
  *   0  f32 x, f32 y; 8 u8 r, g, b, a; 12 u16 layer; 14 u8 flags; 15 padding
  */
@@ -93,7 +94,7 @@ export interface CadScene {
   patternCount: number;
   labels: CadLabel[];
   layerNames: string[];
-  stats: { strokes: number; fills: number; pictures: number; skipped: number; truncated: boolean };
+  stats: { strokes: number; fills: number; skipped: number; truncated: boolean };
   compileMs: number;
 }
 
@@ -102,9 +103,10 @@ export type WorkerRequest =
   | { type: 'prepare'; wasmUrl: string }
   /**
    * Read a file. Answered with `opened`, then without another request with the
-   * first layout that shows something, as a `scene` under `sceneId`.
+   * first layout that shows something, as a `scene` under `sceneId`. A file
+   * given as a `Blob` is loaded by the worker.
    */
-  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer; isDxf: boolean; wasmUrl: string }
+  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer | Blob; isDxf: boolean; wasmUrl: string }
   | { type: 'compile'; id: number; docId: number; layout: string }
   | { type: 'close'; docId: number };
 

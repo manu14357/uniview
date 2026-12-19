@@ -52,9 +52,9 @@ checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
 name = "caddyrust"
-version = "0.1.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad992f9c8923f0e800e5a6b24e59f632f093ec4aab40b6f204c58bb29e5f6ffb"
+checksum = "c70669b8fec48c2e2239a2acf7bc4f4665889139a116295af60d8a75b871b522"
 dependencies = [
  "bitflags",
  "byteorder",

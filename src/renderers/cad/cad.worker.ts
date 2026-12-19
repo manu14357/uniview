@@ -9,7 +9,7 @@ declare const self: DedicatedWorkerGlobalScope;
  * Built-in drawings to open before the engine counts as warm. Browsers
  * optimise a function after it has run for a while, so one is not enough.
  */
-const WARM_UP_RUNS = 12;
+const WARM_UP_RUNS = 16;
 
 let ready: Promise<unknown> | null = null;
 let warmUpsLeft = WARM_UP_RUNS;
@@ -79,9 +79,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     if (message.type === 'open') {
       clearTimeout(warmUpTimer);
       warmUpsLeft = 0; // real drawings warm the engine up from here on
-      await load(message.wasmUrl);
+      const source = message.bytes;
+      const [bytes] = await Promise.all([
+        source instanceof Blob ? source.arrayBuffer() : source,
+        load(message.wasmUrl),
+      ]);
       const started = performance.now();
-      const drawing = new Drawing(new Uint8Array(message.bytes), message.isDxf);
+      const drawing = new Drawing(new Uint8Array(bytes), message.isDxf);
       const readMs = performance.now() - started;
       const docId = nextDocId++;
       drawings.set(docId, drawing);

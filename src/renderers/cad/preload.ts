@@ -17,7 +17,7 @@ const FIRST_SCENE: CadScene = {
   patternCount: 1,
   labels: [],
   layerNames: ['0'],
-  stats: { strokes: 1, fills: 1, pictures: 0, skipped: 0, truncated: false },
+  stats: { strokes: 1, fills: 1, skipped: 0, truncated: false },
   compileMs: 0,
 };
 
@@ -42,6 +42,7 @@ export function preloadCad(): Promise<void> {
     // Leaves its canvas and shaders for the view of the first drawing.
     const view = new CadView(document.createElement('div'), cadPalette('light', true));
     view.setScene(FIRST_SCENE, () => true);
+    view.rehearse();
     view.destroy();
   })().catch((error: unknown) => {
     prepared = null;

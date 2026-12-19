@@ -13,20 +13,21 @@
 
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
 mod alloc;
+mod bends;
 mod labels;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::Arc;
 
+use caddyrust::entities::EntityType;
 use caddyrust::objects::ObjectType;
 use caddyrust::render::{
     compile, glyph_run_strokes, CompileOptions, DisplaySpace, DrawPath, EntityRef, GlyphRun,
     LinetypeMode, Scene, Stroke, Style,
 };
-use caddyrust::entities::EntityType;
 use caddyrust::types::Vector3;
-use caddyrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader};
+use caddyrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader, DxfReaderConfiguration};
 use wasm_bindgen::prelude::*;
 
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
@@ -38,6 +39,9 @@ static ALLOCATOR: alloc::SmallBlocks = alloc::SmallBlocks::new();
 const FLAG_ADAPTIVE: u8 = 1;
 /// Vertex flag: a background fill (wipeout) painted in the background colour.
 const FLAG_BACKGROUND: u8 = 2;
+/// Vertex flag: an arrowhead, a wide line or a letter, which keeps the same
+/// contrast to the background as the lines.
+const FLAG_LINEWORK: u8 = 4;
 
 /// Upper bound on compiled vertices, so a pathological file cannot exhaust
 /// the 4 GiB wasm address space. Entities past it are reported as skipped.
@@ -49,10 +53,11 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 
 /// Some of every common entity in each family of DWG file formats, written by
 /// `examples/warm_up_drawing.rs`.
-const WARM_UP_DRAWINGS: [&[u8]; 3] = [
-    include_bytes!("../assets/warm-up-2000.dwg"),
-    include_bytes!("../assets/warm-up-2007.dwg"),
-    include_bytes!("../assets/warm-up-2010.dwg"),
+const WARM_UP_DRAWINGS: [(&[u8], bool); 4] = [
+    (include_bytes!("../assets/warm-up-2000.dwg"), false),
+    (include_bytes!("../assets/warm-up-2007.dwg"), false),
+    (include_bytes!("../assets/warm-up-2010.dwg"), false),
+    (include_bytes!("../assets/warm-up.dxf"), true),
 ];
 
 /// Read and compile a small built-in drawing, a different one for each `run`.
@@ -62,8 +67,8 @@ const WARM_UP_DRAWINGS: [&[u8]; 3] = [
 /// opens that file several times faster.
 #[wasm_bindgen]
 pub fn warm_up(run: usize) {
-    let bytes = WARM_UP_DRAWINGS[run % WARM_UP_DRAWINGS.len()].to_vec();
-    if let Ok(mut drawing) = Drawing::new(bytes, false) {
+    let (bytes, is_dxf) = WARM_UP_DRAWINGS[run % WARM_UP_DRAWINGS.len()];
+    if let Ok(mut drawing) = Drawing::new(bytes.to_vec(), is_dxf) {
         drawing.info();
         for layout in ["Model", "Layout1"] {
             let mut scene = drawing.compile(layout);
@@ -91,16 +96,13 @@ impl Drawing {
     pub fn new(bytes: Vec<u8>, is_dxf: bool) -> Result<Drawing, JsValue> {
         let doc = if is_dxf {
             DxfReader::from_reader(Cursor::new(bytes))
-                .and_then(|reader| reader.read())
+                .and_then(|reader| reader.with_configuration(DxfReaderConfiguration::display()).read())
                 .map_err(js_error)?
         } else {
             DwgReader::from_stream_with_options(Cursor::new(bytes), DwgReadOptions::display())
                 .read()
                 .map_err(js_error)?
         };
-        let mut doc = doc;
-        expand_mtext_symbols(&mut doc);
-        labels::fit_stroke_text(&mut doc);
         let needs_labels = labels::drawing_needs_labels(&doc);
         Ok(Drawing { doc, needs_labels })
     }
@@ -171,6 +173,8 @@ impl Drawing {
             linetype_mode: LinetypeMode::Pattern,
             // Only the polylines are drawn, so the exact curves are not built.
             curves: false,
+            // The viewer draws no pictures, only their frames.
+            pictures: false,
             max_vertices: Some(MAX_VERTICES),
             ..CompileOptions::default()
         };
@@ -188,6 +192,7 @@ impl Drawing {
                 include_hidden_layers: true,
                 linetype_mode: LinetypeMode::Pattern,
                 curves: false,
+                pictures: false,
                 max_vertices: Some(MAX_VERTICES),
                 font_files: vec![(labels::METRICS_FONT.to_string(), labels::METRICS_FONT_BYTES.to_vec())],
                 ..CompileOptions::default()
@@ -259,7 +264,8 @@ struct Segment {
     flags: u8,
     /// Hundredths of a millimetre, 0 for a hairline.
     weight: u8,
-    padding: [u8; 2],
+    /// How far a curve turns over this chord of it; see [`bends`].
+    bend: i16,
 }
 
 /// One point, or one corner of a fill triangle, as the GPU reads it.
@@ -303,6 +309,7 @@ pub struct CompiledScene {
     pattern_offsets: Vec<u32>,
     /// Scene pattern index -> 1-based id in the de-duplicated table (0 = solid).
     pattern_ids: Vec<u16>,
+    bends: bends::Bends,
     /// JSON array of text runs the browser draws; see [`labels`].
     labels: String,
     layer_names: Vec<String>,
@@ -383,21 +390,21 @@ impl CompiledScene {
         // Entities with text the stroke font cannot draw become labels, all
         // their runs together so one entity is never drawn half and half.
         let mut label_runs: Vec<GlyphRun> = Vec::new();
-        let from_metrics = sources_needing_labels(metric_runs.iter().filter(|run| run.font == labels::METRICS_FONT));
+        let from_metrics = Sources::needing_labels(metric_runs.iter().filter(|run| run.font == labels::METRICS_FONT));
         label_runs.extend(
             metric_runs
                 .into_iter()
-                .filter(|run| run.font == labels::METRICS_FONT && from_metrics.contains(&source_key(&run.source))),
+                .filter(|run| run.font == labels::METRICS_FONT && from_metrics.contains(&run.source)),
         );
-        if !from_metrics.is_empty() {
-            scene.strokes.retain(|stroke| !from_metrics.contains(&source_key(&stroke.source)));
+        if !from_metrics.paths.is_empty() {
+            scene.strokes.retain(|stroke| !from_metrics.contains(&stroke.source));
         }
         // TrueType text: runs that need a label stay runs, the rest is drawn
         // with the stroke font as no font file is available.
         let glyphs = std::mem::take(&mut scene.glyphs);
-        let true_type = sources_needing_labels(glyphs.iter());
+        let true_type = Sources::needing_labels(glyphs.iter());
         for run in glyphs {
-            if true_type.contains(&source_key(&run.source)) {
+            if true_type.contains(&run.source) {
                 label_runs.push(run);
             } else {
                 scene.strokes.extend(glyph_run_strokes(&run));
@@ -451,6 +458,7 @@ impl CompiledScene {
             pattern_elements: Vec::new(),
             pattern_offsets: Vec::new(),
             pattern_ids: Vec::new(),
+            bends: bends::Bends::default(),
             labels: String::new(),
             layer_names: Vec::new(),
             stats: String::new(),
@@ -484,7 +492,7 @@ impl CompiledScene {
                 Some(look) if Arc::ptr_eq(&look.style, &stroke.style) => &*look,
                 other => &*other.insert(Look::new(&stroke.style, &mut layers)),
             };
-            out.push_stroke(stroke, look);
+            out.push_stroke(doc, stroke, look);
         }
 
         for fill in &scene.fills {
@@ -495,6 +503,8 @@ impl CompiledScene {
             let mut flags = style_flags(&fill.style);
             if fill.background {
                 flags |= FLAG_BACKGROUND;
+            } else if !matches!(doc.get_entity(fill.source.handle), Some(EntityType::Hatch(_))) {
+                flags |= FLAG_LINEWORK;
             }
             let base = style_rgba(&fill.style);
             let usable = fill.triangles.len() - fill.triangles.len() % 3;
@@ -515,18 +525,20 @@ impl CompiledScene {
             .iter()
             .any(|entry| entry.reason == caddyrust::render::VERTEX_BUDGET_EXCEEDED);
         out.stats = format!(
-            "{{\"strokes\":{},\"fills\":{},\"pictures\":{},\"skipped\":{},\"truncated\":{}}}",
+            "{{\"strokes\":{},\"fills\":{},\"skipped\":{},\"truncated\":{}}}",
             scene.strokes.len(),
             scene.fills.len(),
-            scene.pictures.len(),
             scene.skipped.len(),
             budget_hit
         );
         let mut labels_json = String::from("[");
-        for run in &label_runs {
-            let layer = layers.get(labels::run_layer(doc, &run.source));
-            let fit = labels::run_fit(doc, run, origin);
-            labels::push_label_json(&mut labels_json, run, origin, layer, fit);
+        if !label_runs.is_empty() {
+            let attributes = labels::Attributes::of(doc);
+            for run in &label_runs {
+                let layer = layers.get(labels::run_layer(doc, &attributes, &run.source));
+                let fit = labels::run_fit(doc, &attributes, run, origin);
+                labels::push_label_json(&mut labels_json, run, origin, layer, fit);
+            }
         }
         labels_json.push(']');
         out.labels = labels_json;
@@ -534,7 +546,7 @@ impl CompiledScene {
         out
     }
 
-    fn push_stroke(&mut self, stroke: &Stroke, look: &Look) {
+    fn push_stroke(&mut self, doc: &CadDocument, stroke: &Stroke, look: &Look) {
         let points = &stroke.points;
         if points.is_empty() || look.rgba[3] == 0 {
             return;
@@ -567,8 +579,20 @@ impl CompiledScene {
             pattern: pattern_id,
             flags: look.flags,
             weight: look.weight,
-            padding: [0; 2],
+            bend: 0,
         };
+        let bends = self.bends.of(points, stroke.closed && points.len() > 2, || {
+            matches!(
+                doc.get_entity(stroke.source.handle),
+                Some(
+                    EntityType::Circle(_)
+                        | EntityType::Arc(_)
+                        | EntityType::Ellipse(_)
+                        | EntityType::Spline(_)
+                )
+            )
+        });
+        let bend_of = |index: usize| bends.get(index).copied().unwrap_or(0);
         let closing = (stroke.closed && points.len() > 2).then(|| &points[0]);
         let ends = points[1..].iter().chain(closing);
         match pattern {
@@ -579,7 +603,8 @@ impl CompiledScene {
                 let mut previous = &points[0];
                 let dash_at = |distance: f64| ((distance + pattern.phase) / pattern.stretch) as f32;
                 segment.dash[0] = dash_at(0.0);
-                for end in ends {
+                for (index, end) in ends.enumerate() {
+                    segment.bend = bend_of(index);
                     distance += ((end.x - previous.x).powi(2) + (end.y - previous.y).powi(2)).sqrt();
                     previous = end;
                     segment.end = relative(end, origin);
@@ -590,7 +615,8 @@ impl CompiledScene {
                 }
             }
             _ => {
-                for end in ends {
+                for (index, end) in ends.enumerate() {
+                    segment.bend = bend_of(index);
                     segment.end = relative(end, origin);
                     self.segments.push(segment);
                     segment.start = segment.end;
@@ -665,64 +691,28 @@ impl CompiledScene {
     }
 }
 
-/// Identity of the entity a primitive came from, insert path included.
-type SourceKey = (u64, Vec<u64>);
-
-fn source_key(source: &EntityRef) -> SourceKey {
-    (
-        source.handle.value(),
-        source.insert_path.iter().map(|handle| handle.value()).collect(),
-    )
+/// Entities, each with the inserts it is drawn through.
+struct Sources {
+    /// Asked first: the strokes of a drawing are many and few are in the set.
+    handles: HashSet<u64>,
+    paths: HashSet<(u64, Vec<u64>)>,
 }
 
-/// Entities that have at least one run the stroke font cannot draw.
-fn sources_needing_labels<'a>(runs: impl Iterator<Item = &'a GlyphRun>) -> HashSet<SourceKey> {
-    runs.filter(|run| labels::needs_label(&run.text))
-        .map(|run| source_key(&run.source))
-        .collect()
-}
+impl Sources {
+    /// Entities that have at least one run the stroke font cannot draw.
+    fn needing_labels<'a>(runs: impl Iterator<Item = &'a GlyphRun>) -> Self {
+        let paths: HashSet<_> =
+            runs.filter(|run| labels::needs_label(&run.text)).map(|run| Self::key(&run.source)).collect();
+        Sources { handles: paths.iter().map(|(handle, _)| *handle).collect(), paths }
+    }
 
-/// Expand `%%p`, `%%d` and `%%c` in MTEXT. AutoCAD reads them there too, and
-/// caddyrust leaves them as typed inside stacked tolerances (`\S%%p0.1^;`).
-fn expand_mtext_symbols(doc: &mut CadDocument) {
-    let needs = doc.entities().any(|entity| matches!(entity, EntityType::MText(text) if text.value.contains("%%")));
-    if !needs {
-        return;
+    fn key(source: &EntityRef) -> (u64, Vec<u64>) {
+        (source.handle.value(), source.insert_path.iter().map(|handle| handle.value()).collect())
     }
-    for entity in doc.entities_mut() {
-        if let EntityType::MText(text) = entity {
-            if text.value.contains("%%") {
-                text.value = replace_percent_codes(&text.value);
-            }
-        }
-    }
-}
 
-fn replace_percent_codes(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut rest = value;
-    while let Some(at) = rest.find("%%") {
-        out.push_str(&rest[..at]);
-        let code = rest[at + 2..].chars().next();
-        let symbol = match code {
-            Some('p' | 'P') => Some('\u{00B1}'),
-            Some('d' | 'D') => Some('\u{00B0}'),
-            Some('c' | 'C') => Some('\u{2300}'),
-            _ => None,
-        };
-        match symbol {
-            Some(symbol) => {
-                out.push(symbol);
-                rest = &rest[at + 3..];
-            }
-            None => {
-                out.push_str("%%");
-                rest = &rest[at + 2..];
-            }
-        }
+    fn contains(&self, source: &EntityRef) -> bool {
+        self.handles.contains(&source.handle.value()) && self.paths.contains(&Self::key(source))
     }
-    out.push_str(rest);
-    out
 }
 
 fn push_json_string(out: &mut String, value: &str) {
