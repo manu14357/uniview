@@ -534,7 +534,7 @@ fn text_place(place: &Placing, text: Rect, upright: bool) -> (Rect, Matrix) {
 pub fn draw_picture<'a>(list: &mut List, picture: &PictureFill, path: &Path, rect: Rect, from: impl Into<PictureSource<'a>>) {
     if picture.metafile {
         let PictureSource { media, package } = from.into();
-        let Some(drawing) = media.metafile(package, picture.picture) else { return };
+        let Some(drawing) = media.metafile_at(package, picture.picture) else { return };
         let whole = picture.whole(rect);
         list.scope(|list| {
             list.clip(path, Rule::EvenOdd);

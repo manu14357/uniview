@@ -1,14 +1,29 @@
 //! Compressed data outside of zip files: `.emz`, `.wmz` and `.svgz` pictures
 //! are in gzip, and those of a `.ppt` in zlib.
 
-use miniz_oxide::inflate::{decompress_to_vec_with_limit, decompress_to_vec_zlib_with_limit, DecompressError};
+use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
+use miniz_oxide::inflate::TINFLStatus;
 
 /// Nothing is unpacked further than this: a small file can claim to be huge.
 const MOST: usize = 64 << 20;
 
-/// What there is up to the place where the data is damaged or too much.
-fn kept(result: Result<Vec<u8>, DecompressError>) -> Vec<u8> {
-    result.unwrap_or_else(|error| error.output)
+/// Unpack up to the end, or to the place where the data is damaged or too much.
+fn inflate(mut data: &[u8], flags: u32) -> Vec<u8> {
+    let flags = flags | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let mut state = Box::<DecompressorOxide>::default();
+    let mut out = vec![0; data.len().saturating_mul(4).clamp(1024, MOST)];
+    let mut length = 0;
+    loop {
+        let (status, taken, given) = decompress(&mut state, data, &mut out, length, flags);
+        length += given;
+        data = data.get(taken..).unwrap_or(&[]);
+        if status != TINFLStatus::HasMoreOutput || out.len() >= MOST {
+            break;
+        }
+        out.resize((out.len() * 2).min(MOST), 0);
+    }
+    out.truncate(length);
+    out
 }
 
 pub fn is_gzip(bytes: &[u8]) -> bool {
@@ -36,12 +51,12 @@ pub fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     if flags & 2 != 0 {
         rest = rest.get(2..)?;
     }
-    Some(kept(decompress_to_vec_with_limit(rest, MOST)))
+    Some(inflate(rest, 0))
 }
 
 /// Unpack zlib data.
 pub fn unzlib(bytes: &[u8]) -> Vec<u8> {
-    kept(decompress_to_vec_zlib_with_limit(bytes, MOST))
+    inflate(bytes, inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER)
 }
 
 #[cfg(test)]

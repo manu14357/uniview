@@ -114,7 +114,12 @@ impl Media {
     }
 
     /// What a picture made of drawing commands paints. Read once.
-    pub fn metafile(&self, package: Option<&Package>, number: u32) -> Option<Rc<Metafile>> {
+    pub fn metafile(&self, package: &Package, name: &str) -> Option<Rc<Metafile>> {
+        self.metafile_at(Some(package), self.part(name))
+    }
+
+    /// The same for a picture by its number, also without a package.
+    pub fn metafile_at(&self, package: Option<&Package>, number: u32) -> Option<Rc<Metafile>> {
         if let Some(known) = self.metafiles.borrow().get(&number) {
             return known.clone();
         }

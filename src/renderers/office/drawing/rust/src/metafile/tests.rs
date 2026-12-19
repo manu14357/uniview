@@ -164,9 +164,9 @@ fn compressed_files_are_opened_wherever_they_are() {
     let package = Package::open(Zip::default().deflated("a.emz", &packed).finish()).unwrap();
     let media = Media::default();
     assert_eq!(media.info(&package, "a.emz").kind, PictureKind::Emf);
-    let (part, loose) = (media.part("a.emz"), media.bytes(packed));
-    assert_eq!(media.metafile(Some(&package), part).unwrap().width, media.metafile(None, loose).unwrap().width);
+    let loose = media.bytes(packed);
+    assert_eq!(media.metafile(&package, "a.emz").unwrap().width, media.metafile_at(None, loose).unwrap().width);
     // A part cannot be read without its package.
     let other = Media::default();
-    assert!(other.metafile(None, other.part("a.emz")).is_none() && other.metafile(None, 99).is_none());
+    assert!(other.metafile_at(None, other.part("a.emz")).is_none() && other.metafile_at(None, 99).is_none());
 }
