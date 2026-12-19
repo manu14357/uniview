@@ -36,6 +36,8 @@ fn decodes_by_name() {
     assert_eq!(decode_label(b"\xe9", " latin1 ").unwrap(), "é");
     assert_eq!(decode_label("é".as_bytes(), "UTF8").unwrap(), "é");
     assert_eq!(decode_label(b"Hi +AOk-", "utf-7").unwrap(), "Hi é");
+    assert_eq!(decode_label(b"~{<:Ky2;S{~} ok", "HZ-GB-2312").unwrap(), "己所不欲 ok");
+    assert_eq!(decode_label(b"\x1b$)C\x0e0!\x0f!", "iso-2022-kr").unwrap(), "가!");
     assert_eq!(decode_label(b"plain", "no-such-thing"), None);
     assert_eq!(decode_label(b"\xff", "no-such-thing"), None);
 }

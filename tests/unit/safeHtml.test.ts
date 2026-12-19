@@ -47,6 +47,40 @@ describe('untrusted HTML frame', () => {
     expect(page).toMatch(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
     expect(page).not.toMatch(/refresh|<script/i);
     expect(page).toContain('<header>x</header>');
-    expect(wrapUntrustedHtml('<p>fragment</p>', false)).toMatch(/^<!DOCTYPE html><html><head>.*<body><p>fragment<\/p><\/body><\/html>$/);
+    expect(wrapUntrustedHtml('<p>fragment</p>', false)).toMatch(/^<!DOCTYPE html><html><head>.*<p>fragment<\/p>$/);
+  });
+
+  // The policy counts only in the head, so nothing of the page may come before it.
+  it('puts the policy before everything else, whatever the page looks like', () => {
+    for (const trick of [
+      '<p><img src="https://t.example/p.gif"></p><head></head>',
+      '<!-- <head> --><img src="https://t.example/p.gif">',
+      '<a title="<head>"></a><img src="https://t.example/p.gif">',
+      '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN"><html><body><img src="https://t.example/p.gif">',
+    ]) {
+      const page = new DOMParser().parseFromString(wrapUntrustedHtml(trick, false), 'text/html');
+      expect(page.head.querySelector('meta[http-equiv="Content-Security-Policy"]'), trick).not.toBeNull();
+      expect(page.head.querySelector('img')).toBeNull();
+      expect(page.querySelector('img')).not.toBeNull();
+    }
+  });
+
+  it('keeps the document type of the page, which decides its layout', () => {
+    expect(wrapUntrustedHtml('\n<!doctype html public "x"><p>a</p>', false)).toMatch(/^\s*<!doctype html public "x"><html><head>/);
+  });
+
+  // Browsers connect for these links whatever the policy says.
+  it('does not let a page look up or connect to addresses by itself', () => {
+    const hint = '<LINK rel="dns-prefetch" href="//reader-1.t.example"><link/rel=preconnect href=https://t.example>';
+    expect(wrapUntrustedHtml(hint, false)).not.toMatch(/<link/i);
+    expect(wrapUntrustedHtml(hint, false)).toContain('x-dns-prefetch-control');
+    expect(wrapUntrustedHtml('<link rel="stylesheet" href="https://t.example/a.css">', true)).toContain('<link');
+  });
+
+  it('is done at once with tags that never end', () => {
+    const started = performance.now();
+    wrapUntrustedHtml('<script '.repeat(100_000) + '<meta '.repeat(100_000), false);
+    hasRemoteContent('<link '.repeat(100_000));
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

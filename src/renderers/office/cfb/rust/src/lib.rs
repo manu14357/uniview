@@ -18,7 +18,7 @@
 //!   file; [`BinaryKey`] and [`XorKey`] for protected `.doc`, `.xls` and `.ppt`.
 //! - [`text`]: text in code pages and named character sets, without tables in
 //!   the engine: in the browser its `TextDecoder` does the work.
-//! - [`Writer`]: builds compound files, for tests.
+//! - [`Writer`]: builds compound files, for tests and for embedded documents.
 //!
 //! Errors display as `[code] Message.`, ready to be returned to the page.
 

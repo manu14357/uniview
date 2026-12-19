@@ -335,6 +335,7 @@ name = "uniview-email"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "uniview-cfb",
  "wasm-bindgen",
 ]
 

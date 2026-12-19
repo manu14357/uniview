@@ -16,7 +16,9 @@ import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import { preloadCad } from '../renderers/cad/preload';
+import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -33,6 +35,20 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   text: () => import('../renderers/text/TextRenderer'),
 };
 
+/** Load a family's engine together with its viewer. */
+const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promise<unknown>>> = {
+  cad: preloadCad,
+  model: preloadModel,
+  email: preloadEmail,
+  pdf: preloadPdf,
+};
+
+/** Families whose worker reads the file while the page sets up the viewer. */
+const READS: Partial<Record<FormatFamily, { start: (data: ArrayBuffer) => void; drop: (data: ArrayBuffer) => void }>> = {
+  email: { start: startEmailRead, drop: dropEmailRead },
+  pdf: { start: startPdfRead, drop: dropPdfRead },
+};
+
 /**
  * Start loading what the file probably needs while the file itself loads.
  * Failures are ignored here: they show up again when the renderer is used.
@@ -40,9 +56,8 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
 function preloadRenderer(format: SupportedFormat | null) {
   if (!format) return;
   const family = formatFamily(format);
-  const loading =
-    family === 'cad' ? preloadCad() : family === 'model' ? preloadModel(format) : RENDERERS[family]();
-  loading.catch(() => undefined);
+  const load: (format: SupportedFormat) => Promise<unknown> = PRELOADS[family] ?? RENDERERS[family];
+  load(format).catch(() => undefined);
 }
 
 /**
@@ -134,6 +149,7 @@ export function UniView({
     setState({ phase: 'loading' });
     const expected = explicitFormat ?? expectedFormat(file, fileName);
     let drawing = startPickedDrawing(file, expected);
+    let dropRead: (() => void) | undefined;
     preloadRenderer(expected);
     loadSource(file, {
       fileName,
@@ -162,6 +178,9 @@ export function UniView({
           return;
         }
         // The worker reads while the viewer is set up and shown.
+        const read = READS[formatFamily(format)];
+        read?.start(source.data);
+        dropRead = () => read?.drop(source.data);
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         if (formatFamily(format) === 'cad') {
           drawing ??= startCadRead(source.data.slice(0), format === 'dxf');
@@ -191,6 +210,7 @@ export function UniView({
       controller.abort();
       if (drawing) dropCadRead(drawing);
       drawing = null;
+      dropRead?.(); // nothing to drop once the viewer took it
     };
   }, [file, fileName, explicitFormat, fail]);
 

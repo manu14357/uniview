@@ -963,129 +963,6 @@
   background: rgb(37 99 235 / 0.12);
 }
 
-/* ---------- PDF ---------- */
-
-.uv-pdf {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  outline: none;
-}
-
-.uv-pdf-content {
-  position: relative;
-}
-
-.uv-pdf-page {
-  position: absolute;
-  overflow: hidden;
-  background: #ffffff;
-  box-shadow: var(--uv-page-shadow);
-}
-
-.uv-pdf-page-pending {
-  background:
-    linear-gradient(90deg, transparent, rgb(0 0 0 / 0.03), transparent) 0 0 / 200% 100%,
-    #ffffff;
-  animation: uv-shimmer 1.4s ease-in-out infinite;
-}
-
-@keyframes uv-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
-
-.uv-pdf-canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* pdf.js text layer: transparent text placed over the canvas for selection. */
-.uv-pdf-text {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 1;
-  overflow: clip;
-  line-height: 1;
-  text-align: initial;
-  text-size-adjust: none;
-  forced-color-adjust: none;
-  transform-origin: 0 0;
-  caret-color: CanvasText;
-}
-
-.uv-pdf-text :is(span, br) {
-  position: absolute;
-  color: transparent;
-  white-space: pre;
-  cursor: text;
-  transform-origin: 0% 0%;
-}
-
-.uv-pdf-text span.markedContent {
-  top: 0;
-  height: 0;
-}
-
-.uv-pdf-text ::selection {
-  background: rgb(37 99 235 / 0.3);
-}
-
-.uv-pdf-text br::selection {
-  background: transparent;
-}
-
-.uv-pdf-text .endOfContent {
-  position: absolute;
-  inset: 100% 0 0;
-  display: block;
-  z-index: 0;
-  cursor: default;
-  user-select: none;
-}
-
-.uv-pdf-text.selecting .endOfContent {
-  top: 0;
-}
-
-.uv-pdf-text[data-main-rotation='90'] {
-  transform: rotate(90deg) translateY(-100%);
-}
-
-.uv-pdf-text[data-main-rotation='180'] {
-  transform: rotate(180deg) translate(-100%, -100%);
-}
-
-.uv-pdf-text[data-main-rotation='270'] {
-  transform: rotate(270deg) translateX(-100%);
-}
-
-.uv-pdf-links {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-}
-
-.uv-pdf-links a {
-  position: absolute;
-  pointer-events: auto;
-  border-radius: 2px;
-}
-
-.uv-pdf-links a:hover {
-  background: rgb(37 99 235 / 0.12);
-}
-
 /* ---------- Word ---------- */
 
 .uv-docx-scroll {
@@ -1407,6 +1284,25 @@
 .uv-email-meta dd {
   margin: 0;
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.uv-email-back {
+  flex: none;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--uv-border);
+}
+
+.uv-email-back .uv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* An attachment fills the place of the message, with a toolbar of its own. */
+.uv-email-opened {
+  flex: 1;
+  height: auto;
 }
 
 .uv-attachments {
@@ -1420,20 +1316,44 @@
 
 .uv-attachment {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 320px;
+  max-width: min(340px, 100%);
   height: 30px;
-  padding: 0 10px;
   border: 1px solid var(--uv-border);
   border-radius: 6px;
   background: var(--uv-surface-2);
   font-size: 13px;
-  cursor: pointer;
 }
 
 .uv-attachment:hover {
   border-color: var(--uv-accent);
+}
+
+.uv-attachment-main,
+.uv-attachment-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.uv-attachment-main svg {
+  flex: none;
+}
+
+.uv-attachment-download {
+  flex: none;
+  padding: 0 8px;
+  border-left: 1px solid var(--uv-border);
+  color: var(--uv-muted);
+}
+
+.uv-attachment-download:hover {
+  color: var(--uv-accent);
 }
 
 .uv-attachment-name {
@@ -1456,6 +1376,17 @@
   font-family: var(--uv-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.uv-email-text a {
+  color: var(--uv-accent);
+}
+
+.uv-email-quote {
+  display: block;
+  padding-left: 12px;
+  border-left: 3px solid var(--uv-border-strong);
+  color: var(--uv-muted);
 }
 
 .uv-model-wanted-tip {

@@ -81,6 +81,12 @@ const EXTENSIONS: Record<string, SupportedFormat> = {
   conf: 'config',
   yml: 'yaml',
   markdown: 'md',
+  mbox: 'eml',
+  emlx: 'eml',
+  mht: 'eml',
+  mhtml: 'eml',
+  oft: 'msg',
+  tnef: 'msg',
   ...MODEL_EXTENSIONS,
 };
 
@@ -107,7 +113,11 @@ const MIME: Record<string, SupportedFormat> = {
   'image/svg+xml': 'svg',
   'image/tiff': 'tiff',
   'message/rfc822': 'eml',
+  'application/mbox': 'eml',
+  'multipart/related': 'eml',
   'application/vnd.ms-outlook': 'msg',
+  'application/ms-tnef': 'msg',
+  'application/vnd.ms-tnef': 'msg',
   'text/html': 'html',
   'application/xhtml+xml': 'html',
   'text/plain': 'txt',
@@ -175,6 +185,9 @@ function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean
   return signature.every((value, i) => bytes[offset + i] === value);
 }
 
+/** Outlook's `winmail.dat`. */
+const TNEF = [0x78, 0x9f, 0x3e, 0x22];
+
 /**
  * Detect a format from the first bytes of a file. Used when the name and MIME
  * type are missing or generic. Zip-based Office files cannot be told apart
@@ -198,6 +211,7 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
     return 'tiff';
   }
   if (ascii.startsWith('{\\rtf')) return 'rtf';
+  if (startsWith(bytes, TNEF)) return 'msg';
   for (const model of MODEL_FORMATS) {
     const found = model.detect?.(bytes, ascii);
     if (found) return found;
@@ -231,5 +245,6 @@ export interface DetectInput {
  */
 export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
   if (explicit) return explicit;
+  if (startsWith(new Uint8Array(data), TNEF)) return 'msg'; // named .dat, like many a text file
   return formatFromName(name) ?? formatFromMime(mime) ?? formatFromBytes(data);
 }
