@@ -11,14 +11,15 @@
 pub mod chart;
 pub mod color;
 mod diagram;
+pub mod data;
 pub mod effects;
 pub mod fill;
 pub mod geometry;
 pub mod line;
 pub mod list;
 pub mod media;
-pub mod outline;
 pub mod metafile;
+pub mod outline;
 pub mod paint;
 pub mod shape;
 pub mod table;
