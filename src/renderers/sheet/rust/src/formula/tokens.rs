@@ -2,6 +2,7 @@
 //! calculator that takes its operators last.
 
 use super::{At, Expr, Op, Val};
+use crate::bytes::Bytes;
 
 /// Tokens of the two kinds of file differ in the size of coordinates and texts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,34 +10,6 @@ pub enum Dialect {
     /// Excel 5 to 2003.
     Xls { biff8: bool },
     Xlsb,
-}
-
-struct Bytes<'a> {
-    data: &'a [u8],
-}
-
-impl<'a> Bytes<'a> {
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let (head, rest) = self.data.split_at_checked(n)?;
-        self.data = rest;
-        Some(head)
-    }
-
-    fn u8(&mut self) -> Option<u8> {
-        self.take(1).map(|b| b[0])
-    }
-
-    fn u16(&mut self) -> Option<u16> {
-        self.take(2).map(|b| u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn u32(&mut self) -> Option<u32> {
-        self.take(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-
-    fn f64(&mut self) -> Option<f64> {
-        self.take(8)?.try_into().ok().map(f64::from_le_bytes)
-    }
 }
 
 /// Deepest tree that is built; Excel allows 64 levels.
@@ -64,7 +37,7 @@ const FUNCTIONS: &[(u16, &str, usize)] = &[
 /// Read a formula that is written for the cell at `row`, `col`. `None` when it
 /// uses something that is not known here.
 pub fn from_tokens(data: &[u8], dialect: Dialect, row: u32, col: u32) -> Option<Expr> {
-    let mut b = Bytes { data };
+    let mut b = Bytes(data);
     let mut stack: Vec<(Expr, usize)> = Vec::new();
     while let Some(token) = b.u8() {
         // The class of a token (reference, value, array) does not matter here.
