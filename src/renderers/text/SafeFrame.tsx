@@ -26,24 +26,44 @@ export function hasRemoteContent(html: string): boolean {
   // Links are fine; only things the page would fetch by itself count.
   return (
     /\b(src|srcset|background|poster)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) ||
-    /url\(\s*["']?\s*(https?:)?\/\//i.test(html) ||
-    /<link\b[^>]*\bhref\s*=\s*["']?\s*(https?:)?\/\//i.test(html)
+    /(url\(|@import)\s*["']?\s*(https?:)?\/\//i.test(html) ||
+    /<link\b[^<>]*\bhref\s*=\s*["']?\s*(https?:)?\/\//i.test(html)
   );
+}
+
+/**
+ * Scripts could not run anyway; removing them keeps the console quiet. Not
+ * one regular expression, which would try every unclosed script to the end.
+ */
+function withoutScripts(html: string): string {
+  const start = /<script\b/gi;
+  const end = /<\/script\s*>/gi;
+  let kept = '';
+  let from = 0;
+  for (let open = start.exec(html); open; open = start.exec(html)) {
+    end.lastIndex = open.index;
+    if (!end.exec(html)) break;
+    kept += html.slice(from, open.index);
+    from = start.lastIndex = end.lastIndex;
+  }
+  return kept + html.slice(from);
 }
 
 /** Put untrusted HTML in a document of its own with a strict policy. */
 export function wrapUntrustedHtml(html: string, allowRemote: boolean): string {
   const head =
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${contentPolicy(allowRemote)}">` +
+    '<meta http-equiv="x-dns-prefetch-control" content="off">' +
     '<base target="_blank"><meta name="referrer" content="no-referrer">';
-  // A refresh would let the frame navigate itself to any address.
-  // Scripts could not run anyway; removing them keeps the console quiet.
-  const body = html
-    .replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')
-    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
-  return /<head(\s[^>]*)?>/i.test(body)
-    ? body.replace(/<head(\s[^>]*)?>/i, (m) => m + head)
-    : `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`;
+  // The sandbox refuses a refresh to another address; without it, quietly.
+  let body = withoutScripts(html.replace(/<meta\b[^<>]+http-equiv\s*=\s*["']?refresh[^<>]*>/gi, ''));
+  // The policy does not cover links that only look up or open a connection. As
+  // a `meta` without meaning they can stay where they are.
+  if (!allowRemote) body = body.replace(/<link(?=[\s/>])/gi, '<meta');
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(body)?.[0] ?? '';
+  // The policy counts only in the head, so it comes before all of the page. The
+  // parser adds the page's own `html`, `head` and `body` to the ones that are open.
+  return `${doctype || '<!DOCTYPE html>'}<html><head>${head}${body.slice(doctype.length)}`;
 }
 
 /**

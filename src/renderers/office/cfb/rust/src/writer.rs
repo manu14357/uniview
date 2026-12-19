@@ -1,4 +1,5 @@
-//! Builds compound files. Engines only read them; their tests need some.
+//! Builds compound files: for tests, and for a document inside another one
+//! that is to be saved as a file of its own.
 
 use crate::container::EntryKind;
 
@@ -18,6 +19,7 @@ struct Node {
 pub struct Writer {
     nodes: Vec<Node>,
     shift: u32,
+    class_id: [u8; 16],
 }
 
 impl Default for Writer {
@@ -30,12 +32,18 @@ impl Writer {
     /// A file of version 3, with sectors of 512 bytes.
     pub fn new() -> Self {
         let root = Node { name: "Root Entry".into(), kind: EntryKind::Storage, data: Vec::new(), children: Vec::new() };
-        Writer { nodes: vec![root], shift: 9 }
+        Writer { nodes: vec![root], shift: 9, class_id: [0; 16] }
     }
 
     /// Version 4, with sectors of 4096 bytes.
     pub fn version_4(mut self) -> Self {
         self.shift = 12;
+        self
+    }
+
+    /// The class of the file: the program it belongs to.
+    pub fn class_id(mut self, class_id: [u8; 16]) -> Self {
+        self.class_id = class_id;
         self
     }
 
@@ -164,6 +172,9 @@ impl Writer {
             };
             entry[67] = 1;
             entry[68..80].copy_from_slice(&bytes_of(&links[i]));
+            if i == 0 {
+                entry[80..96].copy_from_slice(&self.class_id);
+            }
             entry[116..120].copy_from_slice(&starts[i].to_le_bytes());
             entry[120..128].copy_from_slice(&(node.data.len() as u64).to_le_bytes());
             out.extend(entry);

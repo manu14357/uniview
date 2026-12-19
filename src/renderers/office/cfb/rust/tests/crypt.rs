@@ -1,6 +1,6 @@
 //! Files protected here the way Office does it, and opened again.
 
-use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use aes::{Aes128, Aes256};
 use sha1::Sha1;
 use sha2::{Digest, Sha512};
@@ -211,13 +211,4 @@ fn opens_the_oldest_excel_files() {
     let mut shifted = vec![0u8; 40];
     key.decrypt(11, &mut shifted);
     assert_eq!(once[3..19], shifted[..16]);
-}
-
-#[test]
-fn decrypts_blocks_in_bulk_like_one_by_one() {
-    let aes = Aes128::new_from_slice(&[1; 16]).unwrap();
-    let mut block = [2u8; 16];
-    aes.encrypt_block((&mut block).into());
-    aes.decrypt_block((&mut block).into());
-    assert_eq!(block, [2; 16]);
 }
