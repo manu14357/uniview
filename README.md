@@ -295,7 +295,7 @@ setFile(await handle.getFile());
 | Word | DOCX | docx-preview |
 | Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
 | Images | PNG, JPG, GIF, WebP, BMP, SVG, TIFF | the browser, UTIF for TIFF |
-| Email | EML, MSG | postal-mime, msgreader |
+| Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
 | Web | HTML, HTM | sandboxed iframe |
 | Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in |
 
