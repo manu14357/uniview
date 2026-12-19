@@ -1,10 +1,13 @@
 //! Styles and what they come to when all that they are based on is added up.
 
 use crate::lists::Lists;
-use crate::props::{merge_tabs, CellProps, ParaProps, RowProps, RunProps, TabStop, TableProps};
+use crate::props::{merge_tabs, CellProps, ParaProps, RowProps, RunProps, TabStop, TableProps, ThemeFont};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// The fonts that the theme names.
+pub type ThemeFonts = HashMap<ThemeFont, Rc<str>>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StyleKind {

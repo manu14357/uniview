@@ -1,8 +1,7 @@
 //! Fields: an instruction such as `PAGE`, and the result Word stored for it.
 
-use super::body::Links;
 use super::measure::switch;
-use crate::model::{Field, Link, NumberFormat};
+use crate::model::{Field, Link, Links, NumberFormat};
 use crate::props::RunProps;
 use std::rc::Rc;
 use uniview_opc::xml::Reader;

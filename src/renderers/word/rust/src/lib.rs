@@ -1,5 +1,6 @@
 //! Word document engine of UniView
 
+mod document;
 mod docx;
 mod lists;
 mod math;

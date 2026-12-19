@@ -5,8 +5,7 @@ use super::fields::{FieldKind, Fields};
 use super::props::{cell_props, leader, para_props, row_props, run_props, table_prop};
 use super::vml;
 use crate::model::*;
-use crate::props::{merge_tabs, Align, RunProps};
-use std::collections::HashMap;
+use crate::props::{Align, RunProps};
 use std::rc::Rc;
 use uniview_opc::xml::{Event, Ns, Reader, Start};
 use uniview_opc::Relationships;
@@ -17,28 +16,6 @@ pub struct Part {
     pub rels: Relationships,
     /// The start tag of the root, for the namespaces in it.
     pub root: Rc<str>,
-}
-
-/// The addresses that links lead to, each once.
-#[derive(Debug, Default)]
-pub struct Links {
-    pub all: Vec<Link>,
-    known: HashMap<Link, u32>,
-}
-
-impl Links {
-    /// Number of the link, counted from 1; 0 for addresses that are not opened.
-    pub fn add(&mut self, link: Link) -> u32 {
-        if matches!(&link, Link::Address(address) if !uniview_opc::relationships::is_safe_link(address)) {
-            return 0;
-        }
-        if let Some(number) = self.known.get(&link) {
-            return *number;
-        }
-        self.all.push(link.clone());
-        self.known.insert(link, self.all.len() as u32);
-        self.all.len() as u32
-    }
 }
 
 /// Tables and text boxes inside each other deeper than this are left out: no
@@ -500,11 +477,4 @@ fn texts(xml: &mut Reader, out: &mut String) {
             _ => {}
         }
     }
-}
-
-/// Lay a paragraph's own tab stops over those of its style.
-pub fn all_tabs(inherited: &[crate::props::TabStop], own: &[crate::props::TabStop]) -> Vec<crate::props::TabStop> {
-    let mut tabs = inherited.to_vec();
-    merge_tabs(&mut tabs, own);
-    tabs
 }

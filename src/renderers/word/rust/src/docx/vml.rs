@@ -413,7 +413,7 @@ fn text_box<'x>(
     let depth = xml.depth();
     while let Some(tag) = xml.child(depth) {
         if tag.name == "txbxContent" {
-            text.blocks = content.blocks(xml);
+            text.blocks = Rc::new(content.blocks(xml));
         }
     }
     (!text.blocks.is_empty()).then_some(text)
@@ -421,7 +421,6 @@ fn text_box<'x>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::body::Links;
     use super::*;
 
     const ROOT: &str = "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' \

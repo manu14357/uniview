@@ -5,8 +5,8 @@ use super::props::{align, cell_props, direction, para_props, row_props, run_prop
 use crate::lists::{Definition, Level, List, Lists, LEVELS};
 use crate::model::*;
 use crate::numbers::format_of_name;
-use crate::props::{Edges, FontSlot, TabStop, ThemeFont};
-use crate::styles::{PartProps, Style, StyleKind, Styles, TablePart};
+use crate::props::{Edges, FontSlot, ThemeFont};
+use crate::styles::{PartProps, Style, StyleKind, Styles, TablePart, ThemeFonts};
 use std::collections::HashMap;
 use std::rc::Rc;
 use uniview_opc::xml::{Ns, Reader, Start};
@@ -242,47 +242,35 @@ fn level(xml: &mut Reader, bullets: &HashMap<i64, Rc<str>>) -> Level {
     level
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct ThemeFonts {
-    /// By heading or text, and script.
-    fonts: HashMap<ThemeFont, Rc<str>>,
-}
-
-impl ThemeFonts {
-    pub fn get(&self, font: ThemeFont) -> Option<&Rc<str>> {
-        self.fonts.get(&font)
-    }
-
-    /// `script`: the East Asian script of the document, such as `Jpan`.
-    pub fn read(text: &str, script: Option<&str>) -> ThemeFonts {
-        let mut fonts = HashMap::new();
-        let mut xml = Reader::new(text);
-        let mut major = None;
-        while let Some(event) = xml.next_event() {
-            let uniview_opc::xml::Event::Start(tag) = event else { continue };
-            let slot = match tag.name {
-                "majorFont" => {
-                    major = Some(true);
-                    continue;
-                }
-                "minorFont" => {
-                    major = Some(false);
-                    continue;
-                }
-                "fmtScheme" => break,
-                "latin" => FontSlot::Latin,
-                "ea" => FontSlot::EastAsian,
-                "cs" => FontSlot::Complex,
-                "font" if script.is_some() && tag.attr("script").as_deref() == script => FontSlot::EastAsian,
-                _ => continue,
-            };
-            let (Some(major), Some(face)) = (major, tag.attr("typeface")) else { continue };
-            if !face.trim().is_empty() {
-                fonts.entry(ThemeFont { major, script: slot }).or_insert_with(|| face.into());
+/// `script`: the East Asian script of the document, such as `Jpan`.
+pub fn theme_fonts(text: &str, script: Option<&str>) -> ThemeFonts {
+    let mut fonts = HashMap::new();
+    let mut xml = Reader::new(text);
+    let mut major = None;
+    while let Some(event) = xml.next_event() {
+        let uniview_opc::xml::Event::Start(tag) = event else { continue };
+        let slot = match tag.name {
+            "majorFont" => {
+                major = Some(true);
+                continue;
             }
+            "minorFont" => {
+                major = Some(false);
+                continue;
+            }
+            "fmtScheme" => break,
+            "latin" => FontSlot::Latin,
+            "ea" => FontSlot::EastAsian,
+            "cs" => FontSlot::Complex,
+            "font" if script.is_some() && tag.attr("script").as_deref() == script => FontSlot::EastAsian,
+            _ => continue,
+        };
+        let (Some(major), Some(face)) = (major, tag.attr("typeface")) else { continue };
+        if !face.trim().is_empty() {
+            fonts.entry(ThemeFont { major, script: slot }).or_insert_with(|| face.into());
         }
-        ThemeFonts { fonts }
     }
+    fonts
 }
 
 /// Settings, and the East Asian script of the document.
@@ -494,7 +482,7 @@ fn over(below: NoteFormat, top: NoteFormat) -> NoteFormat {
 
 /// Columns that fit between the margins.
 pub fn make_columns(s: &Section, equal: bool, count: usize, space: f32, given: Vec<Column>) -> Vec<Column> {
-    let room = (s.width - s.margins.left - s.margins.right - s.gutter).max(12.0);
+    let room = s.room();
     let given: Vec<Column> = given.into_iter().filter(|c| c.width > 0.0).take(45).collect();
     if !equal && !given.is_empty() {
         return given;
@@ -507,16 +495,6 @@ pub fn make_columns(s: &Section, equal: bool, count: usize, space: f32, given: V
 /// Colour of `w:background`, read from the document.
 pub fn background(tag: &Start) -> Option<crate::props::Rgb> {
     tag.attr("color").and_then(|c| hex_color(&c))
-}
-
-/// Whether the settings say that the background is to be shown.
-pub fn shows_background(text: &str) -> bool {
-    text.contains("displayBackgroundShape")
-}
-
-/// Tab stops of a level that are real stops.
-pub fn real_stops(tabs: &[TabStop]) -> impl Iterator<Item = &TabStop> {
-    tabs.iter().filter(|tab| tab.kind != crate::props::TabKind::Clear)
 }
 
 #[cfg(test)]
@@ -579,12 +557,12 @@ mod tests {
     }
 
     #[test]
-    fn theme_fonts() {
+    fn reads_theme_fonts() {
         let text = "<a:theme xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main'><a:themeElements><a:fontScheme>\
             <a:majorFont><a:latin typeface='Cambria'/><a:ea typeface=''/><a:font script='Jpan' typeface='ＭＳ ゴシック'/></a:majorFont>\
             <a:minorFont><a:latin typeface='Calibri'/></a:minorFont></a:fontScheme></a:themeElements></a:theme>";
-        let fonts = ThemeFonts::read(text, Some("Jpan"));
-        let get = |major, script| fonts.get(ThemeFont { major, script }).map(|f| &**f);
+        let fonts = theme_fonts(text, Some("Jpan"));
+        let get = |major, script| fonts.get(&ThemeFont { major, script }).map(|f| &**f);
         assert_eq!(get(true, FontSlot::Latin), Some("Cambria"));
         assert_eq!(get(true, FontSlot::EastAsian), Some("ＭＳ ゴシック"));
         assert_eq!(get(false, FontSlot::Latin), Some("Calibri"));

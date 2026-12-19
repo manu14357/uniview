@@ -3,6 +3,7 @@
 use crate::props::{
     Align, CellProps, Edges, Origin, ParaProps, Position, Rgb, RowProps, RunProps, TabStop, TableProps, Width,
 };
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Parts of the body one after the other.
@@ -93,7 +94,7 @@ pub enum Break {
     Column,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NoteKind {
     Footnote,
     Endnote,
@@ -246,7 +247,7 @@ pub enum PathStep {
 
 #[derive(Clone, Debug, Default)]
 pub struct TextBox {
-    pub blocks: Vec<Block>,
+    pub blocks: Rc<Vec<Block>>,
     pub margins: Edges<f32>,
     pub vertical: crate::props::CellAlign,
     pub direction: crate::props::TextDirection,
@@ -479,6 +480,19 @@ pub struct Furniture {
     pub even: Option<Rc<str>>,
 }
 
+impl Furniture {
+    /// What a section does not have is that of the section before.
+    pub fn inherit(&mut self, before: &Furniture) {
+        for (own, before) in
+            [(&mut self.default, &before.default), (&mut self.first, &before.first), (&mut self.even, &before.even)]
+        {
+            if own.is_none() {
+                own.clone_from(before);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PageBorders {
     pub edges: Edges<Option<crate::props::Border>>,
@@ -521,6 +535,21 @@ impl Default for Section {
     }
 }
 
+impl Section {
+    /// One column as wide as the page allows, if there is none yet.
+    pub fn with_columns(mut self) -> Section {
+        if self.columns.is_empty() {
+            self.columns.push(Column { width: self.room(), space: 0.0 });
+        }
+        self
+    }
+
+    /// Width between the margins.
+    pub fn room(&self) -> f32 {
+        (self.width - self.margins.left - self.margins.right - self.gutter).max(12.0)
+    }
+}
+
 /// Settings of the whole document that change the layout.
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -533,8 +562,9 @@ pub struct Settings {
     /// Space before and after touching paragraphs adds up.
     pub no_html_spacing: bool,
     pub gutter_at_top: bool,
-    /// Background of the pages, if it is to be shown.
+    /// Background of the pages.
     pub background: Option<Rgb>,
+    pub shows_background: bool,
     pub footnote_format: NoteFormat,
     pub endnote_format: NoteFormat,
     /// Lines of East Asian text in table cells snap to the grid as well.
@@ -553,6 +583,7 @@ impl Default for Settings {
             no_html_spacing: false,
             gutter_at_top: false,
             background: None,
+            shows_background: false,
             footnote_format: NoteFormat::default(),
             endnote_format: NoteFormat::default(),
             grid_in_tables: false,
@@ -566,4 +597,26 @@ impl Default for Settings {
 pub enum Link {
     Address(Rc<str>),
     Bookmark(Rc<str>),
+}
+
+/// The addresses that links lead to, each once.
+#[derive(Debug, Default)]
+pub struct Links {
+    pub all: Vec<Link>,
+    known: HashMap<Link, u32>,
+}
+
+impl Links {
+    /// Number of the link, counted from 1; 0 for addresses that are not opened.
+    pub fn add(&mut self, link: Link) -> u32 {
+        if matches!(&link, Link::Address(address) if !uniview_opc::relationships::is_safe_link(address)) {
+            return 0;
+        }
+        if let Some(number) = self.known.get(&link) {
+            return *number;
+        }
+        self.all.push(link.clone());
+        self.known.insert(link, self.all.len() as u32);
+        self.all.len() as u32
+    }
 }
