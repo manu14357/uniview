@@ -144,6 +144,9 @@ version = "0.1.0"
 [[package]]
 name = "uniview-drawing"
 version = "0.1.0"
+dependencies = [
+ "uniview-opc",
+]
 
 [[package]]
 name = "uniview-email"
