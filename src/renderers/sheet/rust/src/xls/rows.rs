@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::book::Book;
 use crate::bytes::{rk, u16_at, u32_at, Bytes};
-use crate::formula::error_text;
+use crate::formula::{error_text, NUM};
 use crate::grid::{Cell, Range, RowFormat, Value, NO_XF};
 use crate::sheet::{Columns, Comment, Filter, RowReader, Sheet};
 
@@ -61,6 +61,10 @@ impl Rows {
     /// What is in front of the first cells: sizes, columns, and how the sheet is seen.
     pub fn start(&mut self, sheet: &mut Sheet, book: &mut Book) {
         let stream = self.stream.clone();
+        // These are written behind the cells, but the first screen needs them.
+        for r in own_records(&stream, self.at).filter(|r| is_needed_early(r.id)) {
+            self.record(&r, sheet, book);
+        }
         for r in records(&stream, self.at) {
             let is_cell = matches!(r.id, 0x208 | 0x201 | 0x203..=0x205 | 0x27E | 0xBD | 0xBE | 0xFD | 0x06 | 0xD6 | EOF);
             if is_cell || is_beginning(r.id) {
@@ -69,13 +73,8 @@ impl Rows {
             if !is_needed_early(r.id) {
                 self.record(&r, sheet, book);
             }
+            self.at = r.end;
         }
-        // These are written behind the cells, but the first screen needs them.
-        for r in own_records(&stream, self.at).filter(|r| is_needed_early(r.id)) {
-            self.record(&r, sheet, book);
-        }
-        let first = records(&stream, self.at).find(|r| matches!(r.id, 0x208 | EOF) || is_beginning(r.id) || r.id == 0x203);
-        self.at = first.map_or(self.at, |r| r.at).max(self.at);
         sheet.sort_columns();
     }
 
@@ -190,7 +189,7 @@ impl Rows {
     /// The value in a record of one cell; `None` when it comes later.
     fn value(&mut self, r: &Record, mut b: Bytes, place: (u32, u32, u32), sheet: &mut Sheet) -> Option<Value> {
         Some(match r.id {
-            0x203 => Value::Number(b.f64()?),
+            0x203 => number(b.f64()?),
             0x27E => Value::Number(rk(b.u32()?)),
             0xFD => Value::Shared(b.u32()?),
             0x205 => {
@@ -220,7 +219,7 @@ impl Rows {
                     (0xFF, 0xFF, 1) => Value::Bool(result[2] != 0),
                     (0xFF, 0xFF, 2) if !error_text(result[2]).is_empty() => Value::Error(result[2]),
                     (0xFF, 0xFF, _) => Value::Own(sheet.strings.push("")),
-                    _ => Value::Number(Bytes(result).f64()?),
+                    _ => number(Bytes(result).f64()?),
                 }
             }
             _ => Value::Blank,
@@ -261,6 +260,11 @@ impl Rows {
         drawing::read(&self.drawing, &self.objects, &mut sheet.drawings);
         sheet.conditionals.retain(|group| !group.rules.is_empty());
     }
+}
+
+/// What Excel shows for a number that is none.
+fn number(n: f64) -> Value {
+    if n.is_finite() { Value::Number(n) } else { Value::Error(NUM) }
 }
 
 /// Records behind the cells that are read before them: the window, its frozen

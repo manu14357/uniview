@@ -242,6 +242,13 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
+        __wbg_decode_e5c587e155191cfe: function() { return handleError(function (arg0, arg1, arg2, arg3) {
+            const ret = arg1.decode(getArrayU8FromWasm0(arg2, arg3));
+            const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+        }, arguments); },
         __wbg_lineMetrics_8cf66e53fa391ec1: function(arg0, arg1, arg2, arg3, arg4, arg5) {
             const ret = arg1.lineMetrics(getStringFromWasm0(arg2, arg3), arg4 !== 0, arg5 !== 0);
             const ptr1 = passArrayF32ToWasm0(ret, wasm.__wbindgen_malloc);
@@ -249,6 +256,10 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
+        __wbg_new_0def5ada1168ba49: function() { return handleError(function (arg0, arg1) {
+            const ret = new TextDecoder(getStringFromWasm0(arg0, arg1));
+            return ret;
+        }, arguments); },
         __wbg_wordEnds_f6f54e7a9f1625ed: function(arg0, arg1, arg2, arg3) {
             const ret = arg1.wordEnds(getStringFromWasm0(arg2, arg3));
             const ptr1 = passArray32ToWasm0(ret, wasm.__wbindgen_malloc);
@@ -280,6 +291,12 @@ function __wbg_get_imports() {
 const EngineFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_engine_free(ptr, 1));
+
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}
 
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
@@ -325,6 +342,15 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function handleError(f, args) {
+    try {
+        return f.apply(this, args);
+    } catch (e) {
+        const idx = addToExternrefTable0(e);
+        wasm.__wbindgen_exn_store(idx);
+    }
 }
 
 function passArray32ToWasm0(arg, malloc) {

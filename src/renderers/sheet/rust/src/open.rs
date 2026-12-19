@@ -5,7 +5,7 @@ use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Error, Kind};
 
 use crate::book::{refused, Book, Source};
 use crate::parts::Parts;
-use crate::{text, xlsx};
+use crate::{text, xls, xlsx};
 
 type Workbook = (Book, Box<dyn Source>);
 
@@ -38,7 +38,8 @@ fn compound(data: Vec<u8>) -> Result<Workbook, String> {
             Err(error) => Err(error.to_string()),
         },
         Kind::RightsManaged => Err(refused::RIGHTS.into()),
-        Kind::Excel | Kind::ExcelOld => Err(refused::OLD.into()),
+        Kind::Excel => xls::open(&file, "Workbook"),
+        Kind::ExcelOld => xls::open(&file, "Book"),
         _ => Err(refused::NOT_A_SHEET.into()),
     }
 }

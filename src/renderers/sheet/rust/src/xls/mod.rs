@@ -8,6 +8,9 @@ mod rows;
 mod styles;
 mod text;
 
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
 use std::ops::Range as Span;
 use std::rc::Rc;
@@ -99,6 +102,9 @@ impl Globals {
             self.record(stream, &r, &mut book);
         }
         if self.places.is_empty() {
+            self.find_sheets(stream, &mut book);
+        }
+        if self.places.is_empty() {
             return Err(refused::NO_SHEETS.into());
         }
         book.styles.complete();
@@ -162,6 +168,22 @@ impl Globals {
             _ => {}
         }
         Some(())
+    }
+
+    /// The list of sheets is lost: take the parts that are there.
+    fn find_sheets(&mut self, stream: &[u8], book: &mut Book) {
+        let mut depth = 0u32;
+        for r in records(stream, 0) {
+            if is_beginning(r.id) {
+                if depth == 0 && u16_at(r.data, 2) == 0x10 {
+                    self.places.push(Place { at: r.at, is_chart: false, filter: None });
+                    book.sheets.push(SheetInfo { name: format!("Sheet{}", self.places.len()), ..SheetInfo::default() });
+                }
+                depth += 1;
+            } else if r.id == EOF {
+                depth = depth.saturating_sub(1);
+            }
+        }
     }
 
     fn sheet(&mut self, mut b: Bytes, stream: &[u8], book: &mut Book) -> Option<()> {

@@ -56,7 +56,6 @@ pub mod refused {
         "[password] This file is protected with a password. Open it in Excel, remove the password and save it again.";
     pub const RIGHTS: &str =
         "[password] This file can only be opened by the people its owner has chosen, in Excel.";
-    pub const OLD: &str = "[unsupported] This workbook has the format of Excel 2003. Save it as .xlsx to see it here.";
     pub const DAMAGED: &str = "[damaged] This file is damaged or incomplete. Try to get a fresh copy of it.";
     pub const NO_SHEETS: &str = "[damaged] This workbook has no sheets. It may be damaged.";
     pub const NOT_A_SHEET: &str = "[unsupported] This is not a spreadsheet. Its name may have the wrong ending.";

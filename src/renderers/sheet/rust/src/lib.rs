@@ -4,6 +4,7 @@
 #[cfg(target_arch = "wasm32")]
 mod api;
 pub mod book;
+pub mod bytes;
 pub mod color;
 pub mod conditional;
 pub mod csv;
@@ -24,4 +25,5 @@ pub mod table;
 pub mod tags;
 pub mod text;
 pub mod tile;
+pub mod xls;
 pub mod xlsx;
