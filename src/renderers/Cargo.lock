@@ -329,6 +329,10 @@ dependencies = [
 [[package]]
 name = "uniview-drawing"
 version = "0.1.0"
+dependencies = [
+ "uniview-opc",
+ "uniview-text",
+]
 
 [[package]]
 name = "uniview-email"
@@ -365,6 +369,10 @@ name = "uniview-slides"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "uniview-cfb",
+ "uniview-drawing",
+ "uniview-opc",
+ "uniview-text",
  "wasm-bindgen",
 ]
 
