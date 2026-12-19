@@ -153,7 +153,7 @@ pub enum NumberFormat {
 }
 
 /// Something drawn: a picture, shape, chart or diagram.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Drawing {
     pub width: f32,
     pub height: f32,
@@ -176,6 +176,12 @@ pub enum Graphic {
     Group(Vec<(Frame, Drawing)>),
     /// A line across the page, such as the ones web pages have.
     Rule { color: Option<Rgb>, height: f32 },
+}
+
+impl Default for Graphic {
+    fn default() -> Self {
+        Graphic::Group(Vec::new())
+    }
 }
 
 /// Place of a drawing in its group, in points from the group's corner.
@@ -271,7 +277,7 @@ pub enum WrapSide {
 }
 
 /// A drawing that stands beside the text.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Anchor {
     pub drawing: Drawing,
     pub x: Position,

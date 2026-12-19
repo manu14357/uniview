@@ -14,7 +14,10 @@ pub fn read<'a>(xml: &mut Reader<'a>, content: &mut ContentReader<'a>) -> Option
     let depth = xml.depth();
     while let Some(tag) = xml.child(depth) {
         match tag.name {
-            "inline" => return finish(xml, depth, inline(xml, content).map(|d| Content::Drawing(Rc::new(d)))),
+            "inline" => {
+                let found = inline(xml, content).map(|d| Content::Drawing(Rc::new(d)));
+                return finish(xml, depth, found);
+            }
             "anchor" => {
                 let found = anchor(&tag, xml, content).map(|a| Content::Anchor(Rc::new(a)));
                 return finish(xml, depth, found);
