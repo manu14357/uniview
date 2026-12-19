@@ -163,6 +163,28 @@ fn tabs() {
 }
 
 #[test]
+fn placed_tabs_lead_to_the_middle_and_the_end() {
+    let mut fonts = fonts();
+    let tabs = vec![TabStop { position: 12.0, ..TabStop::default() }];
+    let mut builder = ParagraphBuilder::new(&mut fonts, ParaProps { tabs, ..ParaProps::default() });
+    let style = style(&mut builder);
+    for (text, tab) in [("a", Some(TabKind::Center)), ("bb", Some(TabKind::End)), ("cc", None)] {
+        builder.text(text, style);
+        if let Some(kind) = tab {
+            builder.placed_tab(kind, Leader::None, style);
+        }
+    }
+    let p = builder.finish(style);
+    for width in [100.0, 200.0] {
+        let line = p.line(0, width).unwrap();
+        let mut placed = Placed::default();
+        p.place(&line, width, &mut placed);
+        let x: Vec<f32> = placed.runs.iter().filter(|r| r.kind == RunKind::Text).map(|r| r.x).collect();
+        assert_eq!(x, [0.0, width / 2.0 - 5.0, width - 10.0]);
+    }
+}
+
+#[test]
 fn decimal_tabs_align_the_point() {
     let tabs = vec![TabStop { position: 50.0, kind: TabKind::Decimal, leader: Leader::None }];
     for (text, x) in [("\t12.5", 40.0), ("\t1,234.5", 25.0), ("\t12", 40.0), ("\t3,5", 45.0), ("\t12 kg", 40.0)] {

@@ -2,7 +2,7 @@
 //! a column of a page as well as a cell, a header or a note.
 
 use super::floats::{free_parts, Float, Frames};
-use super::item::{DrawingRef, Item, LayerMark, Layers, TextLine};
+use super::item::{Item, LayerMark, Layers, TextLine};
 use super::para::{Context, Mark, Para, BREAK_CLEAR, BREAK_COLUMN, BREAK_LINE, BREAK_PAGE};
 use super::table::TableCursor;
 use super::Layouter;
@@ -128,7 +128,6 @@ pub struct Filled {
 /// What counts of a paragraph for the one after it.
 struct Before {
     after: f32,
-    auto: bool,
     contextual: bool,
     style: Option<Rc<str>>,
     keep_next: bool,
@@ -224,7 +223,6 @@ impl<'a> Filling<'a> {
     pub fn keep_with_next(&mut self, keep: bool) {
         self.before = Some(Before {
             after: 0.0,
-            auto: false,
             contextual: false,
             style: None,
             keep_next: keep,
@@ -584,7 +582,7 @@ impl Layouter {
             let rect = frames.anchor(anchor);
             let id = Rc::as_ptr(anchor) as usize;
             let float = Float::of_anchor(anchor, id, rect);
-            let item = Item::Drawing { drawing: Rc::new(DrawingRef::Anchor(anchor.clone())), rect };
+            let item = Item::Drawing { anchor: anchor.clone(), rect };
             if anchor.behind {
                 f.layers.behind.push((anchor.order, item));
             } else {
@@ -681,7 +679,6 @@ impl Layouter {
         f.y = bottom;
         f.before = Some(Before {
             after: if is_end { para.after } else { 0.0 },
-            auto: para.auto_after,
             contextual: para.contextual,
             style: para.style.clone(),
             keep_next: para.keep_next && is_end,

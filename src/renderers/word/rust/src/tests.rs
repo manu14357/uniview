@@ -252,6 +252,34 @@ fn the_background_of_a_cell_does_not_cover_a_line() {
 }
 
 #[test]
+fn notes_may_count_again_in_every_section() {
+    let note = |id: u32| format!("<w:footnote w:id='{id}'><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space='preserve'> note {id}</w:t></w:r></w:p></w:footnote>");
+    let notes = format!("<w:footnotes {W}>{}</w:footnotes>", (2..5).map(note).collect::<String>());
+    let parts = [relationships(&[("footnotes", "footnotes.xml")]), ("word/footnotes.xml", notes)];
+    let mark = |id: u32| format!("<w:p><w:r><w:t>T</w:t></w:r><w:r><w:footnoteReference w:id='{id}'/></w:r></w:p>");
+    let shown = |restart: &str| {
+        let end = section(&format!("<w:footnotePr><w:numRestart w:val='{restart}'/></w:footnotePr>"));
+        let body = format!("{}{}<w:p><w:pPr>{end}</w:pPr></w:p>{}{end}", mark(2), mark(3), mark(4));
+        pages(&open(&body, &parts)).concat().into_iter().filter(|line| line.starts_with('T')).collect::<Vec<_>>()
+    };
+    assert_eq!(shown("continuous"), ["T1", "T2", "T3"]);
+    assert_eq!(shown("eachSect"), ["T1", "T2", "T1"]);
+}
+
+#[test]
+fn a_hidden_cell_mark_takes_no_room() {
+    let empty = |mark: &str| format!("<w:tc><w:tcPr><w:tcW w:w='500' w:type='dxa'/>{mark}</w:tcPr><w:p><w:pPr><w:rPr><w:sz w:val='80'/></w:rPr></w:pPr></w:p></w:tc>");
+    let top = |mark: &str| {
+        let row = format!("<w:tr>{}{}</w:tr>", cell(1000, "", "A"), empty(mark));
+        let file = open(&format!("{}{}", table("", &row.repeat(2)), section("")), &[]);
+        let lines: Vec<f32> = lines(&file, 0).iter().filter(|line| text(line) == "A").map(|line| line.y).collect();
+        lines[1] - lines[0]
+    };
+    assert_eq!(top("<w:hideMark/>"), 21.0);
+    assert!(top("") > 40.0);
+}
+
+#[test]
 fn every_row_makes_room_for_the_line_above_it() {
     let row = format!("<w:tr>{}</w:tr>", cell(2000, "", "A"));
     let file = open(&format!("{}{}", table("", &row.repeat(3)), section("")), &[]);

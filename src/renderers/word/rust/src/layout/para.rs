@@ -72,8 +72,6 @@ pub struct Para {
     pub before: f32,
     pub after: f32,
     /// The spaces are the ones of web pages, which do not add up.
-    pub auto_before: bool,
-    pub auto_after: bool,
     pub contextual: bool,
     pub style: Option<Rc<str>>,
     pub keep_next: bool,
@@ -260,8 +258,6 @@ impl ParaMaker<'_> {
             marks: made.marks,
             before: space(on(para.space_before_auto), para.space_before),
             after: space(on(para.space_after_auto), para.space_after),
-            auto_before: on(para.space_before_auto),
-            auto_after: on(para.space_after_auto),
             contextual: on(para.contextual_spacing),
             style: p.style.clone().or_else(|| document.styles.paragraph.clone()),
             keep_next: on(para.keep_next),
@@ -481,9 +477,13 @@ impl Runs<'_> {
         }
         match &inline.content {
             Content::Text(text) => self.text(text, &props, link),
-            Content::Tab | Content::PlacedTab(..) => {
+            Content::Tab => {
                 let style = self.style(&props, FontSlot::Latin, link);
                 self.builder.tab(style);
+            }
+            Content::PlacedTab(kind, leader) => {
+                let style = self.style(&props, FontSlot::Latin, link);
+                self.builder.placed_tab(*kind, *leader, style);
             }
             Content::Break(kind) => {
                 let style = self.style(&props, FontSlot::Latin, link);

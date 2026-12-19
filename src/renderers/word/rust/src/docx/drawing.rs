@@ -39,7 +39,6 @@ struct Common {
     size: Option<(f32, f32)>,
     extent: Edges<f32>,
     xml: Option<Rc<str>>,
-    alt: Option<Rc<str>>,
     link: u32,
     hidden: bool,
 }
@@ -57,7 +56,6 @@ impl Common {
             }
             "docPr" => {
                 self.hidden = tag.flag("hidden") == Some(true);
-                self.alt = tag.attr("descr").filter(|d| !d.trim().is_empty()).map(Into::into);
                 let depth = xml.depth();
                 while let Some(tag) = xml.child(depth) {
                     if tag.name == "hlinkClick" {
@@ -89,7 +87,6 @@ impl Common {
             height: height.min(5000.0),
             extent: self.extent,
             graphic: Graphic::Xml { xml, part: part.clone() },
-            alt: self.alt,
             link: self.link,
         })
     }
@@ -126,8 +123,6 @@ fn anchor<'a>(tag: &Start<'a>, xml: &mut Reader<'a>, content: &mut ContentReader
         distance: Edges { top: distance("distT"), right: distance("distR"), bottom: distance("distB"), left: distance("distL") },
         behind: tag.flag("behindDoc") == Some(true),
         order: tag.int("relativeHeight").unwrap_or(0),
-        in_cell: tag.flag("layoutInCell") != Some(false),
-        overlap: tag.flag("allowOverlap") != Some(false),
         ..Anchor::default()
     };
     let depth = xml.depth();

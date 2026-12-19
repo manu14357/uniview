@@ -215,6 +215,9 @@ impl Layouter {
         let inner = (right - left - cell.margins.left - cell.margins.right).max(1.0);
         let width = if vertical { if height < 1e6 { height } else { 1e6 } } else { inner };
         let blocks = own.blocks.clone();
+        if cell.hide_mark && matches!(&blocks[..], [Block::Paragraph(p)] if p.content.is_empty()) {
+            return Piece::default();
+        }
         let context = Context {
             table: cell.style.clone(),
             back: cell.shade.or(context.back),
