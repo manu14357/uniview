@@ -211,7 +211,11 @@ impl Maker<'_> {
     pub fn column(&self, col: u32) -> f32 {
         match self.sheet.column(col) {
             Some(c) if c.hidden => 0.0,
-            Some(c) => c.width.map_or_else(|| self.usual_column(), |w| self.unit.column(w)),
+            Some(c) => match c.width {
+                Some(width) if self.sheet.pixel_widths => width.round() as f32,
+                Some(width) => self.unit.column(width),
+                None => self.usual_column(),
+            },
             None => self.usual_column(),
         }
     }

@@ -105,6 +105,8 @@ pub struct Sheet {
     /// Rows the file does not mention are hidden.
     pub rest_hidden: bool,
     pub columns: Vec<Columns>,
+    /// Their widths are in pixels, as in `.ods`.
+    pub pixel_widths: bool,
     pub merges: Vec<Range>,
     pub view: View,
     pub tab: Color,

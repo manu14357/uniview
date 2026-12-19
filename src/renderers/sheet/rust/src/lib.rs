@@ -16,6 +16,7 @@ pub mod json;
 pub mod layout;
 pub mod looks;
 pub mod numfmt;
+pub mod ods;
 pub mod open;
 pub mod parts;
 pub mod sheet;

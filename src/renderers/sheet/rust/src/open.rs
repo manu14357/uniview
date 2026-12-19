@@ -5,7 +5,7 @@ use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Error, Kind};
 
 use crate::book::{refused, Book, Source};
 use crate::parts::Parts;
-use crate::{text, xls, xlsx};
+use crate::{ods, text, xls, xlsx};
 
 type Workbook = (Book, Box<dyn Source>);
 
@@ -16,13 +16,17 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
         return Err(refused::EMPTY.into());
     }
     if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") {
-        return xlsx::open(Parts::open(data).ok_or(refused::DAMAGED)?);
+        let parts = Parts::open(data).ok_or(refused::DAMAGED)?;
+        return if ods::is_document(&parts) { ods::open(parts) } else { xlsx::open(parts) };
     }
     if is_compound_file(&data) {
         return compound(data);
     }
     if !is_text(&data) {
         return Err(refused::NOT_A_SHEET.into());
+    }
+    if ods::is_flat(&data) {
+        return ods::open_flat(data);
     }
     Ok(text::open(data, (kind == "tsv").then_some(b'\t')))
 }
