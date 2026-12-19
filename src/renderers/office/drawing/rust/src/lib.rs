@@ -9,14 +9,23 @@
 #![forbid(unsafe_code)]
 
 pub mod color;
+pub mod effects;
+pub mod fill;
 pub mod geometry;
+pub mod line;
 pub mod list;
+pub mod media;
 pub mod outline;
 pub mod paint;
 pub mod theme;
 
 pub use color::Color;
+pub use effects::Effects;
+pub use fill::{Fill, PartLinks};
 pub use geometry::{Matrix, Path, Point, Rect};
+pub use line::LineStyle;
 pub use list::{Encoded, List};
+pub use media::Media;
 pub use outline::{Outline, Shade, EMU};
 pub use paint::{Cap, Font, GradientStop, Join, Paint, PictureEffect, Stroke, TextRun};
+pub use theme::{ColorMap, Colors, Theme};
