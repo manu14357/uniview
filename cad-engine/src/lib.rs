@@ -26,7 +26,7 @@ use caddyrust::render::{
 };
 use caddyrust::entities::EntityType;
 use caddyrust::types::Vector3;
-use caddyrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader};
+use caddyrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader, DxfReaderConfiguration};
 use wasm_bindgen::prelude::*;
 
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
@@ -49,10 +49,11 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 
 /// Some of every common entity in each family of DWG file formats, written by
 /// `examples/warm_up_drawing.rs`.
-const WARM_UP_DRAWINGS: [&[u8]; 3] = [
-    include_bytes!("../assets/warm-up-2000.dwg"),
-    include_bytes!("../assets/warm-up-2007.dwg"),
-    include_bytes!("../assets/warm-up-2010.dwg"),
+const WARM_UP_DRAWINGS: [(&[u8], bool); 4] = [
+    (include_bytes!("../assets/warm-up-2000.dwg"), false),
+    (include_bytes!("../assets/warm-up-2007.dwg"), false),
+    (include_bytes!("../assets/warm-up-2010.dwg"), false),
+    (include_bytes!("../assets/warm-up.dxf"), true),
 ];
 
 /// Read and compile a small built-in drawing, a different one for each `run`.
@@ -62,8 +63,8 @@ const WARM_UP_DRAWINGS: [&[u8]; 3] = [
 /// opens that file several times faster.
 #[wasm_bindgen]
 pub fn warm_up(run: usize) {
-    let bytes = WARM_UP_DRAWINGS[run % WARM_UP_DRAWINGS.len()].to_vec();
-    if let Ok(mut drawing) = Drawing::new(bytes, false) {
+    let (bytes, is_dxf) = WARM_UP_DRAWINGS[run % WARM_UP_DRAWINGS.len()];
+    if let Ok(mut drawing) = Drawing::new(bytes.to_vec(), is_dxf) {
         drawing.info();
         for layout in ["Model", "Layout1"] {
             let mut scene = drawing.compile(layout);
@@ -91,7 +92,7 @@ impl Drawing {
     pub fn new(bytes: Vec<u8>, is_dxf: bool) -> Result<Drawing, JsValue> {
         let doc = if is_dxf {
             DxfReader::from_reader(Cursor::new(bytes))
-                .and_then(|reader| reader.read())
+                .and_then(|reader| reader.with_configuration(DxfReaderConfiguration::display()).read())
                 .map_err(js_error)?
         } else {
             DwgReader::from_stream_with_options(Cursor::new(bytes), DwgReadOptions::display())
@@ -171,6 +172,8 @@ impl Drawing {
             linetype_mode: LinetypeMode::Pattern,
             // Only the polylines are drawn, so the exact curves are not built.
             curves: false,
+            // The viewer draws no pictures, only their frames.
+            pictures: false,
             max_vertices: Some(MAX_VERTICES),
             ..CompileOptions::default()
         };
@@ -188,6 +191,7 @@ impl Drawing {
                 include_hidden_layers: true,
                 linetype_mode: LinetypeMode::Pattern,
                 curves: false,
+                pictures: false,
                 max_vertices: Some(MAX_VERTICES),
                 font_files: vec![(labels::METRICS_FONT.to_string(), labels::METRICS_FONT_BYTES.to_vec())],
                 ..CompileOptions::default()
@@ -383,21 +387,21 @@ impl CompiledScene {
         // Entities with text the stroke font cannot draw become labels, all
         // their runs together so one entity is never drawn half and half.
         let mut label_runs: Vec<GlyphRun> = Vec::new();
-        let from_metrics = sources_needing_labels(metric_runs.iter().filter(|run| run.font == labels::METRICS_FONT));
+        let from_metrics = Sources::needing_labels(metric_runs.iter().filter(|run| run.font == labels::METRICS_FONT));
         label_runs.extend(
             metric_runs
                 .into_iter()
-                .filter(|run| run.font == labels::METRICS_FONT && from_metrics.contains(&source_key(&run.source))),
+                .filter(|run| run.font == labels::METRICS_FONT && from_metrics.contains(&run.source)),
         );
-        if !from_metrics.is_empty() {
-            scene.strokes.retain(|stroke| !from_metrics.contains(&source_key(&stroke.source)));
+        if !from_metrics.paths.is_empty() {
+            scene.strokes.retain(|stroke| !from_metrics.contains(&stroke.source));
         }
         // TrueType text: runs that need a label stay runs, the rest is drawn
         // with the stroke font as no font file is available.
         let glyphs = std::mem::take(&mut scene.glyphs);
-        let true_type = sources_needing_labels(glyphs.iter());
+        let true_type = Sources::needing_labels(glyphs.iter());
         for run in glyphs {
-            if true_type.contains(&source_key(&run.source)) {
+            if true_type.contains(&run.source) {
                 label_runs.push(run);
             } else {
                 scene.strokes.extend(glyph_run_strokes(&run));
@@ -515,10 +519,9 @@ impl CompiledScene {
             .iter()
             .any(|entry| entry.reason == caddyrust::render::VERTEX_BUDGET_EXCEEDED);
         out.stats = format!(
-            "{{\"strokes\":{},\"fills\":{},\"pictures\":{},\"skipped\":{},\"truncated\":{}}}",
+            "{{\"strokes\":{},\"fills\":{},\"skipped\":{},\"truncated\":{}}}",
             scene.strokes.len(),
             scene.fills.len(),
-            scene.pictures.len(),
             scene.skipped.len(),
             budget_hit
         );
@@ -665,21 +668,28 @@ impl CompiledScene {
     }
 }
 
-/// Identity of the entity a primitive came from, insert path included.
-type SourceKey = (u64, Vec<u64>);
-
-fn source_key(source: &EntityRef) -> SourceKey {
-    (
-        source.handle.value(),
-        source.insert_path.iter().map(|handle| handle.value()).collect(),
-    )
+/// Entities, each with the inserts it is drawn through.
+struct Sources {
+    /// Asked first: the strokes of a drawing are many and few are in the set.
+    handles: HashSet<u64>,
+    paths: HashSet<(u64, Vec<u64>)>,
 }
 
-/// Entities that have at least one run the stroke font cannot draw.
-fn sources_needing_labels<'a>(runs: impl Iterator<Item = &'a GlyphRun>) -> HashSet<SourceKey> {
-    runs.filter(|run| labels::needs_label(&run.text))
-        .map(|run| source_key(&run.source))
-        .collect()
+impl Sources {
+    /// Entities that have at least one run the stroke font cannot draw.
+    fn needing_labels<'a>(runs: impl Iterator<Item = &'a GlyphRun>) -> Self {
+        let paths: HashSet<_> =
+            runs.filter(|run| labels::needs_label(&run.text)).map(|run| Self::key(&run.source)).collect();
+        Sources { handles: paths.iter().map(|(handle, _)| *handle).collect(), paths }
+    }
+
+    fn key(source: &EntityRef) -> (u64, Vec<u64>) {
+        (source.handle.value(), source.insert_path.iter().map(|handle| handle.value()).collect())
+    }
+
+    fn contains(&self, source: &EntityRef) -> bool {
+        self.handles.contains(&source.handle.value()) && self.paths.contains(&Self::key(source))
+    }
 }
 
 /// Expand `%%p`, `%%d` and `%%c` in MTEXT. AutoCAD reads them there too, and

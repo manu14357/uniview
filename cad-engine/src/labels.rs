@@ -12,11 +12,8 @@
 //! with a system font. The stroke-font version of the same entities is left
 //! out, so nothing is drawn twice.
 
-use std::collections::HashSet;
-use std::sync::OnceLock;
-
 use caddyrust::entities::{EntityType, Text, TextHorizontalAlignment, TextVerticalAlignment};
-use caddyrust::render::{caddyrust_shp, glyph_run_strokes, EntityRef, GlyphRun};
+use caddyrust::render::{glyph_run_strokes, stroke_font_has, EntityRef, GlyphRun};
 use caddyrust::types::{Handle, Vector3};
 use caddyrust::CadDocument;
 
@@ -25,28 +22,12 @@ pub const METRICS_FONT: &str = "uv-metrics.ttf";
 /// Advance widths only; see `scripts/make-metrics-font.py`.
 pub const METRICS_FONT_BYTES: &[u8] = include_bytes!("../fonts/uv-metrics.ttf");
 
-/// Characters the built-in stroke font has a glyph for.
-fn stroke_font_chars() -> &'static HashSet<char> {
-    static CHARS: OnceLock<HashSet<char>> = OnceLock::new();
-    CHARS.get_or_init(|| {
-        // Shape headers in the SHP source read `*<code>,<bytes>,<name>`.
-        caddyrust_shp()
-            .lines()
-            .filter_map(|line| line.strip_prefix('*'))
-            .filter_map(|rest| rest.split(',').next())
-            .filter_map(|code| code.trim().parse::<u32>().ok())
-            .filter(|&code| code != 0)
-            .filter_map(char::from_u32)
-            .collect()
-    })
-}
-
 /// Whether `text` has a visible character the stroke font cannot draw.
 pub fn needs_label(text: &str) -> bool {
     // The font has all of printable ASCII, so most text needs no look-up.
     text.chars()
         .filter(|ch| !ch.is_ascii() && !ch.is_control() && !ch.is_whitespace())
-        .any(|ch| !stroke_font_chars().contains(&ch))
+        .any(|ch| !stroke_font_has(ch))
 }
 
 /// Whether any text in the drawing, block definitions included, needs a label.
