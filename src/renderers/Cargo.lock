@@ -330,6 +330,7 @@ dependencies = [
 name = "uniview-drawing"
 version = "0.1.0"
 dependencies = [
+ "uniview-cfb",
  "uniview-opc",
  "uniview-text",
 ]
