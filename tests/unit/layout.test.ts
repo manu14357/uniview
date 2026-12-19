@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { fitScale } from '../../src/renderers/cad/CadView';
 import { parseColor } from '../../src/utils/webgl';
-import { outputScale, pageAt, pageOffsets, rotatedSize } from '../../src/renderers/pdf/pdfjs';
+import { drawScale, pageAt, pageOffsets, rotatedSize } from '../../src/renderers/pages/layout';
 import { columnName, indexAt, prefixSums } from '../../src/renderers/sheet/protocol';
 
-describe('PDF layout helpers', () => {
+describe('page layout helpers', () => {
   it('stacks pages with a gap and padding', () => {
     const { tops, total } = pageOffsets([100, 200, 50], 10, 20);
     expect(tops).toEqual([20, 130, 340]);
@@ -24,9 +24,11 @@ describe('PDF layout helpers', () => {
     expect(rotatedSize({ width: 3, height: 4 }, 180)).toEqual({ width: 3, height: 4 });
   });
 
-  it('lowers the pixel ratio to keep canvases under the limit', () => {
-    expect(outputScale(1000, 1000, 2)).toBe(2);
-    expect(outputScale(8000, 8000, 2)).toBeCloseTo(0.5);
+  it('draws a page whole until that takes too many pixels', () => {
+    expect(drawScale({ width: 1000, height: 1000 }, 1, 2)).toEqual({ scale: 2, partial: false });
+    const large = drawScale({ width: 8000, height: 8000 }, 1, 2);
+    expect(large.partial).toBe(true);
+    expect(large.scale).toBeLessThan(1);
   });
 });
 
