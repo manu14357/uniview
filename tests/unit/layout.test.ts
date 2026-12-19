@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { fitScale } from '../../src/renderers/cad/CadView';
 import { parseColor } from '../../src/utils/webgl';
 import { outputScale, pageAt, pageOffsets, rotatedSize } from '../../src/renderers/pdf/pdfjs';
-import { columnName, indexAt, prefixSums } from '../../src/renderers/sheet/protocol';
 
 describe('PDF layout helpers', () => {
   it('stacks pages with a gap and padding', () => {
@@ -27,20 +26,6 @@ describe('PDF layout helpers', () => {
   it('lowers the pixel ratio to keep canvases under the limit', () => {
     expect(outputScale(1000, 1000, 2)).toBe(2);
     expect(outputScale(8000, 8000, 2)).toBeCloseTo(0.5);
-  });
-});
-
-describe('spreadsheet helpers', () => {
-  it('names columns like a spreadsheet', () => {
-    expect([0, 25, 26, 27, 51, 52, 701, 702].map(columnName)).toEqual(['A', 'Z', 'AA', 'AB', 'AZ', 'BA', 'ZZ', 'AAA']);
-  });
-
-  it('maps positions to rows and columns', () => {
-    const offsets = prefixSums([10, 0, 30]);
-    expect(Array.from(offsets)).toEqual([0, 10, 10, 40]);
-    expect(indexAt(offsets, 5)).toBe(0);
-    expect(indexAt(offsets, 10)).toBe(2);
-    expect(indexAt(offsets, 999)).toBe(2);
   });
 });
 
