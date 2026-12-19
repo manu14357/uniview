@@ -8,6 +8,7 @@ description = "Display lists, shapes, pictures and charts"
 
 [dependencies]
 uniview-opc.workspace = true
+uniview-text.workspace = true
 
 [dev-dependencies]
 uniview-opc = { workspace = true, features = ["testing"] }
