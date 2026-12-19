@@ -163,7 +163,7 @@ fn a_small_file_that_unpacks_to_gigabytes() {
 fn pictures_that_claim_to_be_huge() {
     let page = format!("q 200 0 0 100 0 0 cm /I Do Q {GREEN_CORNER}");
     let resources = "/Resources << /XObject << /I 6 0 R >> >>";
-    for size in ["/Width 4294967295 /Height 4294967295", "/Width 2 /Height 4000000000", "/Width 4000000000 /Height 2"] {
+    for size in ["/Width 4294967295 /Height 4294967295", "/Width 2 /Height 4000000000", "/Width 4000000000 /Height 2", "/Width 99999999 /Height 8"] {
         for kind in [
             "/BitsPerComponent 8 /ColorSpace /DeviceRGB",
             "/BitsPerComponent 1 /ColorSpace /DeviceGray",

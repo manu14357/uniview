@@ -122,6 +122,9 @@ fn decode_context<'a>(
 /// The most samples of one image: an A0 sheet that was scanned with 600 dpi.
 const MAX_SAMPLES: u64 = 600_000_000;
 
+/// The most pixels in a row. Even one row of a wider image takes much memory.
+const MAX_WIDTH: u32 = 1 << 18;
+
 /// How many rows of an image to make. A file can claim any height, so a larger
 /// one than its data fills, or than fits in memory, is cut off.
 fn rows_with_data(
@@ -131,6 +134,10 @@ fn rows_with_data(
     num_components: u8,
     bits_per_component: u8,
 ) -> Option<u32> {
+    if width > MAX_WIDTH {
+        return None;
+    }
+
     let samples = u64::from(width) * u64::from(num_components.max(1));
     let row_len = (samples * u64::from(bits_per_component)).div_ceil(8);
     let filled = (data_len as u64).div_ceil(row_len.max(1));
