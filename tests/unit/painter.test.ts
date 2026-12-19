@@ -71,12 +71,7 @@ function paint(list: DisplayList, transform?: number[], pictures = NO_PICTURES) 
   const { calls, context } = recorder(transform);
   paintList(context, list, pictures);
   // Without the setup in front and the save and restore around it.
-  return calls.slice(
-    calls.findIndex(
-      (call) => call.startsWith('textRendering') || call.startsWith('imageSmoothing'),
-    ) + 1,
-    -1,
-  );
+  return calls.slice(calls.findIndex((call) => call.startsWith('imageSmoothing')) + 1, -1);
 }
 
 describe('paintList', () => {

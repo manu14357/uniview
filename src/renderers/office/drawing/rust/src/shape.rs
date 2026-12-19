@@ -181,10 +181,29 @@ impl<'a> Drawer<'a, '_> {
         self.children(list, shapes, &group, 0);
     }
 
+    /// Draw the shapes in `anchor` at `place`, wherever they say they are: on
+    /// a sheet or a chart, their anchor decides.
+    pub fn draw_at(&mut self, list: &mut List, anchor: Node<'a>, rect: Rect) {
+        for node in anchor.children() {
+            let xfrm = ["spPr/xfrm", "grpSpPr/xfrm", "xfrm"].iter().find_map(|path| node.at(path));
+            let Some(own) = xfrm.and_then(Placing::new) else { continue };
+            let from = if own.rect.is_empty() { rect } else { own.rect };
+            let scale = point(rect.width / from.width, rect.height / from.height);
+            let group = Group { matrix: Matrix::fit(from, rect), scale, ..Group::default() };
+            self.child(list, node, &group, 0);
+        }
+    }
+
     fn children(&mut self, list: &mut List, parent: Node<'a>, group: &Group, depth: usize) {
         for node in parent.children() {
+            self.child(list, node, group, depth);
+        }
+    }
+
+    fn child(&mut self, list: &mut List, node: Node<'a>, group: &Group, depth: usize) {
+        {
             if is_hidden(node) || (!self.placeholders && placeholder(node).is_some()) {
-                continue;
+                return;
             }
             match node.name() {
                 "sp" | "wsp" | "cxnSp" => self.shape(list, node, group),
@@ -192,7 +211,7 @@ impl<'a> Drawer<'a, '_> {
                 "grpSp" | "wgp" | "wpg" | "lockedCanvas" if depth < DEEPEST => {
                     let Some(properties) = node.child("grpSpPr") else {
                         self.children(list, node, group, depth + 1);
-                        continue;
+                        return;
                     };
                     let fill = match Fill::inside(properties, &self.look.colors, &self.look.links) {
                         None | Some(Fill::Group) => group.fill.clone(),
@@ -437,6 +456,7 @@ impl<'a> Drawer<'a, '_> {
             match content.name() {
                 "tbl" => self.table(list, content, &place),
                 "relIds" => self.diagram(list, content, &place),
+                "chart" => self.chart(list, content, &place),
                 "oleObj" | "pic" | "lockedCanvas" | "wgp" => {
                     let inner = Group::default();
                     self.children(list, if content.name() == "oleObj" { content } else { data }, &inner, 1);

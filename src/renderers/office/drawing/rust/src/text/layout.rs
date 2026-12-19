@@ -48,13 +48,20 @@ impl Laid {
     /// Lay out `body` in an area of this size, margins not included. With more
     /// than one column, `height` decides where they end.
     pub fn new(body: &TextBody, fonts: &mut Fonts, width: f32, height: f32) -> Self {
-        let width = width.max(1.0);
+        // Wider would lose the exact places of letters.
+        let width = width.clamp(1.0, 1e5);
         let prepare = |paragraph| prepare(paragraph, body, fonts);
         let paragraphs: Vec<LaidParagraph> = body.paragraphs.iter().map(prepare).collect();
         let wrap = body.wrap && body.warp.is_none() && body.direction != Direction::Stacked;
         let columns = f32::from(body.columns);
+        let mut wider = 0.0;
         let area = if wrap {
-            ((width - body.column_gap * (columns - 1.0)) / columns).max(1.0)
+            let area = ((width - body.column_gap * (columns - 1.0)) / columns).max(1.0);
+            // PowerPoint moves some letters closer together (kerning), which is
+            // not measured here: a word that just does not fit fits there.
+            let word = paragraphs.iter().map(|p| p.letters.widths().1).fold(0.0, f32::max) + 0.1;
+            wider = if word > area && word < area * 1.04 { word - area } else { 0.0 };
+            area + wider
         } else {
             paragraphs.iter().map(|p| p.letters.widths().0).fold(0.0, f32::max) + 0.5
         };
@@ -78,7 +85,11 @@ impl Laid {
                 _ => 0.0,
             }
         } else {
-            0.0
+            match body.paragraphs.first().map(|p| p.style.align) {
+                Some(TextAlign::Center) => -wider / 2.0,
+                Some(TextAlign::Right) => -wider,
+                _ => 0.0,
+            }
         };
         if body.centered && wrap {
             // The widest line touches both sides of the block.

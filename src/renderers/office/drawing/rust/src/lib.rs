@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod chart;
 pub mod color;
 mod diagram;
 pub mod effects;
