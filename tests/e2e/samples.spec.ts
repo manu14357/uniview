@@ -5,6 +5,7 @@ const SAMPLES = [
   'floor-plan.dxf',
   'product-brief.pdf',
   'kickoff-notes.docx',
+  'project-review.pptx',
   'site-report.eml',
   'sales-report.xlsx',
   'orders.csv',
@@ -34,11 +35,11 @@ for (const sample of SAMPLES) {
 test('reports formats it cannot show', async ({ page }) => {
   await page.goto('./');
   await page.setInputFiles('input[type=file]', {
-    name: 'slides.pptx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    buffer: Buffer.from('PK\u0003\u0004'),
+    name: 'drawing.idw',
+    mimeType: '',
+    buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]),
   });
-  await expect(page.locator('.error-text')).toContainText(/PowerPoint/);
+  await expect(page.locator('.error-text')).toContainText(/Inventor/);
 });
 
 // The build drops the stylesheet import in src/index.ts, as nothing marks that

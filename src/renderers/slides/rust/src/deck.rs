@@ -48,7 +48,7 @@ impl Deck {
                 Self::open(open, None)
             }
             Kind::RightsManaged => {
-                Err("[password] This file is protected by the rights management of an organisation. Open it in PowerPoint.".into())
+                Err("[unsupported] This file is protected by the rights management of an organisation. Open it in PowerPoint.".into())
             }
             _ => Err(OTHER_KIND.into()),
         }

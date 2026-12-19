@@ -81,17 +81,58 @@ pub fn general(value: f64) -> String {
     if value == 0.0 || !value.is_finite() {
         return "0".into();
     }
+    let minus = if value < 0.0 { "-" } else { "" };
     let size = value.abs().log10().floor() as i32;
     if !(-9..=10).contains(&size) {
-        let text = format!("{value:.5E}");
-        let (digits, power) = text.split_once('E').unwrap_or((&text, "0"));
-        let digits = if digits.contains('.') { digits.trim_end_matches('0').trim_end_matches('.') } else { digits };
-        let sign = if power.starts_with('-') { '-' } else { '+' };
-        return format!("{digits}E{sign}{:0>2}", power.trim_start_matches('-'));
+        let (digits, power) = scientific(value, 5);
+        let digits = if digits.contains('.') { digits.trim_end_matches('0').trim_end_matches('.') } else { &digits };
+        let sign = if power < 0 { '-' } else { '+' };
+        return format!("{minus}{digits}E{sign}{:0>2}", power.unsigned_abs());
     }
-    let text = format!("{value:.*}", (9 - size).clamp(0, 12) as usize);
+    let text = fixed(value, (9 - size).clamp(0, 12) as usize);
     let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { &text };
-    if text == "-0" { "0".into() } else { text.into() }
+    format!("{minus}{text}")
+}
+
+/// The 15 digits that Excel keeps of a number, and the power of ten of the first.
+fn digits(value: f64) -> (Vec<u8>, i32) {
+    let text = format!("{:.14e}", value.abs());
+    let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
+    (digits.bytes().filter(u8::is_ascii_digit).map(|digit| digit - b'0').collect(), power.parse().unwrap_or(0))
+}
+
+/// A number without its sign, with so many decimal places. A half is rounded
+/// up as people write it: 2.5 becomes 3, and 1.005 becomes 1.01 although the
+/// number in the computer is a little less.
+fn fixed(value: f64, places: usize) -> String {
+    let (mut digits, power) = digits(value);
+    let kept = power + 1 + places as i32;
+    let up = usize::try_from(kept).is_ok_and(|kept| digits.get(kept).is_some_and(|digit| *digit >= 5));
+    digits.resize(kept.max(0) as usize, 0);
+    if up {
+        // Nines become zeros, up to the digit that can grow.
+        let nines = digits.iter().rev().take_while(|digit| **digit == 9).count();
+        let grows = digits.len() - nines;
+        digits[grows..].fill(0);
+        match grows.checked_sub(1) {
+            Some(last) => digits[last] += 1,
+            None => digits.insert(0, 1),
+        }
+    }
+    let text: String = digits.iter().map(|digit| char::from(b'0' + digit)).collect();
+    let text = format!("{text:0>width$}", width = places + 1);
+    let (whole, fraction) = text.split_at(text.len() - places);
+    if places == 0 { whole.into() } else { format!("{whole}.{fraction}") }
+}
+
+/// As [`fixed`] for a number between 1 and 10, and the power of ten it lacks.
+fn scientific(value: f64, places: usize) -> (String, i32) {
+    let (digits, power) = digits(value);
+    let first = digits.iter().rev().fold(0.0, |sum, digit| sum / 10.0 + f64::from(*digit));
+    match fixed(first, places) {
+        text if text.starts_with("10") => (fixed(1.0, places), power + 1),
+        text => (text, power),
+    }
 }
 
 fn is_date(section: &str) -> bool {
@@ -136,12 +177,12 @@ fn plain(section: &str, value: f64) -> String {
             'E' | 'e' if !digits.is_empty() => {
                 let exponent: String = chars.by_ref().take_while(|c| matches!(c, '+' | '-' | '0' | '#')).collect();
                 let places = digits.split_once('.').map_or(0, |(_, places)| places.len());
-                let text = format!("{value:.places$E}");
-                let (number, power) = text.split_once('E').unwrap_or((&text, "0"));
-                let sign = if power.starts_with('-') { "-" } else if exponent.starts_with('+') { "+" } else { "" };
-                let power = power.trim_start_matches('-');
+                let (number, power) = scientific(value, places.min(14));
+                let sign = if power < 0 { "-" } else if exponent.starts_with('+') { "+" } else { "" };
+                let power = power.unsigned_abs();
                 let width = exponent.matches('0').count();
-                return format!("{before}{number}E{sign}{power:0>width$}");
+                let minus = if value < 0.0 { "-" } else { "" };
+                return format!("{minus}{before}{number}E{sign}{power:0>width$}");
             }
             c => text.push(c),
         }
@@ -158,7 +199,7 @@ fn plain(section: &str, value: f64) -> String {
     let (whole, places) = digits.split_once('.').unwrap_or((&digits, ""));
     let most = places.chars().filter(|c| *c != ',').count().min(20);
     let least = places.matches('0').count();
-    let text = format!("{:.most$}", value.abs());
+    let text = fixed(value, most);
     let (number, fraction) = text.split_once('.').unwrap_or((&text, ""));
     let mut fraction = fraction.to_string();
     while fraction.len() > least && fraction.ends_with('0') {
@@ -290,7 +331,11 @@ mod tests {
     fn numbers_look_as_their_format_says() {
         let cases = [
             ("General", 0.1 + 0.2, "0.3"), ("General", 1234567.0, "1234567"), ("General", 1e20, "1E+20"), ("", -0.5, "-0.5"),
-            ("0", 2.5, "3"), ("0.00", -1.005, "-1.00"), ("#,##0", 1234567.8, "1,234,568"), ("#,##0", 999.0, "999"),
+            ("0", 2.5, "3"), ("0.00", -1.005, "-1.01"),
+            ("0", 0.5, "1"), ("0", 1.5, "2"), ("0", -2.5, "-3"), ("0", 0.49, "0"), ("0", 99.5, "100"), ("0.00", 0.125, "0.13"),
+            ("0.00", 1.005, "1.01"), ("0.00", 2.675, "2.68"), ("0.00", 9.995, "10.00"), ("0.00", 0.005, "0.01"), ("0.00", 0.0049, "0.00"),
+            ("0%", 0.125, "13%"), ("0%", 0.995, "100%"), ("0.0%", 0.00125, "0.1%"), ("0.00%", 0.10005, "10.01%"), ("0%", -0.005, "-1%"),
+            ("0.0E+00", 9.96, "1.0E+01"), ("0.0E+00", -0.00025, "-2.5E-04"), ("General", -1.2000000000000002, "-1.2"), ("0", 1e20, "100000000000000000000"), ("#,##0", 1234567.8, "1,234,568"), ("#,##0", 999.0, "999"),
             ("0%", 0.256, "26%"), ("0.0%", 0.256, "25.6%"), ("\"$\"#,##0.00", 1234.5, "$1,234.50"), ("$#,##0", -5.0, "-$5"),
             ("#,##0;(#,##0)", -1234.0, "(1,234)"), ("0;-0;\"none\"", 0.0, "none"), ("[$€-407]#,##0", 12.0, "€12"),
             ("#,##0,", 1_500_000.0, "1,500"), ("0.0,,\"M\"", 2_340_000.0, "2.3M"), ("0.00E+00", 12345.0, "1.23E+04"),
