@@ -1,14 +1,17 @@
 //! Writes the drawings the engine warms up on (`warm_up` in `src/lib.rs`):
-//! some of every common entity, in each family of DWG file formats, so that
-//! most of the code a real drawing needs has run before one is opened.
+//! some of every common entity, in each family of DWG file formats and as a
+//! DXF file, so that most of the code a real drawing needs has run before one
+//! is opened.
 //!
 //! cargo run --release --example warm_up_drawing -- assets
 
 use caddyrust::entities::hatch::{BoundaryEdge, BoundaryPath, HatchPattern, HatchPatternLine, PolylineEdge};
 use caddyrust::entities::*;
-use caddyrust::tables::{Layer, LineType, LineTypeElement};
-use caddyrust::types::{Color, DxfVersion, LineWeight, Vector2, Vector3};
-use caddyrust::{BlockRecord, CadDocument, DwgWriter, TableEntry};
+use caddyrust::objects::{Dictionary, ObjectType, SortEntitiesTable, VisualStyle, XRecordEntry};
+use caddyrust::tables::{AppId, Layer, LineType, LineTypeElement, TextStyle};
+use caddyrust::types::{Color, DxfVersion, Handle, LineWeight, Vector2, Vector3};
+use caddyrust::xdata::{ExtendedDataRecord, XDataValue};
+use caddyrust::{BlockRecord, CadDocument, DwgWriter, DxfWriter, TableEntry};
 use std::path::PathBuf;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -72,6 +75,36 @@ fn group(x: f64, y: f64, n: usize) -> Vec<EntityType> {
     note.rectangle_width = 90.0;
     out.push(EntityType::MText(Box::new(note)));
 
+    // Characters beyond ASCII: an old file stores them in its code page.
+    for (i, value) in ["Maße in mm, Ø12 ±0,1", "Vis à tête fraisée n° 4"].into_iter().enumerate() {
+        let mut text = Text::with_value(value, at(x + 110.0, y + 40.0 + i as f64 * 12.0));
+        text.height = 5.0;
+        text.style = "ARIAL".to_string();
+        out.push(EntityType::Text(text));
+    }
+    if n == 0 {
+        // Not in the stroke font: these become labels.
+        out.push(EntityType::Text(Text::with_value("材質 焼入れ", at(x + 110.0, y + 70.0))));
+        out.push(EntityType::MText(Box::new(MText::with_value(
+            "{\\fMS Gothic|b0|i0|c128|p49;注記}\\P1. バリなきこと",
+            at(x + 110.0, y + 90.0),
+        ))));
+    }
+
+    let mut old = Polyline2D::new();
+    for i in 0..6 {
+        let vertex = Vertex2D::new(at(x + i as f64 * 10.0, y + 130.0 + (i % 2) as f64 * 6.0));
+        old.add_vertex(vertex.with_bulge(if i == 2 { 0.5 } else { 0.0 }));
+    }
+    out.push(EntityType::Polyline2D(old));
+
+    let callout = vec![at(x + 20.0, y + 72.0), at(x + 35.0, y + 120.0)];
+    out.push(EntityType::MultiLeader(Box::new(MultiLeader::with_text(
+        "\\A1;SEE DETAIL B",
+        at(x + 40.0, y + 120.0),
+        callout,
+    ))));
+
     let mut solid = Hatch::solid();
     solid.add_path(boundary(x + 210.0, y));
     out.push(EntityType::Hatch(Box::new(solid)));
@@ -121,6 +154,87 @@ fn group(x: f64, y: f64, n: usize) -> Vec<EntityType> {
     out
 }
 
+/// Data an application left on an entity.
+fn tagged(mut entity: EntityType, n: usize) -> EntityType {
+    let mut record = ExtendedDataRecord::new("WARMUP");
+    record.add_value(XDataValue::String(format!("part {n}")));
+    record.add_value(XDataValue::ControlString("{".to_string()));
+    record.add_value(XDataValue::Integer16(n as i16));
+    record.add_value(XDataValue::Real(n as f64 * 0.5));
+    record.add_value(XDataValue::Integer32(n as i32 * 1000));
+    record.add_value(XDataValue::ControlString("}".to_string()));
+    entity.common_mut().extended_data.add_record(record);
+    entity
+}
+
+/// The visual styles every drawing carries, with the record newer versions
+/// keep beside each of them.
+fn add_visual_styles(doc: &mut CadDocument) {
+    let root = doc.header.named_objects_dict_handle;
+    let mut names = Dictionary::new();
+    names.handle = doc.allocate_handle();
+    names.owner = root;
+    let list = names.handle;
+    let mut current = Handle::NULL;
+    for (i, name) in ["2dWireframe", "Wireframe", "Hidden", "Realistic", "Conceptual", "Shaded", "X-Ray", "Sketchy"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut style = VisualStyle::new();
+        style.handle = doc.allocate_handle();
+        style.owner = list;
+        style.description = name.to_string();
+        style.style_type = 4 + i as i16;
+        style.edge_model = 1;
+        let handle = style.handle;
+        if i == 0 {
+            current = handle;
+        }
+        names.add_entry(name, handle);
+        doc.objects.insert(handle, ObjectType::VisualStyle(style));
+        let record = doc.ensure_xrecord(handle, "ACAD_XREC_ROUNDTRIP");
+        if let Some(ObjectType::XRecord(record)) = doc.objects.get_mut(&record) {
+            for k in 0..12 {
+                record.add_entry(XRecordEntry::string(1, format!("Property{k}")));
+                record.add_entry(XRecordEntry::int16(70, k));
+                record.add_entry(XRecordEntry::double(40, f64::from(k) * 0.1));
+                record.add_entry(XRecordEntry::bool(290, k % 2 == 0));
+            }
+        }
+        let dictionary = doc.ensure_extension_dictionary(handle);
+        if let Some(ObjectType::VisualStyle(style)) = doc.objects.get_mut(&handle) {
+            style.xdictionary_handle = Some(dictionary);
+        }
+    }
+    doc.objects.insert(list, ObjectType::Dictionary(names));
+    if let Some(ObjectType::Dictionary(root)) = doc.objects.get_mut(&root) {
+        root.add_entry("ACAD_VISUALSTYLE", list);
+    }
+    if let Some(view) = doc.vports.get_mut("*Active") {
+        view.visual_style_handle = current;
+    }
+}
+
+/// Draw the entities of model space in an order of their own.
+fn add_draw_order(doc: &mut CadDocument) {
+    let Some(space) = doc.block_records.get("*Model_Space") else {
+        return;
+    };
+    let (owner, handles) = (space.handle(), space.entity_handles.clone());
+    let mut table = SortEntitiesTable::for_block(owner);
+    for (entity, place) in handles.iter().zip(handles.iter().rev()) {
+        table.add_entry(*entity, *place);
+    }
+    let dictionary = doc.ensure_extension_dictionary(owner);
+    table.handle = doc.allocate_handle();
+    table.owner_handle = dictionary;
+    let handle = table.handle;
+    doc.objects.insert(handle, ObjectType::SortEntitiesTable(table));
+    if let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get_mut(&dictionary) {
+        dictionary.add_entry("ACAD_SORTENTS", handle);
+    }
+}
+
 fn add_block(doc: &mut CadDocument, name: &str, entities: Vec<EntityType>) -> Result<()> {
     let mut block = BlockRecord::new(name);
     let handle = doc.allocate_handle();
@@ -135,7 +249,7 @@ fn add_block(doc: &mut CadDocument, name: &str, entities: Vec<EntityType>) -> Re
     Ok(())
 }
 
-fn build(version: DxfVersion) -> Result<CadDocument> {
+fn build(version: DxfVersion, groups: usize) -> Result<CadDocument> {
     let mut doc = CadDocument::with_version(version);
     let mut center = LineType::dashed();
     center.name = "CENTER".to_string();
@@ -145,6 +259,10 @@ fn build(version: DxfVersion) -> Result<CadDocument> {
     }
     center.pattern_length = 32.0;
     doc.line_types.add(center)?;
+    doc.app_ids.add(AppId::new("WARMUP"))?;
+    let mut arial = TextStyle::new("ARIAL");
+    arial.font_file = "arial.ttf".to_string();
+    doc.text_styles.add(arial)?;
     let layers: Vec<String> = (0..12).map(|i| format!("LAYER-{i}")).collect();
     for (i, name) in layers.iter().enumerate() {
         let mut layer = Layer::with_color(name, Color::from_index(1 + i as i16));
@@ -161,7 +279,11 @@ fn build(version: DxfVersion) -> Result<CadDocument> {
         EntityType::LwPolyline(p)
     };
     let circle = |r: f64| EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, r));
-    add_block(&mut doc, "BOLT", vec![hexagon(8.0), circle(5.0), circle(4.2)])?;
+    let item = AttributeDefinition::new("ITEM".into(), "Item number".into(), "P-000".into())
+        .with_position(at(0.0, 10.0))
+        .with_height(4.0);
+    let bolt = vec![hexagon(8.0), circle(5.0), circle(4.2), EntityType::AttributeDefinition(item)];
+    add_block(&mut doc, "BOLT", bolt)?;
     add_block(
         &mut doc,
         "PLATE",
@@ -172,12 +294,14 @@ fn build(version: DxfVersion) -> Result<CadDocument> {
         ],
     )?;
 
-    for n in 0..8 {
+    for n in 0..groups {
         for (i, mut entity) in group((n % 2) as f64 * 420.0, (n / 2) as f64 * 160.0, n).into_iter().enumerate() {
             entity.common_mut().layer = layers[(i + n) % layers.len()].clone();
-            doc.add_entity(entity)?;
+            doc.add_entity(if i % 4 == 0 { tagged(entity, i + n) } else { entity })?;
         }
     }
+    add_visual_styles(&mut doc);
+    add_draw_order(&mut doc);
 
     // A sheet: a frame, a title and a view of model space.
     for (a, b) in [((0.0, 0.0), (420.0, 0.0)), ((420.0, 0.0), (420.0, 297.0)), ((0.0, 297.0), (0.0, 0.0))] {
@@ -202,8 +326,11 @@ fn main() -> Result<()> {
         ("warm-up-2010.dwg", DxfVersion::AC1024),
     ] {
         let path = output.join(name);
-        DwgWriter::write_to_file(&path, &build(version)?)?;
+        DwgWriter::write_to_file(&path, &build(version, 8)?)?;
         println!("{} {} bytes", path.display(), std::fs::metadata(&path)?.len());
     }
+    let path = output.join("warm-up.dxf");
+    DxfWriter::new(&build(DxfVersion::AC1021, 3)?).write_to_file(&path)?;
+    println!("{} {} bytes", path.display(), std::fs::metadata(&path)?.len());
     Ok(())
 }
