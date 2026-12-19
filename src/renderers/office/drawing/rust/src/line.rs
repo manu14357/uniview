@@ -144,6 +144,18 @@ impl LineStyle {
         }
     }
 
+    /// Draw a straight line. Plain ones are kept sharp where they are level or upright.
+    pub fn draw_rule(&self, list: &mut List, from: Point, to: Point) {
+        let plain = self.compound == Compound::Single && self.head.is_none() && self.tail.is_none();
+        if let (Fill::Solid(color), true) = (&self.fill, plain) {
+            let stroke = self.stroke((*color).into());
+            return list.line(from, to, stroke.width, *color, &stroke.dashes);
+        }
+        let mut path = Path::default();
+        path.move_to(from.x, from.y).line_to(to.x, to.y);
+        self.draw(list, &path, Rect::around(from, to));
+    }
+
     /// For outlines of text and borders, where nothing but the stroke matters.
     pub fn stroke(&self, paint: Paint) -> Stroke {
         // A line of width 0 is as thin as can be, not invisible.

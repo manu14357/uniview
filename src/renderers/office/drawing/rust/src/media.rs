@@ -8,6 +8,8 @@ use std::rc::Rc;
 
 use uniview_opc::Package;
 
+use crate::metafile::Metafile;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PictureKind {
     Png,
@@ -55,6 +57,7 @@ enum Source {
 pub struct Media {
     sources: RefCell<Vec<Source>>,
     known: RefCell<HashMap<String, (u32, Cell<Option<PictureInfo>>)>>,
+    metafiles: RefCell<HashMap<String, Option<Rc<Metafile>>>>,
 }
 
 /// How much of a picture is unpacked to find out its size.
@@ -99,6 +102,16 @@ impl Media {
             cell.set(Some(info));
         }
         info
+    }
+
+    /// What a picture made of drawing commands paints. Read once.
+    pub fn metafile(&self, package: &Package, name: &str) -> Option<Rc<Metafile>> {
+        if let Some(known) = self.metafiles.borrow().get(name) {
+            return known.clone();
+        }
+        let read = package.read(name).ok().and_then(|bytes| Metafile::read(&bytes, self)).map(Rc::new);
+        self.metafiles.borrow_mut().insert(name.to_string(), read.clone());
+        read
     }
 
     /// The bytes of a picture for the page. `None` if it has no such number or
