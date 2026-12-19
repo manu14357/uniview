@@ -260,10 +260,16 @@ fn text_goes_around_a_picture() {
     let body = format!("<w:p>{LINES}<w:r>{anchor}<w:t>{}</w:t></w:r></w:p>{}", "aaaa ".repeat(12), section(""));
     let file = open(&body, &[]);
     let lines = lines(&file, 0);
-    // 80 points wide and two lines high.
-    let free: Vec<bool> = lines.iter().map(|line| line.width > 100.0).collect();
-    assert_eq!(free[..3], [false, false, true], "{free:?}");
-    assert!(lines[0].x >= 100.0 && lines[2].x == 20.0);
+    let starts: Vec<f32> = lines
+        .iter()
+        .map(|line| {
+            let mut placed = uniview_text::Placed::default();
+            line.para.text.place(&line.line, line.width, &mut placed);
+            line.x + placed.runs.iter().map(|run| run.x).fold(f32::MAX, f32::min)
+        })
+        .collect();
+    // The picture is 80 points wide and two lines high.
+    assert_eq!(starts[..3], [100.0, 100.0, 20.0]);
 }
 
 /// A document with most of what there is, for damaging it.
