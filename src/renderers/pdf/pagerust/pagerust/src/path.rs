@@ -11,14 +11,19 @@ const MAX_DASHES: f64 = 200_000.0;
 
 impl Renderer<'_> {
     pub(super) fn set_stroke_properties(&mut self, stroke_props: &StrokeProps, is_text: bool) {
-        let threshold = if is_text { 0.25 } else { 1.0 };
+        // Text and patterns get a lower minimum width: with 1.0, text looks bold and hatching
+        // black at low resolutions.
+        let threshold = match (is_text, self.inside_pattern) {
+            (true, _) => 0.25,
+            (false, true) => 0.5,
+            (false, false) => 1.0,
+        };
 
-        // Text gets a lower minimum width, since 1.0 makes it look bold at low resolutions.
         let min_factor = max_factor(self.ctx.transform());
         let mut line_width = stroke_props.line_width.max(0.01 / min_factor);
         let transformed_width = line_width * min_factor;
 
-        if transformed_width < threshold && !self.inside_pattern {
+        if transformed_width < threshold {
             line_width /= transformed_width;
             line_width *= threshold;
         }
