@@ -20,6 +20,7 @@ import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/
 import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
+import { dropWordRead, preloadWord, startWordRead } from '../renderers/word/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -28,7 +29,7 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   cad: () => import('../renderers/cad/CadRenderer'),
   model: () => import('../renderers/model/shared/ModelRenderer'),
   pdf: () => import('../renderers/pdf/PdfRenderer'),
-  word: () => import('../renderers/docx/DocxRenderer'),
+  word: () => import('../renderers/word/WordRenderer'),
   spreadsheet: () => import('../renderers/sheet/SheetRenderer'),
   image: () => import('../renderers/image/ImageRenderer'),
   email: () => import('../renderers/email/EmailRenderer'),
@@ -43,6 +44,7 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   email: preloadEmail,
   image: preloadImage,
   pdf: preloadPdf,
+  word: preloadWord,
 };
 
 /** Families whose worker reads the file while the page sets up the viewer. */
@@ -54,6 +56,7 @@ const READS: Partial<Record<FormatFamily, Read>> = {
   email: { start: startEmailRead, drop: dropEmailRead },
   image: { start: startImageRead, drop: dropImageRead },
   pdf: { start: startPdfRead, drop: dropPdfRead },
+  word: { start: startWordRead, drop: dropWordRead },
 };
 
 /**
