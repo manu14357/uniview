@@ -51,10 +51,12 @@ impl Renderer<'_> {
         let mut renderer = Renderer::new(&mut ctx, self.global);
         renderer.inside_pattern = true;
 
-        for j in y.copies.clone() {
+        'copies: for j in y.copies.clone() {
             for i in x.copies.clone() {
                 let offset = Affine::translate((f64::from(i) * x.step, f64::from(j) * y.step));
-                t.interpret(&mut renderer, to_texture * offset);
+                if t.interpret(&mut renderer, to_texture * offset).is_none() {
+                    break 'copies;
+                }
             }
         }
 
@@ -65,6 +67,9 @@ impl Renderer<'_> {
         pixmap
     }
 }
+
+/// The longest side of the picture of a pattern, in pixels.
+const MAX_TEXTURE_SIDE: f64 = 8192.0;
 
 struct TileAxis {
     start: f64,
@@ -82,15 +87,18 @@ impl TileAxis {
         let visible = (area.end - area.start).max(0.0);
         let repeat = visible >= step;
 
+        // A skewed pattern can need a texture of any size for a small area.
+        let span = if repeat { step } else { visible };
+        let scale = scale.min(MAX_TEXTURE_SIDE / span);
         let scale = (step * scale).round().max(1.0) / step;
 
         if repeat {
             Self {
                 start: cell.start,
                 scale,
-                size: (step * scale).round() as u16,
+                size: (step * scale).round().max(1.0) as u16,
                 step,
-                copies: (-width / step).floor() as i32 + 1..=0,
+                copies: last_copies((-width / step).floor() as i32 + 1, 0),
                 extend: peniko::Extend::Repeat,
             }
         } else {
@@ -99,12 +107,24 @@ impl TileAxis {
             Self {
                 start,
                 scale,
-                size: ((area.end - start) * scale).ceil().max(1.0) as u16,
+                size: ((area.end - start) * scale)
+                    .ceil()
+                    .clamp(1.0, MAX_TEXTURE_SIDE) as u16,
                 step,
-                copies: ((area.start - cell.end) / step).ceil() as i32
-                    ..=((area.end - cell.start) / step).floor() as i32,
+                copies: last_copies(
+                    ((area.start - cell.end) / step).ceil() as i32,
+                    ((area.end - cell.start) / step).floor() as i32,
+                ),
                 extend: peniko::Extend::Pad,
             }
         }
     }
+}
+
+/// The copies of a cell along one axis that lie over each other at one place.
+/// Of very many, only the last ones are drawn: they cover the others.
+fn last_copies(first: i32, last: i32) -> RangeInclusive<i32> {
+    const MAX_COPIES: i32 = 1000;
+
+    first.max(last.saturating_sub(MAX_COPIES))..=last
 }

@@ -100,6 +100,14 @@ fn decode_context<'a>(
         .map(|a| a.iter::<(f32, f32)>().collect::<SmallVec<_>>())
         .unwrap_or(color_space.default_decode_arr(bits_per_component as f32));
 
+    let height = rows_with_data(
+        decoded.data.len(),
+        width,
+        height,
+        color_space.num_components(),
+        bits_per_component,
+    )?;
+
     Some(DecodeContext {
         decoded,
         width,
@@ -109,6 +117,26 @@ fn decode_context<'a>(
         bits_per_component,
         decode_arr,
     })
+}
+
+/// The most samples of one image: an A0 sheet that was scanned with 600 dpi.
+const MAX_SAMPLES: u64 = 600_000_000;
+
+/// How many rows of an image to make. A file can claim any height, so a larger
+/// one than its data fills, or than fits in memory, is cut off.
+fn rows_with_data(
+    data_len: usize,
+    width: u32,
+    height: u32,
+    num_components: u8,
+    bits_per_component: u8,
+) -> Option<u32> {
+    let samples = u64::from(width) * u64::from(num_components.max(1));
+    let row_len = (samples * u64::from(bits_per_component)).div_ceil(8);
+    let filled = (data_len as u64).div_ceil(row_len.max(1));
+    let rows = filled.min(MAX_SAMPLES / samples.max(1));
+
+    (rows > 0).then(|| u64::from(height).min(rows) as u32)
 }
 
 #[must_use]

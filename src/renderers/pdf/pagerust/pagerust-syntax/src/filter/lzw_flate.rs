@@ -1,5 +1,5 @@
 pub(crate) mod flate {
-    use crate::filter::predictor;
+    use crate::filter::{MAX_DECODED, predictor};
     use crate::object::Dict;
     use alloc::vec::Vec;
 
@@ -41,6 +41,9 @@ pub(crate) mod flate {
         let initial = data.len().clamp(512, WINDOW_SIZE);
 
         loop {
+            if out.len() >= MAX_DECODED {
+                return Ok(out);
+            }
             out.resize((out.len() * 2).max(initial), 0);
 
             let (total_in, total_out) = (inflate.total_in(), inflate.total_out());
@@ -79,6 +82,10 @@ pub(crate) mod flate {
         let initial = data.len().clamp(512, WINDOW_SIZE);
 
         loop {
+            if out.len() >= MAX_DECODED {
+                out.drain(..start);
+                return Ok(out);
+            }
             out.resize((out.len() * 2).max(initial), 0);
 
             let (status, consumed, produced) = decompress(
@@ -106,7 +113,7 @@ pub(crate) mod flate {
 
 pub(crate) mod lzw {
     use crate::bit_reader::BitReader;
-    use crate::filter::predictor;
+    use crate::filter::{MAX_DECODED, predictor};
     use crate::object::Dict;
     use crate::object::dict::keys::EARLY_CHANGE;
     use alloc::vec;
@@ -135,6 +142,9 @@ pub(crate) mod lzw {
         let mut prev = None;
 
         loop {
+            if decoded.len() >= MAX_DECODED {
+                return Some(decoded);
+            }
             let next = match reader.read(bit_size) {
                 Some(code) => code as usize,
                 None => {

@@ -8,6 +8,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use pagerust_ccitt::{DecodeSettings, Decoder, EncodingMode};
 
+/// An A0 sheet that was scanned with 600 dpi.
+const MAX_PIXELS: usize = 600_000_000;
+
 pub(crate) fn decode(
     data: &[u8],
     params: &Dict<'_>,
@@ -23,6 +26,9 @@ pub(crate) fn decode(
         params.get::<u32>(ROWS).unwrap_or(0)
     };
     let output_len = (columns as usize).checked_mul(rows as usize)?;
+    if output_len > MAX_PIXELS || columns as usize > MAX_PIXELS {
+        return None;
+    }
 
     let settings = DecodeSettings {
         columns,

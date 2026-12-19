@@ -1,3 +1,4 @@
+use crate::filter::MAX_DECODED;
 use crate::reader::Reader;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,6 +12,7 @@ pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
 
         match length {
             128 => break,
+            _ if decoded.len() >= MAX_DECODED => break,
             0..=127 => {
                 // PDFBOX-3990, just abort early if stream is invalid.
                 let Some(bytes) = reader.read_bytes(length as usize + 1) else {

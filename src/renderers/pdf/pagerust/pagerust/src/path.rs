@@ -1,9 +1,13 @@
 use crate::{Renderer, convert_fill_rule};
-use kurbo::{Affine, BezPath, Point, Rect, Shape};
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use pagerust_interpret::{DrawMode, DrawProps, FillRule, StrokeProps};
 use std::f64::consts::SQRT_2;
 
 const MIN_DASH_PERIOD: f32 = 0.1;
+
+/// With more dashes than this, a path is drawn as one line. Every dash is an
+/// outline of its own, and a line can be as long as a file wants.
+const MAX_DASHES: f64 = 200_000.0;
 
 impl Renderer<'_> {
     pub(super) fn set_stroke_properties(&mut self, stroke_props: &StrokeProps, is_text: bool) {
@@ -45,7 +49,7 @@ impl Renderer<'_> {
             start_cap: cap,
             end_cap: cap,
             dash_pattern,
-            dash_offset: stroke_props.dash_offset as f64,
+            dash_offset: dash_offset(stroke_props, f64::from(dash_period)),
         };
 
         self.ctx.set_stroke(stroke);
@@ -60,6 +64,13 @@ impl Renderer<'_> {
     ) {
         self.apply_draw_props(&props);
         self.set_stroke_properties(stroke_props, is_text);
+
+        let period: f64 = self.ctx.stroke().dash_pattern.iter().sum();
+        if period > 0.0 && longest_length(path) / period > MAX_DASHES {
+            let mut stroke = self.ctx.stroke().clone();
+            stroke.dash_pattern.clear();
+            self.ctx.set_stroke(stroke);
+        }
 
         let stroke = self.ctx.stroke();
         let extent = stroke.width / 2.0 * stroke.miter_limit.max(SQRT_2);
@@ -156,6 +167,51 @@ impl Renderer<'_> {
     }
 }
 
+/// The offset within the first two periods, after which a pattern with an odd
+/// number of lengths repeats too. Finding the place of a far one takes long.
+fn dash_offset(stroke_props: &StrokeProps, period: f64) -> f64 {
+    let offset = f64::from(stroke_props.dash_offset);
+
+    if period > 0.0 {
+        offset.rem_euclid(period * 2.0)
+    } else {
+        offset
+    }
+}
+
+/// What a path is at most as long as: the length over the control points.
+fn longest_length(path: &BezPath) -> f64 {
+    let mut last = Point::ZERO;
+    let mut start = Point::ZERO;
+    let mut length = 0.0;
+    let mut go = |to: Point, last: &mut Point| {
+        length += last.distance(to);
+        *last = to;
+    };
+
+    for el in path.elements() {
+        match *el {
+            PathEl::MoveTo(p) => {
+                start = p;
+                last = p;
+            }
+            PathEl::LineTo(p) => go(p, &mut last),
+            PathEl::QuadTo(p1, p2) => {
+                go(p1, &mut last);
+                go(p2, &mut last);
+            }
+            PathEl::CurveTo(p1, p2, p3) => {
+                go(p1, &mut last);
+                go(p2, &mut last);
+                go(p3, &mut last);
+            }
+            PathEl::ClosePath => go(start, &mut last),
+        }
+    }
+
+    length
+}
+
 fn max_factor(transform: &Affine) -> f32 {
     let scale_skew_transform = {
         let c = transform.as_coeffs();
@@ -172,7 +228,7 @@ fn max_factor(transform: &Affine) -> f32 {
 }
 
 fn single_segment_outline(path: &BezPath, stroke: &kurbo::Stroke) -> Option<BezPath> {
-    use kurbo::{Cap, PathEl};
+    use kurbo::Cap;
 
     if !stroke.dash_pattern.is_empty() || stroke.start_cap != stroke.end_cap {
         return None;

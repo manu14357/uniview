@@ -1,19 +1,40 @@
 //! The bridge between pagerust and the PDF viewer of UniView.
 
-use js_sys::{Float32Array, Uint8ClampedArray};
+use js_sys::{Date, Float32Array, Uint8ClampedArray};
 use pagerust::pagerust_interpret::InterpreterSettings;
 use pagerust::pagerust_syntax::{DecryptionError, LoadPdfError};
 use pagerust::links::Target;
 use pagerust::{Area, Document, RenderSettings};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use wasm_bindgen::prelude::*;
 
 /// CSS pixels per point: the viewer shows a page at its printed size at 100 %.
 const CSS_PIXELS: f64 = 96.0 / 72.0;
 
+/// How long to work on one page. What is not drawn by then is left out, so
+/// that a file can't keep the engine busy forever.
+const PATIENCE_MS: f64 = 5000.0;
+
 /// A PDF file that was opened.
 #[wasm_bindgen]
 pub struct PdfDocument {
     document: Document,
+    deadline: Arc<Deadline>,
+}
+
+/// When to give up the page that is being worked on, in milliseconds since 1970.
+#[derive(Default)]
+struct Deadline(AtomicU64);
+
+impl Deadline {
+    fn start(&self) {
+        self.0.store((Date::now() + PATIENCE_MS) as u64, Relaxed);
+    }
+
+    fn passed(&self) -> bool {
+        Date::now() as u64 > self.0.load(Relaxed)
+    }
 }
 
 #[wasm_bindgen]
@@ -21,12 +42,20 @@ impl PdfDocument {
     /// Open a file; `password` is empty when the reader was not asked for one.
     #[wasm_bindgen(constructor)]
     pub fn new(data: Vec<u8>, password: &str) -> Result<PdfDocument, String> {
-        let document = Document::open(data, password, InterpreterSettings::default())
+        let deadline = Arc::new(Deadline::default());
+        let settings = InterpreterSettings {
+            should_stop: Arc::new({
+                let deadline = deadline.clone();
+                move || deadline.passed()
+            }),
+            ..InterpreterSettings::default()
+        };
+        let document = Document::open(data, password, settings)
             .map_err(|error| refusal(error).to_string())?;
         if document.pdf().pages().is_empty() {
             return Err("[empty] This PDF has no pages.".into());
         }
-        Ok(Self { document })
+        Ok(Self { document, deadline })
     }
 
     /// Width and height of every page in CSS pixels, one after the other.
@@ -65,11 +94,13 @@ impl PdfDocument {
             width,
             height,
         };
+        self.deadline.start();
         let pixmap = self.document.draw(page, &area, &RenderSettings::default());
         Uint8ClampedArray::from(pixmap.data_as_u8_slice())
     }
 
     pub fn text(&self, page: usize) -> PageText {
+        self.deadline.start();
         let runs = self.document.text(page, CSS_PIXELS);
         let mut text = String::new();
         let mut places = Vec::with_capacity(runs.len() * 6);
