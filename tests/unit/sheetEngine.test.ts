@@ -1,0 +1,139 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Engine, initSync } from '../../src/renderers/sheet/engine/sheet.js';
+import { engineMethods } from '../../src/renderers/sheet/engineMethods';
+import type { CellLook, OpenedWorkbook, SheetApi, TileData } from '../../src/renderers/sheet/protocol';
+import { looksAfter, NUMBER, readTile, TileStore, type Tile } from '../../src/renderers/sheet/tiles';
+import { warmUpFile } from '../../src/renderers/sheet/warmUp';
+
+const root = join(import.meta.dirname, '..', '..');
+const VIEW = { width: 1200, height: 800 };
+const sample = (name: string): ArrayBuffer => new Uint8Array(readFileSync(join(root, 'demo/public/samples', name))).buffer;
+const text = (value: string): ArrayBuffer => new TextEncoder().encode(value).slice().buffer;
+
+/** Every character is half as wide as the font is high; no canvas is needed. */
+const measurer = {
+  advances: (_css: string, _bold: boolean, _italic: boolean, texts: string) =>
+    Float32Array.from(texts.split('\n'), (line) => line.length * 0.5),
+  lineMetrics: () => Float32Array.of(0.8, 0.2),
+  wordEnds: (value: string) => Uint32Array.of(value.length),
+};
+
+let api: SheetApi;
+
+beforeAll(() => {
+  initSync({ module: readFileSync(join(root, 'src/renderers/sheet/engine/sheet_bg.wasm')) });
+  const engine = new Engine(measurer as unknown as ConstructorParameters<typeof Engine>[0]);
+  api = engineMethods(() => engine);
+});
+
+function readAll(doc: number, sheet: number) {
+  for (;;) {
+    const { read, page } = api.more(doc, sheet);
+    if (page) return { read, page };
+  }
+}
+
+const cellOf = (tile: Tile, row: number, col: number) => tile.rows.get(row)?.find((cell) => cell.col === col);
+
+describe('spreadsheet engine', () => {
+  it('gives the sheets and the first cells in one answer', () => {
+    const opened: OpenedWorkbook = api.open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
+    expect(opened.sheets.map((sheet) => sheet.name)).toEqual(['Orders', 'Summary', 'Products']);
+    const looks: CellLook[] = [];
+    const tile = readTile(opened.tiles[0], looks);
+    expect(cellOf(tile, 0, 0)?.text).toBe('Order');
+    expect(cellOf(tile, 1, 1)).toMatchObject({ text: '2026-01-01', flags: NUMBER });
+    expect(looks[cellOf(tile, 1, 1)!.look].font).toBeTruthy();
+    expect(readAll(opened.doc, 0).page.head).toMatchObject({ complete: true, rows: 481, cols: 7 });
+    expect(api.cell(opened.doc, 0, 1, 0)).toBe('SO-10001');
+    api.close(opened.doc);
+  });
+
+  it('does not send the same looks twice', () => {
+    const { doc, tiles } = api.open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
+    readAll(doc, 0);
+    const known = looksAfter(tiles[tiles.length - 1]);
+    const looks: CellLook[] = new Array<CellLook>(known).fill({ font: 'known', size: 1 });
+    readTile(api.tiles(doc, 0, [64, 0], known)[0], looks);
+    expect(looks.slice(0, known).every((look) => look.font === 'known')).toBe(true);
+    api.close(doc);
+  });
+
+  it('opens the sheet that is asked for, and the first one when there is no such', () => {
+    const second = api.open(sample('sales-report.xlsx'), 'xlsx', 1, VIEW);
+    expect(second.page.index).toBe(1);
+    const none = api.open(sample('sales-report.xlsx'), 'xlsx', 40, VIEW);
+    expect(none.page.index).toBe(0);
+    api.close(second.doc);
+    api.close(none.doc);
+  });
+
+  it('copies numbers as they are shown', () => {
+    const { doc } = api.open(text('a,b\r\n1,"x ""y"""\r\n'), 'csv', 0, VIEW);
+    readAll(doc, 0);
+    expect(api.copy(doc, 0, { r0: 0, c0: 0, r1: 9, c1: 9 })).toBe('a\tb\r\n1\t"x ""y"""');
+    api.close(doc);
+  });
+
+  it('refuses what is not a spreadsheet, and goes on', () => {
+    expect(() => api.open(new ArrayBuffer(0), 'xlsx', 0, VIEW)).toThrow(/^\[empty\]/);
+    expect(() => api.open(sample('pattern.png'), 'xlsx', 0, VIEW)).toThrow(/^\[unsupported\]/);
+    expect(() => api.open(sample('kickoff-notes.docx'), 'xlsx', 0, VIEW)).toThrow(/^\[(unsupported|damaged)\]/);
+    const { doc } = api.open(warmUpFile(), 'xlsx', 0, VIEW);
+    api.close(doc);
+  });
+
+  it('answers for closed documents and missing sheets without failing', () => {
+    const { doc } = api.open(text('1'), 'csv', 0, VIEW);
+    expect(api.cell(doc, 7, 0, 0)).toBe('');
+    expect(api.tiles(doc, 7, [0, 0], 0)[0].data).toHaveLength(0);
+    api.close(doc);
+    expect(api.cell(doc, 0, 0, 0)).toBe('');
+    expect(api.image(doc, 0)).toBeNull();
+    expect(api.place(doc, 'A1', 0)).toEqual([]);
+    api.close(doc);
+  });
+});
+
+describe('blocks that the page keeps', () => {
+  const tile = (row: number, col: number, read: number): Tile => ({ row, col, read, rows: new Map(), links: [], notes: [] });
+
+  it('asks for each block once, and again when the request failed', () => {
+    const store = new TileStore();
+    expect(store.missing(0, 0, 70, 10)).toEqual([0, 0, 64, 0]);
+    expect(store.missing(0, 0, 70, 10)).toEqual([]);
+    store.forget([64, 0]);
+    expect(store.missing(0, 0, 70, 10)).toEqual([64, 0]);
+  });
+
+  it('renews blocks that were made before their rows were read', () => {
+    const store = new TileStore();
+    store.read = 80;
+    store.put(tile(0, 0, 80));
+    store.put(tile(64, 0, 80));
+    store.read = 500;
+    expect(store.missing(0, 0, 127, 10)).toEqual([64, 0]);
+    store.put(tile(64, 0, 500));
+    // Colour scales and the like look at all rows, so everything is made anew in the end.
+    store.read = Infinity;
+    expect(store.missing(0, 0, 127, 10)).toEqual([0, 0, 64, 0]);
+  });
+
+  it('forgets the oldest blocks', () => {
+    const store = new TileStore();
+    for (let i = 0; i < 700; i++) store.put(tile(i * 64, 0, 0));
+    expect(store.at(0, 0)).toBeUndefined();
+    expect(store.at(699 * 64, 0)).toBeDefined();
+  });
+
+  it('joins the cells of a row over several blocks', () => {
+    const store = new TileStore();
+    const cell = (col: number, flags = 0) => ({ row: 0, col, look: 0, text: String(col), width: 1, flags });
+    store.put({ ...tile(0, 0, 0), rows: new Map([[0, [cell(3), cell(31)]]]) });
+    store.put({ ...tile(0, 32, 0), rows: new Map([[0, [cell(31, 16), cell(40)]]]) } as Tile & { data?: TileData });
+    expect(store.row(0, 0, 50).map((c) => c.col)).toEqual([3, 31, 40]);
+    expect(store.row(0, 33, 50).map((c) => c.col)).toEqual([31, 40]);
+  });
+});

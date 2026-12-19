@@ -48,7 +48,7 @@ export function onDark(color: string, surface: string): string {
   const [rgb, behind] = [parseHex(color), parseHex(surface)];
   let result = color;
   if (rgb && behind) {
-    if (contrast(rgb, [255, 255, 255]) < 1.1) result = surface;
+    if (Math.min(...rgb) >= 0xf0) result = surface;
     else {
       let light = rgb;
       for (let t = 0.1; contrast(light, behind) < 4.5 && t <= 1; t += 0.1) {
