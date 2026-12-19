@@ -405,7 +405,7 @@ impl Image {
         let mut out = vec![0; (data.len() / group_bytes * down).min(rows) * self.block_width * 3];
         for (y, row) in out.chunks_exact_mut(self.block_width * 3).enumerate() {
             let group = &data[y / down * group_bytes..][..group_bytes];
-            for (x, pixel) in row.chunks_exact_mut(3).enumerate() {
+            for (x, pixel) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let unit = &group[x / across * unit..][..unit];
                 pixel.copy_from_slice(&[unit[y % down * across + x % across], unit[across * down], unit[across * down + 1]]);
             }
@@ -490,12 +490,31 @@ fn write_number(out: &mut [u8], value: u64, big_endian: bool) {
 
 /// Unpack Deflate, with or without its header; keeps what came before an error.
 fn inflate(packed: &[u8], size: usize) -> Vec<u8> {
-    use miniz_oxide::inflate::{decompress_to_vec_with_limit, decompress_to_vec_zlib_with_limit};
-    let out = decompress_to_vec_zlib_with_limit(packed, size).unwrap_or_else(|error| error.output);
-    if out.is_empty() {
-        return decompress_to_vec_with_limit(packed, size).unwrap_or_else(|error| error.output);
+    use miniz_oxide::inflate::core::inflate_flags::{
+        TINFL_FLAG_IGNORE_ADLER32, TINFL_FLAG_PARSE_ZLIB_HEADER, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+    };
+    use miniz_oxide::inflate::core::{decompress, DecompressorOxide};
+    use miniz_oxide::inflate::TINFLStatus;
+    for header in [TINFL_FLAG_PARSE_ZLIB_HEADER, 0] {
+        let flags = header | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF | TINFL_FLAG_IGNORE_ADLER32;
+        let mut state = DecompressorOxide::new();
+        // Grows with what comes out, as the size may be no more than a claim.
+        let mut out = vec![0; size.min(packed.len().saturating_mul(4).max(1 << 16))];
+        let (mut read, mut written) = (0, 0);
+        loop {
+            let (status, taken, given) = decompress(&mut state, &packed[read..], &mut out, written, flags);
+            (read, written) = (read + taken, written + given);
+            if status != TINFLStatus::HasMoreOutput || out.len() >= size {
+                break;
+            }
+            out.resize(size.min(out.len() * 4), 0);
+        }
+        if written > 0 {
+            out.truncate(written);
+            return out;
+        }
     }
-    out
+    Vec::new()
 }
 
 fn palette(tiff: &Tiff, directory: &Directory, bits: usize) -> Vec<[u8; 3]> {

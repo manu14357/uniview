@@ -20,7 +20,7 @@ impl Sums {
 
     /// Add a row of RGBA pixels.
     pub fn add_pixels(&mut self, line: &[u8]) {
-        let mut pixels = line.chunks_exact(4);
+        let mut pixels = line.as_chunks::<4>().0.iter();
         let mut room = self.shrink - self.phase;
         for sum in &mut self.squares {
             for pixel in pixels.by_ref().take(room) {
@@ -38,7 +38,7 @@ impl Sums {
     /// Write the averages of the rows added so far, and start again.
     pub fn finish_pixels(&mut self, out: &mut [u8]) {
         let count = (self.rows * self.shrink as u32).max(1);
-        for (out, sum) in out.chunks_exact_mut(4).zip(&mut self.squares) {
+        for (out, sum) in out.as_chunks_mut::<4>().0.iter_mut().zip(&mut self.squares) {
             let [r, g, b, alpha] = std::mem::take(sum);
             if alpha > 0 {
                 let color = |sum: u32| ((sum + alpha / 2) / alpha) as u8;
@@ -67,7 +67,7 @@ impl Sums {
 
     /// Write the averages of the bits added so far, and start again.
     pub fn finish_bits(&mut self, ones_are_black: bool, out: &mut [u8]) {
-        for (out, sum) in out.chunks_exact_mut(4).zip(&mut self.squares) {
+        for (out, sum) in out.as_chunks_mut::<4>().0.iter_mut().zip(&mut self.squares) {
             let [ones, all, ..] = std::mem::take(sum);
             if all > 0 {
                 let light = if ones_are_black { all - ones } else { ones };

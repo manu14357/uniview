@@ -43,8 +43,11 @@ pub fn with_tables(tables: &[u8], stream: &[u8]) -> Vec<u8> {
     }
 }
 
+/// A segment of a stream: its marker, and its bytes with the marker.
+type Segment<'a> = (u8, &'a [u8]);
+
 /// The segments of a stream's header up to its first scan, and that scan.
-fn segments(stream: &[u8]) -> (Vec<(u8, &[u8])>, Option<&[u8]>) {
+fn segments(stream: &[u8]) -> (Vec<Segment<'_>>, Option<&[u8]>) {
     let mut found = Vec::new();
     let mut at = 2;
     while let Some(&[0xff, marker, high, low]) = stream.get(at..at + 4) {

@@ -46,7 +46,7 @@ pub fn turned(width: usize, height: usize, mut rgba: Vec<u8>, orientation: usize
     let mut out = vec![0; rgba.len()];
     for (y, row) in out.chunks_exact_mut(height * 4).enumerate() {
         let from_x = if backwards_x { width - 1 - y } else { y };
-        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let from_y = if backwards_y { height - 1 - x } else { x };
             pixel.copy_from_slice(&rgba[(from_y * width + from_x) * 4..][..4]);
         }

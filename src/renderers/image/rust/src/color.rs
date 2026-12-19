@@ -70,7 +70,7 @@ impl<'a> RowReader<'a> {
             return;
         }
         if planes[0].is_rgb {
-            for (out, rgb) in out.chunks_exact_mut(4).zip(row_of(planes[0], y).chunks_exact(3).skip(from)) {
+            for (out, rgb) in out.as_chunks_mut::<4>().0.iter_mut().zip(row_of(planes[0], y).as_chunks::<3>().0.iter().skip(from)) {
                 out.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
             }
             return;
@@ -78,6 +78,22 @@ impl<'a> RowReader<'a> {
         if let Color::Palette(colors) = &self.image.color {
             self.read_palette(colors, row_of(planes[0], y), from, out);
             return;
+        }
+        let plain = self.image.alpha.is_none() && !self.image.planar && self.levels.is_none() && self.image.no_data.is_none();
+        match (&self.image.color, self.image.bits, self.image.samples) {
+            (Color::Rgb, 8, 3) if plain => {
+                return paint(out, row_of(planes[0], y).as_chunks::<3>().0.iter().skip(from).map(|s| &s[..]), |s| [s[0], s[1], s[2]]);
+            }
+            (Color::Gray { inverted }, 1, 1) => {
+                let (row, flip) = (row_of(planes[0], y), if *inverted { 0xff } else { 0 });
+                for (i, out) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let byte = row.get((from + i) / 8).copied().unwrap_or(0) ^ flip;
+                    let gray = if byte >> (7 - (from + i) % 8) & 1 == 1 { 255 } else { 0 };
+                    out.copy_from_slice(&[gray, gray, gray, 255]);
+                }
+                return;
+            }
+            _ => {}
         }
         let channels = self.taken.len();
         self.samples.resize(out.len() / 4 * channels, 0);
@@ -87,8 +103,8 @@ impl<'a> RowReader<'a> {
             } else {
                 (planes[0], from * self.image.samples + sample, self.image.samples)
             };
-            let places = self.samples[channel..].iter_mut().step_by(channels).enumerate();
-            let places = places.map(|(i, out)| (first + i * step, out));
+            let places = self.samples.chunks_exact_mut(channels).enumerate();
+            let places = places.map(|(i, samples)| (first + i * step, &mut samples[channel]));
             unpack(self.image, self.big_endian, self.levels, row_of(block, y), places);
         }
         self.convert(out);
@@ -97,7 +113,7 @@ impl<'a> RowReader<'a> {
 
     fn read_palette(&self, colors: &[[u8; 3]], row: &[u8], from: usize, out: &mut [u8]) {
         let (bits, samples) = (self.image.bits, self.image.block_samples());
-        for (i, out) in out.chunks_exact_mut(4).enumerate() {
+        for (i, out) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let at = (from + i) * samples;
             let index = match bits {
                 8 => row.get(at).copied().unwrap_or(0) as usize,
@@ -111,24 +127,21 @@ impl<'a> RowReader<'a> {
 
     fn convert(&self, out: &mut [u8]) {
         let channels = self.taken.len();
-        let mut set = |color: &dyn Fn(&[u8]) -> [u8; 3]| {
-            for (out, samples) in out.chunks_exact_mut(4).zip(self.samples.chunks_exact(channels)) {
-                let [r, g, b] = color(samples);
-                out.copy_from_slice(&[r, g, b, 255]);
-            }
-        };
+        let pixels = || self.samples.chunks_exact(channels);
         match &self.image.color {
-            Color::Gray { inverted: false } => set(&|s| [s[0]; 3]),
-            Color::Gray { inverted: true } => set(&|s| [255 - s[0]; 3]),
-            Color::Rgb | Color::Palette(_) => set(&|s| [s[0], s[1], s[2]]),
-            Color::Cmyk if self.image.color_samples() >= 4 => set(&|s| from_cmyk(s[0], s[1], s[2], s[3])),
-            Color::Cmyk => set(&|s| from_cmyk(s[0], s[1], s[2], 0)),
-            Color::YCbCr(how) => set(&|s| from_ycbcr(how, s)),
-            Color::Lab { signed: true } => set(&|s| from_lab(s[0], s[1] as i8, s[2] as i8)),
-            Color::Lab { signed: false } => set(&|s| from_lab(s[0], (s[1] ^ 0x80) as i8, (s[2] ^ 0x80) as i8)),
+            Color::Gray { inverted: false } => paint(out, pixels(), |s| [s[0]; 3]),
+            Color::Gray { inverted: true } => paint(out, pixels(), |s| [255 - s[0]; 3]),
+            Color::Rgb | Color::Palette(_) => paint(out, pixels(), |s| [s[0], s[1], s[2]]),
+            Color::Cmyk if self.image.color_samples() >= 4 => paint(out, pixels(), |s| from_cmyk(s[0], s[1], s[2], s[3])),
+            Color::Cmyk => paint(out, pixels(), |s| from_cmyk(s[0], s[1], s[2], 0)),
+            Color::YCbCr(how) => paint(out, pixels(), |s| from_ycbcr(how, s)),
+            Color::Lab { signed: true } => paint(out, pixels(), |s| from_lab(s[0], s[1] as i8, s[2] as i8)),
+            Color::Lab { signed: false } => {
+                paint(out, pixels(), |s| from_lab(s[0], (s[1] ^ 0x80) as i8, (s[2] ^ 0x80) as i8));
+            }
         }
         let Some((_, kind)) = self.image.alpha else { return };
-        for (out, samples) in out.chunks_exact_mut(4).zip(self.samples.chunks_exact(channels)) {
+        for (out, samples) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.samples.chunks_exact(channels)) {
             let alpha = samples[channels - 1];
             out[3] = alpha;
             if kind == Alpha::Associated && alpha > 0 {
@@ -146,12 +159,20 @@ impl<'a> RowReader<'a> {
         if !may_have || !matches!(self.image.bits, 8 | 16 | 24 | 32 | 64) {
             return;
         }
-        for (i, out) in out.chunks_exact_mut(4).enumerate() {
+        for (i, out) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let value = value(self.image, self.big_endian, row_of(block, y), (from + i) * self.image.block_samples());
             if value.is_nan() || no_data.is_some_and(|no_data| is_same(value, no_data)) {
                 out[3] = 0;
             }
         }
+    }
+}
+
+/// Write one opaque pixel for every group of samples.
+fn paint<'a>(out: &mut [u8], pixels: impl Iterator<Item = &'a [u8]>, color: impl Fn(&[u8]) -> [u8; 3]) {
+    for (out, samples) in out.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
+        let [r, g, b] = color(samples);
+        out.copy_from_slice(&[r, g, b, 255]);
     }
 }
 

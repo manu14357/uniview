@@ -1,5 +1,6 @@
 //! A file with its pages, drawn in pieces and in smaller sizes.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::color::{is_same, needs_levels, value, Levels, RowReader};
@@ -25,12 +26,37 @@ pub struct Page {
     levels: Option<Option<Levels>>,
 }
 
-/// A block that stays unpacked.
+/// Blocks that stay unpacked, by page, version and number.
+#[derive(Default)]
 struct Kept {
-    /// Page, version and number.
-    key: [usize; 3],
-    used: u64,
-    block: Rc<Block>,
+    blocks: HashMap<[usize; 3], (u64, Rc<Block>)>,
+    size: usize,
+    /// Counts the uses, to tell which block was not used for longest.
+    clock: u64,
+}
+
+impl Kept {
+    fn find(&mut self, key: [usize; 3]) -> Option<Rc<Block>> {
+        self.clock += 1;
+        let (used, block) = self.blocks.get_mut(&key)?;
+        *used = self.clock;
+        Some(block.clone())
+    }
+
+    fn add(&mut self, key: [usize; 3], block: Rc<Block>) {
+        self.size += block.data.len();
+        self.blocks.insert(key, (self.clock, block));
+        if self.size <= KEPT {
+            return;
+        }
+        // Half of them go at once, as looking for the oldest takes time.
+        let mut ages: Vec<u64> = self.blocks.values().map(|(used, _)| *used).collect();
+        let middle = ages.len() / 2;
+        let limit = *ages.select_nth_unstable(middle).1;
+        let clock = self.clock;
+        self.blocks.retain(|_, (used, _)| *used >= limit || *used == clock);
+        self.size = self.blocks.values().map(|(_, block)| block.data.len()).sum();
+    }
 }
 
 pub struct Document {
@@ -38,8 +64,7 @@ pub struct Document {
     pub pages: Vec<Page>,
     title: String,
     author: String,
-    kept: Vec<Kept>,
-    clock: u64,
+    kept: Kept,
 }
 
 pub struct Picture {
@@ -104,7 +129,7 @@ impl Document {
         if pages.is_empty() {
             return Err(DAMAGED.into());
         }
-        Ok(Document { tiff, pages, title, author, kept: Vec::new(), clock: 0 })
+        Ok(Document { tiff, pages, title, author, kept: Kept::default() })
     }
 
     /// The pages as JSON: size, shape of a pixel, pixels per inch.
@@ -279,19 +304,12 @@ impl Document {
 
     /// A strip or tile, unpacked now or kept from before.
     fn block(&mut self, key: [usize; 3]) -> Rc<Block> {
-        self.clock += 1;
-        if let Some(kept) = self.kept.iter_mut().find(|kept| kept.key == key) {
-            kept.used = self.clock;
-            return kept.block.clone();
+        if let Some(block) = self.kept.find(key) {
+            return block;
         }
         let [page, version, number] = key;
         let block = Rc::new(self.pages[page].versions[version].block(&self.tiff, number));
-        self.kept.push(Kept { key, used: self.clock, block: block.clone() });
-        let mut size: usize = self.kept.iter().map(|kept| kept.block.data.len()).sum();
-        while size > KEPT && self.kept.len() > 1 {
-            let oldest = (0..self.kept.len()).min_by_key(|&i| self.kept[i].used).unwrap_or(0);
-            size -= self.kept.swap_remove(oldest).block.data.len();
-        }
+        self.kept.add(key, block.clone());
         block
     }
 }
