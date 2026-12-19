@@ -9,10 +9,7 @@ const root = import.meta.dirname;
 export default defineConfig({
   // On the dev server, assemblies read their parts from the paths they store.
   plugins: [react(), localFiles()],
-  resolve: {
-    // msgreader's iconv-lite needs Node's Buffer; use the TextDecoder version.
-    alias: { 'iconv-lite': resolve(root, 'src/renderers/email/iconv-lite.ts') },
-  },
+
   root: resolve(root, 'demo'),
   base: process.env.DEMO_BASE ?? './',
   publicDir: resolve(root, 'demo/public'),
