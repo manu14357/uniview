@@ -76,6 +76,7 @@ describe('detectFormat', () => {
 
   it('prefers the explicit format, then the extension, then MIME, then bytes', () => {
     expect(detectFormat({ name: 'x.docx', data, explicit: 'txt' })).toBe('txt');
+    expect(['a.docm', 'a.dotx', 'a.dotm'].map((name) => detectFormat({ name, data }))).toEqual(['docm', 'dotx', 'dotm']);
     expect(detectFormat({ name: 'x.csv', mime: 'application/vnd.ms-excel', data })).toBe('csv');
     expect(detectFormat({ name: 'download', mime: 'image/png', data })).toBe('png');
     expect(detectFormat({ name: 'download', mime: 'application/octet-stream', data })).toBe('pdf');

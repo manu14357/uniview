@@ -19,6 +19,7 @@ import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
+import { dropWordRead, preloadWord, startWordRead } from '../renderers/word/preload';
 import { dropSlidesRead, preloadSlides, startSlidesRead } from '../renderers/slides/preload';
 import { downloadBlob } from '../utils/download';
 
@@ -28,7 +29,7 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   cad: () => import('../renderers/cad/CadRenderer'),
   model: () => import('../renderers/model/shared/ModelRenderer'),
   pdf: () => import('../renderers/pdf/PdfRenderer'),
-  word: () => import('../renderers/docx/DocxRenderer'),
+  word: () => import('../renderers/word/WordRenderer'),
   slides: () => import('../renderers/slides/SlidesRenderer'),
   spreadsheet: () => import('../renderers/sheet/SheetRenderer'),
   image: () => import('../renderers/image/ImageRenderer'),
@@ -43,6 +44,7 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   model: preloadModel,
   email: preloadEmail,
   pdf: preloadPdf,
+  word: preloadWord,
   slides: preloadSlides,
 };
 
@@ -50,6 +52,7 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
 const READS: Partial<Record<FormatFamily, { start: (data: ArrayBuffer) => void; drop: (data: ArrayBuffer) => void }>> = {
   email: { start: startEmailRead, drop: dropEmailRead },
   pdf: { start: startPdfRead, drop: dropPdfRead },
+  word: { start: startWordRead, drop: dropWordRead },
   slides: { start: startSlidesRead, drop: dropSlidesRead },
 };
 

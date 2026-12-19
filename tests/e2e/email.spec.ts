@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
 const OPENED = { timeout: 45_000 };
@@ -59,9 +61,25 @@ test('goes through the messages of a mailbox', async ({ page }) => {
   await expect(page.locator('.uv-email-text')).toContainText('Text 2');
 });
 
+/**
+ * A computer on the web that counts who connects. What the browser reports is
+ * no measure: it lists requests that the policy stopped, and does not list
+ * connections that it opened without asking for anything.
+ */
+async function tracker() {
+  const seen = { connections: 0, requests: [] as string[] };
+  const server = createServer((request, response) => {
+    seen.requests.push(request.url ?? '');
+    response.setHeader('Content-Type', 'image/gif').end('GIF89a');
+  });
+  server.on('connection', () => seen.connections++);
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  const close = () => (server.closeAllConnections(), server.close());
+  return { seen, close, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
 test('keeps a hostile message from running or calling home until asked', async ({ page }) => {
-  const seen = watch(page);
-  await page.route('https://tracker.example/**', (route) => route.fulfill({ contentType: 'image/gif', body: 'GIF89a' }));
+  const { seen, origin, close } = await tracker();
   await page.goto('./');
   await open(
     page,
@@ -69,25 +87,34 @@ test('keeps a hostile message from running or calling home until asked', async (
     `Subject: <img src=x onerror="document.title='owned'">
 Content-Type: text/html
 
-<p><img src="https://tracker.example/before.gif"></p><!-- <head> -->
-<html><head><link rel=stylesheet href="https://tracker.example/a.css"><link rel=preconnect href="https://tracker.example">
-<meta http-equiv=refresh content="0;url=https://tracker.example/moved"></head>
+<p><img src="${origin}/before.gif"></p><!-- <head> -->
+<html><head><link rel=stylesheet href="${origin}/a.css"><link rel=preconnect href="${origin}">
+<meta http-equiv=refresh content="0;url=${origin}/moved">
+<me<script></script>ta content=">" http-equiv=refresh content="0;url=${origin}/moved"></head>
 <body onload="parent.document.title='owned'"><script>parent.document.title='owned'</script>
-<style>@import "https://tracker.example/b.css"; p{background:url(https://tracker.example/c.gif)}</style>
-<form action="https://tracker.example/form"><button>Send</button></form>
-<iframe src="https://tracker.example/frame"></iframe><p>Read me</p></body></html>`,
+<style>@import "${origin}/b.css"; p{background:url(${origin}/c.gif)}</style>
+<form action="${origin}/form"><button>Send</button></form>
+<iframe src="${origin}/frame"></iframe><IFRAME
+src="${origin}/frame"></IFRAME><iframe/src="${origin}/frame"></iframe>
+<ifr<script></script>ame src="${origin}/frame"></iframe>
+<iframe srcdoc="&lt;iframe src='${origin}/frame'&gt;&lt;/iframe&gt;"></iframe>
+<svg><image href="${origin}/i.svg"/><foreignObject><iframe src="${origin}/frame"></iframe></foreignObject></svg>
+<frameset><frame src="${origin}/frame"></frameset><object data="${origin}/o"></object><embed src="${origin}/e">
+<video src="${origin}/v.mp4" poster="${origin}/p.gif" autoplay></video><input type=image src="${origin}/n.gif">
+<p>Read me</p></body></html>`,
   );
   const frame = page.frameLocator('.uv-email iframe');
   await expect(frame.getByText('Read me')).toBeVisible();
   await frame.getByRole('button', { name: 'Send' }).click();
-  await page.waitForTimeout(300);
-  expect(seen.outside).toEqual([]);
+  await page.waitForTimeout(500);
+  expect(seen).toEqual({ connections: 0, requests: [] });
   expect(await page.title()).not.toBe('owned');
   await expect(page.locator('.uv-email-subject')).toContainText('<img src=x');
 
-  const asked = page.waitForRequest('https://tracker.example/before.gif');
   await page.getByRole('button', { name: 'Load images' }).click();
-  await asked;
+  await expect.poll(() => seen.requests).toContain('/before.gif');
+  expect(seen.requests).not.toContain('/frame');
+  close();
 });
 
 test('makes links and quotes of a plain text readable', async ({ page }) => {
