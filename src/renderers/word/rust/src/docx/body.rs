@@ -373,6 +373,7 @@ impl<'a> ContentReader<'a> {
                 "tblPrEx" => row.table = Some(Box::new(super::props::table_props(xml))),
                 "tc" if row.cells.len() < 1000 => {
                     let mut cell = Cell { span: 1, ..Cell::default() };
+                    let mut blocks = Vec::new();
                     if self.nesting < MAX_NESTING {
                         self.nesting += 1;
                         let depth = xml.depth();
@@ -380,12 +381,13 @@ impl<'a> ContentReader<'a> {
                             if tag.name == "tcPr" {
                                 (cell.props, cell.span, cell.merge) = cell_props(xml);
                             } else {
-                                self.block(xml, &tag, &mut cell.blocks);
+                                self.block(xml, &tag, &mut blocks);
                             }
                         }
                         self.nesting -= 1;
-                        join_deleted(&mut cell.blocks);
+                        join_deleted(&mut blocks);
                     }
+                    cell.blocks = Rc::new(blocks);
                     row.cells.push(cell);
                 }
                 "sdt" | "sdtContent" | "customXml" => {

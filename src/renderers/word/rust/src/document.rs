@@ -169,7 +169,9 @@ fn number(blocks: &mut [Block], styles: &Styles, lists: &Lists, counters: &mut C
             Block::Table(table) => {
                 let Some(table) = Rc::get_mut(table) else { continue };
                 for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
-                    number(&mut cell.blocks, styles, lists, counters);
+                    if let Some(blocks) = Rc::get_mut(&mut cell.blocks) {
+                        number(blocks, styles, lists, counters);
+                    }
                 }
             }
         }

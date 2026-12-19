@@ -2,6 +2,7 @@
 
 mod document;
 mod docx;
+mod layout;
 mod lists;
 mod math;
 mod model;

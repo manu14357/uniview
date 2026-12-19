@@ -75,6 +75,14 @@ const MAX_FONTS: usize = 4096;
 /// Measured words kept per font.
 const MAX_TEXTS: usize = 20_000;
 
+impl Font {
+    /// Its widths come from the built-in table: what the browser draws may be
+    /// another font, and then has to be fitted to them.
+    pub fn is_built_in(&self) -> bool {
+        self.face.is_some()
+    }
+}
+
 pub struct Fonts {
     measurer: Box<dyn Measurer>,
     fonts: Vec<Font>,

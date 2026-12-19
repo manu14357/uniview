@@ -376,7 +376,7 @@ pub struct Cell {
     pub props: CellProps,
     pub span: u32,
     pub merge: Merge,
-    pub blocks: Vec<Block>,
+    pub blocks: Rc<Vec<Block>>,
 }
 
 /// Cells merged over rows.

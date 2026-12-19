@@ -47,7 +47,7 @@ pub struct PartProps {
 }
 
 impl PartProps {
-    fn over(&mut self, top: &PartProps) {
+    pub fn over(&mut self, top: &PartProps) {
         self.para.over_para(&top.para);
         merge_tabs(&mut self.tabs, &top.tabs);
         self.run.over(&top.run);
