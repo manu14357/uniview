@@ -21,11 +21,14 @@ const PIECE: usize = 256 << 10;
 /// Lists in a sheet are cut after this many entries.
 const MOST: usize = 1 << 20;
 
-/// The record after which the rows begin.
+/// The records around the rows.
 const ROWS_BEGIN: u16 = 0x91;
+const ROWS_END: u16 = 0x92;
 
 pub struct Rows {
     feed: Feed,
+    /// Behind the rows, some numbers of cell records mean other things.
+    in_rows: bool,
     place: Place,
     rest: Rest,
 }
@@ -33,7 +36,7 @@ pub struct Rows {
 impl Rows {
     /// Read what comes before the rows.
     pub fn new(feed: Feed, rels: Relationships, sheet: &mut Sheet, book: &mut Book) -> Rows {
-        let mut rows = Rows { feed, place: Place::default(), rest: Rest { rels, ..Rest::default() } };
+        let mut rows = Rows { feed, in_rows: false, place: Place::default(), rest: Rest { rels, ..Rest::default() } };
         while rows.step(sheet, book).is_some_and(|id| id != ROWS_BEGIN) {}
         sheet.sort_columns();
         rows
@@ -44,10 +47,14 @@ impl Rows {
         loop {
             let mut rest = Bytes(self.feed.bytes());
             if let Some((id, data)) = next(&mut rest) {
-                if id <= 0x12 || id == 0x3E {
-                    self.place.cell(id, data, sheet);
-                } else {
-                    self.rest.record(id, data, sheet, book);
+                match id {
+                    ROWS_BEGIN | ROWS_END => self.in_rows = id == ROWS_BEGIN,
+                    0..=0x12 | 0x3E if self.in_rows => {
+                        self.place.cell(id, data, sheet);
+                    }
+                    _ => {
+                        self.rest.record(id, data, sheet, book);
+                    }
                 }
                 let used = self.feed.bytes().len() - rest.0.len();
                 self.feed.advance(used);

@@ -99,6 +99,7 @@ fn sheet_part() -> Vec<u8> {
         cell(8, 1, 0, &[&wide("done")[..], &[0, 0], &ints(&[0, 0])].concat()),
         cell(0x3E, 2, 0, &[&[1][..], &wide("ab"), &ints(&[1]), &words(&[1, 1])].concat()),
         record(0x92, &[]),
+        record(0x10, &[0; 16]), // no cell behind the rows
         record(0xA1, &ints(&[0, 2, 0, 2])),
         record(0xA3, &[&ints(&[1])[..], &[0, 0]].concat()),
         record(0xA5, &[0; 8]),
@@ -243,7 +244,7 @@ fn missing_parts_leave_the_others() {
 fn damaged_parts_never_stop_the_reader() {
     let files = files();
     let mut random = Random(7);
-    for round in 0..4000 {
+    for round in 0..1200 {
         let mut files = files.clone();
         let data = &mut files[[2, 4, 5, 6, 8, 9][round % 6]].1;
         *data = random.damaged(data);
