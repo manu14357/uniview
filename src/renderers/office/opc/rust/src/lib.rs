@@ -32,6 +32,7 @@ pub mod relationships;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod tree;
+pub mod unpack;
 pub mod xml;
 pub mod zip;
 
