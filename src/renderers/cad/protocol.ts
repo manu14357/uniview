@@ -71,7 +71,8 @@ export interface CadLabel {
  *   16 f32 dash0, f32 dash1             pattern coordinate at each end
  *   24 u8 r, g, b, a
  *   28 u16 layer, u16 pattern (0 = solid, n = pattern row n - 1)
- *   32 u8 flags, u8 weight (1/100 mm), 2 bytes padding
+ *   32 u8 flags, u8 weight (1/100 mm)
+ *   34 i16 turn of the curve this is a chord of, 32767 = 0.5 rad to the left, 0 = straight
  * Point and fill vertex layout (16 bytes):
  *   0  f32 x, f32 y; 8 u8 r, g, b, a; 12 u16 layer; 14 u8 flags; 15 padding
  */

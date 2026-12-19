@@ -22,6 +22,18 @@ export interface ViewState {
 
 type Listener<T> = (value: T) => void;
 
+/** Dots in CSS pixels. Dimensions leave one at each point they measure, so they stay as small as in CAD. */
+const POINT_SIZE = 1.5;
+
+/** Colour of linework: what hardly differs from the background is moved towards the ink. */
+const CONTRAST = `
+vec3 contrastColor(vec3 c, float flags) {
+  if (mod(flags, 2.0) >= 1.0) return uInk;
+  float lc = dot(c, vec3(0.299, 0.587, 0.114));
+  float ls = dot(uSurface, vec3(0.299, 0.587, 0.114));
+  return abs(lc - ls) < 0.18 ? mix(c, uInk, 0.65) : c;
+}`;
+
 const SEGMENT_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 aEnds;
@@ -29,6 +41,7 @@ layout(location=1) in vec2 aDash;
 layout(location=2) in vec4 aColor;
 layout(location=3) in vec2 aLayerPattern;
 layout(location=4) in vec2 aFlagsWeight;
+layout(location=5) in float aBend;
 uniform vec2 uCenter;
 uniform float uScale;
 uniform vec2 uViewport;
@@ -39,15 +52,12 @@ uniform vec3 uInk;
 uniform vec3 uSurface;
 out vec4 vColor;
 out float vDash;
-out float vAcross;
-out float vHalf;
+out vec2 vAt;
+flat out float vLength;
+flat out float vHalf;
+flat out vec2 vCurve;
 flat out int vPattern;
-vec3 contrastColor(vec3 c, float flags) {
-  if (mod(flags, 2.0) >= 1.0) return uInk;
-  float lc = dot(c, vec3(0.299, 0.587, 0.114));
-  float ls = dot(uSurface, vec3(0.299, 0.587, 0.114));
-  return abs(lc - ls) < 0.18 ? mix(c, uInk, 0.65) : c;
-}
+${CONTRAST}
 void main() {
   int layer = int(aLayerPattern.x);
   if (texelFetch(uLayers, ivec2(layer % 256, layer / 256), 0).r < 0.5) {
@@ -69,12 +79,24 @@ void main() {
   }
   float halfWidth = 0.5 * widthCss * uDpr;
   float reach = halfWidth + 1.0;
-  vec2 along = dir * (t * 2.0 - 1.0) * reach;
-  vec2 p = mix(a, b, t) + along + normal * side * reach;
+  float past = (t * 2.0 - 1.0) * reach;
+  // A chord of a curve: how far the curve turns over it, left positive.
+  float bend = aBend * 0.5;
+  float rise = -0.5 * len * tan(bend * 0.25);
+  vCurve = vec2(0.0);
+  float beside = side * reach;
+  if (abs(rise) > 0.02) {
+    // Centre of the arc beside the middle of the chord, and its radius.
+    vCurve = vec2(0.5 * len / tan(bend * 0.5), abs(0.5 * len / sin(bend * 0.5)));
+    if (side * rise > 0.0) beside += rise;
+  }
+  vec2 p = mix(a, b, t) + dir * past + normal * beside;
   gl_Position = vec4(p / (uViewport * uDpr) * 2.0, 0.0, 1.0);
-  float param = len > 1e-4 ? t + (t * 2.0 - 1.0) * reach / len : t;
+  float param = len > 1e-4 ? t + past / len : t;
   vDash = mix(aDash.x, aDash.y, param);
-  vAcross = side * reach;
+  // Pixels along the segment from its start, and to its side.
+  vAt = vec2(t * len + past, beside);
+  vLength = len;
   vHalf = halfWidth;
   vPattern = int(aLayerPattern.y);
   vColor = vec4(contrastColor(aColor.rgb, aFlagsWeight.x), aColor.a);
@@ -84,13 +106,23 @@ const SEGMENT_FS = `#version 300 es
 precision highp float;
 in vec4 vColor;
 in float vDash;
-in float vAcross;
-in float vHalf;
+in vec2 vAt;
+flat in float vLength;
+flat in float vHalf;
+flat in vec2 vCurve;
 flat in int vPattern;
 uniform highp sampler2D uPatterns;
 out vec4 outColor;
 void main() {
-  float coverage = clamp(vHalf + 0.5 - abs(vAcross), 0.0, 1.0);
+  // Distance to the segment: round ends, so the chords of a curve join smoothly
+  // and a line stops where it ends.
+  float away = length(vec2(vAt.x - clamp(vAt.x, 0.0, vLength), vAt.y));
+  if (vCurve.y > 0.0 && vAt.x > 0.0 && vAt.x < vLength) {
+    // Distance to the circle, without taking the difference of two long ones.
+    float centre = length(vec2(vAt.x - 0.5 * vLength, vAt.y - vCurve.x));
+    away = abs(vAt.x * (vAt.x - vLength) + vAt.y * (vAt.y - 2.0 * vCurve.x)) / (centre + vCurve.y);
+  }
+  float coverage = clamp(vHalf + 0.5 - away, 0.0, 1.0);
   if (coverage <= 0.0) discard;
   if (vPattern > 0) {
     int index = vPattern - 1;
@@ -135,6 +167,7 @@ uniform sampler2D uLayers;
 uniform vec3 uInk;
 uniform vec3 uSurface;
 out vec4 vColor;
+${CONTRAST}
 void main() {
   int layer = int(aLayerFlags.x);
   if (texelFetch(uLayers, ivec2(layer % 256, layer / 256), 0).r < 0.5) {
@@ -148,6 +181,7 @@ void main() {
   vec3 c = aColor.rgb;
   if (mod(flags, 2.0) >= 1.0) c = uInk;
   if (mod(floor(flags / 2.0), 2.0) >= 1.0) c = uSurface;
+  if (mod(floor(flags / 4.0), 2.0) >= 1.0) c = contrastColor(c, flags);
   vColor = vec4(c, aColor.a);
 }`;
 
@@ -239,7 +273,7 @@ function createSurface(): GlSurface {
   canvas.setAttribute('aria-hidden', 'true');
   canvas.width = canvas.height = 1; // sized when there is a drawing to show
   const gl = canvas.getContext('webgl2', {
-    antialias: false,
+    antialias: true, // for fills: lines smooth their own edges
     alpha: false,
     depth: false,
     stencil: false,
@@ -425,6 +459,7 @@ export class CadView {
       attr(2, 4, gl.UNSIGNED_BYTE, true, 24);
       attr(3, 2, gl.UNSIGNED_SHORT, false, 28);
       attr(4, 2, gl.UNSIGNED_BYTE, false, 32);
+      attr(5, 1, gl.SHORT, true, 34);
     }
 
     const vertexVao = (data: ArrayBuffer, count: number) => {
@@ -669,7 +704,7 @@ export class CadView {
       gl.uniform1f(programs.vertU.uScale, view.scale);
       gl.uniform2f(programs.vertU.uViewport, cssW, cssH);
       gl.uniform1f(programs.vertU.uDpr, dpr);
-      gl.uniform1f(programs.vertU.uPointSize, 3);
+      gl.uniform1f(programs.vertU.uPointSize, POINT_SIZE);
       gl.uniform1f(programs.vertU.uRound, mode === gl.POINTS ? 1 : 0);
       gl.uniform1i(programs.vertU.uLayers, 0);
       gl.uniform3f(programs.vertU.uInk, ink[0], ink[1], ink[2]);
