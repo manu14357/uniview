@@ -260,6 +260,137 @@ describe('paged view', () => {
     expect(scroller.scrollTop).toBeCloseTo(24 + 1309 + 16 + 550 * 1.19 - 12, 0);
   });
 
+  describe('with wider pages further on', () => {
+    const mixed: PageSize[] = [...a4(2), { width: 2000, height: 1100 }, { width: 500, height: 700 }];
+    /** Where the middle of a page is, from the left edge of the view. */
+    const middle = (scroller: HTMLElement, number: number) => {
+      const page = scroller.querySelector<HTMLElement>(`[data-page-number="${number}"]`)!;
+      return parseFloat(page.style.left) + parseFloat(page.style.width) / 2 - scroller.scrollLeft;
+    };
+    const resize = (width: number) => {
+      viewport = { width, height: HEIGHT };
+      act(() => resized.forEach((callback) => callback()));
+    };
+    const scrolled = (scroller: HTMLElement) =>
+      act(async () => {
+        scroller.dispatchEvent(new Event('scroll'));
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      });
+
+    it('opens centred on the first page', async () => {
+      const { source } = fakeSource();
+      const { scroller, scrollTo, shown } = show(source, mixed);
+      await flush();
+      // Also in a host page that is written from right to left.
+      expect(scroller.dir).toBe('ltr');
+      expect(scroller.scrollLeft).toBeGreaterThan(0);
+      expect(Math.abs(middle(scroller, 1) - WIDTH / 2)).toBeLessThanOrEqual(1);
+      await scrollTo(2000);
+      expect(shown()).toEqual([2, 3]);
+      for (const page of [2, 3]) expect(Math.abs(middle(scroller, page) - WIDTH / 2)).toBeLessThanOrEqual(1);
+    });
+
+    it('opens centred on another page', async () => {
+      const { source } = fakeSource();
+      const { scroller } = show(source, mixed, { initialPage: 4 });
+      await flush();
+      await scrolled(scroller);
+      expect(Math.abs(middle(scroller, 4) - WIDTH / 2)).toBeLessThanOrEqual(1);
+    });
+
+    it('opens a page wider than the view at its left edge', async () => {
+      const { source } = fakeSource();
+      viewport = { width: 100, height: HEIGHT };
+      const { scroller } = show(source, [{ width: 4000, height: 3000 }, { width: 8000, height: 3000 }]);
+      await flush();
+      const page = scroller.querySelector<HTMLElement>('.uv-page')!;
+      expect(parseFloat(page.style.left) - scroller.scrollLeft).toBe(24);
+    });
+
+    it('stays centred when the wider page is laid out later', async () => {
+      const { source } = fakeSource();
+      const { scroller, update } = show(source, a4(2), { complete: false });
+      await flush();
+      expect(Math.abs(middle(scroller, 1) - WIDTH / 2)).toBeLessThanOrEqual(1);
+      update({ pages: mixed, complete: true });
+      await flush();
+      expect(scroller.scrollLeft).toBeGreaterThan(0);
+      expect(Math.abs(middle(scroller, 1) - WIDTH / 2)).toBeLessThanOrEqual(1);
+    });
+
+    it('stays where the reader scrolled sideways when more pages come', async () => {
+      const { source } = fakeSource();
+      const { scroller, update } = show(source, mixed.slice(0, 3), { complete: false });
+      await flush();
+      scroller.scrollLeft += 100;
+      await scrolled(scroller);
+      update({ pages: [...mixed.slice(0, 3), { width: 3000, height: 800 }], complete: true });
+      await flush();
+      expect(Math.abs(middle(scroller, 1) - WIDTH / 2 + 100)).toBeLessThanOrEqual(1);
+    });
+
+    it('stays centred when it is zoomed, turned and fitted', async () => {
+      const { source } = fakeSource();
+      const { scroller, store } = show(source, mixed);
+      await flush();
+      const steps = [
+        () => store.get().zoomOut!(),
+        () => store.get().zoomOut!(),
+        () => store.get().zoomIn!(),
+        () => store.get().fit!(),
+        () => store.get().rotate!(),
+        () => store.get().fit!(),
+        () => store.get().rotate!(),
+      ];
+      for (const step of steps) {
+        act(step);
+        await scrolled(scroller);
+        expect(Math.abs(middle(scroller, 1) - WIDTH / 2)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    it('keeps the point under the cursor on a page wider than the view', async () => {
+      const { source } = fakeSource();
+      const { scroller, store } = show(source, mixed);
+      await flush();
+      const wheel = async (clientX: number) => {
+        act(() => void scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, clientX, clientY: 100 })));
+        await scrolled(scroller);
+      };
+      await wheel(300);
+      const point = () => {
+        const page = scroller.querySelector<HTMLElement>('.uv-page')!;
+        return (scroller.scrollLeft + 300 - parseFloat(page.style.left)) / store.get().zoom!;
+      };
+      const before = point();
+      await wheel(300);
+      expect(Math.abs(point() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it('stays centred when the window gets narrower and wider', async () => {
+      const { source } = fakeSource();
+      const { scroller } = show(source, mixed);
+      await flush();
+      for (const width of [500, 320, 700, 4000, 900]) {
+        resize(width);
+        await scrolled(scroller);
+        expect(Math.abs(middle(scroller, 1) - width / 2)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    it('brings a page into view that is beside it', async () => {
+      const { source } = fakeSource();
+      const { scroller, store, scrollTo } = show(source, mixed);
+      await flush();
+      await scrollTo(2700);
+      scroller.scrollLeft = 0;
+      await scrolled(scroller);
+      act(() => store.get().goToPage!(4));
+      await scrolled(scroller);
+      expect(Math.abs(middle(scroller, 4) - WIDTH / 2)).toBeLessThanOrEqual(1);
+    });
+  });
+
   it('gives up everything when it closes', async () => {
     const { source, drawings } = fakeSource();
     const { unmount } = show(source, a4(5));

@@ -412,5 +412,3 @@ impl<'a> Drawer<'a, '_> {
         });
     }
 }
-
-#[cfg(test)]
