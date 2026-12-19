@@ -73,7 +73,7 @@ impl Placing {
 
 /// The coordinates inside a group, and what its children take from it.
 #[derive(Clone)]
-struct Group {
+pub(crate) struct Group {
     /// From the coordinates of its children to the page.
     matrix: Matrix,
     scale: Point,
@@ -99,7 +99,7 @@ impl Default for Group {
 impl Group {
     /// Where a child is on the page. Only its place and size change with the
     /// group: lines and letters keep theirs.
-    fn place(&self, child: Placing) -> Placing {
+    pub fn place(&self, child: Placing) -> Placing {
         let scale = if child.is_on_side() { point(self.scale.y, self.scale.x) } else { self.scale };
         let middle = self.matrix.apply(child.rect.center());
         let (width, height) = (child.rect.width * scale.x, child.rect.height * scale.y);
@@ -114,7 +114,6 @@ impl Group {
 
     fn inside(&self, xfrm: Node, fill: Option<Fill>) -> Option<Self> {
         let own = Placing::new(xfrm)?;
-        let place = self.place(own);
         let number = |node: Option<Node>, name: &str| node.and_then(|n| n.num(name)).map(|n| (n / EMU) as f32);
         let (offset, size) = (xfrm.child("chOff"), xfrm.child("chExt"));
         let inner = Rect::new(
@@ -123,8 +122,14 @@ impl Group {
             number(size, "cx").unwrap_or(own.rect.width),
             number(size, "cy").unwrap_or(own.rect.height),
         );
+        Some(self.around(own, inner, fill))
+    }
+
+    /// The coordinates of a group at `own` whose children are placed in `inner`.
+    pub fn around(&self, own: Placing, inner: Rect, fill: Option<Fill>) -> Self {
+        let place = self.place(own);
         let scale = |outer: f32, inner: f32| if inner > 0.0 { outer / inner } else { 1.0 };
-        Some(Self {
+        Self {
             matrix: Matrix::fit(inner, place.rect)
                 .then(Matrix::turned(place.rect.center(), place.turn, place.flip_x, place.flip_y)),
             scale: point(scale(place.rect.width, inner.width), scale(place.rect.height, inner.height)),
@@ -132,7 +137,7 @@ impl Group {
             flip_x: place.flip_x,
             flip_y: place.flip_y,
             fill,
-        })
+        }
     }
 }
 
@@ -159,10 +164,60 @@ pub struct Drawer<'a, 'f> {
 const DEEPEST: usize = 64;
 
 /// How one shape looks.
-struct Looks {
-    fill: Fill,
-    line: Option<LineStyle>,
-    effects: Effects,
+pub(crate) struct Looks {
+    pub fill: Fill,
+    pub line: Option<LineStyle>,
+    pub effects: Effects,
+}
+
+impl Looks {
+    /// Call `draw` in the coordinates of a shape, with its effects around it.
+    pub fn around(&self, list: &mut List, place: &Placing, bounds: Rect, draw: impl FnOnce(&mut List)) {
+        let width = self.line.as_ref().map_or(0.0, |line| line.width);
+        // Room for arrow heads and corners.
+        let room = bounds.grown(width * 4.0 + 1.0);
+        let effects = &self.effects;
+        list.scope(|list| {
+            let matrix = place.matrix();
+            if effects.is_empty() {
+                list.transform(matrix);
+            } else if effects.shadow_stays || place.flip_x || place.flip_y {
+                list.layer(matrix.apply_rect(room), 1.0, &effects.list);
+                list.transform(matrix);
+            } else {
+                list.transform(matrix);
+                list.layer(room, 1.0, &effects.list);
+            }
+            draw(list);
+        });
+    }
+
+    /// Fill and stroke an outline in `bounds`.
+    pub fn draw(&self, list: &mut List, outline: &Outline, bounds: Rect, from: PictureSource) {
+        for part in &outline.parts {
+            let toned = |to: Color, share| self.fill.map_colors(|color| color.mix(Color { a: color.a, ..to }, share));
+            let fill = match part.shade {
+                Shade::Same => self.fill.clone(),
+                Shade::None => Fill::None,
+                Shade::Lighten => toned(Color::WHITE, 0.4),
+                Shade::LightenLess => toned(Color::WHITE, 0.2),
+                Shade::Darken => toned(Color::BLACK, 0.4),
+                Shade::DarkenLess => toned(Color::BLACK, 0.2),
+            };
+            draw_fill(list, &fill, &part.path, bounds, from);
+            if let Some(line) = self.line.as_ref().filter(|_| part.stroke) {
+                line.draw(list, &part.path, bounds);
+            }
+        }
+    }
+}
+
+/// Fill `path` in `rect`, also with pictures made of drawing commands.
+pub(crate) fn draw_fill(list: &mut List, fill: &Fill, path: &Path, rect: Rect, from: PictureSource) {
+    match fill {
+        Fill::Picture(picture) => draw_picture(list, picture, path, rect, from),
+        fill => fill.draw(list, path, rect, Rule::EvenOdd),
+    }
 }
 
 impl<'a> Drawer<'a, '_> {
@@ -263,7 +318,7 @@ impl<'a> Drawer<'a, '_> {
         let only_text = has_text && looks.fill.is_none() && looks.line.is_none();
         let bounds = Rect::new(0.0, 0.0, place.rect.width, place.rect.height);
         if !only_text {
-            self.painted(list, &looks, &place, bounds, |drawer, list| drawer.outline(list, &outline, &looks, bounds));
+            self.painted(list, &looks, &place, bounds, |drawer, list| looks.draw(list, &outline, bounds, (&drawer.look.links).into()));
         }
         if let Some(body) = body.filter(|_| has_text) {
             let mut levels = (*inherited.levels).clone();
@@ -318,61 +373,12 @@ impl<'a> Drawer<'a, '_> {
         bounds: Rect,
         draw: impl FnOnce(&mut Self, &mut List),
     ) {
-        let width = looks.line.as_ref().map_or(0.0, |line| line.width);
-        // Room for arrow heads and corners.
-        let around = bounds.grown(width * 4.0 + 1.0);
-        let effects = &looks.effects;
-        list.scope(|list| {
-            let matrix = place.matrix();
-            if effects.is_empty() {
-                list.transform(matrix);
-            } else if effects.shadow_stays || place.flip_x || place.flip_y {
-                list.layer(matrix.apply_rect(around), 1.0, &effects.list);
-                list.transform(matrix);
-            } else {
-                list.transform(matrix);
-                list.layer(around, 1.0, &effects.list);
-            }
-            draw(self, list);
-        });
-    }
-
-    fn outline(&mut self, list: &mut List, outline: &Outline, looks: &Looks, bounds: Rect) {
-        for part in &outline.parts {
-            let shaded;
-            let fill = match part.shade {
-                Shade::Same => &looks.fill,
-                Shade::None => &Fill::None,
-                Shade::Lighten => {
-                    shaded = looks.fill.map_colors(|color| color.mix(Color { a: color.a, ..Color::WHITE }, 0.4));
-                    &shaded
-                }
-                Shade::LightenLess => {
-                    shaded = looks.fill.map_colors(|color| color.mix(Color { a: color.a, ..Color::WHITE }, 0.2));
-                    &shaded
-                }
-                Shade::Darken => {
-                    shaded = looks.fill.map_colors(|color| color.mix(Color { a: color.a, ..Color::BLACK }, 0.4));
-                    &shaded
-                }
-                Shade::DarkenLess => {
-                    shaded = looks.fill.map_colors(|color| color.mix(Color { a: color.a, ..Color::BLACK }, 0.2));
-                    &shaded
-                }
-            };
-            self.fill(list, &part.path, bounds, fill);
-            if let Some(line) = looks.line.as_ref().filter(|_| part.stroke) {
-                line.draw(list, &part.path, bounds);
-            }
-        }
+        looks.around(list, place, bounds, |list| draw(self, list));
     }
 
     /// Fill `path` in `rect`, also with pictures made of drawing commands.
     pub fn fill(&mut self, list: &mut List, path: &Path, rect: Rect, fill: &Fill) {
-        match fill {
-            Fill::Picture(picture) => draw_picture(list, picture, path, rect, &self.look.links),
-            fill => fill.draw(list, path, rect, Rule::EvenOdd),
-        }
+        draw_fill(list, fill, path, rect, (&self.look.links).into());
     }
 
     fn picture(&mut self, list: &mut List, node: Node<'a>, group: &Group) {
@@ -510,7 +516,7 @@ fn outline(sources: &[(Node, Look)], width: f32, height: f32) -> Outline {
 
 /// Where the text of a shape goes, and the transform it is painted with: it
 /// turns with its shape but is never mirrored.
-fn text_place(place: &Placing, text: Rect, upright: bool) -> (Rect, Matrix) {
+pub(crate) fn text_place(place: &Placing, text: Rect, upright: bool) -> (Rect, Matrix) {
     let Rect { x, y, width, height } = place.rect;
     let left = if place.flip_x { width - text.right() } else { text.x };
     let top = if place.flip_y { height - text.bottom() } else { text.y };
