@@ -37,6 +37,8 @@ impl Host for NoHost {}
 pub struct Look<'a> {
     pub colors: Colors<'a>,
     pub links: PartLinks<'a>,
+    /// Those of the theme, whose styles may have pictures.
+    pub theme_links: PartLinks<'a>,
     pub host: &'a dyn Host,
 }
 

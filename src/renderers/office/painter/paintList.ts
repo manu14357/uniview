@@ -1,3 +1,4 @@
+import { plainText } from '../text/measure';
 import { rgba } from './colors';
 import {
   floatsOf,
@@ -68,11 +69,8 @@ class Painter {
   }
 
   private prepare(context: Context2D) {
-    context.textBaseline = 'alphabetic';
-    context.textAlign = 'left';
+    plainText(context);
     context.imageSmoothingQuality = 'high';
-    // Letters as wide as they were measured, at every zoom.
-    if ('textRendering' in context) context.textRendering = 'geometricPrecision';
   }
 
   run() {

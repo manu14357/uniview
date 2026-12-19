@@ -8,7 +8,7 @@ use uniview_drawing::shape::{draw_picture, Drawer};
 use uniview_drawing::text::{Host, Look};
 use uniview_drawing::theme::StyleList;
 use uniview_drawing::{Color, ColorMap, Colors, Fill, List, PartLinks, Path, Rect, TextLevels, Theme};
-use uniview_opc::Node;
+use uniview_opc::{Node, Relationships};
 use uniview_text::Fonts;
 
 use super::inherit::Family;
@@ -58,8 +58,9 @@ fn shows_master(part: &Part) -> bool {
     part.tree.root().and_then(|root| root.flag("showMasterSp")).unwrap_or(true)
 }
 
-fn look_around<'a>(deck: &'a Pptx, colors: Colors<'a>, host: &'a SlideHost<'a>, part: &'a Part) -> Look<'a> {
-    Look { colors, links: PartLinks { package: &deck.package, rels: &part.rels, media: &deck.media }, host }
+fn look_around<'a>(deck: &'a Pptx, colors: Colors<'a>, host: &'a SlideHost<'a>, theme_rels: &'a Relationships, part: &'a Part) -> Look<'a> {
+    let links = |rels| PartLinks { package: &deck.package, rels, media: &deck.media };
+    Look { colors, links: links(&part.rels), theme_links: links(theme_rels), host }
 }
 
 pub fn draw(deck: &Pptx, slide: &Part, index: usize, fonts: &mut Fonts) -> List {
@@ -68,14 +69,14 @@ pub fn draw(deck: &Pptx, slide: &Part, index: usize, fonts: &mut Fonts) -> List 
     let master = layout.and_then(|layout| layout.related("slideMaster")).and_then(|name| deck.shared(name));
     let master = master.as_deref();
     let theme = deck.theme(master);
-    let theme: &Theme = &theme;
+    let (theme, theme_rels): (&Theme, &Relationships) = (&theme.0, &theme.1);
     let map = own_map(slide).or_else(|| own_map(layout?)).or_else(|| {
         master?.tree.root()?.child("clrMap").map(ColorMap::new)
     });
     let map = map.unwrap_or_default();
     let colors = Colors { theme, map: &map, placeholder: None };
     let host = SlideHost { deck, index, asked: Cell::new(false) };
-    let look = |part| look_around(deck, colors, &host, part);
+    let look = |part| look_around(deck, colors, &host, theme_rels, part);
     let page = Rect::new(0.0, 0.0, deck.width, deck.height);
 
     let styles = master.and_then(|master| Some((master.tree.root()?.child("txStyles")?, look(master))));
@@ -156,7 +157,7 @@ fn background(part: &Part, look: &Look) -> Option<Fill> {
     let colors = look.colors.with_placeholder(look.colors.inside(reference));
     let index = reference.int("idx")?;
     match look.colors.theme.style(StyleList::Background, index) {
-        Some(style) => Some(Fill::new(style, &colors, &look.links)),
+        Some(style) => Some(Fill::new(style, &colors, &look.theme_links)),
         None => colors.placeholder.map(Fill::Solid),
     }
 }

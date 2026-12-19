@@ -202,7 +202,7 @@ fn area_fill(node: Node, look: &Look) -> Option<Fill> {
     let reference = node.child("fillRef")?;
     let found = look.colors.theme.style(StyleList::Fill, reference.int("idx")?)?;
     let colors = look.colors.with_placeholder(look.colors.inside(reference));
-    Some(Fill::new(found, &colors, &look.links))
+    Some(Fill::new(found, &colors, &look.theme_links))
 }
 
 /// A side of `a:tcBdr`: a line, or a reference to one of the theme.
@@ -213,7 +213,7 @@ fn border(side: Node, look: &Look) -> Edge {
             let reference = side.child("lnRef")?;
             let found = look.colors.theme.style(StyleList::Line, reference.int("idx")?)?;
             let colors = look.colors.with_placeholder(look.colors.inside(reference));
-            LineStyle::cascade(&[(found, colors, look.links)])
+            LineStyle::cascade(&[(found, colors, look.theme_links)])
         }
     };
     line.filter(|line| !line.is_none()).map(Rc::new)

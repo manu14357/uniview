@@ -49,9 +49,12 @@ pub struct Pptx {
     table_styles: Option<Tree>,
     /// Masters and layouts, and themes: most slides share them.
     parts: RefCell<HashMap<String, Rc<Part>>>,
-    themes: RefCell<HashMap<String, Rc<Theme>>>,
+    themes: RefCell<HashMap<String, Rc<ThemePart>>>,
     backdrops: RefCell<HashMap<String, Backdrop>>,
 }
+
+/// A theme with what its pictures refer to.
+type ThemePart = (Theme, Relationships);
 
 /// More slides than this are not shown: the file is broken or a trap.
 const MOST_SLIDES: usize = 20_000;
@@ -159,13 +162,14 @@ impl Pptx {
     }
 
     /// The theme `part` refers to, or the one of the presentation.
-    fn theme(&self, part: Option<&Part>) -> Rc<Theme> {
+    fn theme(&self, part: Option<&Part>) -> Rc<ThemePart> {
         let own = part.and_then(|part| part.related("theme"));
         let name = own.or_else(|| self.presentation.related("theme")).unwrap_or("");
         if let Some(theme) = self.themes.borrow().get(name) {
             return theme.clone();
         }
-        let theme = Rc::new(self.package.tree(name).map(Theme::new).unwrap_or_default());
+        let theme = self.package.tree(name).map(Theme::new).unwrap_or_default();
+        let theme = Rc::new((theme, self.package.rels(name)));
         self.themes.borrow_mut().insert(name.to_string(), theme.clone());
         theme
     }

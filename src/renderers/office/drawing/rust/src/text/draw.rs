@@ -260,7 +260,8 @@ impl Pen<'_> {
         let rect = Rect::new(x, baseline - run.size, width, run.size * 1.2);
         let effects = &style.effects.list;
         if !effects.is_empty() {
-            list.layer(rect.grown(run.size * 0.3), 1.0, effects);
+            // Its lower edge is where a reflection begins.
+            list.layer(rect, 1.0, effects);
         }
         match style.fill.paint(rect) {
             Some(paint) => list.text(&text_run, &paint),
