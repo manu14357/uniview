@@ -825,6 +825,144 @@
   font-size: 11px;
 }
 
+/* ---------- Pages (PDF, Word, PowerPoint) ---------- */
+
+.uv-pages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* The view itself keeps its place when pages change their size. */
+  overflow-anchor: none;
+  outline: none;
+}
+
+.uv-pages-content {
+  position: relative;
+}
+
+.uv-page {
+  position: absolute;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: var(--uv-page-shadow);
+  contain: strict;
+}
+
+.uv-page-pending {
+  background:
+    linear-gradient(90deg, transparent, rgb(0 0 0 / 0.03), transparent) 0 0 / 200% 100%,
+    #ffffff;
+  animation: uv-page-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes uv-page-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.uv-page-paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.uv-page-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.uv-page-parts {
+  position: absolute;
+  inset: 0;
+}
+
+.uv-page-part {
+  position: absolute;
+  display: block;
+}
+
+.uv-page-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Transparent text placed over the canvas for selection. */
+.uv-page-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  overflow: clip;
+  font-family: sans-serif;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+}
+
+.uv-page-text :is(span, br) {
+  position: absolute;
+  z-index: 1;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.uv-page-text ::selection {
+  background: rgb(37 99 235 / 0.3);
+}
+
+.uv-page-text br::selection {
+  background: transparent;
+}
+
+.uv-page-text-end {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.uv-page-text.uv-selecting .uv-page-text-end {
+  top: 0;
+}
+
+.uv-page-links {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.uv-page-links a {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 2px;
+}
+
+.uv-page-links a:hover {
+  background: rgb(37 99 235 / 0.12);
+}
+
 /* ---------- PDF ---------- */
 
 .uv-pdf {
