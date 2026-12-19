@@ -188,6 +188,20 @@ fn a_footnote_is_on_the_page_of_its_number() {
     assert!(pages[0].len() < 9 && pages[1].len() > 1, "{pages:?}");
 }
 
+#[test]
+fn the_larger_space_between_paragraphs_counts() {
+    let spaced = "<w:p><w:pPr><w:spacing w:before='120' w:after='200' w:line='400' w:lineRule='exact'/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>";
+    let distance = |settings: &str| {
+        let settings = format!("<w:settings {W}><w:compat>{settings}</w:compat></w:settings>");
+        let parts = [relationships(&[("settings", "settings.xml")]), ("word/settings.xml", settings)];
+        let file = open(&format!("{spaced}{spaced}{}", section("")), &parts);
+        let lines = lines(&file, 0);
+        lines[1].y - lines[0].y
+    };
+    assert_eq!(distance(""), 30.0);
+    assert_eq!(distance("<w:doNotUseHTMLParagraphAutoSpacing/>"), 36.0);
+}
+
 fn table(properties: &str, rows: &str) -> String {
     let edge = |name: &str| format!("<w:{name} w:val='single' w:sz='8'/>");
     let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"].iter().map(|name| edge(name)).collect();

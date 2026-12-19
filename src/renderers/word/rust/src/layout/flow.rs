@@ -423,10 +423,8 @@ impl Layouter {
         let same_style = before.style == para.style;
         let after = if before.contextual && same_style { 0.0 } else { before.after };
         let space = if para.contextual && same_style { 0.0 } else { para.before };
-        if (before.auto || para.auto_before) && !self.document.settings.no_html_spacing {
-            return after.max(space);
-        }
-        after + space
+        // As on web pages, the larger one counts, unless the file asks for the way of Word 97.
+        if self.document.settings.no_html_spacing { after + space } else { after.max(space) }
     }
 
     /// How many of the lines that fit stay on this page.
