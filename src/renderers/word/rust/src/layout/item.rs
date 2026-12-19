@@ -124,12 +124,20 @@ impl Layers {
     }
 
     /// All items, the ones at the back first.
-    pub fn in_order(mut self) -> Vec<Item> {
-        self.behind.sort_by_key(|(order, _)| *order);
-        self.front.sort_by_key(|(order, _)| *order);
-        let mut items: Vec<Item> = self.behind.into_iter().map(|(_, item)| item).collect();
-        items.append(&mut self.main);
-        items.extend(self.front.into_iter().map(|(_, item)| item));
-        items
+    pub fn ordered(&self) -> impl Iterator<Item = &Item> {
+        let sorted = |items: &[(i64, Item)]| {
+            let mut order: Vec<usize> = (0..items.len()).collect();
+            order.sort_by_key(|i| items[*i].0);
+            order
+        };
+        let behind = sorted(&self.behind).into_iter().map(|i| &self.behind[i].1);
+        behind.chain(&self.main).chain(sorted(&self.front).into_iter().map(|i| &self.front[i].1))
+    }
+
+    pub fn into_ordered(self) -> Vec<Item> {
+        if self.behind.is_empty() && self.front.is_empty() {
+            return self.main;
+        }
+        self.ordered().cloned().collect()
     }
 }

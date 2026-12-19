@@ -473,7 +473,7 @@ impl Layouter {
             _ => Matrix::rotate(90.0).then(Matrix::translate(body.right(), body.y)),
         };
         let mut layers = Layers::default();
-        layers.main.push(Item::Group { matrix, clip: None, items: filled.layers.in_order() });
+        layers.main.push(Item::Group { matrix, clip: None, items: filled.layers.into_ordered() });
         let stop = if filled.stop == Stop::Again { Stop::Full } else { filled.stop };
         Columns { next: filled.next, stop, y: body.bottom(), any: filled.any, layers, notes: Vec::new(), notes_height: 0.0 }
     }

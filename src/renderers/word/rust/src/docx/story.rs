@@ -245,16 +245,23 @@ impl Source for PackageSource {
         self.package.read(name).ok().map(|bytes| bytes.into_owned())
     }
 
-    fn text_box(&mut self, xml: &str, part: &str, links: &mut Links) -> Vec<Block> {
+    fn text_boxes(&mut self, xml: &str, part: &str, links: &mut Links) -> Vec<Vec<Block>> {
         let part = Part { name: part.into(), rels: self.package.rels(part), root: root_of(xml).into() };
         let mut reader = Reader::new(xml);
         reader.root();
+        let mut boxes = Vec::new();
+        let mut content = ContentReader::new(&part, links, xml);
         while let Some(event) = reader.next_event() {
             if matches!(&event, uniview_opc::xml::Event::Start(tag) if tag.is(Ns::Word, "txbxContent")) {
-                return ContentReader::new(&part, links, xml).blocks(&mut reader);
+                boxes.push(content.blocks(&mut reader));
             }
         }
-        Vec::new()
+        boxes
+    }
+
+    fn theme(&self) -> Option<(uniview_opc::Tree, Relationships)> {
+        let name = self.main.rels.first("theme")?.part()?;
+        Some((self.package.tree(name)?, self.package.rels(name)))
     }
 
     fn package(&self) -> Option<&Package> {

@@ -126,6 +126,8 @@ pub struct Context {
     pub vertical: bool,
     /// Background behind the paragraph, for automatic colours.
     pub back: Option<Rgb>,
+    /// Colour of text that names none, given by the style of a shape.
+    pub ink: Option<Rgb>,
 }
 
 /// Numbers of the notes, given in the order in which they are met.
@@ -397,7 +399,7 @@ impl Runs<'_> {
     fn look(&mut self, props: &RunProps, link: u32) -> u32 {
         let on = |switch: Option<bool>| switch == Some(true);
         let look = Look {
-            color: props.color.flatten(),
+            color: props.color.unwrap_or(self.context.ink),
             underline: props.underline.flatten(),
             strike: match (on(props.double_strike), on(props.strike)) {
                 (true, _) => Some(LineStyle::Double),

@@ -1,7 +1,13 @@
-//! Word document engine of UniView
+//! Word document engine of UniView: opens documents and lays out their pages
+//! one after the other, and turns each into a display list when the page asks
+//! for it.
+
+#![forbid(unsafe_code)]
 
 mod document;
 mod docx;
+mod draw;
+mod file;
 mod layout;
 mod lists;
 mod math;
@@ -10,3 +16,7 @@ mod numbers;
 mod props;
 mod shapes;
 mod styles;
+#[cfg(target_arch = "wasm32")]
+mod web;
+
+pub use file::{PageInfo, WordFile};

@@ -142,11 +142,11 @@ impl Layouter {
     /// The grid of a table, kept while the table goes on over pages.
     fn cached_grid(&mut self, table: &Rc<Table>, f: &Filling<'_>) -> Rc<Grid> {
         let key = (Rc::as_ptr(table) as usize, f.region.width.to_bits());
-        if let Some(grid) = self.grids.get(&key) {
+        if let Some((_, grid)) = self.grids.get(&key) {
             return grid.clone();
         }
         let grid = Rc::new(self.grid(table, f.region.width, f.context));
-        self.grids.insert(key, grid.clone());
+        self.grids.insert(key, (table.clone(), grid.clone()));
         grid
     }
 
@@ -477,7 +477,7 @@ impl Rows<'_> {
                 } else {
                     Matrix::rotate(90.0).then(Matrix::translate(inner_left + across - shift, inner_top))
                 };
-                layers.main.push(Item::Group { matrix, clip: None, items: content.in_order() });
+                layers.main.push(Item::Group { matrix, clip: None, items: content.into_ordered() });
             }
             None => {
                 let shift = shift_of(cell.align, room, piece.y);
@@ -485,7 +485,7 @@ impl Rows<'_> {
                 if piece.y > room + 1.0 && !content.is_empty() {
                     // More than an exact height has room for.
                     let clip = Some(Rect::new(rect.x, rect.y, rect.width, rect.height));
-                    layers.main.push(Item::Group { matrix: Matrix::IDENTITY, clip, items: content.in_order() });
+                    layers.main.push(Item::Group { matrix: Matrix::IDENTITY, clip, items: content.into_ordered() });
                 } else {
                     layers.append(content);
                 }

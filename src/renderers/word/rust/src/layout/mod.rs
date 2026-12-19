@@ -10,11 +10,11 @@ pub mod para;
 mod page;
 mod table;
 
-pub use flow::{Cursor, Filled, Region, Source, Stop};
+pub use flow::{Cursor, Region, Source};
 pub use page::Page;
 
 use crate::document::Document;
-use crate::model::{LineNumbers, NoteRestart, Paragraph, Section};
+use crate::model::{LineNumbers, NoteRestart, Paragraph, Section, Table};
 use cascade::Cascade;
 use grid::{Grid, TableStyles};
 use item::{Item, Layers};
@@ -39,8 +39,9 @@ pub struct Layouter {
     endnotes: Vec<i32>,
     /// Paragraphs of the current page: one that moves to the next page or is
     /// measured before it is placed is not made again.
-    paragraphs: HashMap<ParaKey, Rc<Para>>,
-    grids: HashMap<(usize, u32), Rc<Grid>>,
+    /// What they were made from is kept with them, so that its address stays its own.
+    paragraphs: HashMap<ParaKey, (Rc<Paragraph>, Rc<Para>)>,
+    grids: HashMap<(usize, u32), (Rc<Table>, Rc<Grid>)>,
     depth: u32,
     line_number: u32,
 }
@@ -75,7 +76,7 @@ impl Layouter {
         let table = context.table.as_ref().map_or(0, |table| Rc::as_ptr(table) as usize);
         let back = context.back.map_or(0, |c| 1 << 24 | u32::from(c.0) << 16 | u32::from(c.1) << 8 | u32::from(c.2));
         let key = (Rc::as_ptr(p) as usize, table, back);
-        if let Some(para) = self.paragraphs.get(&key) {
+        if let Some((_, para)) = self.paragraphs.get(&key) {
             return para.clone();
         }
         let section = self.section.clone();
@@ -93,14 +94,13 @@ impl Layouter {
         let para = Rc::new(para);
         // Headers are made for every page, with its number.
         if !para.says_page && !para.says_total {
-            self.paragraphs.insert(key, para.clone());
+            self.paragraphs.insert(key, (p.clone(), para.clone()));
         }
         para
     }
 
-    /// The next page starts without what was kept for this one. Paragraphs and
-    /// tables live as long as the document, so their addresses stay theirs.
-    fn forget_paragraphs(&mut self) {
+    /// The next page starts without what was kept for this one.
+    pub fn forget_paragraphs(&mut self) {
         self.paragraphs.clear();
         if self.grids.len() > 64 {
             self.grids.clear();

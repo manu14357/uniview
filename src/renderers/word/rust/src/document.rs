@@ -6,6 +6,7 @@ use crate::props::ListRef;
 use crate::styles::{Styles, ThemeFonts};
 use std::collections::HashMap;
 use std::rc::Rc;
+use uniview_opc::{Relationships, Tree};
 
 /// Where the rest of a document comes from: the package of a docx file, or
 /// memory for formats that are read at once.
@@ -29,9 +30,14 @@ pub trait Source {
         None
     }
 
-    /// The blocks of a text box inside DrawingML.
-    fn text_box(&mut self, _xml: &str, _part: &str, _links: &mut Links) -> Vec<Block> {
+    /// The text boxes inside DrawingML, in the order in which they are written.
+    fn text_boxes(&mut self, _xml: &str, _part: &str, _links: &mut Links) -> Vec<Vec<Block>> {
         Vec::new()
+    }
+
+    /// The theme, for the colours and styles of drawings, and its relationships.
+    fn theme(&self) -> Option<(Tree, Relationships)> {
+        None
     }
 
     /// The package, for drawings that are read from it when they are drawn.
@@ -114,9 +120,13 @@ impl Document {
         blocks
     }
 
-    pub fn text_box(&mut self, xml: &str, part: &str) -> Blocks {
-        let blocks = self.source.text_box(xml, part, &mut self.links);
-        self.numbered(blocks)
+    pub fn text_boxes(&mut self, xml: &str, part: &str) -> Vec<Blocks> {
+        let boxes = self.source.text_boxes(xml, part, &mut self.links);
+        boxes.into_iter().map(|blocks| self.numbered(blocks)).collect()
+    }
+
+    pub fn theme(&self) -> Option<(Tree, Relationships)> {
+        self.source.theme()
     }
 
     pub fn picture(&self, name: &str) -> Option<Vec<u8>> {
