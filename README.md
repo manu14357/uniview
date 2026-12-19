@@ -294,7 +294,7 @@ setFile(await handle.getFile());
 | PDF | PDF | PDF.js, with selectable text and links |
 | Word | DOCX | docx-preview |
 | Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
-| Images | PNG, JPG, GIF, WebP, BMP, SVG, TIFF | the browser, UTIF for TIFF |
+| Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
 | Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
 | Web | HTML, HTM | sandboxed iframe |
 | Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in |
