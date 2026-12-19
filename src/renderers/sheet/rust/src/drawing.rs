@@ -84,11 +84,11 @@ impl Anchor {
             }
             Anchor::Sized(from, width, height) => {
                 corner(j.key("from"), from);
-                j.key("size").list(|j| drop(j.number(*width).number(*height)));
+                j.key("size").list(|j| { j.number(*width).number(*height); });
             }
             Anchor::Fixed(x, y, width, height) => {
-                j.key("at").list(|j| drop(j.number(*x).number(*y)));
-                j.key("size").list(|j| drop(j.number(*width).number(*height)));
+                j.key("at").list(|j| { j.number(*x).number(*y); });
+                j.key("size").list(|j| { j.number(*width).number(*height); });
             }
             Anchor::Sheet => {}
         });

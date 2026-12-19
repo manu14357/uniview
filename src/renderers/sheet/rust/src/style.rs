@@ -354,10 +354,10 @@ impl Look {
                 Fill::Gradient(g) => {
                     j.key("gradient").object(|j| {
                         j.key("path").flag(g.path).key("degree").number(g.degree);
-                        j.key("inner").list(|j| g.inner.iter().for_each(|v| drop(j.number(*v))));
+                        j.key("inner").list(|j| g.inner.iter().for_each(|v| { j.number(*v); }));
                         j.key("stops").list(|j| {
                             for (at, color) in &g.stops {
-                                j.list(|j| drop(j.number(*at).raw(&solid(*color))));
+                                j.list(|j| { j.number(*at).raw(&solid(*color)); });
                             }
                         });
                     });
@@ -399,7 +399,7 @@ fn solid(color: Color) -> String {
 
 fn write_line(name: &str, line: Line, j: &mut Json) {
     if line.kind != 0 {
-        j.key(name).list(|j| drop(j.number(f64::from(line.kind)).raw(&line.color.json())));
+        j.key(name).list(|j| { j.number(f64::from(line.kind)).raw(&line.color.json()); });
     }
 }
 

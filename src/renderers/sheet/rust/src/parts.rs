@@ -73,6 +73,7 @@ impl Parts {
                 buffer: Vec::new(),
                 start: 0,
                 given: 0,
+                used: 0,
             });
         }
         // Stored as it is, or in an archive that needs more care.
@@ -120,6 +121,9 @@ const MOST: usize = 3 << 30;
 /// Above this, a part that is packed more than a thousand times is a bomb.
 const ALWAYS_FINE: usize = 64 << 20;
 
+/// Nobody writes a row or string this long: something is damaged.
+const LONGEST: usize = 64 << 20;
+
 /// The bytes of a part from front to back. What was used is dropped, so a part
 /// of any size takes little memory.
 pub struct Feed {
@@ -131,11 +135,13 @@ pub struct Feed {
     /// Bytes before it are used.
     start: usize,
     given: usize,
+    /// Bytes used so far.
+    used: usize,
 }
 
 impl Feed {
     pub fn whole(buffer: Vec<u8>) -> Feed {
-        Feed { data: Rc::default(), packed: 0..0, inflater: None, buffer, start: 0, given: 0 }
+        Feed { data: Rc::default(), packed: 0..0, inflater: None, buffer, start: 0, given: 0, used: 0 }
     }
 
     /// What is there and not used yet.
@@ -144,7 +150,14 @@ impl Feed {
     }
 
     pub fn advance(&mut self, count: usize) {
-        self.start = (self.start + count).min(self.buffer.len());
+        let count = count.min(self.buffer.len() - self.start);
+        self.start += count;
+        self.used += count;
+    }
+
+    /// How far the part is used.
+    pub fn position(&self) -> usize {
+        self.used
     }
 
     pub fn is_complete(&self) -> bool {
@@ -190,7 +203,7 @@ impl Feed {
                 return Some(from + at + end.needle().len());
             }
             from = bytes.len().saturating_sub(end.needle().len());
-            if !self.more() {
+            if from > LONGEST || !self.more() {
                 return None;
             }
         }

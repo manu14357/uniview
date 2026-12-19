@@ -1,5 +1,6 @@
 //! One sheet of a workbook, whatever kind of file it comes from.
 
+use crate::book::Book;
 use crate::color::Color;
 use crate::conditional::Conditional;
 use crate::csv::Csv;
@@ -45,9 +46,6 @@ pub struct View {
     pub zeros: bool,
     /// Rows and columns that stay in place when the sheet is scrolled.
     pub frozen: (u32, u32),
-    /// The first row and column in view when the file was saved.
-    pub top_left: (u32, u32),
-    pub active: Option<(u32, u32)>,
 }
 
 impl Default for View {
@@ -58,8 +56,6 @@ impl Default for View {
             right_to_left: false,
             zeros: true,
             frozen: (0, 0),
-            top_left: (0, 0),
-            active: None,
         }
     }
 }
@@ -153,11 +149,11 @@ impl Sheet {
     }
 }
 
-/// A part of a sheet's rows was read; whether there are more.
+/// Reads the rows of a sheet piece by piece.
 pub trait RowReader {
     /// Read some more rows into the sheet: about a millisecond's worth. True
     /// when the sheet is complete.
-    fn read(&mut self, sheet: &mut Sheet) -> bool;
+    fn read(&mut self, sheet: &mut Sheet, book: &mut Book) -> bool;
 }
 
 #[cfg(test)]

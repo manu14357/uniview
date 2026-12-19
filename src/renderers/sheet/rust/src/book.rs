@@ -1,0 +1,74 @@
+//! A workbook: what its sheets have in common, and the file they come from.
+
+use std::borrow::Cow;
+
+use crate::parts::Parts;
+use crate::sheet::{RowReader, Sheet, SheetInfo, Visibility};
+use crate::strings::SharedStrings;
+use crate::style::Styles;
+
+#[derive(Default)]
+pub struct Book {
+    pub sheets: Vec<SheetInfo>,
+    pub styles: Styles,
+    pub shared: SharedStrings,
+    /// Days are counted from 1904, as old Excel for Mac did.
+    pub date1904: bool,
+    /// The sheet that was open when the file was saved.
+    pub active: usize,
+    /// Names for places of the workbook, which links can lead to.
+    pub names: Vec<(String, String)>,
+}
+
+impl Book {
+    /// The sheet to start with: the one asked for unless it is hidden.
+    pub fn first_visible(&self, wanted: usize) -> usize {
+        let visible = |sheet: &SheetInfo| sheet.visibility == Visibility::Visible;
+        match self.sheets.get(wanted) {
+            Some(sheet) if visible(sheet) => wanted,
+            _ => self.sheets.iter().position(visible).unwrap_or(0),
+        }
+    }
+}
+
+/// A sheet, and who reads the rest of its rows.
+pub type Opened = (Sheet, Option<Box<dyn RowReader>>);
+
+/// The file behind a workbook. Sheets are read when they are asked for.
+pub trait Source {
+    fn sheet(&mut self, index: usize, book: &mut Book) -> Opened;
+
+    /// The bytes of a picture by the number that drawings refer to it with.
+    fn image(&self, _number: u32) -> Option<Cow<'_, [u8]>> {
+        None
+    }
+
+    /// The archive that charts and shapes are read from.
+    fn parts(&self) -> Option<&Parts> {
+        None
+    }
+}
+
+/// Why a file was refused, with the code that the viewer knows in front.
+pub mod refused {
+    pub const EMPTY: &str = "[empty] This file is empty.";
+    pub const PASSWORD: &str =
+        "[password] This file is protected with a password. Open it in Excel, remove the password and save it again.";
+    pub const DAMAGED: &str = "[damaged] This file is damaged or incomplete. Try to get a fresh copy of it.";
+    pub const NO_SHEETS: &str = "[damaged] This workbook has no sheets. It may be damaged.";
+    pub const NOT_A_SHEET: &str = "[unsupported] This is not a spreadsheet. Its name may have the wrong ending.";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starts_with_a_visible_sheet() {
+        let sheet = |visibility| SheetInfo { visibility, ..SheetInfo::default() };
+        let mut book = Book { sheets: vec![sheet(Visibility::Hidden), sheet(Visibility::Visible), sheet(Visibility::Visible)], ..Book::default() };
+        assert_eq!([0, 1, 2, 9].map(|n| book.first_visible(n)), [1, 1, 2, 1]);
+        book.sheets.truncate(1);
+        assert_eq!(book.first_visible(0), 0);
+    }
+}
