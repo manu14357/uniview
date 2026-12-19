@@ -13,6 +13,7 @@ pub mod color;
 mod diagram;
 pub mod data;
 pub mod effects;
+pub mod escher;
 pub mod fill;
 pub mod geometry;
 pub mod line;
