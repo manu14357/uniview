@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod color;
+mod diagram;
 pub mod effects;
 pub mod fill;
 pub mod geometry;

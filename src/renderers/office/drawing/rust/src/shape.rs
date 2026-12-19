@@ -258,7 +258,11 @@ impl<'a> Drawer<'a, '_> {
             let fonts = &mut *self.fonts;
             let mut draw = |list: &mut List| {
                 list.scope(|list| {
-                    let (rect, matrix) = text_place(&place, outline.text, text.upright);
+                    let own = node.child("txXfrm").and_then(Placing::new).map(|own| group.place(own));
+                    let (rect, matrix) = match own {
+                        Some(own) => (own.rect, Matrix::turned(own.rect.center(), own.turn + place.turn, false, false)),
+                        None => text_place(&place, outline.text, text.upright),
+                    };
                     list.transform(matrix);
                     draw_body(&text, list, fonts, rect);
                 });
@@ -378,36 +382,42 @@ impl<'a> Drawer<'a, '_> {
     /// The fill, the line and the effects of a shape: its own, those of the
     /// placeholders, or the ones its style takes from the theme.
     fn looks(&self, sources: &[(Node<'a>, Look<'a>)], group: &Group) -> Looks {
-        let style = sources.iter().find_map(|(shape, _)| shape.child("style"));
-        let reference = |name: &str, list: StyleList| {
-            let node = style?.child(name)?;
-            let found = self.look.colors.theme.style(list, node.int("idx")?)?;
-            Some((found, self.look.colors.with_placeholder(self.look.colors.inside(node))))
+        // What a shape takes from the theme is its own, before anything of the placeholder.
+        let reference = |shape: Node<'a>, look: &Look<'a>, name: &str, list: StyleList| {
+            let node = shape.child("style")?.child(name)?;
+            let found = look.colors.theme.style(list, node.int("idx")?)?;
+            Some((found, look.colors.with_placeholder(look.colors.inside(node))))
         };
         let shows_background = sources[0].0.flag("useBgFill").unwrap_or(false);
-        let own = sources.iter().find_map(|(shape, look)| {
-            Fill::inside(shape.child("spPr")?, &look.colors, &look.links)
+        let fill = sources.iter().find_map(|(shape, look)| {
+            if let Some(own) = shape.child("spPr").and_then(|own| Fill::inside(own, &look.colors, &look.links)) {
+                return Some(own);
+            }
+            if shows_background {
+                return self.background.map(|(fill, _)| fill.clone());
+            }
+            let (node, colors) = reference(*shape, look, "fillRef", StyleList::Fill)?;
+            Some(Fill::new(node, &colors, &look.theme_links))
         });
-        let fill = match own {
+        let fill = match fill {
             Some(Fill::Group) => group.fill.clone(),
-            Some(fill) => Some(fill),
-            None if shows_background => self.background.map(|(fill, _)| fill.clone()),
-            None => reference("fillRef", StyleList::Fill)
-                .map(|(node, colors)| Fill::new(node, &colors, &self.look.links)),
+            fill => fill,
         };
-        let mut lines: Vec<_> = sources
-            .iter()
-            .filter_map(|(shape, look)| Some((shape.at("spPr/ln")?, look.colors, look.links)))
-            .collect();
-        if let Some((node, colors)) = reference("lnRef", StyleList::Line) {
-            lines.push((node, colors, self.look.links));
+        let mut lines = Vec::new();
+        for (shape, look) in sources {
+            if let Some(own) = shape.at("spPr/ln") {
+                lines.push((own, look.colors, look.links));
+            }
+            if let Some((node, colors)) = reference(*shape, look, "lnRef", StyleList::Line) {
+                lines.push((node, colors, look.theme_links));
+            }
         }
         let effects = sources.iter().find_map(|(shape, look)| {
-            let properties = shape.child("spPr")?;
-            properties.child("effectLst").map(|effects| Effects::new(effects, &look.colors))
-        });
-        let effects = effects.or_else(|| {
-            reference("effectRef", StyleList::Effect).map(|(node, colors)| Effects::new(node, &colors))
+            if let Some(own) = shape.child("spPr").and_then(|own| own.child("effectLst")) {
+                return Some(Effects::new(own, &look.colors));
+            }
+            let (node, colors) = reference(*shape, look, "effectRef", StyleList::Effect)?;
+            Some(Effects::new(node, &colors))
         });
         Looks {
             fill: fill.unwrap_or(Fill::None),
@@ -426,6 +436,7 @@ impl<'a> Drawer<'a, '_> {
         for content in data.children() {
             match content.name() {
                 "tbl" => self.table(list, content, &place),
+                "relIds" => self.diagram(list, content, &place),
                 "oleObj" | "pic" | "lockedCanvas" | "wgp" => {
                     let inner = Group::default();
                     self.children(list, if content.name() == "oleObj" { content } else { data }, &inner, 1);
