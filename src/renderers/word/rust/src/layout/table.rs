@@ -420,9 +420,9 @@ impl Piece {
 }
 
 impl GridCell {
-    /// Height that its margins and its upper line take.
+    /// Height that its margins and lines take.
     fn extra(&self) -> f32 {
-        self.margins.top + self.margins.bottom + self.borders.top.map_or(0.0, |border| border.thickness())
+        self.margins.top + self.margins.bottom + self.lines.0 + self.lines.1
     }
 }
 
@@ -479,8 +479,7 @@ impl Rows<'_> {
     /// Content and lines of a cell.
     fn draw_cell(&self, cell: &GridCell, piece: Piece, top: f32, height: f32, layers: &mut Layers) {
         let rect = self.rect(cell, top, height);
-        let upper = cell.borders.top.map_or(0.0, |border| border.thickness());
-        let (inner_left, inner_top) = (rect.x + cell.margins.left, rect.y + cell.margins.top + upper);
+        let (inner_left, inner_top) = (rect.x + cell.margins.left, rect.y + cell.margins.top + cell.lines.0);
         let room = rect.height - cell.extra();
         let mut content = piece.layers;
         match piece.turned {

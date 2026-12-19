@@ -252,6 +252,22 @@ fn the_background_of_a_cell_does_not_cover_a_line() {
 }
 
 #[test]
+fn every_row_makes_room_for_the_line_above_it() {
+    let row = format!("<w:tr>{}</w:tr>", cell(2000, "", "A"));
+    let file = open(&format!("{}{}", table("", &row.repeat(3)), section("")), &[]);
+    let lines = lines(&file, 0);
+    assert_eq!((lines[0].y, lines[1].y - lines[0].y, lines[2].y - lines[1].y), (21.0, 21.0, 21.0));
+}
+
+#[test]
+fn the_mark_of_a_section_break_needs_no_page_of_its_own() {
+    let body = format!("{}<w:p><w:pPr>{}</w:pPr></w:p>{}{}", numbered(8), section(""), p("next"), section(""));
+    let pages = pages(&open(&body, &[]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[1], ["next"]);
+}
+
+#[test]
 fn cells_keep_twice_their_spacing() {
     let row = format!("<w:tr>{}{}</w:tr>", cell(1000, "", "A"), cell(1000, "", "B"));
     let place = |spacing: &str| {

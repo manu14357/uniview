@@ -39,6 +39,8 @@ pub struct GridCell {
     pub rows: usize,
     pub margins: Edges<f32>,
     pub borders: Edges<Option<Border>>,
+    /// Height of the lines above and below it that its row makes room for.
+    pub lines: (f32, f32),
     pub diagonals: [Option<Border>; 2],
     pub shade: Option<Rgb>,
     pub align: CellAlign,
@@ -123,6 +125,7 @@ impl Layouter {
                         left: margin(cell.props.margin_left, part.cell.margin_left, own.margin_left, 5.4),
                     },
                     borders,
+                    lines: (0.0, 0.0),
                     diagonals: [choose.diagonal_down.flatten(), choose.diagonal_up.flatten()],
                     shade: choose.shade.or(own.shade).flatten(),
                     align: choose.align.unwrap_or_default(),
@@ -167,8 +170,14 @@ impl Layouter {
                 std::mem::swap(&mut cell.borders.left, &mut cell.borders.right);
             }
         }
-        if spacing == 0.0 {
+        if spacing > 0.0 {
+            let thickness = |border: Option<Border>| border.map_or(0.0, |border| border.thickness());
+            for cell in rows.iter_mut().flat_map(|row| &mut row.cells) {
+                cell.lines = (thickness(cell.borders.top), thickness(cell.borders.bottom));
+            }
+        } else {
             settle_borders(&mut rows, columns, rtl);
+            make_room_for_lines(&mut rows);
         }
         let headers = table.rows.iter().take_while(|row| row.props.header == Some(true)).count();
         Grid {
@@ -546,6 +555,19 @@ fn settle_borders(rows: &mut [GridRow], columns: usize, rtl: bool) {
                 cell.borders.top = None;
             }
         }
+    }
+}
+
+/// Every row starts with the line above it, which is as thick for all its cells.
+fn make_room_for_lines(rows: &mut [GridRow]) {
+    let thickest = |cells: &[GridCell], side: fn(&Edges<Option<Border>>) -> Option<Border>| {
+        cells.iter().filter_map(|cell| side(&cell.borders)).map(|border| border.thickness()).fold(0.0, f32::max)
+    };
+    let mut above = 0.0f32;
+    for row in rows {
+        let line = above.max(thickest(&row.cells, |borders| borders.top));
+        row.cells.iter_mut().for_each(|cell| cell.lines.0 = line);
+        above = thickest(&row.cells, |borders| borders.bottom);
     }
 }
 

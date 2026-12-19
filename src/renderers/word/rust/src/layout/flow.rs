@@ -349,9 +349,11 @@ impl Layouter {
         let cell_notes = f.notes.len();
         let (mut rows, mut y_next) = (Vec::<Row>::new(), y);
         let mut at = cursor.at;
+        // A paragraph that is only the mark of a section break never starts a page of its own.
+        let only_mark = para.ends_section && para.text.text().is_empty();
         let full = loop {
             let Some(row) = self.row(para, at, y_next, f) else { break false };
-            let must = rows.is_empty() && !f.can_wait();
+            let must = rows.is_empty() && (only_mark || !f.can_wait());
             let bottom = row.top + row.height;
             let fits = bottom <= f.limit() + EPSILON && self.notes_fit(para, at, row.end, bottom, must, f);
             if !fits && !must {
