@@ -34,6 +34,8 @@ struct Open {
     /// Its top on this page, and where its content goes on.
     top: f32,
     rest: Rest,
+    /// Where its background was left among the items.
+    fill: Option<usize>,
 }
 
 impl Layouter {
@@ -64,7 +66,8 @@ impl Layouter {
         }
         rows.y = f.y;
         for (row, cell, rest) in &start.merged {
-            rows.open.push(Open { row: *row, cell: *cell, top: f.y, rest: rest.clone() });
+            let fill = leave_fill(&grid.rows[*row].cells[*cell], &mut f.layers);
+            rows.open.push(Open { row: *row, cell: *cell, top: f.y, rest: rest.clone(), fill });
         }
         let body_top = f.y;
         let mut keep_from: Option<(usize, f32, super::item::LayerMark, usize)> = None;
@@ -331,9 +334,13 @@ impl Layouter {
         let grid = rows.grid;
         let top = f.y;
         rows.y = top;
+        // All backgrounds come before the first line: a cell must not cover that of its neighbour.
         for (i, cell) in grid.rows[r].cells.iter().enumerate() {
+            let fill = leave_fill(cell, &mut f.layers);
             if cell.rows > 1 {
-                rows.open.push(Open { row: r, cell: i, top, rest: Rest::At(Cursor::default()) });
+                rows.open.push(Open { row: r, cell: i, top, rest: Rest::At(Cursor::default()), fill });
+            } else {
+                rows.fill(fill, cell, top, height, &mut f.layers);
             }
         }
         for (cell, piece) in grid.rows[r].cells.iter().zip(pieces) {
@@ -360,6 +367,7 @@ impl Layouter {
         if f.region.notes.is_none() {
             f.notes.extend(piece.notes.iter().copied());
         }
+        rows.fill(open.fill, cell, open.top, height, &mut f.layers);
         rows.draw_cell(cell, piece, open.top, height, &mut f.layers);
         rest
     }
@@ -455,14 +463,22 @@ impl Rows<'_> {
         (self.x + a.min(b) + gap, self.x + a.max(b) - gap)
     }
 
-    /// Background, content and lines of a cell.
-    fn draw_cell(&self, cell: &GridCell, piece: Piece, top: f32, height: f32, layers: &mut Layers) {
+    fn rect(&self, cell: &GridCell, top: f32, height: f32) -> Rect {
         let (left, right) = self.sides(cell);
         let gap = self.grid.spacing / 2.0;
-        let rect = Rect::new(left, top + gap, right - left, height - 2.0 * gap);
-        if let Some(shade) = cell.shade {
-            layers.main.push(Item::Fill(rect, shade));
+        Rect::new(left, top + gap, right - left, height - 2.0 * gap)
+    }
+
+    /// Give the background that [`leave_fill`] left its size.
+    fn fill(&self, at: Option<usize>, cell: &GridCell, top: f32, height: f32, layers: &mut Layers) {
+        if let Some(Item::Fill(rect, _)) = at.and_then(|at| layers.main.get_mut(at)) {
+            *rect = self.rect(cell, top, height);
         }
+    }
+
+    /// Content and lines of a cell.
+    fn draw_cell(&self, cell: &GridCell, piece: Piece, top: f32, height: f32, layers: &mut Layers) {
+        let rect = self.rect(cell, top, height);
         let upper = cell.borders.top.map_or(0.0, |border| border.thickness());
         let (inner_left, inner_top) = (rect.x + cell.margins.left, rect.y + cell.margins.top + upper);
         let room = rect.height - cell.extra();
@@ -500,6 +516,13 @@ impl Rows<'_> {
             }
         }
     }
+}
+
+/// Add the background of a cell, to be sized when its height is known.
+fn leave_fill(cell: &GridCell, layers: &mut Layers) -> Option<usize> {
+    let shade = cell.shade?;
+    layers.main.push(Item::Fill(Rect::default(), shade));
+    Some(layers.main.len() - 1)
 }
 
 fn shift_of(align: CellAlign, room: f32, taken: f32) -> f32 {

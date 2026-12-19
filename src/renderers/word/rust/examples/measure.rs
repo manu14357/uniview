@@ -55,7 +55,7 @@ fn main() {
                 refused += 1;
                 println!("refused  {name}: {message}");
             }
-            Ok(Ok((file, shown, laid_out, drawn, words))) => {
+            Ok(Ok((mut file, shown, laid_out, drawn, words))) => {
                 opened += 1;
                 let pages = file.page_count();
                 let found = file.saved_breaks();
@@ -74,6 +74,10 @@ fn main() {
                     laid_out.as_secs_f64() * 1000.0,
                     drawn.as_secs_f64() * 1000.0,
                 );
+                for page in (0..pages).filter(|_| with_breaks) {
+                    let text = file.draw(page, &mut fonts).text.replace('\n', "|");
+                    println!("      page {:3} starts {}", page + 1, text.chars().take(90).collect::<String>());
+                }
                 for found in found.iter().filter(|_| with_breaks) {
                     println!("      page {:3}: {:3} lines above, {:3} below", found.page + 1, found.above, found.below);
                 }

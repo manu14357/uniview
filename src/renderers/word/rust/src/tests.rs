@@ -1,0 +1,346 @@
+//! Whole documents: small ones that are written here, and damaged ones.
+
+use crate::file::WordFile;
+use crate::layout::item::{Item, TextLine};
+use uniview_drawing::Rect;
+use uniview_opc::testing::zip;
+use uniview_text::{FixedWidths, Fonts};
+
+const W: &str = "xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' \
+    xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships' \
+    xmlns:wp='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing' \
+    xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' \
+    xmlns:wps='http://schemas.microsoft.com/office/word/2010/wordprocessingShape'";
+
+/// 200 by 200 points with margins of 20: the text area is 160 by 160.
+const PAGE: &str = "<w:pgSz w:w='4000' w:h='4000'/>\
+    <w:pgMar w:top='400' w:right='400' w:bottom='400' w:left='400' w:header='100' w:footer='100' w:gutter='0'/>";
+
+/// Lines of exactly 20 points: 8 of them fill a page.
+const LINES: &str = "<w:pPr><w:spacing w:line='400' w:lineRule='exact'/><w:widowControl w:val='0'/></w:pPr>";
+
+fn package(body: &str, parts: &[(&str, String)]) -> Vec<u8> {
+    let document = format!("<w:document {W}><w:body>{body}</w:body></w:document>");
+    let mut files: Vec<(&str, &str)> = vec![("word/document.xml", &document)];
+    files.extend(parts.iter().map(|(name, text)| (*name, text.as_str())));
+    zip(&files)
+}
+
+fn open(body: &str, parts: &[(&str, String)]) -> WordFile {
+    let mut file = WordFile::open(package(body, parts), None).unwrap();
+    let mut fonts = fonts();
+    while file.next_page(&mut fonts) {}
+    file
+}
+
+fn fonts() -> Fonts {
+    Fonts::new(Box::new(FixedWidths))
+}
+
+fn section(inner: &str) -> String {
+    format!("<w:sectPr>{inner}{PAGE}</w:sectPr>")
+}
+
+fn p(text: &str) -> String {
+    format!("<w:p>{LINES}<w:r><w:t>{text}</w:t></w:r></w:p>")
+}
+
+fn numbered(count: usize) -> String {
+    (1..=count).map(|i| p(&format!("L{i}"))).collect()
+}
+
+fn each<'a>(items: &'a [Item], found: &mut Vec<&'a TextLine>) {
+    for item in items {
+        match item {
+            Item::Text(line) => found.push(line),
+            Item::Group { items, .. } => each(items, found),
+            _ => {}
+        }
+    }
+}
+
+fn text(line: &TextLine) -> String {
+    let para = &line.para.text;
+    let (from, to) = (para.position(line.line.start), para.position(line.line.end));
+    para.text()[from..to].trim().to_string()
+}
+
+/// The lines of the text of every page, without headers and footers.
+fn pages(file: &WordFile) -> Vec<Vec<String>> {
+    let lines = |page: &crate::layout::Page| {
+        let mut found = Vec::new();
+        each(&page.body.main, &mut found);
+        found.into_iter().map(text).collect()
+    };
+    file.layouter.pages.iter().map(lines).collect()
+}
+
+fn furniture(file: &WordFile, page: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    each(&file.layouter.pages[page].furniture.main, &mut found);
+    found.into_iter().map(text).collect()
+}
+
+fn lines(file: &WordFile, page: usize) -> Vec<&TextLine> {
+    let mut found = Vec::new();
+    each(&file.layouter.pages[page].body.main, &mut found);
+    found
+}
+
+fn relationships(list: &[(&str, &str)]) -> (&'static str, String) {
+    let entries: String = list
+        .iter()
+        .enumerate()
+        .map(|(i, (kind, target))| {
+            format!(
+                "<Relationship Id='rId{}' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}' Target='{target}'/>",
+                i + 1
+            )
+        })
+        .collect();
+    let space = "http://schemas.openxmlformats.org/package/2006/relationships";
+    ("word/_rels/document.xml.rels", format!("<Relationships xmlns='{space}'>{entries}</Relationships>"))
+}
+
+#[test]
+fn an_empty_document_has_one_page() {
+    for body in ["", "<w:p/>", &section("")] {
+        assert_eq!(open(body, &[]).page_count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn a_full_page_is_followed_by_the_next() {
+    let file = open(&format!("{}{}", numbered(17), section("")), &[]);
+    let pages = pages(&file);
+    assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [8, 8, 1]);
+    assert_eq!(pages[1][0], "L9");
+    assert_eq!(lines(&file, 1)[0].y, 20.0);
+}
+
+#[test]
+fn no_line_of_a_paragraph_stays_alone() {
+    // Five characters of 5 points are a word; six of them with their spaces fill a line.
+    let words = |count: usize| "aaaa ".repeat(count);
+    let long = |text: &str| format!("<w:p><w:pPr><w:spacing w:line='400' w:lineRule='exact'/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>");
+    // Seven lines, then a paragraph of three: one line would fit.
+    let file = open(&format!("{}{}{}", numbered(7), long(&words(18)), section("")), &[]);
+    assert_eq!(pages(&file).iter().map(Vec::len).collect::<Vec<_>>(), [7, 3]);
+    // Six lines, then three: the last one would be alone on the next page.
+    let file = open(&format!("{}{}{}", numbered(6), long(&words(18)), section("")), &[]);
+    assert_eq!(pages(&file).iter().map(Vec::len).collect::<Vec<_>>(), [6, 3]);
+}
+
+#[test]
+fn a_heading_stays_with_what_follows() {
+    let heading = LINES.replace("</w:pPr>", "<w:keepNext/></w:pPr>");
+    let heading = format!("<w:p>{heading}<w:r><w:t>Heading</w:t></w:r></w:p>");
+    let file = open(&format!("{}{heading}{}{}", numbered(7), p("Text"), section("")), &[]);
+    assert_eq!(pages(&file)[1], ["Heading", "Text"]);
+}
+
+#[test]
+fn breaks_end_pages_and_columns() {
+    let page_break = "<w:p><w:r><w:br w:type='page'/></w:r></w:p>";
+    let file = open(&format!("{}{page_break}{}{}", p("A"), p("B"), section("")), &[]);
+    assert_eq!(pages(&file).last().unwrap(), &["B"]);
+    assert_eq!(file.page_count(), 2);
+
+    let column_break = format!("<w:p>{LINES}<w:r><w:t>A</w:t><w:br w:type='column'/><w:t>B</w:t></w:r></w:p>");
+    let file = open(&format!("{column_break}{}", section("<w:cols w:num='2' w:space='200'/>")), &[]);
+    let lines = lines(&file, 0);
+    assert_eq!(file.page_count(), 1);
+    assert_eq!((lines[0].x, lines[1].x), (20.0, 105.0));
+    assert_eq!(lines[0].y, lines[1].y);
+}
+
+#[test]
+fn headers_know_the_number_of_pages() {
+    let header = format!(
+        "<w:hdr {W}><w:p><w:r><w:t xml:space='preserve'>Page </w:t></w:r><w:fldSimple w:instr=' PAGE '><w:r><w:t>9</w:t></w:r></w:fldSimple>\
+         <w:r><w:t xml:space='preserve'> of </w:t></w:r><w:fldSimple w:instr=' NUMPAGES '><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p></w:hdr>"
+    );
+    let first = format!("<w:hdr {W}><w:p><w:r><w:t>Title page</w:t></w:r></w:p></w:hdr>");
+    let references = "<w:headerReference w:type='default' r:id='rId1'/><w:headerReference w:type='first' r:id='rId2'/><w:titlePg/>";
+    let parts = [
+        relationships(&[("header", "header1.xml"), ("header", "header2.xml")]),
+        ("word/header1.xml", header),
+        ("word/header2.xml", first),
+    ];
+    let file = open(&format!("{}{}", numbered(20), section(references)), &parts);
+    assert_eq!(furniture(&file, 0), ["Title page"]);
+    assert_eq!(furniture(&file, 1), ["Page 2 of 3"]);
+    assert_eq!(furniture(&file, 2), ["Page 3 of 3"]);
+}
+
+#[test]
+fn a_footnote_is_on_the_page_of_its_number() {
+    let notes = format!(
+        "<w:footnotes {W}><w:footnote w:id='1'><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space='preserve'> Note</w:t></w:r></w:p></w:footnote></w:footnotes>"
+    );
+    let with_note = format!("<w:p>{LINES}<w:r><w:t>Text</w:t></w:r><w:r><w:footnoteReference w:id='1'/></w:r></w:p>");
+    let body = format!("{}{with_note}{}{}", numbered(3), numbered(6), section(""));
+    let file = open(&body, &[relationships(&[("footnotes", "footnotes.xml")]), ("word/footnotes.xml", notes)]);
+    let pages = pages(&file);
+    assert!(pages[0].iter().any(|line| line == "1 Note"), "{pages:?}");
+    assert!(pages[1].iter().all(|line| !line.contains("Note")));
+    // The note takes room from the text.
+    assert!(pages[0].len() < 9 && pages[1].len() > 1, "{pages:?}");
+}
+
+fn table(properties: &str, rows: &str) -> String {
+    let edge = |name: &str| format!("<w:{name} w:val='single' w:sz='8'/>");
+    let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"].iter().map(|name| edge(name)).collect();
+    format!("<w:tbl><w:tblPr>{properties}<w:tblBorders>{borders}</w:tblBorders><w:tblLayout w:type='fixed'/></w:tblPr>{rows}</w:tbl>")
+}
+
+fn cell(width: u32, properties: &str, text: &str) -> String {
+    format!("<w:tc><w:tcPr><w:tcW w:w='{width}' w:type='dxa'/>{properties}</w:tcPr>{}</w:tc>", p(text))
+}
+
+#[test]
+fn a_table_repeats_its_header_on_every_page() {
+    let header = format!("<w:tr><w:trPr><w:tblHeader/></w:trPr>{}</w:tr>", cell(2000, "", "Head"));
+    let rows: String = (1..=12).map(|i| format!("<w:tr>{}</w:tr>", cell(2000, "", &format!("R{i}")))).collect();
+    let file = open(&format!("{}{}", table("", &format!("{header}{rows}")), section("")), &[]);
+    let pages = pages(&file);
+    assert_eq!(file.page_count(), 2);
+    assert!(pages.iter().all(|page| page[0] == "Head"), "{pages:?}");
+    let rows = pages.iter().flatten().filter(|line| line.starts_with('R')).count();
+    assert_eq!(rows, 12);
+}
+
+#[test]
+fn the_background_of_a_cell_does_not_cover_a_line() {
+    let shade = "<w:shd w:val='clear' w:color='auto' w:fill='DBEAFE'/>";
+    let merged = format!("<w:vMerge w:val='restart'/>{shade}");
+    let rows = format!(
+        "<w:tr>{}{}</w:tr><w:tr>{}{}</w:tr>",
+        cell(1000, shade, "A"),
+        cell(1000, &merged, "B"),
+        cell(1000, shade, "C"),
+        cell(1000, "<w:vMerge/>", "")
+    );
+    let file = open(&format!("{}{}", table("", &rows), section("")), &[]);
+    let items = &file.layouter.pages[0].body.main;
+    let fills: Vec<(usize, Rect)> =
+        items.iter().enumerate().filter_map(|(i, item)| if let Item::Fill(rect, _) = item { Some((i, *rect)) } else { None }).collect();
+    assert_eq!(fills.len(), 3);
+    for (at, fill) in fills {
+        assert!(fill.width > 40.0 && fill.height > 15.0, "{fill:?}");
+        for item in &items[..at] {
+            // Lines between rows are drawn again by the row below; upright ones only once.
+            let Item::Border { from, to, .. } = item else { continue };
+            let touches = from.x > fill.x - 1.0 && from.x < fill.right() + 1.0 && to.y > fill.y + 1.0 && from.y < fill.bottom() - 1.0;
+            assert!(from.y == to.y || !touches, "{fill:?} covers the line from {from:?} to {to:?}");
+        }
+    }
+}
+
+#[test]
+fn cells_keep_twice_their_spacing() {
+    let row = format!("<w:tr>{}{}</w:tr>", cell(1000, "", "A"), cell(1000, "", "B"));
+    let place = |spacing: &str| {
+        let file = open(&format!("{}{}", table(spacing, &format!("{row}{row}")), section("")), &[]);
+        let lines = lines(&file, 0);
+        lines[2].y - lines[0].y
+    };
+    // 2 points on each side of a cell, and a line above each row of its own.
+    let apart = place("<w:tblCellSpacing w:w='40' w:type='dxa'/>") - place("");
+    assert!((3.9..=5.1).contains(&apart), "{apart}");
+}
+
+#[test]
+fn text_goes_around_a_picture() {
+    let anchor = "<w:drawing><wp:anchor behindDoc='0' distL='0' distR='0' distT='0' distB='0'>\
+        <wp:positionH relativeFrom='margin'><wp:posOffset>0</wp:posOffset></wp:positionH>\
+        <wp:positionV relativeFrom='paragraph'><wp:posOffset>0</wp:posOffset></wp:positionV>\
+        <wp:extent cx='1016000' cy='508000'/><wp:wrapSquare wrapText='bothSides'/>\
+        <a:graphic><a:graphicData uri='x'><wps:wsp><wps:spPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>";
+    let body = format!("<w:p>{LINES}<w:r>{anchor}<w:t>{}</w:t></w:r></w:p>{}", "aaaa ".repeat(12), section(""));
+    let file = open(&body, &[]);
+    let lines = lines(&file, 0);
+    // 80 points wide and two lines high.
+    let free: Vec<bool> = lines.iter().map(|line| line.width > 100.0).collect();
+    assert_eq!(free[..3], [false, false, true], "{free:?}");
+    assert!(lines[0].x >= 100.0 && lines[2].x == 20.0);
+}
+
+/// A document with most of what there is, for damaging it.
+fn varied() -> Vec<u8> {
+    let cells = format!("<w:tr>{}{}</w:tr>", cell(1000, "<w:vMerge w:val='restart'/>", "A"), cell(1000, "<w:gridSpan w:val='2'/>", "B"));
+    let nested = format!("<w:tr><w:tc>{}<w:p/></w:tc></w:tr>", table("", &cells));
+    let list = "<w:p><w:pPr><w:numPr><w:ilvl w:val='0'/><w:numId w:val='1'/></w:numPr></w:pPr><w:r><w:t>Item \u{5d0}\u{5d1} 中文 👩‍👩‍👧 e\u{301}</w:t></w:r></w:p>";
+    let body = format!(
+        "{}{list}{}<w:p><w:r><w:footnoteReference w:id='1'/><w:br w:type='page'/><w:tab/><w:t>End</w:t></w:r></w:p>{}{}",
+        numbered(10),
+        table("", &format!("{cells}{nested}")),
+        numbered(4),
+        section("<w:headerReference w:type='default' r:id='rId1'/><w:cols w:num='2'/>")
+    );
+    package(
+        &body,
+        &[
+            relationships(&[("header", "header1.xml"), ("footnotes", "footnotes.xml"), ("numbering", "numbering.xml")]),
+            ("word/header1.xml", format!("<w:hdr {W}>{}</w:hdr>", p("Header"))),
+            ("word/footnotes.xml", format!("<w:footnotes {W}><w:footnote w:id='1'>{}</w:footnote></w:footnotes>", p("Note"))),
+            (
+                "word/numbering.xml",
+                format!(
+                    "<w:numbering {W}><w:abstractNum w:abstractNumId='0'><w:lvl w:ilvl='0'><w:start w:val='1'/><w:numFmt w:val='upperRoman'/>\
+                     <w:lvlText w:val='%1.'/></w:lvl></w:abstractNum><w:num w:numId='1'><w:abstractNumId w:val='0'/></w:num></w:numbering>"
+                ),
+            ),
+        ],
+    )
+}
+
+/// Opens, lays out and draws whatever is left of a file.
+fn survives(bytes: Vec<u8>) -> bool {
+    let Ok(mut file) = WordFile::open(bytes, None) else { return false };
+    let mut fonts = fonts();
+    while file.page_count() < 200 && file.next_page(&mut fonts) {}
+    for page in 0..file.page_count() {
+        file.draw(page, &mut fonts);
+    }
+    true
+}
+
+#[test]
+fn a_file_that_ends_early_does_not_stop_the_engine() {
+    let whole = varied();
+    assert!(survives(whole.clone()));
+    for end in (0..whole.len()).step_by(whole.len() / 150 + 1) {
+        survives(whole[..end].to_vec());
+    }
+}
+
+#[test]
+fn changed_bytes_do_not_stop_the_engine() {
+    let whole = varied();
+    let mut seed = 0x2545_F491u32;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize
+    };
+    let mut opened = 0;
+    for _ in 0..400 {
+        let mut bytes = whole.clone();
+        for _ in 0..1 + random() % 8 {
+            let at = random() % bytes.len();
+            bytes[at] = random() as u8;
+        }
+        opened += usize::from(survives(bytes));
+    }
+    assert!(opened > 50, "only {opened} of 400 still open: the rest of the engine was not tried");
+}
+
+#[test]
+fn refusals_say_what_to_do() {
+    for (bytes, code) in [(Vec::new(), "[empty]"), (b"hello".to_vec(), "[unsupported]"), (b"PK\x03\x04rest".to_vec(), "[damaged]")] {
+        let Err(message) = WordFile::open(bytes, None).map(|_| ()) else { panic!("opened") };
+        assert!(message.starts_with(code), "{message}");
+    }
+}

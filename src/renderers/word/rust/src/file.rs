@@ -29,7 +29,7 @@ pub struct PageInfo {
 pub struct WordFile {
     pub title: String,
     pub author: String,
-    layouter: Layouter,
+    pub(crate) layouter: Layouter,
     shared: Shared,
     /// Pages whose bookmarks are known.
     scanned: usize,

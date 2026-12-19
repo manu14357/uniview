@@ -16,6 +16,8 @@ mod numbers;
 mod props;
 mod shapes;
 mod styles;
+#[cfg(test)]
+mod tests;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

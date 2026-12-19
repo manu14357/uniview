@@ -140,7 +140,8 @@ impl Layouter {
         }
 
         let first_margin = rows.first().and_then(|row| row.cells.first()).map_or(5.4, |cell| cell.margins.left);
-        let spacing = props.cell_spacing.unwrap_or(0.0).clamp(0.0, 100.0);
+        // Each of two neighbours keeps this distance, so it is twice as wide between them.
+        let spacing = 2.0 * props.cell_spacing.unwrap_or(0.0).clamp(0.0, 100.0);
         let widths = self.column_widths(table, &props, &rows, columns, width, context);
         let total: f32 = widths.iter().sum();
         let rtl = props.rtl == Some(true);
