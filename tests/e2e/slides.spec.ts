@@ -24,6 +24,10 @@ test('shows slides with text to select, links and pages', async ({ page }) => {
   await expect.poll(() => colors(page)).toBeGreaterThan(50);
   await expect(page.locator('.uv-page-text').first()).toContainText('Controls upgrade');
 
+  const number = page.getByRole('group', { name: 'Slide navigation' }).getByRole('textbox');
+  await expect(number).toBeInViewport({ ratio: 1 });
+  await expect(number).toHaveValue('1');
+
   await page.locator('.uv-pages').focus();
   await page.keyboard.press('PageDown');
   const link = page.getByRole('link').filter({ hasText: /project page|github/i }).or(page.locator('.uv-page-links a')).first();
@@ -39,7 +43,7 @@ test('opens a presentation whatever it is called', async ({ page }) => {
   for (const name of ['presentation', 'deck.docx', 'deck.ppsx', 'deck.zip']) {
     await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer });
     await expect(page.locator('.info')).toContainText(/PPTX|PPSX/, OPENED);
-    await expect(page.locator('.uv-page').first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Slide 1', exact: true })).toBeVisible();
     await expect(page.locator('.error-text')).toHaveCount(0);
   }
 });
