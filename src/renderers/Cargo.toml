@@ -1,0 +1,28 @@
+# The document engines. Every viewer has its own crate in `rust/`; `office/`
+# holds what they have in common. The 3D engines (model/) and the PDF engine
+# (pdf/rust) are workspaces of their own.
+[workspace]
+resolver = "2"
+members = ["office/*/rust", "sheet/rust", "slides/rust", "word/rust", "email/rust", "image/rust"]
+exclude = ["model", "pdf"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+uniview-cfb = { path = "office/cfb/rust" }
+uniview-opc = { path = "office/opc/rust" }
+uniview-drawing = { path = "office/drawing/rust" }
+uniview-text = { path = "office/text/rust" }
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc", "simd"] }
+js-sys = "=0.3.98"
+wasm-bindgen = "=0.2.121"
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 8
+panic = "abort"

@@ -64,6 +64,7 @@
     "build:demo": "vite build --config vite.demo.config.ts",
     "build:engine": "node scripts/build-engine.mjs",
     "build:model-engines": "node scripts/build-model-engines.mjs",
+    "build:document-engines": "node scripts/build-document-engines.mjs",
     "samples": "node scripts/make-samples.mjs",
     "preview": "vite preview --config vite.demo.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",

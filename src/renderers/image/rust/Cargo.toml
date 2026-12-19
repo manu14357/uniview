@@ -1,0 +1,14 @@
+[package]
+name = "uniview-tiff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "TIFF engine of UniView"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
