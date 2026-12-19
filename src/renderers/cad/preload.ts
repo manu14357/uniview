@@ -42,6 +42,7 @@ export function preloadCad(): Promise<void> {
     // Leaves its canvas and shaders for the view of the first drawing.
     const view = new CadView(document.createElement('div'), cadPalette('light', true));
     view.setScene(FIRST_SCENE, () => true);
+    view.rehearse();
     view.destroy();
   })().catch((error: unknown) => {
     prepared = null;

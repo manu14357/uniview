@@ -664,6 +664,18 @@ export class CadView {
     });
   }
 
+  /**
+   * Draw the scene once at the size of a usual page. The GPU driver then sets
+   * up its smoothed drawing buffer and the shaders before a file is opened.
+   */
+  rehearse(): void {
+    const [width, height] = [1600, 1000];
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.draw(width, height, width, height, 1, { scale: height, fitScale: height, centerX: 0.5, centerY: 0.5 });
+    this.gl.flush();
+  }
+
   /** Draw immediately into the current framebuffer at the given size. */
   private draw(widthPx: number, heightPx: number, cssW: number, cssH: number, dpr: number, view: ViewState) {
     const gl = this.gl;
