@@ -214,7 +214,7 @@
   background: var(--uv-hover);
 }
 
-.uv-page {
+.uv-page-field {
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -62,7 +62,7 @@ function PageInput({
       <ToolButton label={`Previous ${noun.toLowerCase()}`} disabled={page <= 1} onClick={() => goToPage(page - 1)}>
         <ChevronLeftIcon />
       </ToolButton>
-      <span className="uv-page">
+      <span className="uv-page-field">
         <input
           className="uv-page-input"
           value={draft}
