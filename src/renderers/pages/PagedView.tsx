@@ -14,20 +14,22 @@ const ZOOM_STEP = 1.2;
 
 type FitMode = 'auto' | 'width' | 'page' | null;
 
-/** A point of a page and where it was on screen, to find it again after the layout changed. */
+/** A point of a page, as a fraction of its size, and where it was on screen, to find it again after the layout changed. */
 interface Anchor {
   index: number;
-  fraction: number;
-  offsetY: number;
-  xFraction: number;
+  x: number;
+  y: number;
   offsetX: number;
+  offsetY: number;
 }
 
 interface Layout {
   widths: number[];
   heights: number[];
+  lefts: number[];
   tops: number[];
   total: number;
+  viewWidth: number;
   contentWidth: number;
 }
 
@@ -65,15 +67,22 @@ function usePixelRatio(): number {
 }
 
 function anchorAt(layout: Layout, top: number, left: number, offsetX: number, offsetY: number): Anchor {
-  const y = top + offsetY;
-  const index = pageAt(layout.tops, y);
+  const index = pageAt(layout.tops, top + offsetY);
   return {
     index,
-    fraction: (y - layout.tops[index]) / Math.max(1, layout.heights[index]),
-    offsetY,
-    xFraction: (left + offsetX) / Math.max(1, layout.contentWidth),
+    x: (left + offsetX - layout.lefts[index]) / layout.widths[index],
+    y: (top + offsetY - layout.tops[index]) / layout.heights[index],
     offsetX,
+    offsetY,
   };
+}
+
+const fits = (layout: Layout, index: number) => layout.widths[index] + PADDING * 2 <= layout.viewWidth;
+
+/** Where to scroll to see a page: its middle, or its left edge when it is wider than the view. */
+function leftToShow(layout: Layout, index: number): number {
+  if (!fits(layout, index)) return layout.lefts[index] - PADDING;
+  return layout.lefts[index] + (layout.widths[index] - layout.viewWidth) / 2;
 }
 
 /**
@@ -126,7 +135,9 @@ export function PagedView({
     const heights = rotated.map((page) => length(page.height));
     const { tops, total } = pageOffsets(heights, GAP, PADDING);
     const maxWidth = widths.reduce((m, w) => Math.max(m, w), 0);
-    return { widths, heights, tops, total, contentWidth: Math.max(size.width, maxWidth + PADDING * 2) };
+    const contentWidth = Math.max(size.width, maxWidth + PADDING * 2);
+    const lefts = widths.map((width) => Math.round(((contentWidth - width) / 2) * dpr) / dpr);
+    return { widths, heights, lefts, tops, total, viewWidth: size.width, contentWidth };
   }, [rotated, zoom, dpr, size.width]);
 
   // Keep the point under the cursor (or the centre) still when the zoom changes.
@@ -147,12 +158,14 @@ export function PagedView({
     if (!el || !layout.tops.length || !size.height) return;
     const before = previousLayout.current;
     previousLayout.current = layout;
+    if (!before) el.scrollLeft = leftToShow(layout, 0);
     if (startPage.current > 1) {
       // The page may not be laid out yet; the reader may also scroll meanwhile.
       if (startPage.current > layout.tops.length && !complete) return;
       const index = Math.min(layout.tops.length, startPage.current) - 1;
       startPage.current = 1;
       el.scrollTop = layout.tops[index] - PADDING / 2;
+      el.scrollLeft = leftToShow(layout, index);
       return;
     }
     if (!before) return;
@@ -160,11 +173,13 @@ export function PagedView({
     anchor.current = null;
     if (!wanted && before === layout) return;
     // A resized window, or pages that turned out to have another size: stay at the same place.
-    const a = wanted ?? anchorAt(before, scrollBox.top, scrollBox.left, size.width / 2, 0);
+    const a = wanted ?? anchorAt(before, scrollBox.top, el.scrollLeft, before.viewWidth / 2, 0);
     const index = Math.min(a.index, layout.tops.length - 1);
-    const top = layout.tops[index] + a.fraction * layout.heights[index] - a.offsetY;
-    if (wanted || scrollBox.top > 0) el.scrollTop = top;
-    el.scrollLeft = a.xFraction * layout.contentWidth - a.offsetX;
+    if (wanted || scrollBox.top > 0) el.scrollTop = layout.tops[index] + a.y * layout.heights[index] - a.offsetY;
+    // A page that fits is in the middle, as if the pages around it were no wider.
+    const resized = wanted !== null || before.viewWidth !== layout.viewWidth;
+    const left = layout.lefts[index] + a.x * layout.widths[index] - (wanted ? a.offsetX : layout.viewWidth / 2);
+    el.scrollLeft = resized && fits(layout, index) ? leftToShow(layout, index) : left;
     // Where the reader is now is only read when the layout changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, complete, scrollRef, size.height]);
@@ -234,6 +249,9 @@ export function PagedView({
       if (!el || target < 0) return;
       const within = rotation ? 0 : Math.min(layout.heights[target], Math.max(0, y) * zoom);
       el.scrollTop = layout.tops[target] + within - PADDING / 2;
+      const left = layout.lefts[target] - el.scrollLeft;
+      const hidden = left < 0 || left + layout.widths[target] > layout.viewWidth;
+      if (hidden && fits(layout, target)) el.scrollLeft = leftToShow(layout, target);
     },
     [layout, pageCount, rotation, scrollRef, zoom],
   );
@@ -290,13 +308,14 @@ export function PagedView({
   };
 
   return (
-    <div ref={scrollRef} className="uv-pages" tabIndex={0} aria-label={label} role="document">
+    // The pages are placed from the left, also in a host page that is written from right to left.
+    <div ref={scrollRef} className="uv-pages" dir={source ? 'ltr' : undefined} tabIndex={0} aria-label={label} role="document">
       {!source && children}
       {source && (
         <div className="uv-pages-content" style={{ height: layout.total, width: layout.contentWidth }}>
           {Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => {
             const index = from + i;
-            const left = Math.max(PADDING, Math.round(((size.width - layout.widths[index]) / 2) * dpr) / dpr);
+            const left = layout.lefts[index];
             const partial = drawScale(pages[index], zoom, dpr).partial;
             return (
               <Page
