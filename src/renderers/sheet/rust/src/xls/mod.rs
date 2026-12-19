@@ -1,12 +1,12 @@
 //! Workbooks of Excel 5 to 2003: `.xls` in a compound file ([MS-XLS]).
 
-mod conditional;
+pub mod conditional;
 mod drawing;
 mod links;
 mod records;
-mod rows;
-mod styles;
-mod text;
+pub mod rows;
+pub mod styles;
+pub mod text;
 
 #[cfg(test)]
 mod tests;
@@ -20,7 +20,7 @@ use uniview_cfb::{CompoundFile, Error};
 use crate::book::{refused, Book, Opened, Source};
 use crate::bytes::{u16_at, u32_at, Bytes};
 use crate::color::PALETTE;
-use crate::grid::{column_name, Range, Strings};
+use crate::grid::{Range, Strings};
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
 use crate::strings::SharedStrings;
@@ -250,11 +250,9 @@ impl Globals {
 
     fn name_places(&mut self, book: &mut Book) {
         for (name, formula) in &self.names {
-            let Some((sheet, r)) = self.place(formula) else { continue };
-            let Some(info) = book.sheets.get(sheet) else { continue };
-            let quoted = info.name.replace('\'', "''");
-            let place = format!("'{quoted}'!{}{}:{}{}", column_name(r.c0), r.r0 + 1, column_name(r.c1), r.r1 + 1);
-            book.names.push((name.clone(), place));
+            if let Some((sheet, range)) = self.place(formula) {
+                book.name_place(name.clone(), sheet, range);
+            }
         }
         for (sheet, formula) in std::mem::take(&mut self.filters) {
             let range = self.place(&formula).map(|(_, range)| range);

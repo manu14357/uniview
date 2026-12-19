@@ -38,7 +38,7 @@ pub struct Rows {
 }
 
 impl Rows {
-    pub fn new(stream: Rc<[u8]>, place: &Place, encoding: Encoding) -> Rows {
+    pub(super) fn new(stream: Rc<[u8]>, place: &Place, encoding: Encoding) -> Rows {
         // The part begins with a record that says so.
         let at = record(&stream, place.at).filter(|r| is_beginning(r.id)).map_or(place.at, |r| r.end);
         Rows {
@@ -263,7 +263,7 @@ impl Rows {
 }
 
 /// What Excel shows for a number that is none.
-fn number(n: f64) -> Value {
+pub fn number(n: f64) -> Value {
     if n.is_finite() { Value::Number(n) } else { Value::Error(NUM) }
 }
 

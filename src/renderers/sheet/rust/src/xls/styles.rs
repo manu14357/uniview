@@ -28,7 +28,7 @@ pub fn font(data: &[u8], encoding: Encoding, colors: &Colors) -> Option<Font> {
     })
 }
 
-fn underline_kind(n: u8) -> u8 {
+pub fn underline_kind(n: u8) -> u8 {
     match n { 1 | 2 => n, 0x21 => 3, 0x22 => 4, _ => 0 }
 }
 
@@ -92,16 +92,17 @@ fn place<T: PartialEq>(list: &mut Vec<T>, item: T) -> u32 {
 pub fn full_color(b: &mut Bytes, colors: &Colors) -> Option<Color> {
     let (kind, tint, value) = (b.u16()?, b.u16()? as i16, b.u32()?);
     b.take(8)?;
-    Some(color(u32::from(kind), f64::from(tint) / 32767.0, value, colors))
+    Some(numbered(u32::from(kind), f64::from(tint) / 32767.0, value, colors))
 }
 
 /// The same with a tint of eight bytes, as in conditional formats and tabs.
 pub fn cf_color(b: &mut Bytes, colors: &Colors) -> Option<Color> {
     let (kind, value, tint) = (b.u32()?, b.u32()?, b.f64()?);
-    Some(color(kind, tint, value, colors))
+    Some(numbered(kind, tint, value, colors))
 }
 
-fn color(kind: u32, tint: f64, value: u32, colors: &Colors) -> Color {
+/// A colour by its kind: 1 of the palette, 2 red, green and blue, 3 of the theme.
+pub fn numbered(kind: u32, tint: f64, value: u32, colors: &Colors) -> Color {
     let tinted = |color: Color| color.rgb().map_or(color, |rgb| Color::Rgb(tinted(rgb, tint)));
     match kind {
         1 => tinted(colors.indexed(value)),
@@ -163,7 +164,7 @@ fn gradient(b: &mut Bytes, colors: &Colors) -> Option<Fill> {
     let mut stops = Vec::new();
     for _ in 0..count {
         let (kind, value, at, tint) = (b.u16()?, b.u32()?, b.f64()?, b.f64()?);
-        stops.push((at, color(u32::from(kind), tint, value, colors)));
+        stops.push((at, numbered(u32::from(kind), tint, value, colors)));
     }
     let gradient = crate::style::Gradient { path, degree, inner, stops };
     (!gradient.stops.is_empty()).then(|| Fill::Gradient(gradient.into()))

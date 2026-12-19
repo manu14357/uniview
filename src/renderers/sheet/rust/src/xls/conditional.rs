@@ -109,12 +109,16 @@ pub fn rule12(data: &[u8], group: &Conditional, encoding: Encoding, styles: &mut
     let priority = i32::from(b.u16()?);
     b.u16()?;
     let length = usize::from(b.u8()?);
-    b.take(length)?;
+    let mut more = Bytes(b.take(length)?);
     let test = match kind {
         1 => cell_test(op, first, second)?,
         2 => Test::Formula(first?),
         3 => scale(&mut b, styles, row, col)?,
         4 => bar(&mut b, styles, row, col)?,
+        5 => {
+            let flags = more.u8()?;
+            Test::Top { count: more.u16()?.into(), percent: flags & 2 != 0, bottom: flags & 1 == 0 }
+        }
         6 => icons(&mut b, row, col)?,
         _ => return None,
     };

@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use crate::grid::{column_name, Range};
 use crate::parts::Parts;
 use crate::sheet::{RowReader, Sheet, SheetInfo, Visibility};
 use crate::strings::SharedStrings;
@@ -21,6 +22,14 @@ pub struct Book {
 }
 
 impl Book {
+    /// Give a name to a range of a sheet.
+    pub fn name_place(&mut self, name: String, sheet: usize, r: Range) {
+        let Some(info) = self.sheets.get(sheet) else { return };
+        let quoted = info.name.replace('\'', "''");
+        let place = format!("'{quoted}'!{}{}:{}{}", column_name(r.c0), r.r0 + 1, column_name(r.c1), r.r1 + 1);
+        self.names.push((name, place));
+    }
+
     /// The sheet to start with: the one asked for unless it is hidden.
     pub fn first_visible(&self, wanted: usize) -> usize {
         let visible = |sheet: &SheetInfo| sheet.visibility == Visibility::Visible;

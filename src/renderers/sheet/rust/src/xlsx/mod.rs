@@ -46,6 +46,9 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
     if is_other_package(&parts) {
         return Err(refused::NOT_A_SHEET.into());
     }
+    if main.ends_with(".bin") {
+        return crate::xlsb::open(parts, &main);
+    }
     let rels = parts.rels(&main);
     let mut book = Book::default();
     let mut sheets = Vec::new();

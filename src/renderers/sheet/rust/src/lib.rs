@@ -26,4 +26,5 @@ pub mod tags;
 pub mod text;
 pub mod tile;
 pub mod xls;
+pub mod xlsb;
 pub mod xlsx;
