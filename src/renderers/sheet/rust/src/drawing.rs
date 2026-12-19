@@ -94,3 +94,48 @@ impl Anchor {
         });
     }
 }
+
+impl Drawing {
+    /// As the page reads it (`SheetDrawing` in protocol.ts).
+    pub fn write(&self, j: &mut Json) {
+        j.object(|j| {
+            self.anchor.write(j.key("anchor"));
+            match &self.content {
+                Content::Picture(picture) => picture.write(j),
+                Content::Chart(_) => {
+                    j.key("kind").text("chart");
+                }
+                Content::Shape { .. } => {
+                    j.key("kind").text("shape");
+                }
+            }
+        });
+    }
+}
+
+impl Picture {
+    fn write(&self, j: &mut Json) {
+        j.key("image").number(f64::from(self.image)).key("alt").text(&self.alt);
+        if self.crop != [0.0; 4] {
+            j.key("crop").list(|j| {
+                for part in self.crop {
+                    j.number(part);
+                }
+            });
+        }
+        if self.rotation != 0.0 {
+            j.key("rotation").number(self.rotation);
+        }
+        if self.flip != (false, false) {
+            j.key("flip").list(|j| {
+                j.flag(self.flip.0).flag(self.flip.1);
+            });
+        }
+        if self.opacity < 1.0 {
+            j.key("opacity").number(self.opacity);
+        }
+        if let Some(link) = &self.link {
+            j.key("url").text(link);
+        }
+    }
+}
