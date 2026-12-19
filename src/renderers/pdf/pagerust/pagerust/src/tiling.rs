@@ -24,8 +24,14 @@ impl Renderer<'_> {
             area.y0..area.y1,
         );
 
+        // So far away from the cell that there is nothing to see of it, only to calculate.
+        let texture = if x.is_endless() || y.is_endless() {
+            Pixmap::new(1, 1)
+        } else {
+            self.render_tiling(t, &x, &y)
+        };
         let image = Image {
-            image: ImageSource::Pixmap(Arc::new(self.render_tiling(t, &x, &y))),
+            image: ImageSource::Pixmap(Arc::new(texture)),
             sampler: ImageSampler {
                 x_extend: x.extend,
                 y_extend: y.extend,
@@ -38,7 +44,7 @@ impl Renderer<'_> {
             },
         };
         let transform = t.matrix
-            * Affine::translate((x.start, y.start))
+            * Affine::translate((x.origin, y.origin))
             * Affine::scale_non_uniform(1.0 / x.scale, 1.0 / y.scale);
 
         (image, transform)
@@ -72,7 +78,13 @@ impl Renderer<'_> {
 const MAX_TEXTURE_SIDE: f64 = 8192.0;
 
 struct TileAxis {
+    /// Where the texture starts in the cell.
     start: f64,
+    /// Where it is laid first: `start`, or a whole number of steps away from
+    /// it, close to the area. Far from its origin a texture gets imprecise.
+    origin: f64,
+    /// How many pixels of the texture, side by side, the area takes.
+    length: f64,
     scale: f64,
     size: u16,
     step: f64,
@@ -95,6 +107,8 @@ impl TileAxis {
         if repeat {
             Self {
                 start: cell.start,
+                origin: cell.start + ((area.start - cell.start) / step).floor() * step,
+                length: visible * scale,
                 scale,
                 size: (step * scale).round().max(1.0) as u16,
                 step,
@@ -106,6 +120,8 @@ impl TileAxis {
 
             Self {
                 start,
+                origin: start,
+                length: visible * scale,
                 scale,
                 size: ((area.end - start) * scale)
                     .ceil()
@@ -118,6 +134,14 @@ impl TileAxis {
                 extend: peniko::Extend::Pad,
             }
         }
+    }
+}
+
+impl TileAxis {
+    fn is_endless(&self) -> bool {
+        const MAX_LENGTH: f64 = 1e6;
+
+        !(self.length < MAX_LENGTH)
     }
 }
 

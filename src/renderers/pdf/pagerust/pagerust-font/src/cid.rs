@@ -3,6 +3,7 @@ use crate::CharCode;
 use crate::FontLoader;
 use crate::GlyphId;
 use crate::generated::glyph_names;
+use crate::missing::{Language, MissingStyle};
 use crate::program::{FontProgram, ProgramKind};
 use crate::standard_font::{StandardMatch, select_standard_font};
 use crate::{
@@ -34,6 +35,7 @@ pub(crate) struct Type0Font {
     postscript_name: Option<String>,
     font_flags: Option<FontFlags>,
     fallback: bool,
+    missing_style: MissingStyle,
     to_unicode_is_cid_indexed: bool,
 }
 
@@ -130,6 +132,17 @@ impl Type0Font {
             .get::<u32>(FLAGS)
             .and_then(FontFlags::from_bits);
 
+        let style = FallbackFontQuery::new(dict, &font_descriptor, []);
+        let missing_style = MissingStyle {
+            is_bold: style.is_bold,
+            is_italic: style.is_italic,
+            is_serif: style.is_serif,
+            is_monospace: style.is_fixed_pitch,
+            language: character_collection
+                .as_ref()
+                .and_then(|collection| Language::of(&collection.family)),
+        };
+
         Some(Self {
             horizontal,
             encoding: cmap,
@@ -143,6 +156,7 @@ impl Type0Font {
             postscript_name,
             font_flags,
             fallback,
+            missing_style,
             to_unicode_is_cid_indexed,
         })
     }
@@ -159,7 +173,10 @@ impl Type0Font {
         };
 
         if self.fallback
-            && let Some(glyph) = self.map_via_unicode(to_unicode_key)
+            && let Some(glyph) = self.map_via_unicode(to_unicode_key).or_else(|| {
+                // The numbers of glyphs mean nothing in another font.
+                self.char_code_to_unicode(code).map(|_| GlyphId::NOTDEF)
+            })
         {
             if self.wants_vertical_form(code, cid)
                 && let Some(vertical) = self.program.vertical_glyph(glyph)
@@ -186,6 +203,20 @@ impl Type0Font {
             }
             ProgramKind::Type1 => GlyphId::new(cid),
         }
+    }
+
+    /// Whether the font is not in the file, and another one stands in for it.
+    pub(crate) fn is_substitute(&self) -> bool {
+        self.fallback
+    }
+
+    pub(crate) fn missing_style(&self) -> MissingStyle {
+        self.missing_style
+    }
+
+    /// The width of a character, unless it only has that of all others.
+    pub(crate) fn explicit_width(&self, code: CharCode) -> Option<f32> {
+        self.widths.get(self.code_to_cid(code)?)
     }
 
     pub(crate) fn program(&self) -> FontProgram {

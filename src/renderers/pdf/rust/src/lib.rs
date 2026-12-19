@@ -1,10 +1,13 @@
 //! The bridge between pagerust and the PDF viewer of UniView.
 
-use js_sys::{Date, Float32Array, Uint8ClampedArray};
+mod system_glyph;
+
+use js_sys::{Date, Float32Array, Function, Uint8ClampedArray};
 use pagerust::pagerust_interpret::InterpreterSettings;
 use pagerust::pagerust_syntax::{DecryptionError, LoadPdfError};
 use pagerust::links::Target;
 use pagerust::{Area, Document, RenderSettings};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use wasm_bindgen::prelude::*;
@@ -40,8 +43,13 @@ impl Deadline {
 #[wasm_bindgen]
 impl PdfDocument {
     /// Open a file; `password` is empty when the reader was not asked for one.
+    /// `system_glyph` is the function of `systemGlyph.ts`.
     #[wasm_bindgen(constructor)]
-    pub fn new(data: Vec<u8>, password: &str) -> Result<PdfDocument, String> {
+    pub fn new(
+        data: Vec<u8>,
+        password: &str,
+        system_glyph: Option<Function>,
+    ) -> Result<PdfDocument, String> {
         let deadline = Arc::new(Deadline::default());
         let settings = InterpreterSettings {
             should_stop: Arc::new({
@@ -50,10 +58,15 @@ impl PdfDocument {
             }),
             ..InterpreterSettings::default()
         };
-        let document = Document::open(data, password, settings)
+        let mut document = Document::open(data, password, settings)
             .map_err(|error| refusal(error).to_string())?;
         if document.pdf().pages().is_empty() {
             return Err("[empty] This PDF has no pages.".into());
+        }
+        if let Some(function) = system_glyph {
+            document.set_system_glyphs(Rc::new(move |glyph, matrix| {
+                system_glyph::draw(&function, glyph, matrix)
+            }));
         }
         Ok(Self { document, deadline })
     }

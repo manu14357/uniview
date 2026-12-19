@@ -49,8 +49,9 @@ export class PdfDocument {
     links(page: number): PageLinks;
     /**
      * Open a file; `password` is empty when the reader was not asked for one.
+     * `system_glyph` is the function of `systemGlyph.ts`.
      */
-    constructor(data: Uint8Array, password: string);
+    constructor(data: Uint8Array, password: string, system_glyph?: Function | null);
     /**
      * Width and height of every page in CSS pixels, one after the other.
      */
@@ -70,13 +71,15 @@ export interface InitOutput {
     readonly pdfdocument_author: (a: number) => [number, number];
     readonly pdfdocument_draw: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => any;
     readonly pdfdocument_links: (a: number, b: number) => number;
-    readonly pdfdocument_new: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly pdfdocument_new: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly pdfdocument_sizes: (a: number) => any;
     readonly pdfdocument_text: (a: number, b: number) => number;
     readonly pdfdocument_title: (a: number) => [number, number];
     readonly pagetext_places: (a: number) => any;
     readonly pagetext_text: (a: number) => [number, number];
     readonly __wbg_pagetext_free: (a: number, b: number) => void;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

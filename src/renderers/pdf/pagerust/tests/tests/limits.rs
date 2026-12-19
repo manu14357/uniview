@@ -87,6 +87,8 @@ fn a_pattern_with_a_huge_cell() {
         "/BBox [-999999999 -999999999 999999999 999999999] /XStep 0.001 /YStep 0.001",
         "/BBox [0 0 20 20] /XStep 0.0000000001 /YStep 99999999999999999999",
         "/BBox [0 0 20 20] /XStep 30 /YStep 20 /Matrix [0.0075 0 2147483647 -0.0075 0 150]",
+        "/BBox [0 0 2000 2000] /XStep 3000 /YStep 2000 /Matrix [0.0075 0 2147483647 -0.0075 0 150]",
+        "/BBox [0 0 20 20] /XStep 20 /YStep 20 /Matrix [1 0 0 1 2147483647 -2147483647]",
         "/BBox [0 0 20 20] /XStep 20 /YStep 20 /Matrix [99999 0 0 99999 0 0]",
     ] {
         let dict = format!("/PatternType 1 /PaintType 1 /TilingType 1 /Resources << >> {cell}");

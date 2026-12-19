@@ -142,3 +142,34 @@ test('starts in the middle of the first page when a later page is wider', async 
   await page.setViewportSize({ width: 500, height: 700 });
   await expect.poll(fromMiddle).toBeLessThan(12);
 });
+
+test('draws Japanese text of a font that is not in the file', async ({ page }) => {
+  const content = '1 0 0 rg BT /F1 200 Tf 100 400 Td <65E5672C> Tj ET';
+  const file = pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type0 /BaseFont /Ryumin-Light /Encoding /UniJIS-UTF16-H /DescendantFonts [6 0 R] >>',
+    '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Ryumin-Light /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>',
+  ]);
+  await open(page, 'japanese.pdf', file);
+  await expect(page.locator('.uv-page')).toContainText('日本', OPENED);
+  const red = await page.locator('canvas.uv-page-canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const [x, y, width, height] = [100 / 600, 200 / 800, 400 / 600, 230 / 800];
+    const part = [canvas.width * x, canvas.height * y, canvas.width * width, canvas.height * height].map(Math.round);
+    const [left, top, w, h] = part;
+    const inside = (from: number, to: number) => {
+      const pixels = canvas.getContext('2d')!.getImageData(left + from * w, top, (to - from) * w, h).data;
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 200 && pixels[i + 1] < 60) count++;
+      return (count * 4) / pixels.length;
+    };
+    return [inside(0, 0.5), inside(0.5, 1)];
+  });
+  // Both characters are there, as strokes and not as full boxes.
+  for (const part of red) {
+    expect(part).toBeGreaterThan(0.03);
+    expect(part).toBeLessThan(0.6);
+  }
+});

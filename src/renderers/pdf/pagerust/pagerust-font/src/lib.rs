@@ -44,6 +44,7 @@ use std::sync::Arc;
 
 mod cid;
 mod generated;
+mod missing;
 mod outline;
 mod program;
 mod standard_font;
@@ -53,6 +54,7 @@ mod type3;
 mod util;
 
 pub use kurbo;
+pub use missing::{Language, MissingGlyph, MissingStyle};
 pub use outline::OutlineFontData;
 pub use pagerust_cmap;
 pub use pagerust_syntax;
@@ -257,6 +259,23 @@ impl OutlineGlyph {
     /// Returns the Unicode code point for this glyph, if available.
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
+    }
+
+    /// Whether the font is not in the file, and the substitute doesn't have the glyph.
+    pub fn is_missing(&self) -> bool {
+        self.hidden
+    }
+
+    /// Return what the glyph shows if its font is not in the file, and the
+    /// substitute doesn't have it. Its outline is empty then.
+    pub fn missing(&self) -> Option<MissingGlyph> {
+        let text = self.hidden.then(|| self.as_unicode()).flatten()?;
+
+        Some(MissingGlyph {
+            text: missing::visible_text(text)?,
+            advance: self.font.horizontal_width(self.char_code),
+            style: self.font.missing_style(),
+        })
     }
 
     /// Return the raw font bytes and metadata, if available.
