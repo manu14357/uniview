@@ -101,6 +101,8 @@ pub enum Detail {
     Text(String),
     /// Milliseconds since 1970 in UTC; the page writes it in the reader's way.
     Time(f64),
+    /// A day, as its start in UTC: the same day wherever the reader is.
+    Day(f64),
 }
 
 impl Message {

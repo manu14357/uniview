@@ -282,7 +282,9 @@ fn open_signed(message: &mut Message) {
 fn add_details(bag: &Bag, class: &str, details: &mut Vec<(&'static str, Detail)>) {
     let mut add = |label: &'static str, value: Option<&Value>| {
         let detail = match value {
-            Some(Value::Time(time)) => date::from_file_time(*time).map(Detail::Time),
+            Some(Value::Time(time)) => {
+                date::from_file_time(*time).map(if class.starts_with("IPM.TASK") { Detail::Day } else { Detail::Time })
+            }
             Some(value) => bag.text_of(value).map(|text| Detail::Text(text.trim().to_owned())),
             None => None,
         };

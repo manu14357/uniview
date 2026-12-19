@@ -42,6 +42,9 @@ pub fn describe(message: &Message) -> String {
             Detail::Time(time) => {
                 let _ = write!(out, ",\"time\":{time}");
             }
+            Detail::Day(day) => {
+                let _ = write!(out, ",\"day\":{day}");
+            }
         }
         out.push('}');
     });

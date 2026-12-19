@@ -133,6 +133,16 @@ fn meetings_show_when_and_where() {
 }
 
 #[test]
+fn tasks_are_due_on_a_day() {
+    let names = [&0x8105u32.to_le_bytes()[..], &[6, 0, 0, 0]].concat();
+    let file = add(Writer::new(), "", 32, &[(0x001a, "IPM.Task")], &[(0x8000, 0x40, FILE_TIME)]);
+    with(file.stream("__nameid_version1.0/__substg1.0_00030102", &names).finish(), |message| {
+        assert!(matches!(message.details[..], [("Due", Detail::Day(TIME))]));
+        assert!(uniview_email::describe(message).contains("\"day\":"));
+    });
+}
+
+#[test]
 fn a_signed_message_is_unwrapped() {
     let inside = b"Content-Type: multipart/signed; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nSigned\r\n--a\r\nContent-Type: application/pkcs7-signature; name=smime.p7s\r\n\r\nx\r\n--a--";
     let file = add(Writer::new(), "", 32, &[(0x001a, "IPM.Note.SMIME.MultipartSigned")], &[]);
