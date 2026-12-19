@@ -10,9 +10,12 @@ async function open(page: Page, name: string, content: string | Buffer) {
 /** What the page asked of other computers, and what went wrong in it. */
 function watch(page: Page) {
   const seen = { outside: [] as string[], errors: [] as string[] };
-  page.on('request', (request) => {
-    if (/^https?:/.test(request.url()) && !/\/\/localhost[:/]/.test(request.url())) seen.outside.push(request.url());
-  });
+  const note = (url: string) => {
+    if (/^https?:/.test(url) && !/\/\/localhost[:/]/.test(url)) seen.outside.push(url);
+  };
+  page.on('requestfinished', (request) => note(request.url()));
+  // Browsers sometimes announce a request that the page's policy then stops.
+  page.on('requestfailed', (request) => request.failure()?.errorText === 'csp' || note(request.url()));
   page.on('pageerror', (error) => seen.errors.push(error.message));
   return seen;
 }
@@ -85,9 +88,8 @@ Content-Type: text/html
   expect(await page.title()).not.toBe('owned');
   await expect(page.locator('.uv-email-subject')).toContainText('<img src=x');
 
-  const asked = page.waitForRequest('https://tracker.example/before.gif');
   await page.getByRole('button', { name: 'Load images' }).click();
-  await asked;
+  await expect.poll(() => seen.outside).toContain('https://tracker.example/before.gif');
 });
 
 test('makes links and quotes of a plain text readable', async ({ page }) => {
