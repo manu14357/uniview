@@ -14,6 +14,7 @@ import { FetchError, loadSource, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
+import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import { preloadCad } from '../renderers/cad/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { downloadBlob } from '../utils/download';
@@ -42,6 +43,18 @@ function preloadRenderer(format: SupportedFormat | null) {
   const loading =
     family === 'cad' ? preloadCad() : family === 'model' ? preloadModel(format) : RENDERERS[family]();
   loading.catch(() => undefined);
+}
+
+/**
+ * Drawings up to this size are read while the page still closes the previous
+ * one. Two large drawings at a time would take too much memory.
+ */
+const SMALL_DRAWING = 8 * 1024 * 1024;
+
+/** Let the CAD worker read a picked drawing before the page has loaded it. */
+function startPickedDrawing(file: unknown, format: SupportedFormat | null): CadRead | null {
+  if (!(file instanceof Blob) || file.size > SMALL_DRAWING || !format) return null;
+  return formatFamily(format) === 'cad' ? startCadRead(file, format === 'dxf') : null;
 }
 
 type State =
@@ -119,7 +132,9 @@ export function UniView({
     const controller = new AbortController();
     const startedAt = performance.now();
     setState({ phase: 'loading' });
-    preloadRenderer(explicitFormat ?? expectedFormat(file, fileName));
+    const expected = explicitFormat ?? expectedFormat(file, fileName);
+    let drawing = startPickedDrawing(file, expected);
+    preloadRenderer(expected);
     loadSource(file, {
       fileName,
       signal: controller.signal,
@@ -148,11 +163,19 @@ export function UniView({
         }
         // The worker reads while the viewer is set up and shown.
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
+        if (formatFamily(format) === 'cad') {
+          drawing ??= startCadRead(source.data.slice(0), format === 'dxf');
+        } else if (drawing) {
+          dropCadRead(drawing); // the name said drawing, the content does not
+          drawing = null;
+        }
         // Awaited here rather than with Suspense, which holds back content that
         // arrives soon after its fallback was shown.
         try {
           const { default: Renderer } = await RENDERERS[formatFamily(format)]();
           if (controller.signal.aborted) return;
+          if (drawing) keepCadRead(source.data, drawing);
+          drawing = null; // the viewer closes it from here on
           setState({ phase: 'ready', source, format, Renderer, startedAt, loadId: ++loadCounter.current });
         } catch (cause) {
           if (controller.signal.aborted) return;
@@ -164,7 +187,11 @@ export function UniView({
         if (controller.signal.aborted) return;
         fail(toViewerError(cause));
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (drawing) dropCadRead(drawing);
+      drawing = null;
+    };
   }, [file, fileName, explicitFormat, fail]);
 
   // Report page and zoom changes published by the active renderer.

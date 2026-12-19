@@ -81,8 +81,8 @@ export class CadDocumentHandle {
     readonly firstScene: Promise<CadScene>,
   ) {}
 
-  /** Read a DWG or DXF file. `bytes` is transferred to the worker. */
-  static async open(bytes: ArrayBuffer, isDxf: boolean): Promise<CadDocumentHandle> {
+  /** Read a DWG or DXF file. An `ArrayBuffer` is transferred to the worker. */
+  static async open(bytes: ArrayBuffer | Blob, isDxf: boolean): Promise<CadDocumentHandle> {
     const target = getWorker();
     const id = nextId++;
     const sceneId = nextId++;
@@ -92,7 +92,7 @@ export class CadDocumentHandle {
     firstScene.catch(() => undefined);
     target.postMessage(
       { type: 'open', id, sceneId, bytes, isDxf, wasmUrl: wasmUrl() } satisfies WorkerRequest,
-      [bytes],
+      bytes instanceof Blob ? [] : [bytes],
     );
     try {
       const response = await opened;
@@ -118,4 +118,44 @@ export class CadDocumentHandle {
     this.closed = true;
     worker?.postMessage({ type: 'close', docId: this.docId } satisfies WorkerRequest);
   }
+}
+
+/** A drawing being read before the viewer that shows it is on the page. */
+export interface CadRead {
+  isDxf: boolean;
+  opening: Promise<CadDocumentHandle>;
+}
+
+/** Reads started before the CAD viewer was shown, by the file's bytes. */
+const started = new WeakMap<ArrayBuffer, CadRead>();
+
+/** Start reading a drawing. Pass the result to {@link keepCadRead} or {@link dropCadRead}. */
+export function startCadRead(bytes: ArrayBuffer | Blob, isDxf: boolean): CadRead | null {
+  if (typeof Worker === 'undefined') return null;
+  const opening = CadDocumentHandle.open(bytes, isDxf);
+  opening.catch(() => undefined); // reported by the viewer, if it is still shown
+  return { isDxf, opening };
+}
+
+/** Leave a read for the viewer, which takes it with {@link takeCadRead}. */
+export function keepCadRead(data: ArrayBuffer, read: CadRead): void {
+  started.set(data, read);
+}
+
+/** Give up a read that no viewer will take. */
+export function dropCadRead(read: CadRead): void {
+  read.opening.then(
+    (doc) => doc.close(),
+    () => undefined,
+  );
+}
+
+/** The read that was started for these bytes, once. */
+export function takeCadRead(data: ArrayBuffer, isDxf: boolean): Promise<CadDocumentHandle> | undefined {
+  const read = started.get(data);
+  if (!read) return undefined;
+  started.delete(data);
+  if (read.isDxf === isDxf) return read.opening;
+  dropCadRead(read);
+  return undefined;
 }

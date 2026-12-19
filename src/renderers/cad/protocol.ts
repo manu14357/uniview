@@ -102,9 +102,10 @@ export type WorkerRequest =
   | { type: 'prepare'; wasmUrl: string }
   /**
    * Read a file. Answered with `opened`, then without another request with the
-   * first layout that shows something, as a `scene` under `sceneId`.
+   * first layout that shows something, as a `scene` under `sceneId`. A file
+   * given as a `Blob` is loaded by the worker.
    */
-  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer; isDxf: boolean; wasmUrl: string }
+  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer | Blob; isDxf: boolean; wasmUrl: string }
   | { type: 'compile'; id: number; docId: number; layout: string }
   | { type: 'close'; docId: number };
 

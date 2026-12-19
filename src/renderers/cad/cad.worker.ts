@@ -79,9 +79,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     if (message.type === 'open') {
       clearTimeout(warmUpTimer);
       warmUpsLeft = 0; // real drawings warm the engine up from here on
-      await load(message.wasmUrl);
+      const source = message.bytes;
+      const [bytes] = await Promise.all([
+        source instanceof Blob ? source.arrayBuffer() : source,
+        load(message.wasmUrl),
+      ]);
       const started = performance.now();
-      const drawing = new Drawing(new Uint8Array(message.bytes), message.isDxf);
+      const drawing = new Drawing(new Uint8Array(bytes), message.isDxf);
       const readMs = performance.now() - started;
       const docId = nextDocId++;
       drawings.set(docId, drawing);

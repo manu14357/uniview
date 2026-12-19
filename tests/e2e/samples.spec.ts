@@ -62,6 +62,30 @@ test('shows the format logos by full address', async ({ page }) => {
   expect(failed).toEqual([]);
 });
 
+// A picked drawing is read by the worker before the page has loaded it.
+test('opens picked drawings one after the other', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('./');
+  const input = page.locator('input[type=file]');
+  for (const name of ['floor-plan.dwg', 'floor-plan.dxf', 'floor-plan.dwg']) {
+    await input.setInputFiles(`demo/public/samples/${name}`);
+    await expect(page.locator('.info')).toContainText(name.split('.').pop()!.toUpperCase());
+    await expect(page.locator('.error-text')).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('says so when a picked drawing is damaged, and opens the next one', async ({ page }) => {
+  await page.goto('./');
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles({ name: 'damaged.dwg', mimeType: '', buffer: Buffer.from('AC1032 and nothing else') });
+  await expect(page.locator('.error-text')).toBeVisible();
+  await input.setInputFiles('demo/public/samples/floor-plan.dwg');
+  await expect(page.locator('.info')).toContainText('DWG');
+  await expect(page.locator('.error-text')).toHaveCount(0);
+});
+
 // Chrome and Edge open files through showOpenFilePicker; a handle from the
 // browser's own storage stands in for the file the user picks.
 test('opens a file from the open button', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { usePublishControls } from '../../core/controls';
 import { useLatest } from '../../core/hooks';
 import type { CadExportFormat, CADLayer, RendererProps } from '../../core/types';
@@ -6,7 +7,7 @@ import { ExportIcon, LayersIcon } from '../../ui/icons';
 import { ErrorPanel, LoadingPanel } from '../../ui/Panels';
 import { ToolButton } from '../../ui/Toolbar';
 import { downloadBlob, withExtension } from '../../utils/download';
-import { CadDocumentHandle } from './cadClient';
+import { CadDocumentHandle, takeCadRead } from './cadClient';
 import { exportDrawing } from './cadExport';
 import { CadView, type ViewState } from './CadView';
 import { LayerPanel } from './LayerPanel';
@@ -14,6 +15,9 @@ import { cadPalette } from './palette';
 import type { CadDrawingInfo, CadScene } from './protocol';
 
 type Stage = 'reading' | 'building' | 'ready';
+
+/** How long geometry is built before the panel says so, in ms. Saying it takes a render. */
+const ANNOUNCE_AFTER = 80;
 
 function formatCoordinate(value: number): string {
   const abs = Math.abs(value);
@@ -48,7 +52,10 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     if (!host) return;
     let cancelled = false;
     // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
-    const opening = CadDocumentHandle.open(data.slice(0), format === 'dxf');
+    // UniView has usually started that when the file was picked.
+    const isDxf = format === 'dxf';
+    const opening = takeCadRead(data, isDxf) ?? CadDocumentHandle.open(data.slice(0), isDxf);
+    let announce: ReturnType<typeof setTimeout> | undefined;
     let cadView: CadView;
     try {
       cadView = new CadView(host, cadPalette(themeRef.current, false));
@@ -86,16 +93,22 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
       const initialHidden = new Set(
         doc.info.layers.filter((l) => l.off || l.frozen).map((l) => l.name.toLowerCase()),
       );
-      setHidden(initialHidden);
-      setInfo(doc.info);
-      setStage('building');
-      const compiled = await doc.firstScene;
+      announce = setTimeout(() => {
+        setInfo(doc.info);
+        setStage('building');
+      }, ANNOUNCE_AFTER);
+      const compiled = await doc.firstScene.finally(() => clearTimeout(announce));
       if (cancelled) return;
       cadView.setPalette(cadPalette(themeRef.current, !!compiled.paper));
       cadView.setScene(compiled, (name) => !initialHidden.has(name.toLowerCase()));
-      setLayout(compiled.layout);
-      setScene(compiled);
-      setStage('ready');
+      // At once: otherwise the loading panel covers the drawing for a frame.
+      flushSync(() => {
+        setHidden(initialHidden);
+        setInfo(doc.info);
+        setLayout(compiled.layout);
+        setScene(compiled);
+        setStage('ready');
+      });
       const layers: CADLayer[] = doc.info.layers.map((l) => ({
         name: l.name,
         color: l.color,
@@ -119,6 +132,7 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
 
     return () => {
       cancelled = true;
+      clearTimeout(announce);
       cancelAnimationFrame(cursorFrame);
       offView();
       offCursor();
@@ -228,7 +242,7 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
   );
 
   const layerRows = useMemo(() => {
-    if (!info) return [];
+    if (!info || !layersOpen) return [];
     const known = new Map(info.layers.map((l) => [l.name.toLowerCase(), l]));
     for (const name of scene?.layerNames ?? []) {
       if (name && !known.has(name.toLowerCase())) {
@@ -238,7 +252,7 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     return [...known.values()]
       .map((l) => ({ name: l.name, color: l.color, visible: !hidden.has(l.name.toLowerCase()) }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  }, [info, scene, hidden]);
+  }, [info, scene, hidden, layersOpen]);
 
   return (
     <div className="uv-cad">
