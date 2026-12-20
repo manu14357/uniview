@@ -13,6 +13,8 @@ mod exact;
 mod faces;
 mod looks;
 #[cfg(test)]
+mod testing;
+#[cfg(test)]
 mod tests;
 mod tree;
 
@@ -36,7 +38,7 @@ impl std::fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 const NOT_SOLIDWORKS: ReadError = ReadError("This file is not a SolidWorks part or assembly, or it is damaged.");
-const DRAWING: ReadError = ReadError("This is a SolidWorks drawing. Only parts and assemblies can be shown.");
+const DRAWING: ReadError = ReadError("This is a SolidWorks drawing. Rename it to .slddrw to open it.");
 const NO_BODY: ReadError = ReadError("This SolidWorks file has no bodies to show. It may hold only sketches.");
 /// The exact shape is read instead.
 const NO_MESH: ReadError = ReadError("This SolidWorks file has no display mesh to show.");
