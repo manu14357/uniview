@@ -20,10 +20,9 @@ pub mod kind {
     pub const EXTERNAL_OBJECTS: u16 = 0x0409;
     pub const DRAWING_GROUP: u16 = 0x040B;
     pub const DRAWING: u16 = 0x040C;
-    pub const FONTS: u16 = 0x07D5;
     pub const INFO_LIST: u16 = 0x07D0;
+    pub const FONTS: u16 = 0x07D5;
     pub const COLOR_SCHEME: u16 = 0x07F0;
-    pub const OBJECT_REFERENCE: u16 = 0x0BC1;
     pub const PLACEHOLDER: u16 = 0x0BC3;
     pub const OUTLINE_TEXT: u16 = 0x0F9E;
     pub const TEXT_HEADER: u16 = 0x0F9F;
@@ -62,13 +61,15 @@ pub mod kind {
 }
 
 const DAMAGED: &str = "[damaged] This presentation is damaged and cannot be read. Try to get a fresh copy of it.";
-const TOO_OLD: &str =
+pub const TOO_OLD: &str =
     "[unsupported] This presentation was made with PowerPoint 95 or older. Save it as .pptx in a newer PowerPoint and open that.";
 
 /// A file is saved quickly by adding what changed: this many times at most.
 const MOST_EDITS: usize = 10_000;
 /// More slides, masters and so on are not in any presentation.
 const MOST_OBJECTS: usize = 1 << 20;
+/// Numbers from here on are ours, for objects that have lost theirs.
+const LOOSE: u32 = 0x8000_0000;
 
 /// The streams of a presentation, without protection.
 pub struct Streams {
@@ -83,23 +84,18 @@ impl Streams {
     pub fn open(file: &CompoundFile<Vec<u8>>, password: Option<&str>) -> Result<Self, String> {
         // Files for PowerPoint 95 and 97 at once have the new one in a folder.
         let read = |name: &str| file.read(&format!("PP97_DUALSTORAGE/{name}")).or_else(|_| file.read(name)).ok();
-        let Some(main) = read("PowerPoint Document").map(|main| main.into_owned()) else { return Err(DAMAGED.into()) };
+        let main = read("PowerPoint Document").map(|main| main.into_owned()).ok_or(DAMAGED)?;
         let pictures = read("Pictures").map(|pictures| pictures.into_owned()).unwrap_or_default();
         let current = read("Current User").unwrap_or_default();
-        if main.is_empty() {
-            return Err(DAMAGED.into());
-        }
         let mut streams = Self { main, pictures, places: HashMap::new(), document: 0 };
-        let newest = Data(&current).u32(16) as usize;
-        let key = match streams.directory(newest) {
-            Some(protection) => streams.key(protection, password)?,
-            None => None,
-        };
-        if let Some(key) = key {
+        let protection = streams.directory(Data(&current).u32(16) as usize).unwrap_or(0);
+        if let Some(key) = streams.key(protection, password)? {
             streams.decrypt(&key);
         }
         if streams.document().is_none() && !streams.search() {
-            return Err(if file.has("PP40") || streams.main.len() < 64 { TOO_OLD } else { DAMAGED }.into());
+            // Older versions wrote other records.
+            let is_old = Data(&streams.main).u16(2) < 0x03E8 && streams.main.len() > 64;
+            return Err(if is_old { TOO_OLD } else { DAMAGED }.into());
         }
         Ok(streams)
     }
@@ -109,9 +105,9 @@ impl Streams {
     fn directory(&mut self, newest: usize) -> Option<u32> {
         let main = Data(&self.main);
         let mut protection = None;
-        let (mut at, mut seen) = (newest, 0);
-        while let Some(edit) = Record::at(main, at).filter(|edit| edit.kind == kind::EDIT && seen < MOST_EDITS) {
-            seen += 1;
+        let (mut at, mut left) = (newest, MOST_EDITS);
+        while let Some(edit) = Record::at(main, at).filter(|edit| edit.kind == kind::EDIT && left > 0) {
+            left -= 1;
             if protection.is_none() {
                 self.document = edit.data.u32(16);
                 protection = Some(if edit.data.len() >= 32 { edit.data.u32(28) } else { 0 });
@@ -120,6 +116,10 @@ impl Streams {
                 places(list.data, &mut self.places);
             }
             let before = edit.data.u32(8) as usize;
+            if before >= at {
+                // The way back is lost, but not the lists themselves.
+                lists(main, at).into_iter().rev().for_each(|list| places(list.data, &mut self.places));
+            }
             if before == 0 || before >= at {
                 break;
             }
@@ -129,34 +129,34 @@ impl Streams {
     }
 
     fn key(&self, protection: u32, password: Option<&str>) -> Result<Option<BinaryKey>, String> {
-        let found = self.places.get(&protection).and_then(|at| Record::at(Data(&self.main), *at));
-        let Some(info) = found.filter(|record| protection != 0 && record.kind == kind::PROTECTION) else { return Ok(None) };
+        let found = self.object(protection).filter(|record| protection != 0 && record.kind == kind::PROTECTION);
+        let Some(info) = found else { return Ok(None) };
         BinaryKey::open(info.data.0, password).map(Some).map_err(|error| error.to_string())
     }
 
     /// Each object has a key of its own, from its number.
     fn decrypt(&mut self, key: &BinaryKey) {
         for (number, at) in &self.places {
-            let Some(head) = self.main.get_mut(*at..at.saturating_add(8)) else { continue };
-            if Record::at(Data(head), 0).is_some_and(|record| record.kind == kind::PROTECTION) {
+            let end = at.saturating_add(8);
+            let Some(head) = self.main.get_mut(*at..end) else { continue };
+            if Data(head).u16(2) == kind::PROTECTION {
                 continue;
             }
             let mut cipher = key.cipher(*number);
             cipher.apply(head);
             let length = Data(head).u32(4) as usize;
-            let end = at.saturating_add(8).saturating_add(length).min(self.main.len());
-            cipher.apply(&mut self.main[at + 8..end]);
+            let to = end.saturating_add(length).min(self.main.len());
+            cipher.apply(&mut self.main[end..to]);
         }
         // Every field of a picture starts the cipher again.
-        let mut at = 0;
-        while at + 8 <= self.pictures.len() {
-            key.cipher(0).apply(&mut self.pictures[at..at + 8]);
-            let head = Data(&self.pictures[at..at + 8]);
-            let (instance, kind, length) = (head.u16(0) >> 4, head.u16(2), head.u32(4) as usize);
+        let mut at = 0usize;
+        while let Some(head) = self.pictures.get_mut(at..at.saturating_add(8)) {
+            key.cipher(0).apply(head);
+            let (instance, kind, length) = (Data(head).u16(0) >> 4, Data(head).u16(2), Data(head).u32(4) as usize);
             let end = (at + 8).saturating_add(length).min(self.pictures.len());
-            let mut field = at + 8;
             let fixed = if matches!(kind, 0xF01A..=0xF01C) { 34 } else { 1 };
             let sums: &[usize] = if instance & 1 != 0 { &[16, 16] } else { &[16] };
+            let mut field = at + 8;
             for size in sums.iter().copied().chain([fixed, usize::MAX]) {
                 let to = field.saturating_add(size).min(end);
                 key.cipher(0).apply(&mut self.pictures[field..to]);
@@ -166,19 +166,23 @@ impl Streams {
         }
     }
 
-    /// For files that have lost their list: take the objects as they come. The
-    /// number of an object is then not known, only its order.
+    /// For files that have lost their list: take the objects as they come.
     fn search(&mut self) -> bool {
         let main = Data(&self.main);
-        let (mut at, mut found) = (0, false);
+        let (mut at, mut count) = (0, 0);
+        self.places.clear();
+        self.document = 0;
         while let Some(record) = Record::at(main, at) {
-            if record.kind == kind::DOCUMENT {
-                (self.document, found) = (u32::MAX, true);
-                self.places.insert(u32::MAX, at);
+            if matches!(record.kind, kind::DOCUMENT | kind::SLIDE | kind::MAIN_MASTER) && count < MOST_OBJECTS as u32 {
+                self.places.insert(LOOSE + count, at);
+                if record.kind == kind::DOCUMENT {
+                    self.document = LOOSE + count;
+                }
+                count += 1;
             }
             at = at.saturating_add(8).saturating_add(main.u32(at + 4) as usize);
         }
-        found
+        self.document != 0
     }
 
     /// The object with this number.
@@ -190,13 +194,26 @@ impl Streams {
         self.object(self.document).filter(|record| record.kind == kind::DOCUMENT)
     }
 
-    /// All slides in the order they were written, for files without a list.
-    pub fn loose_slides(&self) -> Vec<u32> {
+    /// All objects of one kind in the order they were written, for files
+    /// without a list.
+    pub fn loose(&self, kind: u16) -> Vec<u32> {
         let mut found: Vec<(usize, u32)> = self.places.iter().map(|(number, at)| (*at, *number)).collect();
         found.sort_unstable();
-        let slides = found.into_iter().map(|(_, number)| number);
-        slides.filter(|number| self.object(*number).is_some_and(|record| record.kind == kind::SLIDE)).collect()
+        let numbers = found.into_iter().map(|(_, number)| number);
+        numbers.filter(|number| self.object(*number).is_some_and(|record| record.kind == kind)).collect()
     }
+}
+
+/// All lists of places in the first part of the stream.
+fn lists(main: Data, end: usize) -> Vec<Record> {
+    let (mut at, mut found) = (0, Vec::new());
+    while let Some(record) = Record::at(main, at).filter(|_| at < end && found.len() < MOST_EDITS) {
+        if record.kind == kind::DIRECTORY {
+            found.push(record);
+        }
+        at = at.saturating_add(8).saturating_add(main.u32(at + 4) as usize);
+    }
+    found
 }
 
 /// Runs of places, each with the number of its first object.
@@ -204,13 +221,10 @@ fn places(list: Data, places: &mut HashMap<u32, usize>) {
     let mut at = 0;
     while at + 4 <= list.len() && places.len() < MOST_OBJECTS {
         let head = list.u32(at);
-        let (first, count) = (head & 0xF_FFFF, head >> 20);
+        let (first, count) = (head & 0xF_FFFF, (head >> 20) as usize);
         at += 4;
-        for i in 0..count {
-            if at + 4 > list.len() {
-                return;
-            }
-            places.entry(first + i).or_insert(list.u32(at) as usize);
+        for number in (first..).take(count.min((list.len() - at) / 4)) {
+            places.entry(number).or_insert(list.u32(at) as usize);
             at += 4;
         }
     }
