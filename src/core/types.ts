@@ -140,7 +140,10 @@ export interface DocumentInfo {
   format: SupportedFormat;
   fileName: string;
   fileSize: number;
-  /** Pages, sheets or CAD layouts. */
+  /**
+   * Pages, slides or sheets. A long Word file that does not say how many it has
+   * is still being laid out when this is told: then it is the pages known so far.
+   */
   pageCount: number;
   title?: string;
   author?: string;
