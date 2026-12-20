@@ -12,7 +12,7 @@ use std::rc::Rc;
 use uniview_drawing::{Matrix, Point, Rect};
 
 /// Where a table goes on on the next page.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCursor {
     pub row: usize,
     /// For a row that was split: where each of its cells goes on.
@@ -21,7 +21,7 @@ pub struct TableCursor {
     pub merged: Vec<(usize, usize, Rest)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Rest {
     At(Cursor),
     Done,

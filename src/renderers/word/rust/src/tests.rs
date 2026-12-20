@@ -590,3 +590,20 @@ fn a_frame_of_several_paragraphs_is_one_box() {
     let y = |text_wanted: &str| lines.iter().filter(|line| text(line) == text_wanted).map(|line| line.y).fold(0.0, f32::max);
     assert!(y("A") > y("in") + 10.0, "{} {}", y("A"), y("in"));
 }
+
+/// Many files have all their text in one cell, as a frame around it.
+#[test]
+fn a_row_or_note_of_many_pages_is_shown_to_its_end() {
+    let all: Vec<String> = (1..=100).map(|i| format!("L{i}")).collect();
+    let shown = |file: &WordFile| -> Vec<String> { pages(file).concat().into_iter().filter(|line| line.starts_with('L')).collect() };
+    let inside = format!("<w:tc><w:tcPr><w:tcW w:w='3000' w:type='dxa'/></w:tcPr>{}</w:tc>", numbered(100));
+    let row = format!("<w:tr>{inside}</w:tr>");
+    let file = open(&format!("{}{}", table("", &row), section("")), &[]);
+    assert_eq!(shown(&file), all);
+    let nested = format!("<w:tr><w:tc>{}<w:p/></w:tc></w:tr>", table("", &row));
+    assert_eq!(shown(&open(&format!("{}{}", table("", &nested), section("")), &[])), all);
+    let notes = format!("<w:footnotes {W}><w:footnote w:id='1'>{}</w:footnote></w:footnotes>", numbered(100));
+    let body = format!("<w:p><w:r><w:t>x</w:t><w:footnoteReference w:id='1'/></w:r></w:p>{}", section(""));
+    let file = open(&body, &[relationships(&[("footnotes", "footnotes.xml")]), ("word/footnotes.xml", notes)]);
+    assert_eq!(shown(&file), all);
+}

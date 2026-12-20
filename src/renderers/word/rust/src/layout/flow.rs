@@ -14,7 +14,7 @@ use uniview_drawing::{Point, Rect};
 use uniview_text::{Line, LineEnd};
 
 /// A place in a list of blocks, from which the layout can go on.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cursor {
     pub block: usize,
     /// Where the next line of a paragraph starts.
@@ -50,7 +50,7 @@ pub struct NoteSpace {
     pub separator: f32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct NoteRest {
     pub id: i32,
     pub cursor: Cursor,
