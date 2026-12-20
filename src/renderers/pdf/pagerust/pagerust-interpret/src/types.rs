@@ -84,6 +84,12 @@ impl RasterImage<'_> {
         }
     }
 
+    /// A key for keeping what was made of the image. There is none if the image
+    /// looks different in another place, or is not an object of the file.
+    pub fn reuse_key(&self) -> Option<u128> {
+        self.0.reuse_key()
+    }
+
     /// Return the underlying image stream.
     pub fn stream(&self) -> &Stream<'_> {
         self.0.stream()

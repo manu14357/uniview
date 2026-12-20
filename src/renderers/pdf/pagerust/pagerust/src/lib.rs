@@ -18,7 +18,9 @@ Without them, `InterpreterSettings` asks for a font or a cmap when a page needs 
 
 use fearless_simd::Level;
 use glyph_cache::GlyphCache;
+use image::PictureCache;
 use kurbo::{Affine, BezPath, Rect};
+use limited_cache::LimitedCache;
 use pagerust_interpret::Device;
 use pagerust_interpret::FillRule;
 use pagerust_interpret::InterpreterCache;
@@ -52,6 +54,7 @@ mod document;
 mod glyph;
 mod glyph_cache;
 mod image;
+mod limited_cache;
 pub mod links;
 mod mask;
 mod paint;
@@ -152,15 +155,20 @@ pub fn render_into<'a>(
 }
 
 /// A cache shared across renders of pages from the same PDF.
-// TODO: Allow clearing the cache.
-#[derive(Default)]
 pub struct RenderCache<'a> {
     pub(crate) interpreter_cache: InterpreterCache<'a>,
     pub(crate) outline_cache: Rc<RefCell<OutlineCache>>,
     pub(crate) glyph_cache: Rc<RefCell<GlyphCache>>,
+    pub(crate) picture_cache: Rc<RefCell<PictureCache>>,
     pub(crate) hinting_cache: HintingCache,
     /// Draws the characters of fonts that are not in the file, and not in the substitutes.
     pub system_glyphs: Option<SystemGlyphFn>,
+}
+
+impl Default for RenderCache<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<'a> RenderCache<'a> {
@@ -168,8 +176,9 @@ impl<'a> RenderCache<'a> {
     pub fn new() -> Self {
         Self {
             interpreter_cache: InterpreterCache::new(),
-            outline_cache: Rc::new(RefCell::new(FxHashMap::default())),
-            glyph_cache: Rc::new(RefCell::new(GlyphCache::default())),
+            outline_cache: Rc::new(RefCell::new(LimitedCache::new(32 << 20))),
+            glyph_cache: Rc::new(RefCell::new(LimitedCache::new(32 << 20))),
+            picture_cache: Rc::new(RefCell::new(LimitedCache::new(64 << 20))),
             hinting_cache: HintingCache::new(),
             system_glyphs: None,
         }
@@ -262,6 +271,7 @@ struct GlobalState {
     level: Level,
     outline_cache: Rc<RefCell<OutlineCache>>,
     glyph_cache: Rc<RefCell<GlyphCache>>,
+    picture_cache: Rc<RefCell<PictureCache>>,
     hinting_cache: HintingCache,
     system_glyphs: Option<SystemGlyphFn>,
     scaler: Scaler,
@@ -277,6 +287,7 @@ impl GlobalState {
             level: Level::new(),
             outline_cache: cache.outline_cache.clone(),
             glyph_cache: cache.glyph_cache.clone(),
+            picture_cache: cache.picture_cache.clone(),
             hinting_cache: cache.hinting_cache.clone(),
             system_glyphs: cache.system_glyphs.clone(),
             scaler: Scaler::new(image::RESAMPLING_FUNCTION),
@@ -421,4 +432,4 @@ fn convert_blend_mode(blend_mode: BlendMode) -> peniko::BlendMode {
     peniko::BlendMode::new(mix, Compose::SrcOver)
 }
 
-type OutlineCache = FxHashMap<(u128, u32), Option<Rc<BezPath>>>;
+type OutlineCache = LimitedCache<(u128, u32), Option<Rc<BezPath>>>;
