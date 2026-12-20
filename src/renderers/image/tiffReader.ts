@@ -23,6 +23,7 @@ export const tiffReader: TiffApi = {
       const info = JSON.parse(describe(opened)) as TiffInfo;
       const { width, height } = info.pages[0];
       const picture = drawArea(opened, 0, { x: 0, y: 0, width, height }, shrinkFor(info.pages[0], pixels));
+      tiffReader.close(file); // opened again
       files.set(file, opened);
       return { info, picture };
     } catch (error) {
@@ -32,7 +33,7 @@ export const tiffReader: TiffApi = {
   },
   draw(file, page, area, shrink) {
     const opened = files.get(file);
-    if (opened === undefined) throw new Error('This image was closed.');
+    if (opened === undefined) throw new Error('[closed] This image was closed.');
     return drawArea(opened, page, area, shrink);
   },
   close(file) {

@@ -1,17 +1,15 @@
 import type { DrawArea, PageLink, PageSize, PageText } from '../pages/types';
 
-/** A document that the engine has open. */
+/** What the engine says about a document that it opened. */
 export interface OpenedPdf {
-  /** Its number in the engine. */
-  id: number;
   pages: PageSize[];
   title?: string;
   author?: string;
 }
 
-/** What the worker answers; see pdf.worker.ts. */
+/** What the worker answers; see pdf.worker.ts. The page numbers the documents it opens. */
 export type PdfApi = {
-  open: (data: ArrayBuffer, password: string) => OpenedPdf;
+  open: (id: number, data: ArrayBuffer, password: string) => OpenedPdf;
   /** RGBA pixels of a part of a page, `width * height * 4` bytes. */
   draw: (id: number, page: number, area: DrawArea, width: number, height: number) => Uint8ClampedArray<ArrayBuffer>;
   text: (id: number, page: number) => PageText;
