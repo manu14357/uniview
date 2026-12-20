@@ -64,9 +64,19 @@ export class Drawing {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Use an `.shx` file for the text in this font, before anything is
+     * compiled. `false` when the file is of another kind.
+     */
+    add_font(name: string, bytes: Uint8Array): boolean;
+    /**
      * Compile model space (`"Model"` or an empty name) or a layout tab.
      */
     compile(layout: string): CompiledScene;
+    /**
+     * The shape fonts the drawing asks for, in lower case and without `.shx`,
+     * as a JSON array.
+     */
+    fonts(): string;
     /**
      * Drawing metadata as JSON: file version, units, layout tabs and layers.
      */
@@ -103,7 +113,9 @@ export interface InitOutput {
     readonly compiledscene_points: (a: number) => any;
     readonly compiledscene_segments: (a: number) => any;
     readonly compiledscene_stats: (a: number) => [number, number];
+    readonly drawing_add_font: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly drawing_compile: (a: number, b: number, c: number) => number;
+    readonly drawing_fonts: (a: number) => [number, number];
     readonly drawing_info: (a: number) => [number, number];
     readonly drawing_new: (a: number, b: number, c: number) => [number, number, number];
     readonly warm_up: (a: number) => void;
