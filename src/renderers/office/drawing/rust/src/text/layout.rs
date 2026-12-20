@@ -154,7 +154,10 @@ fn room(spacing: Spacing, line: f32) -> f32 {
 
 fn prepare(paragraph: &Paragraph, body: &TextBody, fonts: &mut Fonts) -> LaidParagraph {
     let style = &*paragraph.style;
-    let tabs = style.tabs.iter().map(|tab| TabStop { position: tab.position, kind: tab.kind, ..TabStop::default() });
+    // Behind a bullet the text begins at the margin, whatever stops come before it.
+    let hangs = paragraph.bullet.is_some() && style.indent < 0.0;
+    let tabs = style.tabs.iter().filter(|tab| !hangs || tab.position > style.left);
+    let tabs = tabs.map(|tab| TabStop { position: tab.position, kind: tab.kind, ..TabStop::default() });
     let props = ParaProps {
         align: match style.align {
             TextAlign::Left => Align::Left,
