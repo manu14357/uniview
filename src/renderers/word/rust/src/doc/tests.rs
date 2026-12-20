@@ -286,3 +286,34 @@ fn damaged_files_do_not_stop_the_engine() {
     }
     assert!(opened > 150, "only {opened} of 300 opened");
 }
+
+/// Files that other programs wrote do not always mark signs as special.
+#[test]
+fn a_sign_without_its_mark() {
+    let mut maker = Maker::default();
+    maker.run("100", &[]).run("(", &sprm(0x6A09, &[0, 0, 0xB0, 0xF0])).run("C (", &[]).mark('\r', 0, &[]);
+    let mut file = open(&mut maker);
+    // The file names no font for it, so the sign itself is kept.
+    let first = paragraph(&mut file, 0);
+    assert!(matches!(&first.content[1].content, Content::Text(text) if &**text == "\u{F0B0}"), "{first:?}");
+}
+
+/// Word writes the names of fields in its own language, and their number beside them.
+#[test]
+fn fields_with_names_of_other_languages() {
+    let mut maker = Maker::default();
+    maker.run("\u{13} SEITE \u{14}9\u{15} ", &[]);
+    maker.run("\u{13} LIENHYPERTEXTE \"http://a.b/\" \u{14}there\u{15}", &[]).mark('\r', 0, &[]);
+    let kind = |number: u8| vec![vec![0x13, number], vec![0x14, 0], vec![0x15, 0]].concat();
+    maker.table(Table::Fields, plc(&[0, 8, 10, 12, 43, 49, 51], &[kind(33), kind(88)]));
+    let file = open(&mut maker);
+    assert_eq!(pages(&file), [["1 there"]]);
+    assert_eq!(file.layouter.document.links.all, [Link::Address("http://a.b/".into())]);
+}
+
+#[test]
+fn fields_that_store_no_result() {
+    let mut maker = Maker::default();
+    maker.run("\u{13} MACROBUTTON NoMacro [Click here]\u{15} \u{13} SYMBOL 176 \\f Symbol\u{15}", &[]).mark('\r', 0, &[]);
+    assert_eq!(pages(&open(&mut maker)), [["[Click here] °"]]);
+}
