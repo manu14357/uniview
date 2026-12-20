@@ -43,7 +43,10 @@ export const VirtualLines = memo(function VirtualLines({ text, zoom, pattern, ac
     if (bar === current.current.bar) return;
     put({ bar, top: scrolled(current.current, bar, span) });
     window.clearTimeout(settling.current);
-    settling.current = window.setTimeout(() => goTo(current.current.top), SETTLE);
+    settling.current = window.setTimeout(() => {
+      // Moved again already: the browser reports it in a moment.
+      if (scrollRef.current?.scrollTop === current.current.bar) goTo(current.current.top);
+    }, SETTLE);
   };
   useEffect(() => () => window.clearTimeout(settling.current), []);
 
