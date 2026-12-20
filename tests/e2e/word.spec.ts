@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { warmUpFile } from '../../src/renderers/word/warmUp';
 
@@ -32,6 +33,19 @@ test('shows a Word document whose text can be found and selected', async ({ page
   });
   expect(selected).toContain('Site survey');
   expect(errors).toEqual([]);
+});
+
+test('shows a document of Word 97 to 2003, whatever its name', async ({ page }) => {
+  const bytes = readFileSync('demo/public/samples/garden-plan.doc');
+  await page.goto('./');
+  for (const name of ['plan.doc', 'plan.docx', 'plan.xls', 'plan']) {
+    await open(page, name, bytes);
+    const text = page.locator('.uv-page-text').first();
+    await expect(text).toContainText('Community garden plan');
+    await expect(text).toContainText('Tomatoes, basil');
+  }
+  await open(page, 'cut.doc', bytes.subarray(0, 2000));
+  await expect(page.locator('.error-text').first()).toContainText(/damaged/i);
 });
 
 test('turns the pages of a Word document', async ({ page }) => {

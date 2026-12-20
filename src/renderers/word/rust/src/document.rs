@@ -2,6 +2,7 @@
 
 use crate::lists::{Counters, Lists};
 use crate::model::*;
+use crate::old::OldPictures;
 use crate::props::ListRef;
 use crate::styles::{Styles, ThemeFonts};
 use std::collections::HashMap;
@@ -37,6 +38,11 @@ pub trait Source {
 
     /// The theme, for the colours and styles of drawings, and its relationships.
     fn theme(&self) -> Option<(Tree, Relationships)> {
+        None
+    }
+
+    /// The pictures that drawings of old files use.
+    fn old_pictures(&self) -> Option<&OldPictures> {
         None
     }
 
@@ -134,6 +140,10 @@ impl Document {
         self.source.picture(name)
     }
 
+    pub fn old_pictures(&self) -> Option<&OldPictures> {
+        self.source.old_pictures()
+    }
+
     pub fn package(&self) -> Option<&uniview_opc::Package> {
         self.source.package()
     }
@@ -142,6 +152,33 @@ impl Document {
     fn numbered(&self, mut blocks: Vec<Block>) -> Blocks {
         number(&mut blocks, &self.styles, &self.lists, &mut Counters::default());
         Rc::new(blocks)
+    }
+}
+
+/// A paragraph whose mark was deleted goes on in the next one.
+pub fn join_deleted(blocks: &mut Vec<Block>) {
+    let mut i = 0;
+    while i + 1 < blocks.len() {
+        let joins = matches!(&blocks[i], Block::Paragraph(p) if p.joins_next)
+            && matches!(&blocks[i + 1], Block::Paragraph(_));
+        if joins {
+            if let Block::Paragraph(first) = blocks.remove(i) {
+                if let Block::Paragraph(next) = &mut blocks[i] {
+                    join(first, next);
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// The joined paragraph looks like the second one.
+fn join(first: Rc<Paragraph>, next: &mut Rc<Paragraph>) {
+    if let (Ok(mut first), Some(next)) = (Rc::try_unwrap(first), Rc::get_mut(next)) {
+        first.content.append(&mut next.content);
+        next.content = first.content;
+        next.ends_section |= first.ends_section;
     }
 }
 
@@ -193,6 +230,11 @@ fn number_drawing(drawing: &mut Drawing, styles: &Styles, lists: &Lists) {
     match &mut drawing.graphic {
         Graphic::Shape(Shape { text: Some(text), .. }) => {
             if let Some(blocks) = Rc::get_mut(&mut text.blocks) {
+                number(blocks, styles, lists, &mut Counters::default());
+            }
+        }
+        Graphic::Old(old) => {
+            for blocks in old.texts.iter_mut().filter_map(|(_, text)| Rc::get_mut(&mut text.blocks)) {
                 number(blocks, styles, lists, &mut Counters::default());
             }
         }

@@ -90,13 +90,7 @@ pub fn shading(tag: &Start) -> Option<Rgb> {
         },
     };
     let (front, back) = (color("color").unwrap_or(Rgb::BLACK), color("fill").unwrap_or(Rgb::WHITE));
-    Some(mix(front, back, part))
-}
-
-/// `part` of `front` over `back`.
-pub fn mix(front: Rgb, back: Rgb, part: f32) -> Rgb {
-    let one = |a: u8, b: u8| (f32::from(a) * part + f32::from(b) * (1.0 - part)).round() as u8;
-    Rgb(one(front.0, back.0), one(front.1, back.1), one(front.2, back.2))
+    Some(front.over(back, part))
 }
 
 pub fn line_style(name: &str) -> Option<LineStyle> {

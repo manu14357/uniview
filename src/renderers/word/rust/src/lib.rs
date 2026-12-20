@@ -5,14 +5,18 @@
 #![forbid(unsafe_code)]
 
 mod document;
+mod doc;
 mod docx;
 mod draw;
+mod fields;
 mod file;
+mod inlines;
 mod layout;
 mod lists;
 mod math;
 mod model;
 mod numbers;
+mod old;
 mod props;
 mod shapes;
 mod styles;

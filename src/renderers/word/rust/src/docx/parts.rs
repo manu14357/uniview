@@ -461,7 +461,7 @@ pub fn section(xml: &mut Reader, settings: &Settings, part: impl Fn(&str) -> Opt
             _ => {}
         }
     }
-    s.columns = make_columns(&s, equal, count, space, columns);
+    s.set_columns(equal, count, space, columns);
     s
 }
 
@@ -472,18 +472,6 @@ fn over(below: NoteFormat, top: NoteFormat) -> NoteFormat {
         restart: if top.restart == NoteRestart::Never { below.restart } else { top.restart },
         near: below.near || top.near,
     }
-}
-
-/// Columns that fit between the margins.
-pub fn make_columns(s: &Section, equal: bool, count: usize, space: f32, given: Vec<Column>) -> Vec<Column> {
-    let room = s.room();
-    let given: Vec<Column> = given.into_iter().filter(|c| c.width > 0.0).take(45).collect();
-    if !equal && !given.is_empty() {
-        return given;
-    }
-    let space = space.min(room / count as f32 / 2.0);
-    let width = (room - space * (count - 1) as f32) / count as f32;
-    vec![Column { width, space }; count]
 }
 
 /// Colour of `w:background`, read from the document.

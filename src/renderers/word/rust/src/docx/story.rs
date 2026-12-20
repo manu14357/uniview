@@ -1,10 +1,10 @@
 //! The texts of a package: the body, read piece by piece, and the headers,
 //! footers, notes and text boxes, each read when a page needs it.
 
-use super::body::{join_deleted, ContentReader, Part};
-use super::fields::Fields;
+use super::body::{ContentReader, Part};
+use crate::fields::Fields;
 use super::parts::background;
-use crate::document::Source;
+use crate::document::{join_deleted, Source};
 use crate::model::{Block, Links, NoteKind};
 use crate::props::Rgb;
 use std::collections::HashMap;

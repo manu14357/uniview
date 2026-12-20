@@ -171,6 +171,8 @@ pub enum Graphic {
     Picture(Picture),
     /// A shape of an older file.
     Shape(Shape),
+    /// Anything of a file from before 2007, as it is written there.
+    Old(crate::old::OldShape),
     Group(Vec<(Frame, Drawing)>),
     /// A line across the page, such as the ones web pages have.
     Rule { color: Option<Rgb>, height: f32 },
@@ -536,6 +538,19 @@ impl Section {
             self.columns.push(Column { width: self.room(), space: 0.0 });
         }
         self
+    }
+
+    /// Columns that fit between the margins.
+    pub fn set_columns(&mut self, equal: bool, count: usize, space: f32, given: Vec<Column>) {
+        let room = self.room();
+        let given: Vec<Column> = given.into_iter().filter(|c| c.width > 0.0).take(45).collect();
+        if !equal && !given.is_empty() {
+            self.columns = given;
+            return;
+        }
+        let space = space.min(room / count as f32 / 2.0);
+        let width = (room - space * (count - 1) as f32) / count as f32;
+        self.columns = vec![Column { width, space }; count];
     }
 
     /// Width between the margins.

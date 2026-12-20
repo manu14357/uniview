@@ -38,6 +38,7 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   docm: 'word',
   dotx: 'word',
   dotm: 'word',
+  doc: 'word',
   pptx: 'slides',
   ppsx: 'slides',
   pptm: 'slides',
@@ -98,6 +99,7 @@ const EXTENSIONS: Record<string, SupportedFormat> = {
   conf: 'config',
   yml: 'yaml',
   markdown: 'md',
+  dot: 'doc',
   ppsm: 'ppsx',
   potm: 'potx',
   mbox: 'eml',
@@ -115,6 +117,7 @@ const MIME: Record<string, SupportedFormat> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.template': 'dotx',
   'application/vnd.ms-word.document.macroenabled.12': 'docm',
   'application/vnd.ms-word.template.macroenabled.12': 'dotm',
+  'application/msword': 'doc',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
   'application/vnd.openxmlformats-officedocument.presentationml.slideshow': 'ppsx',
   'application/vnd.openxmlformats-officedocument.presentationml.template': 'potx',
@@ -168,7 +171,6 @@ const MIME: Record<string, SupportedFormat> = {
 const UNSUPPORTED: Record<string, string> = {
   heic: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   heif: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
-  doc: 'Legacy Word 97-2003 (.doc) files cannot be displayed. Save the file as .docx.',
   slddrw: 'SolidWorks drawings (.slddrw) cannot be displayed. Export the drawing as PDF or DWG.',
   idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
 };
