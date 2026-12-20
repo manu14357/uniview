@@ -434,11 +434,12 @@
       <div class="doc">
         <h3>Have an engine ready before the click</h3>
         <p>UniView loads the engine of a format the first time such a file is opened. If you know what people are likely to open, load it earlier, for example when the page is idle or when the pointer is on a file in a list.</p>
-<pre><code><span class="k">import</span> { preloadCad, preloadModel } <span class="k">from</span> <span class="s">'univiewer'</span>;
+<pre><code><span class="k">import</span> { preloadModel, preloadPdf, preloadWord } <span class="k">from</span> <span class="s">'univiewer'</span>;
 
 preloadModel();          <span class="m">// the 3D viewer only</span>
 preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// and the SolidWorks engine</span>
-preloadCad();            <span class="m">// the DWG and DXF engine</span></code></pre>
+preloadPdf();            <span class="m">// the PDF engine; preloadWord(), preloadSheet(), preloadCad() ... do the same</span>
+preloadWord();</code></pre>
         <p class="after">Both return a promise and are safe to call more than once. They do nothing during server rendering.</p>
       </div>
 
