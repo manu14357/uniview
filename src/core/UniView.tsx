@@ -8,9 +8,9 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ControlsContext, createControlsStore } from './controls';
-import { detectFormat, expectedFormat, formatFamily, unsupportedReason } from './formats';
+import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useLatest, useResolvedTheme } from './hooks';
-import { FetchError, loadSource, type LoadedSource } from './loadSource';
+import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
@@ -104,7 +104,7 @@ type State =
   | { phase: 'error'; error: ViewerError; source?: LoadedSource };
 
 function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
-  if (cause instanceof FetchError || (cause instanceof TypeError && /fetch/i.test(cause.message))) {
+  if (cause instanceof FetchError) {
     return { code: 'FETCH_FAILED', message: cause.message, cause };
   }
   return {
@@ -114,6 +114,9 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
     cause,
   };
 }
+
+/** Families that show an empty file as what it is. The others have nothing to show. */
+const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -126,7 +129,7 @@ function isEditable(target: EventTarget | null): boolean {
  */
 export function UniView({
   file,
-  format: explicitFormat,
+  format: wantedFormat,
   fileName,
   theme = 'light',
   toolbar = true,
@@ -141,12 +144,16 @@ export function UniView({
   style,
 }: UniViewProps) {
   const resolvedTheme = useResolvedTheme(theme);
+  // JavaScript can pass any word here. One that names no format is left out.
+  const explicitFormat = (wantedFormat && formatNamed(wantedFormat)) || undefined;
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const store = useMemo(createControlsStore, []);
   const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
   const loadCounter = useRef(0);
+  /** What the host was told of a load already. React runs effects twice in strict mode. */
+  const told = useRef({ loadId: 0, ready: false, failed: false });
   const firstPage = useLatest(initialPage);
 
   const fail = useCallback(
@@ -180,20 +187,15 @@ export function UniView({
     })
       .then(async (source) => {
         if (controller.signal.aborted) return;
-        const reason = explicitFormat ? null : unsupportedReason(source.name);
-        if (reason) {
-          fail({ code: 'UNSUPPORTED_FORMAT', message: reason }, source);
+        const format = detectFormat({ ...source, explicit: explicitFormat });
+        if (!source.data.byteLength && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
+          fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
         }
-        const format = detectFormat({ ...source, explicit: explicitFormat });
         if (!format) {
-          fail(
-            {
-              code: 'UNKNOWN_FORMAT',
-              message: `"${source.name}" is not a file type UniView recognises. Pass the format prop to choose one.`,
-            },
-            source,
-          );
+          const reason = unsupportedReason(source.name);
+          const message = `"${source.name}" is not of a kind that can be shown here. Its name may have the wrong ending, or none.`;
+          fail(reason ? { code: 'UNSUPPORTED_FORMAT', message: reason } : { code: 'UNKNOWN_FORMAT', message }, source);
           return;
         }
         // The worker reads while the viewer is set up and shown.
@@ -270,6 +272,8 @@ export function UniView({
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      // A viewer inside this one, such as an attachment of a mail, has keys of its own.
+      if (event.target instanceof Element && event.target.closest('.uv-root') !== event.currentTarget) return;
       if (isEditable(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
       const c = store.get();
       const actions: Record<string, (() => void) | undefined> = {
@@ -290,9 +294,12 @@ export function UniView({
   );
 
   const ready = state.phase === 'ready' ? state : null;
+  if (ready && told.current.loadId !== ready.loadId) told.current = { loadId: ready.loadId, ready: false, failed: false };
   const onReady = useCallback(
     (info: Omit<DocumentInfo, 'fileName' | 'fileSize' | 'format'>) => {
-      if (!ready) return;
+      const { loadId, ready: isKnown, failed } = told.current;
+      if (!ready || loadId !== ready.loadId || isKnown || failed) return;
+      told.current.ready = true;
       callbacks.current.onLoad?.({
         ...info,
         format: ready.format,
@@ -303,7 +310,14 @@ export function UniView({
     },
     [ready, callbacks],
   );
-  const onFail = useCallback((error: ViewerError) => fail(error, ready?.source), [fail, ready]);
+  const onFail = useCallback(
+    (error: ViewerError) => {
+      if (!ready || told.current.loadId !== ready.loadId || told.current.failed) return;
+      told.current.failed = true;
+      fail(error, ready.source);
+    },
+    [fail, ready],
+  );
 
   let body;
   if (state.phase === 'idle') {
@@ -334,7 +348,7 @@ export function UniView({
     );
   }
 
-  const displayName = source?.name ?? fileName ?? (typeof file === 'string' ? file : '');
+  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
   return (
     <ControlsContext.Provider value={store}>
       <div
