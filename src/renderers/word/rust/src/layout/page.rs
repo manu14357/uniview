@@ -6,7 +6,7 @@ use super::flow::{Cursor, Filling, NoteRest, NoteSpace, Region, Source, Stop};
 use super::item::{Item, Layers};
 use super::para::{Context, Numbers};
 use super::Layouter;
-use crate::model::{NoteKind, PageAlign, Section, SectionStart};
+use crate::model::{NoteKind, NoteRestart, PageAlign, Section, SectionStart};
 use crate::props::{Border, Edges, LineStyle, TextDirection};
 use std::rc::Rc;
 use uniview_drawing::{Matrix, Point, Rect};
@@ -20,7 +20,6 @@ pub struct Page {
     /// Header, footer and borders, behind the text.
     pub furniture: Layers,
     pub body: Layers,
-    pub is_left: bool,
     /// Raised when the page changed after it was made.
     pub version: u32,
 }
@@ -107,6 +106,12 @@ impl Layouter {
             section_pages: i64::from(self.total),
         };
         self.section = section.clone();
+        for (kind, format) in [(NoteKind::Footnote, &section.footnote_format), (NoteKind::Endnote, &section.endnote_format)] {
+            let starts = rest.section_starts && format.restart == NoteRestart::Section;
+            if starts || format.restart == NoteRestart::Page {
+                self.notes.restart(kind);
+            }
+        }
         let left = number % 2 == 0;
         let is_wrong_side = match section.start {
             SectionStart::EvenPage => !left,
@@ -121,7 +126,6 @@ impl Layouter {
                 numbers,
                 furniture: Layers::default(),
                 body: Layers::default(),
-                is_left: left,
                 version: 0,
             });
             return true;
@@ -157,7 +161,6 @@ impl Layouter {
             numbers,
             furniture,
             body: layers,
-            is_left: left,
             version: 0,
         });
         // A page that did not get on would be made again for ever.

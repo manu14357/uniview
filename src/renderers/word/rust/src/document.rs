@@ -95,7 +95,8 @@ impl Document {
         self.body.get(index).cloned()
     }
 
-    /// How much of the body was read, for tests and measurements.
+    /// How much of the body was read.
+    #[cfg(test)]
     pub fn blocks_read(&self) -> usize {
         self.body.len()
     }

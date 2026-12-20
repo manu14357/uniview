@@ -205,6 +205,8 @@ pub struct ParagraphBuilder<'f> {
     pieces: Vec<Piece>,
     styles: Vec<RunStyle>,
     objects: Vec<(u32, ObjectBox)>,
+    /// Tabs that lead to a place of the area.
+    placed_tabs: Vec<(u32, TabStop)>,
     any_rtl: bool,
 }
 
@@ -221,6 +223,7 @@ impl<'f> ParagraphBuilder<'f> {
             pieces: Vec::new(),
             styles: Vec::new(),
             objects: Vec::new(),
+            placed_tabs: Vec::new(),
         }
     }
 
@@ -397,6 +400,12 @@ impl<'f> ParagraphBuilder<'f> {
         self.push("\t", style, Kind::Tab, 0.0);
     }
 
+    /// A tab to the start, middle or end of the area, whatever the stops are.
+    pub fn placed_tab(&mut self, kind: TabKind, leader: Leader, style: StyleId) {
+        self.placed_tabs.push((self.pieces.len() as u32, TabStop { position: 0.0, kind, leader }));
+        self.tab(style);
+    }
+
     pub fn object(&mut self, object: ObjectBox, style: StyleId) {
         self.objects.push((self.pieces.len() as u32, object));
         self.push("\u{fffc}", style, Kind::Object, object.width.max(0.0));
@@ -425,6 +434,7 @@ impl<'f> ParagraphBuilder<'f> {
             pieces: self.pieces,
             styles: self.styles,
             objects: self.objects,
+            placed_tabs: self.placed_tabs,
             levels,
         }
     }
@@ -471,6 +481,8 @@ pub struct Paragraph {
     pieces: Vec<Piece>,
     styles: Vec<RunStyle>,
     objects: Vec<(u32, ObjectBox)>,
+    /// Tabs that lead to a place of the area.
+    placed_tabs: Vec<(u32, TabStop)>,
     /// Empty when everything runs from left to right.
     levels: Vec<Level>,
 }
@@ -679,6 +691,8 @@ impl Paragraph {
         let mut segment = Segment::new(from, None);
         let mut tabs: Vec<PlacedTab> = Vec::new();
         let (mut visible, mut visible_end) = (at, from);
+        // Width of the spaces within the visible text, for the line that could end at `last`.
+        let (mut inner_spaces, mut last_spaces) = (0.0, 0.0);
         let mut last: Option<End> = None;
         let mut end: Option<End> = None;
         let here = |piece, x, visible, tabs, tab_width| End { piece, x, visible, tabs, tab_width, hyphen: false };
@@ -692,7 +706,10 @@ impl Paragraph {
                 }
                 Kind::Tab => {
                     let x = segment.end();
-                    let (stop, custom) = self.next_stop(x);
+                    let (stop, custom) = match self.placed_stop(i, width).filter(|stop| stop.position > x) {
+                        Some(stop) => (stop, true),
+                        None => self.next_stop(x),
+                    };
                     if stop.position > limit + EPSILON {
                         if custom {
                             limit = stop.position;
@@ -731,6 +748,7 @@ impl Paragraph {
                     segment = next;
                     if piece.kind != Kind::SoftHyphen {
                         (visible, visible_end) = (i + 1, x);
+                        inner_spaces = segment.spaces;
                     }
                 }
             }
@@ -740,8 +758,12 @@ impl Paragraph {
                     here.x = segment.end() + self.styles[usize::from(piece.style)].hyphen;
                     (here.visible, here.hyphen) = (i + 1, true);
                 }
-                if !here.hyphen || here.x <= limit + EPSILON {
+                let fits = here.x <= limit + EPSILON;
+                // Narrower spaces are only better than wider ones when they change less.
+                let better = |last: End| (here.x - limit) * last_spaces <= (limit - last.x) * inner_spaces;
+                if fits || !here.hyphen && last.is_none_or(better) {
                     last = Some(here);
+                    last_spaces = inner_spaces;
                 }
             }
             i += 1;
@@ -797,6 +819,17 @@ impl Paragraph {
 
     fn hangs(&self, piece: &Piece) -> bool {
         self.text[piece.start as usize..].chars().next().is_some_and(may_hang)
+    }
+
+    fn placed_stop(&self, piece: usize, width: f32) -> Option<TabStop> {
+        let at = self.placed_tabs.binary_search_by_key(&(piece as u32), |(i, _)| *i).ok()?;
+        let stop = self.placed_tabs[at].1;
+        let position = match stop.kind {
+            TabKind::Start => 0.0,
+            TabKind::Center => width / 2.0,
+            TabKind::End | TabKind::Decimal => width,
+        };
+        Some(TabStop { position, ..stop })
     }
 
     /// The next tab stop after `x`, and whether the document set it.
