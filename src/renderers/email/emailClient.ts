@@ -10,6 +10,9 @@ const host = new EngineHost<EmailApi>(
 /** Start the worker and load the engine, so that a mail only has to be read. */
 export const prepareEmailEngine = () => host.prepare();
 
+/** A document in RTF as HTML; the engine reads it because Outlook writes mail in it. `data` is gone afterwards. */
+export const readRichText = (data: ArrayBuffer) => host.call('richText', [data], { transfer: [data] });
+
 let nextFile = 1;
 
 /** An opened mail file. Close it when it is no longer shown. */

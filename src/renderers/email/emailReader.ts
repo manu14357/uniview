@@ -1,4 +1,4 @@
-import { attachment, close, count, message, open } from './engine/email.js';
+import { attachment, close, count, message, open, rich_text } from './engine/email.js';
 import type { EmailApi, EmailMessage } from './protocol';
 
 /** The page's number of a file, and the engine's. */
@@ -29,4 +29,5 @@ export const emailReader: EmailApi = {
     if (opened !== undefined) close(opened);
     files.delete(file);
   },
+  richText: (data) => rich_text(new Uint8Array(data)),
 };

@@ -5,6 +5,7 @@ export const attachment: (a: number, b: number, c: number) => [number, number, n
 export const count: (a: number) => [number, number, number];
 export const message: (a: number, b: number) => [number, number, number];
 export const open: (a: number, b: number) => [number, number, number];
+export const rich_text: (a: number, b: number) => [number, number, number, number];
 export const close: (a: number) => void;
 export const report_panics: () => void;
 export const __wbindgen_malloc: (a: number, b: number) => number;

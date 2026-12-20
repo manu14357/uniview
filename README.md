@@ -298,7 +298,7 @@ setFile(await handle.getFile());
 | Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
 | Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
 | Web | HTML, HTM | sandboxed iframe |
-| Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in |
+| Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in; UniView's own Rust engine (→ WebAssembly) for RTF |
 
 Creo and NX both use `.prt`, and Creo and Solid Edge both use `.asm`; UniView
 tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open

@@ -3,7 +3,7 @@ import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { AsciiWriter } from '../../src/renderers/cad/pdf/asciiWriter';
 import { traceAlpha, type GlyphOutline } from '../../src/renderers/cad/pdf/glyphOutline';
 import { PdfFile } from '../../src/renderers/cad/pdf/pdfFile';
-import { packRows } from '../../src/renderers/cad/pdf/pdfImage';
+import { addPicture, packRows } from '../../src/renderers/cad/pdf/pdfImage';
 import { PdfFonts } from '../../src/renderers/cad/pdf/pdfFonts';
 import { PdfPage } from '../../src/renderers/cad/pdf/pdfPage';
 import { simplifyLine } from '../../src/renderers/cad/pdf/simplify';
@@ -429,6 +429,33 @@ describe('simplifyLine', () => {
 });
 
 describe('pictures in the PDF', () => {
+  it('come back from a reader as they were', async () => {
+    // Higher than a strip, so that one has to follow on the other.
+    const [width, height] = [5, 600];
+    const pixel = (x: number, y: number) => [(x * 50 + y) & 255, (y * 3) & 255, x * 9, 255];
+    const getImageData = (_x: number, top: number, w: number, h: number) => ({
+      data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => pixel((i >> 2) % w, top + Math.floor((i >> 2) / w))[i % 4]),
+    });
+    const canvas = { width, height, getContext: () => ({ getImageData }) } as unknown as HTMLCanvasElement;
+    const file = new PdfFile();
+    const pages = file.reserve();
+    const sheet = new PdfPage(100, 100);
+    sheet.image(await addPicture(file, canvas), 0, 0, 5000, 5000);
+    const page = await sheet.finish(file, pages, new PdfFonts(box));
+    file.set(pages, `<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`);
+    const root = file.add(`<< /Type /Catalog /Pages ${pages} 0 R >>`);
+    const { page: opened } = await open(file.finish(root, { title: '', created: new Date(0) }));
+    const { fnArray, argsArray } = await opened.getOperatorList();
+    const name = argsArray[fnArray.indexOf(OPS.paintImageXObject)][0] as string;
+    const image = await new Promise<{ width: number; height: number; data: Uint8ClampedArray }>((done) => opened.objs.get(name, done));
+    expect([image.width, image.height]).toEqual([width, height]);
+    const channels = image.data.length / (width * height);
+    for (const [x, y] of [[0, 0], [4, 255], [0, 256], [3, 599]]) {
+      const at = (y * width + x) * channels;
+      expect([...image.data.slice(at, at + 3)]).toEqual(pixel(x, y).slice(0, 3));
+    }
+  });
+
   it('writes each row as the difference to the one above, also across strips', () => {
     const above = new Uint8Array(6);
     const first = packRows(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]), 2, above);

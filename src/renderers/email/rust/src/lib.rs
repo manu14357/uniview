@@ -89,6 +89,22 @@ pub fn attachment(file: usize, number: usize, index: usize) -> Result<Vec<u8>, S
         .ok_or_else(|| "This message has no such attachment.".to_owned())
 }
 
+/// A document in RTF as HTML.
+#[wasm_bindgen]
+pub fn rich_text(data: &[u8]) -> Result<String, String> {
+    if !data.trim_ascii_start().starts_with(b"{\\rtf") {
+        return Err("[damaged] This is not an RTF document.".to_owned());
+    }
+    Ok(match convert_rtf(data) {
+        Converted::Html(html) => html,
+        Converted::Text(text) => {
+            let mut html = "<pre>".to_owned();
+            html::push_escaped(&mut html, &text);
+            html + "</pre>"
+        }
+    })
+}
+
 /// Forget a file.
 #[wasm_bindgen]
 pub fn close(file: usize) {
