@@ -20,6 +20,9 @@ self_cell!(
     }
 );
 
+/// After so many pages that can't be read, the others are not looked at.
+const PAGES_TO_TRY: usize = 20;
+
 /// A PDF file that was opened. Fonts, glyphs and colours stay ready for the
 /// next page.
 pub struct Document {
@@ -68,6 +71,13 @@ impl Document {
     /// The file itself.
     pub fn pdf(&self) -> &Pdf {
         self.opened.borrow_owner()
+    }
+
+    /// Whether the file is so damaged that only blank pages are left of it.
+    pub fn is_lost(&self) -> bool {
+        // The first page that can be read ends this, usually the very first.
+        let pages = &self.pdf().pages();
+        !pages.is_empty() && pages.iter().take(PAGES_TO_TRY).all(Page::is_lost)
     }
 
     /// The size of every page in points, as it is shown.

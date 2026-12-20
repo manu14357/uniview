@@ -181,9 +181,41 @@ fn a_color_space_that_the_page_names_is_read_for_every_page() {
     assert_eq!(draw(&document, 1, 50.0, 50.0, 1, 1), [0, 0, 255, 255]);
 }
 
+/// What is left of a cut file can be pages without any content.
+#[test]
+fn files_of_which_nothing_is_left() {
+    const LOST: &str = "this is no deflate data";
+    let is_lost = |contents: &str, others: &str, data: &str| {
+        let file = pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_string(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents {contents} >>"),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] {others} >>"),
+            stream("/Filter /FlateDecode", data),
+            stream("", "0 0 9 9 re f"),
+            stream("", ""),
+            stream("", "\n                              \n"),
+        ]);
+        Document::open(file, "", InterpreterSettings::default()).unwrap().is_lost()
+    };
+    assert!(is_lost("5 0 R", "/Contents [5 0 R 5 0 R]", LOST));
+    assert!(is_lost("5 0 R", "/Contents 99 0 R", LOST));
+    // Something is left, or there never was anything.
+    assert!(!is_lost("5 0 R", "/Contents 6 0 R", LOST));
+    assert!(!is_lost("5 0 R", "/Contents [5 0 R 6 0 R]", LOST));
+    assert!(!is_lost("5 0 R", "", LOST));
+    assert!(!is_lost("5 0 R", "/Contents 7 0 R", LOST));
+    assert!(!is_lost("5 0 R", "/Contents []", LOST));
+    assert!(!is_lost("5 0 R", "/Contents 5 0 R /Annots []", LOST));
+    assert!(!is_lost("5 0 R", "/Contents 5 0 R", ""));
+    // The same for an empty page whose contents are compressed, or a line break.
+    assert!(!is_lost("5 0 R", "/Contents 5 0 R", "x\u{1}\u{3}\0\0\0\0\u{1}"));
+    assert!(!is_lost("8 0 R", "/Contents [8 0 R 7 0 R]", LOST));
+}
+
 #[test]
 fn passwords() {
-    for kind in ["rc4_40", "rc4_128", "aes128", "aes256"] {
+    for kind in ["rc4_40", "rc4_128", "aes128", "aes256", "length_too_long", "length_in_bytes"] {
         let data = read(&format!("pdfs/custom/password_{kind}.pdf"));
         for password in ["sécret", "bøss"] {
             let document = Document::open(data.clone(), password, InterpreterSettings::default()).unwrap();

@@ -183,6 +183,34 @@ fn pictures_that_claim_to_be_huge() {
     }
 }
 
+/// Canvases end at 65,535 pixels a side.
+#[test]
+fn pictures_with_more_pixels_in_a_row_than_a_canvas() {
+    let resources = "/Resources << /XObject << /I 6 0 R >> /Font << /F 7 0 R >> >>";
+    for (width, height, matrix) in [
+        (65_536, 2, "70000 0 0 100 0 0"),
+        (200_000, 2, "200000 0 0 100 0 0"),
+        (65_534, 2, "70000 0 0 100 0 0"),
+        (2, 65_536, "200 0 0 70000 0 0"),
+        // Much wider than its pixels, and a little lower.
+        (100, 30_000, "90000 0 0 29000 0 0"),
+    ] {
+        for kind in [
+            "/BitsPerComponent 1 /ImageMask true /Decode [0 1]",
+            "/BitsPerComponent 1 /ColorSpace /DeviceGray",
+            "/BitsPerComponent 1 /ColorSpace [/Indexed /DeviceRGB 1 <0000FFFFFFFF>]",
+        ] {
+            let dict = format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} {kind}");
+            // A mask paints where its bits are 0, and that is black for the others.
+            let data = vec![0; 400_000];
+            let page = format!("q {matrix} cm /I Do Q {GREEN_CORNER}");
+            let file = with_stream(&page, resources, &dict, &data);
+            assert_eq!(colour_soon(file.clone(), 10, 90), GREEN, "{width} x {height} {kind}");
+            assert_ne!(colour_soon(file, 100, 50), [255; 4], "{width} x {height} {kind}");
+        }
+    }
+}
+
 #[test]
 fn a_picture_with_less_data_than_it_claims_shows_what_is_there() {
     let page = "200 0 0 100 0 0 cm /I Do";

@@ -101,6 +101,9 @@ pub struct Page<'a> {
     ctx: ReaderContext<'a>,
 }
 
+/// An empty page can have contents that are compressed: so many bytes, or fewer.
+const ENCODED_NOTHING: usize = 16;
+
 impl<'a> Page<'a> {
     /// Return the decoded content stream of the page.
     pub fn page_stream(&self) -> Option<&[u8]> {
@@ -131,6 +134,27 @@ impl<'a> Page<'a> {
                 .map(Vec::into_boxed_slice)
             })
             .as_deref()
+    }
+
+    /// Whether the file says that there is something on the page, but none of it can be read.
+    pub fn is_lost(&self) -> bool {
+        if !self.inner.contains_key(CONTENTS)
+            || self.inner.contains_key(ANNOTS)
+            || self.page_stream().is_some_and(|content| !content.trim_ascii().is_empty())
+        {
+            return false;
+        }
+
+        let decodes = |part: &Stream<'_>| part.decoded_data().is_ok_and(|data| !data.is_empty());
+        let is_unreadable = |part: &Stream<'_>| part.raw_data().len() > ENCODED_NOTHING && !decodes(part);
+
+        if let Some(stream) = self.inner.get::<Stream<'_>>(CONTENTS) {
+            is_unreadable(&stream)
+        } else if let Some(parts) = self.inner.get::<Array<'_>>(CONTENTS) {
+            parts.filter_iter::<Stream<'_>>().any(|part| is_unreadable(&part))
+        } else {
+            true
+        }
     }
 
     /// Get the resources of the page.

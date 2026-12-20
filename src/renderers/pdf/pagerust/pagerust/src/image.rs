@@ -11,6 +11,10 @@ use std::sync::Arc;
 use vello_cpu::peniko::{Compose, Fill, ImageQuality, ImageSampler, Mix};
 use vello_cpu::{Image, ImageSource, Mask, PixelMetadata, Pixmap, peniko};
 
+/// The most pixels on a side of a picture to paint, with room for the border of
+/// images in Type 3 glyphs.
+const MAX_SIDE: u32 = u16::MAX as u32 - 4;
+
 impl Renderer<'_> {
     pub(super) fn draw_pdf_image<'a>(
         &mut self,
@@ -213,13 +217,14 @@ impl Renderer<'_> {
 
         let has_alpha = alpha_data.is_some();
         let mut may_have_transparency = has_alpha;
-        let needs_resize = x_scale < 1.0 || y_scale < 1.0;
+        let too_large = img_width.max(img_height) > MAX_SIDE;
+        let needs_resize = x_scale < 1.0 || y_scale < 1.0 || too_large;
         let (new_width, new_height) = if needs_resize {
-            let w = (img_width as f32 * x_scale)
+            let w = (img_width as f32 * x_scale.min(1.0))
                 .ceil()
                 .max(1.0)
                 .min((u16::MAX / 2) as f32) as u32;
-            let h = (img_height as f32 * y_scale)
+            let h = (img_height as f32 * y_scale.min(1.0))
                 .ceil()
                 .max(1.0)
                 .min((u16::MAX / 2) as f32) as u32;

@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
 const OPENED = { timeout: 45_000 };
@@ -88,6 +90,12 @@ test('goes by the content when the name is wrong', async ({ page }) => {
   });
   await open(page, 'photo.tif', Buffer.from(bitmap, 'base64'));
   await expect(page.locator('.uv-image-info')).toHaveText('7 × 7 px');
+  await open(page, 'photo.svg', Buffer.from(bitmap, 'base64'));
+  await expect(page.locator('.uv-image-info')).toHaveText('7 × 7 px');
+  for (const name of ['drawing.png', 'drawing.tif']) {
+    await open(page, name, '<svg xmlns="http://www.w3.org/2000/svg" width="11" height="12"/>');
+    await expect(page.locator('.uv-image-info')).toHaveText('11 × 12 px');
+  }
 });
 
 test('turns a photo as its camera was held', async ({ page }) => {
@@ -124,6 +132,68 @@ test('shows an SVG at the size of its drawing, without running it', async ({ pag
   await expect(page.locator('.uv-image-sheet')).toHaveAttribute('style', /scale\(1\)/);
   expect(await page.title()).not.toBe('owned');
   expect(outside).toEqual([]);
+});
+
+test('makes no connection for an SVG that asks for other files', async ({ page }) => {
+  let connections = 0;
+  const server = createServer((_, response) => void response.end());
+  server.on('connection', () => connections++);
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await page.goto('./');
+  await open(
+    page,
+    'hostile.svg',
+    `<?xml-stylesheet href="${origin}/a.css"?><!DOCTYPE svg SYSTEM "${origin}/b.dtd">
+    <svg xmlns="http://www.w3.org/2000/svg" width="90" height="80"><style>@import url(${origin}/c.css);
+      @font-face { font-family: f; src: url(${origin}/d.woff) } rect { fill: url(${origin}/e.svg#a) }</style>
+      <script href="${origin}/f.js"/><image href="${origin}/g.png" width="9" height="9"/><use href="${origin}/h.svg#a"/>
+      <foreignObject width="90" height="80"><body xmlns="http://www.w3.org/1999/xhtml"><iframe src="${origin}/i"/>
+      <img src="${origin}/j.png" onerror="parent.document.title='owned'"/></body></foreignObject>
+      <text font-family="f">text</text><rect width="5" height="5"/></svg>`,
+  );
+  await expect(page.locator('.uv-image-info')).toHaveText('90 × 80 px');
+  await page.locator('.uv-image').screenshot(); // everything it would load for the picture is asked for by now
+  server.closeAllConnections();
+  server.close();
+  expect(connections).toBe(0);
+  expect(await page.title()).not.toBe('owned');
+});
+
+/** A GIF of 2 × 2 pixels that shows one colour after the other, for ever. */
+function blinking(): Buffer {
+  const frame = (code: number) => [0x21, 0xf9, 4, 4, 5, 0, 0, 0, 0x2c, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 3, ...LZW[code], 0];
+  // Clear, colour, colour, clear, colour, colour, end: three bits each.
+  const LZW = [0, 1].map((colour) => {
+    const bits = [4, colour, colour, 4, colour, colour, 5].reduce((all, code, i) => all | (code << (3 * i)), 0);
+    return [bits & 255, (bits >> 8) & 255, bits >> 16];
+  });
+  return Buffer.from([
+    ...[0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 2, 0, 2, 0, 0xf0, 0, 0, 255, 0, 0, 0, 0, 255],
+    ...[0x21, 0xff, 11, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0],
+    ...frame(0),
+    ...frame(1),
+    0x3b,
+  ]);
+}
+
+test('plays an animated picture', async ({ page }) => {
+  await page.goto('./');
+  await open(page, 'blinking.gif', blinking());
+  await expect(page.locator('.uv-image-info')).toHaveText('2 × 2 px');
+  const picture = page.locator('.uv-image-sheet img');
+  const looks = new Set<string>();
+  await expect
+    .poll(async () => looks.add((await picture.screenshot()).toString('base64')).size, { intervals: [70] })
+    .toBeGreaterThan(1);
+});
+
+test('fits a picture that is longer than any window', async ({ page }) => {
+  await page.goto('./');
+  await open(page, 'plan.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="900000" height="100000"/>');
+  const [picture, view] = [await page.locator('.uv-image-sheet').boundingBox(), await page.locator('.uv-image').boundingBox()];
+  expect(picture!.width).toBeLessThan(view!.width);
+  expect(picture!.width).toBeGreaterThan(view!.width * 0.9);
 });
 
 test('says what is wrong with a damaged picture', async ({ page }) => {

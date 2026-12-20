@@ -63,6 +63,9 @@ impl PdfDocument {
         if document.pdf().pages().is_empty() {
             return Err("[empty] This PDF has no pages.".into());
         }
+        if document.is_lost() {
+            return Err(refusal(LoadPdfError::Invalid).into());
+        }
         if let Some(function) = system_glyph {
             document.set_system_glyphs(Rc::new(move |glyph, matrix| {
                 system_glyph::draw(&function, glyph, matrix)
