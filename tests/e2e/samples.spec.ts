@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const SAMPLES = [
   'floor-plan.dwg',
   'floor-plan.dxf',
+  'plate.slddrw',
   'product-brief.pdf',
   'kickoff-notes.docx',
   'garden-plan.doc',
