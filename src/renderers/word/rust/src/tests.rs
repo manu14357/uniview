@@ -288,6 +288,29 @@ fn every_row_makes_room_for_the_line_above_it() {
 }
 
 #[test]
+fn automatic_space_is_left_out_at_the_start_and_in_cells() {
+    let spaced = "<w:p><w:pPr><w:spacing w:beforeAutospacing='1' w:afterAutospacing='1' w:line='400' w:lineRule='exact'/></w:pPr>\
+        <w:r><w:t>A</w:t></w:r></w:p>";
+    let row = format!("<w:tr><w:tc><w:tcPr><w:tcW w:w='2000' w:type='dxa'/></w:tcPr>{spaced}{spaced}</w:tc></w:tr>");
+    let file = open(&format!("{spaced}{spaced}{}{}", table("", &row.repeat(2)), section("")), &[]);
+    let lines = lines(&file, 0);
+    let y: Vec<f32> = lines.iter().map(|line| line.y - lines[0].y).collect();
+    assert_eq!(lines[0].y, 20.0);
+    // 20 for a line and 14 between two; nothing next to the lines of the table, which are 1 thick.
+    assert_eq!(y[..3], [0.0, 34.0, 34.0 + 20.0 + 14.0 + 1.0]);
+    assert_eq!((y[3] - y[2], y[4] - y[3]), (34.0, 21.0));
+}
+
+#[test]
+fn the_text_of_a_cell_does_not_touch_its_lines() {
+    let none = "<w:tblCellMar><w:left w:w='0' w:type='dxa'/><w:right w:w='0' w:type='dxa'/></w:tblCellMar>";
+    let row = format!("<w:tr>{}{}</w:tr>", cell(1000, "", "A"), cell(1000, "", "B"));
+    let file = open(&format!("{}{}", table(none, &row), section("")), &[]);
+    let widths: Vec<f32> = lines(&file, 0).iter().map(|line| line.width).collect();
+    assert_eq!(widths, [49.0, 49.0], "half of a line of 1 point on each side");
+}
+
+#[test]
 fn the_mark_of_a_section_break_needs_no_page_of_its_own() {
     let body = format!("{}<w:p><w:pPr>{}</w:pPr></w:p>{}{}", numbered(8), section(""), p("next"), section(""));
     let pages = pages(&open(&body, &[]));

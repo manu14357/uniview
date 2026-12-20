@@ -151,6 +151,15 @@ fn spaces_may_shrink() {
 }
 
 #[test]
+fn spaces_shrink_only_when_that_changes_less_than_growing() {
+    let props = || ParaProps { align: Align::Justify, shrink_spaces: 0.5, ..ParaProps::default() };
+    // Without "b" the spaces of the first line grow by 1 each, with it they shrink by more.
+    assert_eq!(texts(&paragraph(props(), "aaaa aaaa aa b cc"), 62.0)[0], "aaaa aaaa aa ");
+    // Without "bbbb" they would grow by 12.
+    assert_eq!(texts(&paragraph(props(), "aaaa aaaa aa bbbb cc"), 79.0)[0], "aaaa aaaa aa bbbb ");
+}
+
+#[test]
 fn tabs() {
     let stop = |position, kind| TabStop { position, kind, leader: Leader::None };
     let tabs = vec![stop(40.0, TabKind::Start), stop(100.0, TabKind::End), stop(150.0, TabKind::Center)];

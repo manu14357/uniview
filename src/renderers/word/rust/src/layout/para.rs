@@ -71,6 +71,8 @@ pub struct Para {
     pub marks: Vec<(usize, Mark)>,
     pub before: f32,
     pub after: f32,
+    /// The space before, and the one after, was left to the program.
+    pub auto_space: (bool, bool),
     /// The spaces are the ones of web pages, which do not add up.
     pub contextual: bool,
     pub style: Option<Rc<str>>,
@@ -218,7 +220,8 @@ impl ParaMaker<'_> {
             kinsoku: para.kinsoku.unwrap_or(true),
             whole_words: para.whole_words.unwrap_or(true),
             hanging_punctuation: para.hanging_punctuation.unwrap_or(true),
-            shrink_spaces: 0.0,
+            // Since Word 2013 a word may still go on a justified line if its spaces can make room.
+            shrink_spaces: if para.align == Some(props::Align::Justify) && document.settings.compatibility >= 15 { 0.25 } else { 0.0 },
             justify_breaks: document.settings.justify_breaks,
             vertical: context.vertical,
         };
@@ -258,6 +261,7 @@ impl ParaMaker<'_> {
             marks: made.marks,
             before: space(on(para.space_before_auto), para.space_before),
             after: space(on(para.space_after_auto), para.space_after),
+            auto_space: (on(para.space_before_auto), on(para.space_after_auto)),
             contextual: on(para.contextual_spacing),
             style: p.style.clone().or_else(|| document.styles.paragraph.clone()),
             keep_next: on(para.keep_next),

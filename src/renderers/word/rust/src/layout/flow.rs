@@ -128,6 +128,8 @@ pub struct Filled {
 /// What counts of a paragraph for the one after it.
 struct Before {
     after: f32,
+    /// Left to the program, which leaves it out at the end of a cell.
+    auto_after: bool,
     contextual: bool,
     style: Option<Rc<str>>,
     keep_next: bool,
@@ -223,6 +225,7 @@ impl<'a> Filling<'a> {
     pub fn keep_with_next(&mut self, keep: bool) {
         self.before = Some(Before {
             after: 0.0,
+            auto_after: false,
             contextual: false,
             style: None,
             keep_next: keep,
@@ -263,7 +266,8 @@ impl Layouter {
         self.depth -= 1;
         let mut y = f.y;
         if let Some(before) = &f.before {
-            y += if stop == Stop::Full { 0.0 } else { before.after };
+            let drops = stop == Stop::Full || stop == Stop::End && before.auto_after && !f.region.is_page;
+            y += if drops { 0.0 } else { before.after };
         }
         Filled { next, stop, y, layers: f.layers, notes: f.notes, any: f.any }
     }
@@ -418,7 +422,9 @@ impl Layouter {
     fn space_between(&self, para: &Para, f: &Filling<'_>) -> f32 {
         let Some(before) = &f.before else {
             // At the top of a page that follows a full one, the space is left out.
-            return if f.region.goes_on && !f.any && f.region.is_page { 0.0 } else { para.before };
+            let goes_on = f.region.goes_on && !f.any && f.region.is_page;
+            let starts = !f.any && (!f.region.is_page || self.pages.is_empty());
+            return if goes_on || starts && para.auto_space.0 { 0.0 } else { para.before };
         };
         let same_style = before.style == para.style;
         let after = if before.contextual && same_style { 0.0 } else { before.after };
@@ -679,6 +685,7 @@ impl Layouter {
         f.y = bottom;
         f.before = Some(Before {
             after: if is_end { para.after } else { 0.0 },
+            auto_after: para.auto_space.1,
             contextual: para.contextual,
             style: para.style.clone(),
             keep_next: para.keep_next && is_end,

@@ -691,6 +691,8 @@ impl Paragraph {
         let mut segment = Segment::new(from, None);
         let mut tabs: Vec<PlacedTab> = Vec::new();
         let (mut visible, mut visible_end) = (at, from);
+        // Width of the spaces within the visible text, for the line that could end at `last`.
+        let (mut inner_spaces, mut last_spaces) = (0.0, 0.0);
         let mut last: Option<End> = None;
         let mut end: Option<End> = None;
         let here = |piece, x, visible, tabs, tab_width| End { piece, x, visible, tabs, tab_width, hyphen: false };
@@ -746,6 +748,7 @@ impl Paragraph {
                     segment = next;
                     if piece.kind != Kind::SoftHyphen {
                         (visible, visible_end) = (i + 1, x);
+                        inner_spaces = segment.spaces;
                     }
                 }
             }
@@ -755,8 +758,12 @@ impl Paragraph {
                     here.x = segment.end() + self.styles[usize::from(piece.style)].hyphen;
                     (here.visible, here.hyphen) = (i + 1, true);
                 }
-                if !here.hyphen || here.x <= limit + EPSILON {
+                let fits = here.x <= limit + EPSILON;
+                // Narrower spaces are only better than wider ones when they change less.
+                let better = |last: End| (here.x - limit) * last_spaces <= (limit - last.x) * inner_spaces;
+                if fits || !here.hyphen && last.is_none_or(better) {
                     last = Some(here);
+                    last_spaces = inner_spaces;
                 }
             }
             i += 1;

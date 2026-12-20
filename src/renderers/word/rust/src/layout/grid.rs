@@ -143,6 +143,7 @@ impl Layouter {
         }
 
         let first_margin = rows.first().and_then(|row| row.cells.first()).map_or(5.4, |cell| cell.margins.left);
+        keep_text_off_lines(&mut rows);
         // Each of two neighbours keeps this distance, so it is twice as wide between them.
         let spacing = 2.0 * props.cell_spacing.unwrap_or(0.0).clamp(0.0, 100.0);
         let widths = self.column_widths(table, &props, &rows, columns, width, context);
@@ -554,6 +555,22 @@ fn settle_borders(rows: &mut [GridRow], columns: usize, rtl: bool) {
             if covered {
                 cell.borders.top = None;
             }
+        }
+    }
+}
+
+/// A line between two cells takes half of its thickness from each of them, which
+/// counts where their margins are smaller.
+fn keep_text_off_lines(rows: &mut [GridRow]) {
+    let half = |border: Option<Border>| border.map_or(0.0, |border| border.thickness() / 2.0);
+    for row in rows {
+        let mut line = row.cells.first().and_then(|cell| cell.borders.left);
+        for c in 0..row.cells.len() {
+            let next = row.cells.get(c + 1).and_then(|cell| cell.borders.left);
+            let Some(cell) = row.cells.get_mut(c) else { break };
+            cell.margins.left = cell.margins.left.max(half(line));
+            line = heavier(cell.borders.right, next);
+            cell.margins.right = cell.margins.right.max(half(line));
         }
     }
 }
