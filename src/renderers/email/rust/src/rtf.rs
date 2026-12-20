@@ -1,6 +1,8 @@
 //! Rich text. Outlook keeps messages in it, packed, often with the original
 //! HTML hidden inside. What is no hidden HTML is turned into HTML here.
 
+use std::collections::HashMap;
+
 use uniview_cfb::text::{code_page_of_charset, decode_code_page};
 
 use crate::html::push_escaped;
@@ -213,7 +215,6 @@ enum Kind {
 }
 
 struct Font {
-    number: i32,
     name: String,
     charset: u8,
     code_page: Option<u16>,
@@ -242,6 +243,8 @@ struct Converter {
     code_page: u16,
     default_font: i32,
     fonts: Vec<Font>,
+    /// Where in `fonts` a number is; the first one counts.
+    font_places: HashMap<i32, usize>,
     colors: Vec<Option<[u8; 3]>>,
     color: [Option<u8>; 3],
     links: Vec<String>,
@@ -259,6 +262,8 @@ struct Converter {
     span: Option<Format>,
     cell: String,
     cells: Vec<String>,
+    /// Bytes in `cells`.
+    cells_length: usize,
     layout: Vec<Cell>,
     next_cell: Cell,
     table: String,
@@ -294,7 +299,7 @@ impl Converter {
         let mut too_deep = 0;
         let mut optional = false;
         for token in (Tokens { data: rtf, at: 0 }) {
-            if self.out.len() + self.line.len() > MAX_OUTPUT {
+            if self.written() > MAX_OUTPUT {
                 break;
             }
             let was_optional = std::mem::take(&mut optional);
@@ -356,6 +361,15 @@ impl Converter {
         self.end_paragraph(&state);
     }
 
+    /// Bytes of HTML so far, wherever they wait.
+    fn written(&self) -> usize {
+        self.out.len() + self.line.len() + self.table.len() + self.cell.len() + self.cells_length
+    }
+
+    fn font(&self, number: i32) -> Option<&Font> {
+        self.fonts.get(*self.font_places.get(&number)?)
+    }
+
     fn add_bytes(&mut self, bytes: &[u8], state: &State) {
         match state.purpose {
             Purpose::Nothing => {}
@@ -407,7 +421,7 @@ impl Converter {
         }
         if !self.bytes.is_empty() {
             let bytes = std::mem::take(&mut self.bytes);
-            let font = self.fonts.iter().find(|font| font.number == state.format.font);
+            let font = self.font(state.format.font);
             let text = match font {
                 Some(font) if font.charset == 2 && state.purpose == Purpose::Body => {
                     bytes.iter().map(|&b| char::from_u32(symbol(b) as u32).unwrap_or(' ')).collect()
@@ -485,7 +499,8 @@ impl Converter {
             }
             "f" if state.purpose == Purpose::Fonts => {
                 if self.fonts.len() < 4096 {
-                    self.fonts.push(Font { number: value, name: String::new(), charset: 1, code_page: None });
+                    self.font_places.entry(value).or_insert(self.fonts.len());
+                    self.fonts.push(Font { name: String::new(), charset: 1, code_page: None });
                 }
             }
             "fcharset" | "cpg" => {
@@ -630,6 +645,7 @@ impl Converter {
             "cell" => {
                 state.paragraph.in_table = true;
                 self.end_cell_paragraph(state);
+                self.cells_length += self.cell.len();
                 self.cells.push(std::mem::take(&mut self.cell));
                 self.row_open = true;
             }
@@ -691,7 +707,7 @@ impl Converter {
             add(&format!("font-size:{}pt;", size as f32 / 2.0));
         }
         if format.font != self.default_font {
-            add(&family(&self.fonts, format.font));
+            add(&family(self.font(format.font)));
         }
         if let Some(color) = color(&self.colors, format.color) {
             add(&format!("color:{color};"));
@@ -757,6 +773,7 @@ impl Converter {
 
     fn end_row(&mut self) {
         let cells = std::mem::take(&mut self.cells);
+        self.cells_length = 0;
         self.row_open = false;
         let mut left = 0;
         let mut row = String::from("<tr>");
@@ -809,13 +826,13 @@ impl Converter {
         Converted::Html(format!(
             "<style>.rtf p,p.rtf,div.rtf>p{{margin:0}}.rtf{{border-collapse:collapse}}.rtf td{{vertical-align:top;padding:0 5pt}}img{{max-width:100%}}</style>\
              <div class=\"rtf\" style=\"white-space:pre-wrap;font-size:12pt;{}\">{body}</div>",
-            family(&self.fonts, self.default_font)
+            family(self.font(self.default_font))
         ))
     }
 }
 
-fn family(fonts: &[Font], number: i32) -> String {
-    let name = fonts.iter().find(|font| font.number == number).map_or("", |font| font.name.trim());
+fn family(font: Option<&Font>) -> String {
+    let name = font.map_or("", |font| font.name.trim());
     let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).take(64).collect();
     if safe.is_empty() { String::new() } else { format!("font-family:'{safe}',sans-serif;") }
 }
