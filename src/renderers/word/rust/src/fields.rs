@@ -77,7 +77,10 @@ impl Fields {
     pub fn separate(&mut self, links: &mut Links) {
         if let Some(field) = self.open.last_mut() {
             field.in_result = true;
-            field.kind = kind_of(&field.instruction, field.checked, links);
+            field.kind = match field.chosen.take() {
+                Some(text) => FieldKind::Choice(text),
+                None => kind_of(&field.instruction, field.checked, links),
+            };
         }
     }
 
@@ -99,6 +102,7 @@ impl Fields {
                 // Inside an instruction nothing shows.
                 _ if !field.in_result => return Some(None),
                 FieldKind::Value(_) if field.done => return Some(None),
+                FieldKind::Choice(_) => return Some(None),
                 FieldKind::Value(value) => {
                     field.done = true;
                     return Some(Some((value.clone(), props.clone())));

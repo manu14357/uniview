@@ -55,6 +55,15 @@ impl Builder {
         !self.open.is_empty()
     }
 
+    pub fn depth(&self) -> usize {
+        self.open.len()
+    }
+
+    /// Nothing was put in yet.
+    pub fn is_empty(&self) -> bool {
+        self.out.is_empty() && !self.is_open()
+    }
+
     /// The next paragraph is inside this many tables.
     pub fn set_depth(&mut self, depth: usize) {
         while self.open.len() > depth {
