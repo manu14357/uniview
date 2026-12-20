@@ -4,7 +4,7 @@ import { moving } from '../shared/engineServe';
 import { PdfDocument } from './engine/pdf.js';
 import type { PdfApi } from './protocol';
 import { systemGlyph } from './systemGlyph';
-import { warmUpPdf } from './warmUp';
+import { WARM_UP_FILE } from './warmUpFile';
 
 const documents = new Map<number, PdfDocument>();
 
@@ -87,9 +87,13 @@ export const pdfMethods: PdfApi = {
 
 /** Draw and read the built-in file once; the first time as large as pages are, so that the memory for them is there. */
 export function warmUp(run: number): void {
-  const document = new PdfDocument(warmUpPdf(), '');
-  const size = run ? 600 : 1600;
-  document.draw(0, size / 300, 0, 0, size, size);
+  const document = new PdfDocument(
+    Uint8Array.from(atob(WARM_UP_FILE), (letter) => letter.charCodeAt(0)),
+    '',
+  );
+  const [width, height] = document.sizes();
+  const scale = run ? 0.75 : 1.5;
+  document.draw(0, scale, 0, 0, Math.floor(width * scale), Math.floor(height * scale));
   document.text(0).free();
   document.free();
 }
