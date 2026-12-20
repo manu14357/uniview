@@ -81,7 +81,11 @@ pub fn read_extended(reader: &mut Reader, sheet: &mut Sheet, styles: &mut Styles
         let place = known.and_then(|&(c, r)| sheet.conditionals.get_mut(c)?.rules.get_mut(r));
         match place {
             Some(old) if matches!(old.test, Test::Bar(_)) => {
-                if let Some(new) = rule(&tag, parts, origin(&ranges)) {
+                if let Some(mut new) = rule(&tag, parts, origin(&ranges)) {
+                    // Some programs say only in the older rule that the number is hidden.
+                    if let (Test::Bar(new), Test::Bar(old)) = (&mut new.test, &old.test) {
+                        new.show_value &= old.show_value;
+                    }
                     old.test = new.test;
                 }
             }
