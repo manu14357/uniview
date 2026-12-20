@@ -35,7 +35,8 @@ an engine; see below.
 ### Project Structure
 
 - `src/core/` — the `UniView` component, format detection, loading, types
-- `src/renderers/` — one renderer per format family: `model` (3D), `cad` (2D), `pdf`, `docx`, `sheet`, `image`, `email`, `text`
+- `src/renderers/` — one renderer per format family: `model` (3D), `cad` (2D), `pdf`, `word`, `slides`, `sheet`, `image`, `email`, `text`
+- `src/renderers/office/` — Rust crates the Word, Excel and PowerPoint engines share
 - `src/renderers/model/<format>/` — one folder per 3D format: `index.ts` (extensions, MIME types, detection), `rust/` (the engine's source) and `engine/` (its build output)
 - `src/ui/` — toolbar, loading and error panels, icons
 - `src/utils/` — sanitising, text decoding, downloads
@@ -67,6 +68,23 @@ colour, and no node may be removed; nodes and meshes may be added, and nodes
 shown or hidden. So add the whole tree first and the meshes after it.
 `tests/unit/looks.test.ts` checks for every format that a model that grew is the
 same as one read in one go.
+
+### The document engines
+
+Word, Excel, PowerPoint, email and TIFF each have an engine in
+`src/renderers/<viewer>/rust/`, built to WebAssembly in the `engine/` folder next
+to it. They are one Rust workspace. The build output is committed. With the tools
+listed under the 2D engine below:
+
+```bash
+cd src/renderers && cargo test --workspace           # their own tests
+node scripts/build-document-engines.mjs word slides  # in the root folder; no names: all of them
+```
+
+Commit the rebuilt `engine/` files with the Rust change. While the page is idle,
+a preloaded engine opens a small built-in file a few times, so that the browser
+has optimised it before the first real one. Those files come from
+`scripts/make-warm-up*.mjs` and `scripts/make-samples.mjs`.
 
 ### The PDF engine
 
