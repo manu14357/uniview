@@ -81,6 +81,18 @@ interface Line {
 
 const PIXELS = 96 / 72;
 
+/** Excel's letters have whole pixels, so its text can be this much narrower than the browser's. */
+const NARROWEST = 0.9;
+
+/**
+ * Lines are broken and numbers are fitted as if the letters were as wide as in
+ * Excel. A text that is a little too wide for its room because of that is set
+ * narrower: otherwise its end, or the first digit of a number, would be cut off.
+ */
+export function squeezed(width: number, room: number): number {
+  return width > room && room >= width * NARROWEST ? room / width : 1;
+}
+
 function fontOf(look: FontLook, scale: number): { font: string; size: number; rise: number } {
   const full = look.size * PIXELS * scale;
   const size = look.script ? (full * 2) / 3 : full;
@@ -149,14 +161,15 @@ function paintDecoration(context: CanvasRenderingContext2D, piece: Piece, x: num
   if (underline === 2 || underline === 4) context.fillRect(x, top + thickness * 2, width, thickness);
 }
 
-function paintLine(pen: Pen, line: Line, x: number, y: number, colorOf: (color: string | undefined) => string, spread = 0) {
+function paintLine(pen: Pen, line: Line, x: number, y: number, colorOf: (color: string | undefined) => string, spread = 0, narrow = 1) {
   const { context } = pen;
   for (const piece of line.pieces) {
     pen.use(piece.font);
     context.fillStyle = colorOf(piece.look.color);
     if (spread) context.wordSpacing = `${spread}px`;
-    context.fillText(piece.text, x, y - piece.rise);
-    const width = spread ? piece.width + spread * (piece.text.split(' ').length - 1) : piece.width;
+    const width = spread ? piece.width + spread * (piece.text.split(' ').length - 1) : piece.width * narrow;
+    if (narrow < 1) context.fillText(piece.text, x, y - piece.rise, width);
+    else context.fillText(piece.text, x, y - piece.rise);
     paintDecoration(context, piece, x, y - piece.rise, width);
     x += width;
   }
@@ -234,7 +247,7 @@ function top(look: CellLook, box: Box, height: number, scale: number): number {
   return look.v === 1 ? y + (full - 1 - height) / 2 : y + full - 1 - gap - height;
 }
 
-function paintLevel(pen: Pen, cell: Cell, look: CellLook, { box, scale, colorOf, isMirrored }: TextSpot) {
+function paintLevel(pen: Pen, cell: Cell, look: CellLook, { box, clip, scale, colorOf, isMirrored }: TextSpot) {
   const [x, , width] = box;
   const h = alignmentOf(look, cell.flags, isMirrored, cell.text);
   const pad = PADDING * scale;
@@ -253,11 +266,15 @@ function paintLevel(pen: Pen, cell: Cell, look: CellLook, { box, scale, colorOf,
   const leading = lines.length > 1 ? 1.5 * scale : 0;
   const height = lines.reduce((sum, line) => sum + line.ascent + line.descent + leading, 0);
   let y = top(look, box, height, scale);
+  // A text that runs over its neighbours has all the room it needs.
+  const room = clip[2] > width ? Infinity : width - indent - (cell.flags & NUMBER ? pad + scale : 2 * pad);
   for (const line of lines) {
+    const narrow = squeezed(line.width, room);
+    const long = line.width * narrow;
     let at = x + pad + (h === LEFT || h === JUSTIFY ? indent : 0);
     let spread = 0;
-    if (h === RIGHT) at = x + width - 1 - pad - indent - line.width;
-    else if (h === CENTER || h === 6 || h === DISTRIBUTED) at = x + (width - line.width) / 2;
+    if (h === RIGHT) at = x + width - 1 - pad - indent - long;
+    else if (h === CENTER || h === 6 || h === DISTRIBUTED) at = x + (width - long) / 2;
     if ((look.h === JUSTIFY && line.isBroken) || (look.h === DISTRIBUTED && lines.length > 1)) {
       const gaps = line.pieces.reduce((n, piece) => n + piece.text.split(' ').length - 1, 0);
       const free = width - 2 * pad - line.width;
@@ -273,7 +290,7 @@ function paintLevel(pen: Pen, cell: Cell, look: CellLook, { box, scale, colorOf,
       pen.context.fillStyle = colorOf(look.color);
       paintDecoration(pen.context, full, x + pad, y + line.ascent, width - 2 * pad);
     }
-    paintLine(pen, line, Math.round(at), Math.round(y + line.ascent), colorOf, spread);
+    paintLine(pen, line, Math.round(at), Math.round(y + line.ascent), colorOf, spread, narrow);
     y += line.ascent + line.descent + leading;
   }
 }
@@ -320,9 +337,11 @@ function paintMarked(pen: Pen, cell: Cell, look: CellLook, { box, scale, colorOf
     } else text += c;
   }
   flush();
-  const total = widths.reduce((sum, w) => sum + w, 0);
   const h = alignmentOf(look, cell.flags, isMirrored, '');
   const indent = (look.indent ?? 0) * INDENT * scale;
+  const wanted = widths.reduce((sum, w) => sum + w, 0);
+  const narrow = squeezed(wanted, inner + pad - indent);
+  const total = wanted * narrow;
   let at = x + pad + (h === LEFT ? indent : 0);
   if (parts.length === 1) {
     if (h === RIGHT) at = x + width - 1 - pad - indent - total;
@@ -337,8 +356,11 @@ function paintMarked(pen: Pen, cell: Cell, look: CellLook, { box, scale, colorOf
       }
       at += Math.max(0, free);
     }
-    for (const part of list) context.fillText(part.text, Math.round(at + part.x), y);
-    at += widths[i];
+    for (const part of list) {
+      if (narrow < 1) context.fillText(part.text, Math.round(at + part.x * narrow), y, pen.width(part.text) * narrow);
+      else context.fillText(part.text, Math.round(at + part.x), y);
+    }
+    at += widths[i] * narrow;
   });
   if (look.underline || look.strike) {
     const left = parts.length > 1 || look.underline! > 2 ? x + pad : at - total;
