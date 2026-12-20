@@ -114,6 +114,9 @@ fn text_files_are_sheets_as_well() {
     assert_eq!(block.flags(2, 1) & 1, 1);
     assert_eq!(open.document.cell(0, 1, 0), "Äpfel");
     assert_eq!(open.document.copy(0, area(1, 0, 2, 1)), "Äpfel\t1,5\r\n日本\t2");
+    let mut open = Open::new("a,\"two\r\nlines\"\n".into(), "csv").unwrap();
+    open.read(0);
+    assert_eq!(open.tile(0, area(0, 0, 63, 31)).text(0, 1), "two lines");
 }
 
 #[test]

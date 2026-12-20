@@ -268,7 +268,12 @@ impl Maker<'_> {
                 if field.is_empty() {
                     continue;
                 }
-                let (text, _) = cleaned(&field.text(), &[], false);
+                // Excel wraps such a text; here its lines stand next to each other.
+                let mut text = field.text();
+                if text.contains('\n') {
+                    text = text.replace("\r\n", " ").replace('\n', " ").into();
+                }
+                let (text, _) = cleaned(&text, &[], false);
                 if col as u32 >= area.c0 {
                     here.push((col as u32, text, if field.is_number() { NUMBER } else { 0 }));
                 } else {
