@@ -304,7 +304,7 @@ fn fields_with_names_of_other_languages() {
     let mut maker = Maker::default();
     maker.run("\u{13} SEITE \u{14}9\u{15} ", &[]);
     maker.run("\u{13} LIENHYPERTEXTE \"http://a.b/\" \u{14}there\u{15}", &[]).mark('\r', 0, &[]);
-    let kind = |number: u8| vec![vec![0x13, number], vec![0x14, 0], vec![0x15, 0]].concat();
+    let kind = |number: u8| vec![0x13, number, 0x14, 0, 0x15, 0];
     maker.table(Table::Fields, plc(&[0, 8, 10, 12, 43, 49, 51], &[kind(33), kind(88)]));
     let file = open(&mut maker);
     assert_eq!(pages(&file), [["1 there"]]);
