@@ -2,10 +2,13 @@
 //! how long they take: `cargo run --release --example measure -- <files or folders>`.
 //! With `--breaks` first, also how many lines each page is off.
 
+mod installed;
+
+use installed::Installed;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use uniview_text::{FixedWidths, Fonts};
+use uniview_text::Fonts;
 use uniview_word::WordFile;
 
 const ENDINGS: [&str; 7] = ["docx", "docm", "dotx", "dotm", "doc", "dot", "rtf"];
@@ -28,7 +31,7 @@ fn main() {
         arguments.remove(0);
     }
     arguments.iter().for_each(|argument| collect(Path::new(argument), &mut files));
-    let mut fonts = Fonts::new(Box::new(FixedWidths));
+    let mut fonts = Fonts::new(Box::new(Installed::new()));
     let (mut opened, mut refused, mut panicked) = (0, 0, 0);
     let (mut same, mut counted, mut hits, mut breaks) = (0, 0, 0, 0);
     for path in files {
@@ -49,7 +52,7 @@ fn main() {
             Err(_) => {
                 panicked += 1;
                 println!("PANIC    {name}");
-                fonts = Fonts::new(Box::new(FixedWidths));
+                fonts = Fonts::new(Box::new(Installed::new()));
             }
             Ok(Err(message)) => {
                 refused += 1;
