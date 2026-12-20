@@ -1,0 +1,98 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const OPENED = { timeout: 45_000 };
+
+async function open(page: Page, name: string, content: string) {
+  await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
+  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+}
+
+/** Click a cell of the usual size, counted from 0, in a sheet without frozen parts. */
+const cell = (x: number, y: number) => ({ position: { x, y } });
+
+test('selects, shows and copies cells', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('./?file=sales-report.xlsx');
+  const grid = page.getByRole('grid');
+  await expect(grid).toHaveAttribute('aria-rowcount', '481', OPENED);
+
+  await grid.click(cell(80, 35)); // A1
+  await expect(page.locator('.uv-sheet-address')).toHaveText('A1');
+  await expect(page.locator('.uv-sheet-value')).toHaveText('Order');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.locator('.uv-sheet-address')).toHaveText('A2:B2');
+  // A screen reader hears the active cell.
+  await expect(page.getByRole('gridcell')).toHaveText('SO-10001, A2');
+  await page.keyboard.press('Control+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('SO-10001\t2026-01-01');
+
+  await page.keyboard.press('Control+End');
+  await expect(page.locator('.uv-sheet-address')).toHaveText('G481');
+  await expect.poll(() => grid.evaluate((element) => element.scrollTop)).toBeGreaterThan(5000);
+});
+
+test('switches sheets by tab, toolbar and keys', async ({ page }) => {
+  await page.goto('./?file=sales-report.xlsx');
+  const tab = (name: string) => page.getByRole('tab', { name });
+  await expect(tab('Orders')).toHaveAttribute('aria-selected', 'true', OPENED);
+  await tab('Summary').click();
+  await expect(tab('Summary')).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Next sheet' }).click();
+  await expect(tab('Products')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Current sheet')).toHaveValue('3');
+  await page.getByLabel('Current sheet').fill('1');
+  await page.getByLabel('Current sheet').press('Enter');
+  await expect(tab('Orders')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('zooms, and keeps the canvas as sharp as the screen', async ({ page }) => {
+  await page.goto('./?file=sales-report.xlsx');
+  const canvas = page.locator('.uv-grid-canvas');
+  await expect(canvas).toBeVisible(OPENED);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(page.locator('.uv-zoom-readout')).toHaveText('115%');
+  const sharp = () => canvas.evaluate((c: HTMLCanvasElement) => Math.abs(c.width - c.clientWidth * devicePixelRatio) < 2);
+  expect(await sharp()).toBe(true);
+});
+
+test('shows the start of a large file before all of it is read', async ({ page }) => {
+  await page.goto('./');
+  const rows = Array.from({ length: 300_000 }, (_, i) => `${i},name ${i},${i * 1.5}`);
+  await open(page, 'large.csv', `id,name,amount\n${rows.join('\n')}\n`);
+  await expect(page.locator('.uv-sheet-size')).toHaveText('300,001 rows × 3 columns', { timeout: 20_000 });
+  await page.getByRole('grid').click(cell(80, 35));
+  await page.keyboard.press('Control+End');
+  await expect(page.locator('.uv-sheet-value')).toHaveText('449998.5');
+});
+
+test('says why a file cannot be shown, and opens the next one', async ({ page }) => {
+  await page.goto('./');
+  await open(page, 'empty.csv', '');
+  await expect(page.locator('.error-text')).toContainText('empty');
+  await open(page, 'broken.xlsx', 'PK\u0003\u0004 nothing');
+  await expect(page.locator('.error-text')).toContainText('damaged');
+  await open(page, 'good.csv', 'a;b\n1;2\n');
+  await expect(page.locator('.uv-sheet-size')).toHaveText('2 rows × 2 columns');
+});
+
+test('shows a web page saved as .xls, without running or loading anything of it', async ({ page }) => {
+  await page.goto('./');
+  const elsewhere: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('elsewhere.example')) elsewhere.push(request.url());
+  });
+  await open(
+    page,
+    'export.xls',
+    `<html><head><link rel="stylesheet" href="https://elsewhere.example/a.css"><script src="https://elsewhere.example/a.js"></script>
+    <script>window.ran = true</script><style>td { background: url(https://elsewhere.example/b.png) }</style></head>
+    <body onload="window.ran = true"><table><tr><th>Name<th>Count</tr><tr><td>Bolts<img src="https://elsewhere.example/c.png" onerror="window.ran = true"><td>1,200</tr>
+    </table><iframe src="https://elsewhere.example/d.html"></iframe></body></html>`,
+  );
+  await expect(page.locator('.uv-sheet-size')).toHaveText('2 rows × 2 columns');
+  await page.getByRole('grid').click(cell(80, 55));
+  await expect(page.locator('.uv-sheet-value')).toHaveText('Bolts');
+  expect(await page.evaluate(() => 'ran' in window)).toBe(false);
+  expect(elsewhere).toEqual([]);
+});

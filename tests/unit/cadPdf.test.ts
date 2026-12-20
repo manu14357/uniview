@@ -157,7 +157,7 @@ describe('PDF file', () => {
     const root = file.add(`<< /Type /Catalog /Pages ${pages} 0 R >>`);
     const title = 'Plan (é) 図面 😀 \\';
     const { document, page: opened } = await open(file.finish(root, { title, created: new Date(Date.UTC(2026, 0, 2)) }));
-    const { info } = (await document.getMetadata()) as { info: Record<string, string> };
+    const { info } = (await document.getMetadata()) as unknown as { info: Record<string, string> };
     expect(info.Title).toBe(title);
     expect(info.CreationDate).toBe('D:20260102000000Z');
     expect(opened.view).toEqual([0, 0, 100, 50]);

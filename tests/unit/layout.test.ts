@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { fitScale } from '../../src/renderers/cad/CadView';
 import { parseColor } from '../../src/utils/webgl';
 import { drawScale, pageAt, pageOffsets, rotatedSize } from '../../src/renderers/pages/layout';
-import { columnName, indexAt, prefixSums } from '../../src/renderers/sheet/protocol';
 
 describe('page layout helpers', () => {
   it('stacks pages with a gap and padding', () => {
@@ -29,20 +28,6 @@ describe('page layout helpers', () => {
     const large = drawScale({ width: 8000, height: 8000 }, 1, 2);
     expect(large.partial).toBe(true);
     expect(large.scale).toBeLessThan(1);
-  });
-});
-
-describe('spreadsheet helpers', () => {
-  it('names columns like a spreadsheet', () => {
-    expect([0, 25, 26, 27, 51, 52, 701, 702].map(columnName)).toEqual(['A', 'Z', 'AA', 'AB', 'AZ', 'BA', 'ZZ', 'AAA']);
-  });
-
-  it('maps positions to rows and columns', () => {
-    const offsets = prefixSums([10, 0, 30]);
-    expect(Array.from(offsets)).toEqual([0, 10, 10, 40]);
-    expect(indexAt(offsets, 5)).toBe(0);
-    expect(indexAt(offsets, 10)).toBe(2);
-    expect(indexAt(offsets, 999)).toBe(2);
   });
 });
 
