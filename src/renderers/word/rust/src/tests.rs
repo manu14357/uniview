@@ -482,3 +482,20 @@ fn diagrams_are_drawn() {
     let drawn = open(&body, &parts).draw(0, &mut fonts());
     assert!(drawn.text.contains("Plan") && drawn.text.contains("Build"), "{:?}", drawn.text);
 }
+
+#[test]
+fn forms_show_what_was_chosen() {
+    let list = "<w:fldChar w:fldCharType='begin'><w:ffData><w:ddList><w:result w:val='1'/><w:listEntry w:val='Red'/>\
+        <w:listEntry w:val='Blue'/></w:ddList></w:ffData></w:fldChar>";
+    let field = |name: &str, data: &str| {
+        format!("<w:r>{data}</w:r><w:r><w:instrText xml:space='preserve'> {name} </w:instrText></w:r><w:r><w:fldChar w:fldCharType='end'/></w:r>")
+    };
+    let begin = "<w:fldChar w:fldCharType='begin'/>";
+    let body = format!(
+        "<w:p>{}</w:p><w:p>{}</w:p><w:p>{}</w:p>",
+        field("FORMDROPDOWN", list),
+        field("MACROBUTTON NoMacro Click me", begin),
+        field("EQ \\o\\ac(○,7)", begin)
+    );
+    assert_eq!(pages(&open(&body, &[])), [["Blue", "Click me", "⑦"]]);
+}

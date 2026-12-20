@@ -8,6 +8,7 @@ mod document;
 mod doc;
 mod docx;
 mod draw;
+mod eq;
 mod fields;
 mod file;
 mod inlines;
