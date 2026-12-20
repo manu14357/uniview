@@ -24,8 +24,14 @@ impl Renderer<'_> {
             area.y0..area.y1,
         );
 
+        // So far away from the cell that there is nothing to see of it, only to calculate.
+        let texture = if x.is_endless() || y.is_endless() {
+            Pixmap::new(1, 1)
+        } else {
+            self.render_tiling(t, &x, &y)
+        };
         let image = Image {
-            image: ImageSource::Pixmap(Arc::new(self.render_tiling(t, &x, &y))),
+            image: ImageSource::Pixmap(Arc::new(texture)),
             sampler: ImageSampler {
                 x_extend: x.extend,
                 y_extend: y.extend,
@@ -38,7 +44,7 @@ impl Renderer<'_> {
             },
         };
         let transform = t.matrix
-            * Affine::translate((x.start, y.start))
+            * Affine::translate((x.origin, y.origin))
             * Affine::scale_non_uniform(1.0 / x.scale, 1.0 / y.scale);
 
         (image, transform)
@@ -51,10 +57,12 @@ impl Renderer<'_> {
         let mut renderer = Renderer::new(&mut ctx, self.global);
         renderer.inside_pattern = true;
 
-        for j in y.copies.clone() {
+        'copies: for j in y.copies.clone() {
             for i in x.copies.clone() {
                 let offset = Affine::translate((f64::from(i) * x.step, f64::from(j) * y.step));
-                t.interpret(&mut renderer, to_texture * offset);
+                if t.interpret(&mut renderer, to_texture * offset).is_none() {
+                    break 'copies;
+                }
             }
         }
 
@@ -66,8 +74,17 @@ impl Renderer<'_> {
     }
 }
 
+/// The longest side of the picture of a pattern, in pixels.
+const MAX_TEXTURE_SIDE: f64 = 8192.0;
+
 struct TileAxis {
+    /// Where the texture starts in the cell.
     start: f64,
+    /// Where it is laid first: `start`, or a whole number of steps away from
+    /// it, close to the area. Far from its origin a texture gets imprecise.
+    origin: f64,
+    /// How many pixels of the texture, side by side, the area takes.
+    length: f64,
     scale: f64,
     size: u16,
     step: f64,
@@ -82,15 +99,20 @@ impl TileAxis {
         let visible = (area.end - area.start).max(0.0);
         let repeat = visible >= step;
 
+        // A skewed pattern can need a texture of any size for a small area.
+        let span = if repeat { step } else { visible };
+        let scale = scale.min(MAX_TEXTURE_SIDE / span);
         let scale = (step * scale).round().max(1.0) / step;
 
         if repeat {
             Self {
                 start: cell.start,
+                origin: cell.start + ((area.start - cell.start) / step).floor() * step,
+                length: visible * scale,
                 scale,
-                size: (step * scale).round() as u16,
+                size: (step * scale).round().max(1.0) as u16,
                 step,
-                copies: (-width / step).floor() as i32 + 1..=0,
+                copies: last_copies((-width / step).floor() as i32 + 1, 0),
                 extend: peniko::Extend::Repeat,
             }
         } else {
@@ -98,13 +120,35 @@ impl TileAxis {
 
             Self {
                 start,
+                origin: start,
+                length: visible * scale,
                 scale,
-                size: ((area.end - start) * scale).ceil().max(1.0) as u16,
+                size: ((area.end - start) * scale)
+                    .ceil()
+                    .clamp(1.0, MAX_TEXTURE_SIDE) as u16,
                 step,
-                copies: ((area.start - cell.end) / step).ceil() as i32
-                    ..=((area.end - cell.start) / step).floor() as i32,
+                copies: last_copies(
+                    ((area.start - cell.end) / step).ceil() as i32,
+                    ((area.end - cell.start) / step).floor() as i32,
+                ),
                 extend: peniko::Extend::Pad,
             }
         }
     }
+}
+
+impl TileAxis {
+    fn is_endless(&self) -> bool {
+        const MAX_LENGTH: f64 = 1e6;
+
+        !(self.length < MAX_LENGTH)
+    }
+}
+
+/// The copies of a cell along one axis that lie over each other at one place.
+/// Of very many, only the last ones are drawn: they cover the others.
+fn last_copies(first: i32, last: i32) -> RangeInclusive<i32> {
+    const MAX_COPIES: i32 = 1000;
+
+    first.max(last.saturating_sub(MAX_COPIES))..=last
 }

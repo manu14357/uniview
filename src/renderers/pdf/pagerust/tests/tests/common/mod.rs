@@ -78,15 +78,19 @@ pub(crate) fn stream(dict: &str, content: &str) -> String {
     format!("<< {dict} /Length {} >>\nstream\n{content}\nendstream", content.len())
 }
 
-/// A file with one page of 200 by 100 points; `page` adds entries to the page,
-/// and `more` are objects from number 6 on.
+/// A file with one page of 200 by 100 points; `page` adds entries to the page
+/// (its own `/Resources` replace those with the font `F1`), and `more` are objects from number 6 on.
 pub(crate) fn one_page(content: &str, page: &str, more: &[&str]) -> Vec<u8> {
+    let resources = match page.contains("/Resources") {
+        true => "",
+        false => "/Resources << /Font << /F1 5 0 R >> >>",
+    };
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
         format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R \
-             /Resources << /Font << /F1 5 0 R >> >> {page} >>"
+             {resources} {page} >>"
         ),
         stream("", content),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),

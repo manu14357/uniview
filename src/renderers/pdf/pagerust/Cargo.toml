@@ -17,19 +17,20 @@ members = [
 authors = ["Manohar Choppa <manoharchoppa6@gmail.com>"]
 edition = "2024"
 rust-version = "1.92"
-repository = "https://github.com/manu14357/pagerust"
+repository = "https://github.com/manu14357/uniview"
+publish = false
 license = "Apache-2.0 OR MIT"
 
 [workspace.dependencies]
-pagerust = { path = "pagerust", version = "0.1.0", default-features = false }
-pagerust-ccitt = { path = "pagerust-ccitt", version = "0.1.0", default-features = false }
-pagerust-interpret = { path = "pagerust-interpret", version = "0.1.0", default-features = false }
-pagerust-jpeg2000 = { path = "pagerust-jpeg2000", version = "0.1.0", default-features = false }
-pagerust-jbig2 = { path = "pagerust-jbig2", version = "0.1.0", default-features = false }
-pagerust-syntax = { path = "pagerust-syntax", version = "0.1.0", default-features = false }
-pagerust-postscript = { path = "pagerust-postscript", version = "0.1.0", default-features = false }
-pagerust-cmap = { path = "pagerust-cmap", version = "0.1.0", default-features = false }
-pagerust-font = { path = "pagerust-font", version = "0.1.0", default-features = false }
+pagerust = { path = "pagerust", default-features = false }
+pagerust-ccitt = { path = "pagerust-ccitt", default-features = false }
+pagerust-interpret = { path = "pagerust-interpret", default-features = false }
+pagerust-jpeg2000 = { path = "pagerust-jpeg2000", default-features = false }
+pagerust-jbig2 = { path = "pagerust-jbig2", default-features = false }
+pagerust-syntax = { path = "pagerust-syntax", default-features = false }
+pagerust-postscript = { path = "pagerust-postscript", default-features = false }
+pagerust-cmap = { path = "pagerust-cmap", default-features = false }
+pagerust-font = { path = "pagerust-font", default-features = false }
 
 ab_glyph_rasterizer = { version = "0.1.10", default-features = false, features = ["std"] }
 bitflags = { version = "2.10" }

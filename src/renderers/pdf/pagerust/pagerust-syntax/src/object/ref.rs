@@ -45,19 +45,32 @@ impl Skippable for ObjRef {
     fn skip(r: &mut Reader<'_>, _: bool) -> Option<()> {
         r.skip::<u32>(false)?;
         r.skip_white_spaces();
-        r.skip::<i32>(false)?;
-        r.skip_white_spaces();
+        skip_generation(r)?;
         r.forward_tag(b"R")?;
 
         Some(())
     }
 }
 
+/// Lenient: damaged files have references without the last space, `4 0R`.
+fn skip_generation(r: &mut Reader<'_>) -> Option<()> {
+    if r.skip::<i32>(false).is_none() {
+        r.forward_while_1(|b| b.is_ascii_digit())?;
+    }
+    r.skip_white_spaces();
+
+    Some(())
+}
+
 impl Readable<'_> for ObjRef {
     fn read(r: &mut Reader<'_>, _: &ReaderContext<'_>) -> Option<Self> {
         let obj_ref = r.read_without_context::<u32>()?;
         r.skip_white_spaces();
-        let gen_num = r.read_without_context::<i32>()?;
+        let gen_num = r.read_without_context::<i32>().or_else(|| {
+            let start = r.offset();
+            r.forward_while_1(|b| b.is_ascii_digit())?;
+            core::str::from_utf8(r.range(start..r.offset())?).ok()?.parse().ok()
+        })?;
         r.skip_white_spaces();
         r.forward_tag(b"R")?;
 

@@ -13,7 +13,8 @@ use std::borrow::Cow;
 pub(crate) struct FormXObject<'a> {
     pub(crate) decoded: Cow<'a, [u8]>,
     pub(crate) matrix: Affine,
-    pub(crate) bbox: [f32; 4],
+    /// Every form must have a box, but one without is better drawn than lost.
+    pub(crate) bbox: Option<[f32; 4]>,
     is_transparency_group: bool,
     isolated: bool,
     knockout: bool,
@@ -32,7 +33,7 @@ impl<'a> FormXObject<'a> {
             dict.get::<[f64; 6]>(MATRIX)
                 .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
         );
-        let bbox = dict.get::<[f32; 4]>(BBOX)?;
+        let bbox = dict.get::<[f32; 4]>(BBOX);
         let group = dict.get::<Dict<'_>>(GROUP);
         let flag = |key| {
             group
@@ -96,17 +97,12 @@ impl<'a> FormXObject<'a> {
             context.stroke_paint_mut().alpha = 1.0;
         }
 
-        device.push_clip_path(&ClipPath {
-            path: context.ctm()
-                * Rect::new(
-                    self.bbox[0] as f64,
-                    self.bbox[1] as f64,
-                    self.bbox[2] as f64,
-                    self.bbox[3] as f64,
-                )
-                .to_path(0.1),
-            fill: FillRule::NonZero,
-        });
+        if let Some([x0, y0, x1, y1]) = self.bbox.map(|bbox| bbox.map(f64::from)) {
+            device.push_clip_path(&ClipPath {
+                path: context.ctm() * Rect::new(x0, y0, x1, y1).to_path(0.1),
+                fill: FillRule::NonZero,
+            });
+        }
 
         interpret(
             iter,
@@ -115,7 +111,9 @@ impl<'a> FormXObject<'a> {
             device,
         );
 
-        device.pop_clip();
+        if self.bbox.is_some() {
+            device.pop_clip();
+        }
 
         if self.is_transparency_group {
             device.pop_transparency_group();
