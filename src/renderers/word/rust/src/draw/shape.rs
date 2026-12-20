@@ -188,6 +188,7 @@ impl Canvas<'_> {
             });
             let from = from.filter(|from| shapes.name() != "wpc" && from.width > 0.0).unwrap_or(to);
             let from = Rect::new(from.x, from.y, from.width, if from.height > 0.0 { from.height } else { to.height.max(0.01) });
+            drawer.draw_object(&mut own, data, to);
             drawer.draw_fitted(&mut own, shapes, from, to);
             let mut index = 0;
             find_texts(shapes, &Matrix::fit(from, to), (to.width / from.width, to.height / from.height.max(0.01)), &colors, &mut index, &mut texts, 0);

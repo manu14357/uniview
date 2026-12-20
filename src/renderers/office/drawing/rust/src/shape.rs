@@ -250,6 +250,18 @@ impl<'a> Drawer<'a, '_> {
         }
     }
 
+    /// Draw the chart or diagram that `a:graphicData` names into `rect`. In a
+    /// text document it stands there without a frame around it.
+    pub fn draw_object(&mut self, list: &mut List, data: Node<'a>, rect: Rect) {
+        for content in data.children() {
+            match content.name() {
+                "relIds" => self.diagram(list, content, &Placing::upright(rect)),
+                "chart" => self.chart(list, content, &Placing::upright(rect)),
+                _ => {}
+            }
+        }
+    }
+
     fn children(&mut self, list: &mut List, parent: Node<'a>, group: &Group, depth: usize) {
         for node in parent.children() {
             self.child(list, node, group, depth);

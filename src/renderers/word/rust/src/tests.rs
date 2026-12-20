@@ -431,3 +431,54 @@ fn refusals_say_what_to_do() {
         assert!(message.starts_with(code), "{message}");
     }
 }
+
+/// Programs that use the Open XML SDK often write the mark.
+#[test]
+fn a_document_may_start_with_a_byte_order_mark() {
+    let body = format!("<w:body>{}{}</w:body>", p("One"), p("Two"));
+    let text = format!("\u{feff}<?xml version='1.0' encoding='utf-8'?><w:document {W}>\r\n{body}</w:document>");
+    let mut file = WordFile::open(zip(&[("word/document.xml", &text)]), None).unwrap();
+    while file.next_page(&mut fonts()) {}
+    assert_eq!(pages(&file), [["One", "Two"]]);
+}
+
+/// A drawing in the text that names another part.
+fn object(uri: &str, content: &str) -> String {
+    format!(
+        "<w:p><w:r><w:drawing><wp:inline><wp:extent cx='1905000' cy='1270000'/><wp:docPr id='1' name='x'/>\
+         <a:graphic xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main'>\
+         <a:graphicData uri='http://schemas.openxmlformats.org/drawingml/2006/{uri}'>{content}</a:graphicData></a:graphic>\
+         </wp:inline></w:drawing></w:r></w:p>"
+    )
+}
+
+#[test]
+fn charts_are_drawn() {
+    let values = "<c:ser><c:cat><c:strRef><c:strCache><c:pt idx='0'><c:v>North</c:v></c:pt><c:pt idx='1'><c:v>South</c:v></c:pt></c:strCache></c:strRef></c:cat>\
+        <c:val><c:numRef><c:numCache><c:pt idx='0'><c:v>4</c:v></c:pt><c:pt idx='1'><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>";
+    let chart = format!(
+        "<c:chartSpace xmlns:c='http://schemas.openxmlformats.org/drawingml/2006/chart'><c:chart><c:plotArea>\
+         <c:barChart><c:barDir val='col'/>{values}<c:axId val='1'/><c:axId val='2'/></c:barChart>\
+         <c:catAx><c:axId val='1'/><c:axPos val='b'/></c:catAx><c:valAx><c:axId val='2'/><c:axPos val='l'/></c:valAx></c:plotArea></c:chart></c:chartSpace>"
+    );
+    let body = object("chart", "<c:chart xmlns:c='http://schemas.openxmlformats.org/drawingml/2006/chart' r:id='rId1'/>");
+    let parts = [relationships(&[("chart", "charts/chart1.xml")]), ("word/charts/chart1.xml", chart)];
+    let drawn = open(&body, &parts).draw(0, &mut fonts());
+    assert!(drawn.text.contains("North") && drawn.text.contains("South"), "{:?}", drawn.text);
+}
+
+#[test]
+fn diagrams_are_drawn() {
+    let point = |id: u8, text: &str| format!("<d:pt modelId='{id}'><d:t><a:p><a:r><a:t>{text}</a:t></a:r></a:p></d:t></d:pt>");
+    let data = format!(
+        "<d:dataModel xmlns:d='http://schemas.openxmlformats.org/drawingml/2006/diagram' xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main'>\
+         <d:ptLst><d:pt modelId='0' type='doc'/>{}{}</d:ptLst>\
+         <d:cxnLst><d:cxn modelId='8' srcId='0' destId='1' srcOrd='0'/><d:cxn modelId='9' srcId='0' destId='2' srcOrd='1'/></d:cxnLst></d:dataModel>",
+        point(1, "Plan"),
+        point(2, "Build"),
+    );
+    let body = object("diagram", "<d:relIds xmlns:d='http://schemas.openxmlformats.org/drawingml/2006/diagram' r:dm='rId1'/>");
+    let parts = [relationships(&[("diagramData", "diagrams/data1.xml")]), ("word/diagrams/data1.xml", data)];
+    let drawn = open(&body, &parts).draw(0, &mut fonts());
+    assert!(drawn.text.contains("Plan") && drawn.text.contains("Build"), "{:?}", drawn.text);
+}
