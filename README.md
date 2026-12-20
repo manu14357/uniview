@@ -48,10 +48,12 @@ plugin or conversion server.
   Fusion 360, Rhino, FreeCAD, Onshape, eDrawings, Parasolid, ACIS, STEP, IGES,
   JT, glTF and OpenUSD. Each format is read by a small Rust engine compiled to
   WebAssembly and written for UniView, in a worker, and drawn with WebGL2.
-- **Fast.** Once its engine is ready, a usual part opens in about 20 to 40 ms
-  (in the demo: Inventor 17 ms, NX 21 ms, CATIA 24 ms, glTF 19 ms,
-  SolidWorks 30 ms). Every 3D engine is 0.2 to 0.8 MB, and each is loaded only
-  when its format is opened.
+- **Fast.** Once its engine is ready, the first page of a usual document is
+  drawn in less than 20 ms (in the demo on a laptop: Excel and PowerPoint 7 ms,
+  Word 9 ms, PDF 14 ms), and a usual part opens in about 20 to 40 ms (Inventor
+  17 ms, NX 21 ms, CATIA 24 ms, glTF 19 ms, SolidWorks 30 ms). Pages full of
+  pictures and large scans take longer. Every 3D engine is 0.2 to 0.8 MB, and
+  each is loaded only when its format is opened.
 - **Models grow on the screen.** A large 3D model is shown while it is still
   being read: its first parts appear, and the others join them, in every 3D
   format. It can be turned and measured in the meantime.
