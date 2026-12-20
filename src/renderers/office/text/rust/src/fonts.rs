@@ -88,11 +88,18 @@ pub struct Fonts {
     fonts: Vec<Font>,
     ids: HashMap<(Box<str>, u8), FontId>,
     widths: Vec<f32>,
+    line_height: Option<f32>,
 }
 
 impl Fonts {
     pub fn new(measurer: Box<dyn Measurer>) -> Self {
-        Fonts { measurer, fonts: Vec::new(), ids: HashMap::new(), widths: Vec::new() }
+        Fonts { measurer, fonts: Vec::new(), ids: HashMap::new(), widths: Vec::new(), line_height: None }
+    }
+
+    /// Give the lines of every font the same height, as parts of the font
+    /// size. Each font still divides it above and below the baseline.
+    pub fn with_line_height(self, height: f32) -> Self {
+        Self { line_height: Some(height), ..self }
     }
 
     /// The font of this name and style. Cheap to call again.
@@ -136,6 +143,13 @@ impl Fonts {
                 .line_metrics(&css, bold, italic)
                 .filter(|m| m.height() > 0.2 && m.height() < 6.0)
                 .unwrap_or(LineMetrics { ascent: 0.93, descent: 0.24, gap: 0.0 }),
+        };
+        let line = match self.line_height {
+            Some(height) => {
+                let share = line.ascent / (line.ascent + line.descent).max(0.1);
+                LineMetrics { ascent: height * share, descent: height * (1.0 - share), gap: 0.0 }
+            }
+            None => line,
         };
         Font {
             family: family.into(),

@@ -176,3 +176,14 @@ fn every_text_direction_draws_in_any_shape() {
         }
     }
 }
+
+#[test]
+fn lines_are_as_high_in_every_font() {
+    for font in ["Arial", "Times New Roman", "Calibri", "Lucida Sans Unicode", "Palatino Linotype"] {
+        let line = |words: &str| format!(r#"<a:p><a:r><a:rPr sz="1800"><a:latin typeface="{font}"/></a:rPr><a:t>{words}</a:t></a:r></a:p>"#);
+        let lines = Builder::new().slide(&shape("", &xfrm(0, 0, 300, 100), &(line("one") + &line("two"))), &[]).drawn();
+        let baselines: Vec<f32> = texts(&lines).iter().map(|text| text.split(' ').nth(3).unwrap().parse().unwrap()).collect();
+        // 18 points are 24 pixels.
+        assert!((baselines[1] - baselines[0] - 29.08).abs() < 0.05, "{font}: {baselines:?}");
+    }
+}
