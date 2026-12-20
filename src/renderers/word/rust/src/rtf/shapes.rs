@@ -152,6 +152,10 @@ pub struct Draft {
     pictures: Vec<(u16, Vec<u8>)>,
     pub text: Option<Rc<Vec<Block>>>,
     pub children: Vec<Draft>,
+    /// It is one of Word 6, whose `place` is its corner and size.
+    is_old: bool,
+    /// Where the ends of a line are, across and down.
+    points: [Vec<i32>; 2],
 }
 
 impl Draft {
@@ -182,9 +186,68 @@ impl Draft {
             "shpwr" => bits(5, 4, value),
             "shpwrk" => bits(9, 4, value),
             "shpfblwtxt" => bits(14, 1, value),
+            _ => return self.old_word(name, value),
+        }
+        true
+    }
+
+    /// A drawing of Word 6, which other words describe.
+    pub fn old() -> Draft {
+        let mut draft = Draft::new(false);
+        (draft.is_old, draft.kind) = (true, 1);
+        // Beside the page, and text runs over it.
+        draft.flags = 1 << 1 | 1 << 3 | 3 << 5;
+        draft.property("fFilled", "0");
+        draft
+    }
+
+    fn old_word(&mut self, name: &str, value: i32) -> bool {
+        if !self.is_old {
+            return false;
+        }
+        let mut bits = |at: u16, value: u16| self.flags = self.flags & !(3 << at) | value << at;
+        let part = value.clamp(0, 255) as u32;
+        match name {
+            "dobxmargin" => bits(1, 0),
+            "dobxpage" => bits(1, 1),
+            "dobxcolumn" => bits(1, 2),
+            "dobymargin" => bits(3, 0),
+            "dobypage" => bits(3, 1),
+            "dobypara" => bits(3, 2),
+            "dodhgt" => self.order = value,
+            "dprect" => self.kind = 1,
+            "dproundr" => self.kind = 2,
+            "dpellipse" => self.kind = 3,
+            "dpline" => self.kind = 20,
+            "dptxbx" => self.kind = 202,
+            "dpxsize" => self.place[2] = value,
+            "dpysize" => self.place[3] = value,
+            // A line runs from its first point to the second one.
+            "dpptx" => self.points[0].push(value),
+            "dppty" => self.points[1].push(value),
+            "dplinew" => self.set(0x1CB, value.clamp(0, 10_000) as u32 * 635),
+            "dplinecor" => self.value(0x1C0).number |= part,
+            "dplinecog" => self.value(0x1C0).number |= part << 8,
+            "dplinecob" => self.value(0x1C0).number |= part << 16,
+            "dplinehollow" => self.property("fLine", "0"),
+            "dpfillbgcr" => self.value(0x181).number |= part,
+            "dpfillbgcg" => self.value(0x181).number |= part << 8,
+            "dpfillbgcb" => self.value(0x181).number |= part << 16,
+            "dpfillpat" if value > 0 => self.property("fFilled", "1"),
             _ => return false,
         }
         true
+    }
+
+    /// The edges of a drawing of Word 6, which says where it starts and its size.
+    fn settle(&mut self) {
+        let [x, y, width, height] = self.place;
+        self.place = [x, y, x.saturating_add(width), y.saturating_add(height)];
+        if let ([x0, x1, ..], [y0, y1, ..]) = (&self.points[0][..], &self.points[1][..]) {
+            if (x0 < x1) != (y0 < y1) && x0 != x1 && y0 != y1 {
+                self.flip |= 0x80;
+            }
+        }
     }
 
     /// A property: its name and what it is.
@@ -288,6 +351,9 @@ impl Draft {
 
     /// The shape beside the text. The bytes of its pictures go to `data`.
     pub fn anchor(mut self, data: &mut Vec<u8>) -> Option<Anchor> {
+        if self.is_old {
+            self.settle();
+        }
         let (mut pictures, mut texts) = (Vec::new(), Vec::new());
         let built = self.build(false, &mut pictures, &mut texts, &mut 1);
         let shape = alone(Record::at(Data(&built), 0)?);

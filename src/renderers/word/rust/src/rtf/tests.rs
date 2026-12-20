@@ -351,3 +351,43 @@ fn damaged_files_do_not_stop_the_engine() {
     }
     assert!(opened > 500, "only {opened} of 600 opened");
 }
+
+#[test]
+fn a_mark_before_the_first_brace() {
+    let text = format!("\u{feff}{HEAD}text\\par}}");
+    assert_eq!(pages(&open_bytes(text.as_bytes())), [["text"]]);
+}
+
+/// Readers that do not know Unicode see the second way to write a letter.
+#[test]
+fn words_for_letters_may_be_stand_ins() {
+    let file = open(r"a\uc1\u8212\emdash b\u8217\rquote c\emdash d\par");
+    assert_eq!(pages(&file), [["a—b’c—d"]]);
+}
+
+#[test]
+fn names_of_fonts_in_unicode() {
+    let text = r"{\rtf1\ansi\deff0{\fonttbl{\f0\fcharset128 \u65325 \'82\'6c\u12288 \'81\'40\u26126 \'96\'be;}}\pard\'93\'fa\par}";
+    let mut file = open_bytes(text.as_bytes());
+    assert_eq!(pages(&file), [["日"]]);
+    let font = paragraph(&mut file, 0).content[0].props.clone();
+    assert!(format!("{font:?}").contains("Ｍ"), "{font:?}");
+}
+
+/// Word 6 wrote drawings as a list of words.
+#[test]
+fn drawings_of_word_6() {
+    let body = r"Text{\*\do\dobxpage\dobypage\dodhgt8192\dptxbx\dptxbxmar40{\dptxbxtext \pard In a box\par}
+\dpx1000\dpy2000\dpxsize2000\dpysize800\dplinew15\dplinecor200\dplinecog0\dplinecob0\dpfillbgcr0\dpfillbgcg0\dpfillbgcb255\dpfillpat1}\par
+{\*\do\dobxpage\dobypage\dpline\dpptx0\dppty0\dpptx1000\dppty500\dpx100\dpy100\dpxsize1000\dpysize500\dplinew20}\par";
+    let mut file = WordFile::open(format!("{HEAD}{body}}}").into_bytes(), None).unwrap();
+    let mut fonts = fonts();
+    while file.next_page(&mut fonts) {}
+    let drawn = file.draw(0, &mut fonts);
+    assert!(drawn.text.contains("In a box"), "{:?}", drawn.text);
+    let mut anchors = 0;
+    for i in 0..2 {
+        anchors += paragraph(&mut file, i).content.iter().filter(|inline| matches!(inline.content, Content::Anchor(_))).count();
+    }
+    assert_eq!(anchors, 2);
+}
