@@ -548,6 +548,18 @@ setCadEngineUrl(base + <span class="s">'cad_engine_bg.wasm'</span>); <span class
       </div>
 
       <div class="doc">
+        <h3>Use your own AutoCAD fonts</h3>
+        <p>DWG and DXF files name SHX fonts without containing them. UniView has letters of its own that are close to the most used ones, such as <code>txt</code> and <code>romans</code>. If you have the <code>.shx</code> files, name them before the first drawing is opened.</p>
+<pre><code><span class="k">import</span> { setCadFonts } <span class="k">from</span> <span class="s">'univiewer'</span>;
+
+setCadFonts({
+  <span class="s">'romant.shx'</span>: <span class="s">'/fonts/romant.shx'</span>, <span class="m">// a URL, loaded when a drawing asks for it</span>
+  <span class="s">'isocp.shx'</span>: isocpFile,            <span class="m">// or a Blob, File or ArrayBuffer</span>
+});</code></pre>
+        <p class="after">If a font cannot be loaded, the built-in letters are used.</p>
+      </div>
+
+      <div class="doc">
         <h3>Let people choose only files that open</h3>
         <p>Both lists name every ending UniView opens, so the file window shows those files and leaves the others out.</p>
 <pre><code><span class="k">import</span> { ACCEPTED_EXTENSIONS, FILE_PICKER_TYPES } <span class="k">from</span> <span class="s">'univiewer'</span>;

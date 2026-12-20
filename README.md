@@ -416,6 +416,7 @@ interface ViewerError {
 | `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
 | `setDocumentEngineBase(url)` | The same for the document engines (`pdf_bg.wasm`, `word_bg.wasm`, `sheet_bg.wasm`, `slides_bg.wasm`, `email_bg.wasm`, `tiff_bg.wasm`) |
+| `setCadFonts(fonts)` | Draw DWG and DXF text with your own AutoCAD `.shx` fonts; see [CAD text and fonts](#cad-text-and-fonts) |
 | `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN. `slddrw_bg.wasm` is then loaded from the same folder |
 | `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
 
@@ -445,7 +446,7 @@ its format is opened:
 | Engine | Size | Compressed |
 |---|---|---|
 | Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
-| DWG and DXF | 7.3 MB | 2.4 MB |
+| DWG and DXF | 7.5 MB | 2.4 MB |
 | SolidWorks drawings | 0.3 MB | 0.1 MB |
 | PDF | 4.9 MB | 2.0 MB |
 | Word and RTF | 2.2 MB | 0.9 MB |
@@ -495,11 +496,31 @@ setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF; slddrw_bg.wasm is 
 
 ## CAD text and fonts
 
-Drawings name SHX fonts that are not part of the drawing file. UniView draws
-Latin text with a built-in stroke font in their place, and text in other
-scripts (Japanese, Chinese, Korean, full-width) with the fonts installed on
-the viewer's system, such as MS Gothic, Yu Gothic, Hiragino Sans or
-Noto Sans CJK. SVG export keeps that text as text; PDF export places it as an
+DWG and DXF files name SHX fonts that are not part of the file. For the ones
+used most (`txt`, `monotxt`, `romans`, `romand`, `romant` and `simplex`)
+UniView has letters of its own, close to the originals in shape and width.
+Other SHX fonts get a general stroke font. Centred and right-aligned text in
+those fonts sits where AutoCAD puts it.
+
+If you have the `.shx` files, UniView can use them. Name them before the first
+drawing is opened:
+
+```ts
+import { setCadFonts } from 'univiewer';
+
+setCadFonts({
+  'romant.shx': '/fonts/romant.shx', // a URL, loaded when a drawing asks for it
+  'isocp.shx': isocpFile, // or a Blob, File or ArrayBuffer
+});
+```
+
+A font that cannot be loaded is reported in the console, and the built-in
+letters are used. AutoCAD's fonts belong to Autodesk, so check that you may
+serve them. Big fonts (SHX files for Asian scripts) are not supported.
+
+Text in other scripts (Japanese, Chinese, Korean, full-width) is drawn with the
+fonts installed on the viewer's system, such as MS Gothic, Yu Gothic, Hiragino
+Sans or Noto Sans CJK. SVG export keeps that text as text; PDF export places it as an
 image over the vector drawing, as PDF's built-in fonts have no CJK glyphs.
 
 ## Upgrading

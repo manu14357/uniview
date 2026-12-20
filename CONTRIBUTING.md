@@ -149,6 +149,13 @@ full-width) is laid out with `cad-engine/fonts/uv-metrics.ttf` and drawn by
 the browser (`src/renderers/cad/labels.ts`). That font is generated:
 `python scripts/make-metrics-font.py` (needs `pip install fonttools`).
 
+`src/fonts.rs` picks the font of each text style: a file of the app
+(`setCadFonts`), read by `src/shx.rs`, or a stand-in. `txt` and `monotxt` use
+`src/renderers/cad/solidworks/rust/src/letters.txt`, and `romans` and its like
+`cad-engine/fonts/simplex.txt`. `src/align.rs` moves centred and right-aligned
+text to where AutoCAD puts it, so check it when you change a letter. Do not add
+AutoCAD's own `.shx` files.
+
 `cad-engine/assets/` holds the small drawings the engine warms up on before
 the first file is opened. They are generated too:
 `cargo run --release --example warm_up_drawing -- assets` in `cad-engine/`.
@@ -167,7 +174,8 @@ node scripts/build-model-engines.mjs slddrw   # in the root folder
 
 The tests write a drawing of their own (`src/sample.rs`), which is also the demo
 sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
-`src/letters.txt` has the strokes of the letters that stand in for SHX fonts.
+`src/letters.txt` has the strokes of the letters that stand in for SHX fonts;
+the DWG engine uses them, too.
 
 ### Samples
 
