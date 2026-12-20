@@ -129,7 +129,7 @@ impl StandardFont {
         }
     }
 
-    fn is_bold(&self) -> bool {
+    pub(crate) fn is_bold(&self) -> bool {
         matches!(
             self,
             Self::HelveticaBold
@@ -141,7 +141,7 @@ impl StandardFont {
         )
     }
 
-    fn is_italic(&self) -> bool {
+    pub(crate) fn is_italic(&self) -> bool {
         matches!(
             self,
             Self::HelveticaOblique
@@ -153,14 +153,14 @@ impl StandardFont {
         )
     }
 
-    fn is_serif(&self) -> bool {
+    pub(crate) fn is_serif(&self) -> bool {
         matches!(
             self,
             Self::TimesRoman | Self::TimesBold | Self::TimesItalic | Self::TimesBoldItalic
         )
     }
 
-    fn is_monospace(&self) -> bool {
+    pub(crate) fn is_monospace(&self) -> bool {
         matches!(
             self,
             Self::Courier | Self::CourierBold | Self::CourierOblique | Self::CourierBoldOblique
@@ -218,6 +218,10 @@ impl StandardKind {
         kind.code_to_glyph = Box::new(std::array::from_fn(|code| kind.lookup_glyph(code as u8)));
 
         Some(kind)
+    }
+
+    pub(crate) fn base_font(&self) -> StandardFont {
+        self.base_font
     }
 
     pub(crate) fn source(&self) -> OutlineSource {

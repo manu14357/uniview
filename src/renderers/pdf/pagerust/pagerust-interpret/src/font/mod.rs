@@ -17,7 +17,7 @@ mod type3;
 pub(crate) use pagerust_font::{CharCode, Font, FontCache, FontGlyph, UNITS_PER_EM};
 pub use pagerust_font::{
     FallbackFontQuery, FontData, FontQuery, FontStretch, GlyphId, GlyphIdentifier, HintingCache,
-    OutlineFontData, OutlineGlyph, StandardFont,
+    Language, MissingGlyph, MissingStyle, OutlineFontData, OutlineGlyph, StandardFont,
 };
 
 /// A glyph that can be drawn.

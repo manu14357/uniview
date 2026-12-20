@@ -102,6 +102,115 @@ The 3D samples in the demo whose names start with `nist-` are test models of
 the US National Institute of Standards and Technology (NIST), which are in the
 public domain.
 
+## PDF engine (`src/renderers/pdf/engine`, built from `src/renderers/pdf/rust`)
+
+The engine is built from pagerust, our PDF library in
+`src/renderers/pdf/pagerust`. pagerust started from **hayro**
+(https://github.com/LaurenzV/hayro) by Laurenz Stampfl and The Hayro Authors, at
+commit `80772de930e7ac87619d0313a3fed3b26afbbaf7`, and has been changed since.
+Like hayro it is licensed under the MIT license or the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0), at your option:
+
+> Copyright (c) The Hayro Authors
+> Copyright (c) 2026 Manohar Choppa
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+hayro includes this NOTICE:
+
+> The following parts of code have been adapted/translated from [PDFBox](https://github.com/apache/pdfbox), available
+> under the Apache 2.0 license.
+>  - The encoding maps for some of the standard fonts.
+>  - The list of common dictionary keys.
+>
+> The following parts of code have been adapted/translated from [pdf.js](https://github.com/mozilla/pdf.js), available
+> under the Apache 2.0 license:
+> - The CalRGB and CalGray conversion code.
+> - The flate decoder.
+> - The implementation of AES, MD5, SHA and RC4.
+>
+> The following parts of code have been copied from the [png crate](https://github.com/image-rs/image-png), available under the Apache 2.0:
+> - Decoding of PNG predictors.
+
+The substitutes for the 14 standard fonts come from PDFium:
+
+> Copyright 2014 PDFium Authors. All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are
+> met:
+>
+>    * Redistributions of source code must retain the above copyright
+> notice, this list of conditions and the following disclaimer.
+>    * Redistributions in binary form must reproduce the above
+> copyright notice, this list of conditions and the following disclaimer
+> in the documentation and/or other materials provided with the
+> distribution.
+>    * Neither the name of Google Inc. nor the names of its
+> contributors may be used to endorse or promote products derived from
+> this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+> "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+> LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+> A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+> OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+> LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+> DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+> THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+> (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The predefined character maps come from Adobe's cmap-resources:
+
+> Copyright 1990-2023 Adobe. All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are
+> met:
+>
+> Redistributions of source code must retain the above copyright notice,
+> this list of conditions and the following disclaimer.
+>
+> Redistributions in binary form must reproduce the above copyright
+> notice, this list of conditions and the following disclaimer in the
+> documentation and/or other materials provided with the distribution.
+>
+> Neither the name of Adobe nor the names of its contributors may be
+> used to endorse or promote products derived from this software without
+> specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+> "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+> LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+> A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+> HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+> LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+> DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+> THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+> (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+These Rust crates are compiled into the engine; `cargo tree` in
+`src/renderers/pdf/rust` lists them all:
+
+| Crate | Used for | License |
+| --- | --- | --- |
+| vello_cpu, vello_common, fearless_simd, kurbo, peniko, color, skrifa, read-fonts, font-types | drawing and fonts | MIT or Apache-2.0 |
+| pic-scale, moxcms, pxfm | scaling pictures, colour profiles | BSD-3-Clause or Apache-2.0 |
+| zune-jpeg, zune-core | JPEG | MIT, Apache-2.0 or Zlib |
+| zlib-rs, brotli, brotli-decompressor, alloc-no-stdlib, alloc-stdlib | compressed data | Zlib (zlib-rs); BSD-3-Clause and MIT (brotli) |
+| self_cell, ab_glyph_rasterizer | keeping files open, small text | Apache-2.0 |
+| yoke, zerofrom | used by the drawing crates | Unicode-3.0 |
+| the other helper crates (rustc-hash, siphasher, phf, smallvec, bitflags, bytemuck, memchr, png, flate2, and others) | as above | MIT, Apache-2.0 or Zlib |
+| wasm-bindgen, js-sys | the bridge to the browser | MIT or Apache-2.0 |
+
 ## JavaScript dependencies
 
 These are installed from npm alongside UniView and loaded on demand.

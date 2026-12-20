@@ -68,6 +68,24 @@ shown or hidden. So add the whole tree first and the meshes after it.
 `tests/unit/looks.test.ts` checks for every format that a model that grew is the
 same as one read in one go.
 
+### The PDF engine
+
+The PDF viewer draws with our own engine. Its library, pagerust, is in
+`src/renderers/pdf/pagerust/`: a Rust workspace that opens files, draws pages,
+and reads text and links. `src/renderers/pdf/rust/` is the thin bridge to the
+viewer, built to WebAssembly in `src/renderers/pdf/engine/`. The build output is
+committed. To change the engine, with the tools listed under the 2D engine
+below:
+
+```bash
+cd src/renderers/pdf/pagerust && cargo test --release --workspace
+node scripts/build-document-engines.mjs pdf   # in the root folder
+```
+
+`pagerust/tests/` draws real pages and compares them with
+`pagerust/tests/pages.lock`; the top of `tests/tests/raster.rs` says how to
+accept a change. Commit the rebuilt `engine/` files with the Rust change.
+
 ### The 2D CAD engine
 
 The engine in `cad-engine/` is Rust: a thin bridge from caddyrust to the

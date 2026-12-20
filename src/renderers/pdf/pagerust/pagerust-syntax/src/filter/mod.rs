@@ -19,6 +19,10 @@ use crate::object::dict::keys::*;
 use crate::object::stream::{DecodeFailure, FilterResult, ImageDecodeParams};
 use core::ops::Deref;
 
+/// The most bytes that a filter makes of its data. A small file can hold
+/// streams that would fill all memory; what is beyond this is left out.
+const MAX_DECODED: usize = 1 << 28;
+
 /// A data filter.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Filter {

@@ -13,6 +13,7 @@ pub use crate::object::stream::Stream;
 pub use crate::object::string::String;
 use crate::reader::Reader;
 use crate::reader::{Readable, ReaderContext, ReaderExt, Skippable};
+use crate::trivia::is_regular_character;
 use core::fmt::{Debug, Display, Formatter};
 
 mod bool;
@@ -169,7 +170,16 @@ impl Skippable for Object<'_> {
     }
 
     fn skip_with_depth(r: &mut Reader<'_>, is_content_stream: bool, depth: usize) -> Option<()> {
+        let start = r.offset();
         match r.peek_byte()? {
+            // Lenient: a damaged word is one lost value, not a lost dictionary or array. In a
+            // content stream it is an operator.
+            b'n' | b't' | b'f' | b'.' | b'+' | b'-' | b'0'..=b'9' if !is_content_stream => {
+                skip_word(r).or_else(|| {
+                    r.jump(start);
+                    skip_stray_token(r)
+                })
+            }
             b'n' => Null::skip(r, is_content_stream),
             b't' | b'f' => bool::skip(r, is_content_stream),
             b'/' => Name::skip(r, is_content_stream),
@@ -190,6 +200,14 @@ impl Skippable for Object<'_> {
 impl<'a> Readable<'a> for Object<'a> {
     fn read(r: &mut Reader<'a>, ctx: &ReaderContext<'a>) -> Option<Self> {
         let object = match r.peek_byte()? {
+            // See the comment in `skip`.
+            b'n' | b't' | b'f' | b'.' | b'+' | b'-' | b'0'..=b'9' if !ctx.in_content_stream() => {
+                let start = r.offset();
+                read_word(r, ctx).or_else(|| {
+                    r.jump(start);
+                    skip_stray_token(r).map(|()| Self::Null(Null))
+                })?
+            }
             b'n' => Self::Null(Null::read(r, ctx)?),
             b't' | b'f' => Self::Boolean(bool::read(r, ctx)?),
             b'/' => Self::Name(Name::read(r, ctx)?),
@@ -296,6 +314,26 @@ pub fn dict_or_stream<'a, 'b>(
     } else {
         obj.cast_ref::<Dict<'a>>().map(|dict| (dict, None))
     }
+}
+
+/// Skip a number, a boolean or null.
+fn skip_word(r: &mut Reader<'_>) -> Option<()> {
+    match r.peek_byte()? {
+        b'n' => Null::skip(r, false),
+        b't' | b'f' => bool::skip(r, false),
+        _ => Number::skip(r, false),
+    }?;
+    // `true1` is no boolean.
+    (!r.peek_byte().is_some_and(is_regular_character)).then_some(())
+}
+
+fn read_word<'a>(r: &mut Reader<'a>, ctx: &ReaderContext<'a>) -> Option<Object<'a>> {
+    let object = match r.peek_byte()? {
+        b'n' => Object::Null(Null::read(r, ctx)?),
+        b't' | b'f' => Object::Boolean(bool::read(r, ctx)?),
+        _ => Object::Number(Number::read(r, ctx)?),
+    };
+    (!r.peek_byte().is_some_and(is_regular_character)).then_some(object)
 }
 
 pub(crate) fn skip_stray_token(r: &mut Reader<'_>) -> Option<()> {

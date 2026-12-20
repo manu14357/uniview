@@ -16,6 +16,9 @@ use crate::math::SimdBuffer;
 use crate::reader::BitReader;
 use core::ops::Range;
 
+/// The most samples of one image, which take four bytes each, twice.
+const MAX_SAMPLES: usize = 1 << 27;
+
 /// A decoder context for decoding JPEG2000 images.
 #[derive(Default)]
 pub struct DecoderContext<'a> {
@@ -37,6 +40,9 @@ impl DecoderContext<'_> {
         self.channel_data.clear();
         let sample_count = (header.size_data.image_width() as usize)
             .checked_mul(header.size_data.image_height() as usize)
+            .filter(|count| {
+                count.saturating_mul(initial_tile.component_infos.len()) <= MAX_SAMPLES
+            })
             .ok_or(ValidationError::ImageTooLarge)?;
         // TODO: SIMD Buffers should be reused across runs!
         for info in &initial_tile.component_infos {
