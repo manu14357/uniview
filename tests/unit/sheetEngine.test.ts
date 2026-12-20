@@ -124,7 +124,7 @@ describe('spreadsheet engine', () => {
     expect(api.tiles(doc, 7, [0, 0], 0)[0].data).toHaveLength(0);
     api.close(doc);
     expect(api.cell(doc, 0, 0, 0)).toBe('');
-    expect(api.image(doc, 0)).toBeNull();
+    expect(api.picture(doc, 0)).toBeNull();
     expect(api.place(doc, 'A1', 0)).toEqual([]);
     api.close(doc);
   });

@@ -130,7 +130,7 @@ fn what_is_in_and_over_cells() {
     assert_eq!((sheet.comments[0].author.as_str(), sheet.comments[0].text.as_str()), ("Ann", "look"));
     assert_eq!(sheet.drawings.len(), 2);
     assert!(matches!(sheet.drawings[0].anchor, Anchor::Fixed(x, y, ..) if (x, y) == (96.0, 192.0)));
-    assert!(matches!((&sheet.drawings[1].anchor, &sheet.drawings[1].content), (Anchor::Sized(corner, ..), Content::Picture(p)) if corner.col == 2 && p.image == 0));
+    assert!(matches!((&sheet.drawings[1].anchor, &sheet.drawings[1].content), (Anchor::Sized(corner, ..), Content::Picture(p)) if corner.col == 2 && &**p == "Pictures/1.png"));
     assert!(matches!(sheet.conditionals[0].rules.iter().map(|r| &r.test).collect::<Vec<_>>()[..], [Test::Cell(..), Test::Scale(_)]));
     assert_eq!((sheet.filters[0].range.c1, &sheet.filters[0].active[..]), (2, &[1][..]));
     assert_eq!(book.names, [("Total".to_string(), "'One'!B2:C3".to_string())]);

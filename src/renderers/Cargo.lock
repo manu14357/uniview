@@ -360,6 +360,7 @@ dependencies = [
  "memchr",
  "miniz_oxide",
  "uniview-cfb",
+ "uniview-drawing",
  "uniview-opc",
  "uniview-text",
  "wasm-bindgen",

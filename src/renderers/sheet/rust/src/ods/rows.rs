@@ -9,7 +9,7 @@ use uniview_opc::relationships::is_safe_link;
 use uniview_opc::xml::{unescape, Start};
 
 use crate::book::Book;
-use crate::drawing::{Anchor, Content, Corner, Drawing, Offset, Picture};
+use crate::drawing::{Anchor, Content, Corner, Drawing, Offset};
 use crate::formula::error_code;
 use crate::grid::{Cell, Range, RowFormat, Run, Value, MAX_COLS, MAX_ROWS, NO_XF};
 use crate::sheet::{Columns, Comment, Filter, Link, RowReader, Sheet};
@@ -36,8 +36,6 @@ const MANY: u32 = 256;
 #[derive(Default)]
 pub struct Shared {
     pub styles: Sheets,
-    /// Names of the parts with pictures, by the number drawings use.
-    pub images: Vec<String>,
 }
 
 pub struct Rows {
@@ -237,13 +235,7 @@ impl Rows {
     }
 
     fn picture(&self, frame: Frame, anchor: Anchor, sheet: &mut Sheet) {
-        let images = &mut self.shared.borrow_mut().images;
-        let image = images.iter().position(|known| *known == frame.image).unwrap_or_else(|| {
-            images.push(frame.image);
-            images.len() - 1
-        });
-        let picture = Picture { image: image as u32, opacity: 1.0, alt: frame.alt, ..Picture::default() };
-        sheet.drawings.push(Drawing { anchor, content: Content::Picture(picture) });
+        sheet.drawings.push(Drawing { anchor, content: Content::Picture(frame.image.into()), alt: frame.alt, link: None });
     }
 }
 

@@ -18,25 +18,6 @@ interface Book {
   looks: CellLook[];
 }
 
-/** Pictures that browsers know; their format is found from the first bytes. */
-async function decode(bytes: Uint8Array | null): Promise<ImageBitmap | null> {
-  if (!bytes?.length) return null;
-  const start = new TextDecoder().decode(bytes.subarray(0, 300));
-  const type = /<svg|<\?xml/.test(start) ? 'image/svg+xml' : '';
-  const blob = new Blob([bytes as BlobPart], { type });
-  if (!type) return createImageBitmap(blob).catch(() => null);
-  const image = new Image();
-  image.src = URL.createObjectURL(blob);
-  try {
-    await image.decode();
-    return await createImageBitmap(image, { resizeWidth: image.naturalWidth || 300, resizeHeight: image.naturalHeight || 150 });
-  } catch {
-    return null;
-  } finally {
-    URL.revokeObjectURL(image.src);
-  }
-}
-
 export default function SheetRenderer({ data, format, theme, initialPage, onReady, onFail }: RendererProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<GridView | null>(null);
@@ -117,7 +98,8 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
     const doc = () => bookRef.current!.doc;
     const view = new GridView(hostRef.current!, {
       tiles: (places, known) => sheetEngine.call('tiles', [doc(), index(), places, known], { priority: 1 }),
-      image: (number) => sheetEngine.call('image', [doc(), number]).then(decode).catch(() => null),
+      drawings: (wanted) => sheetEngine.call('drawings', [doc(), index(), wanted]),
+      picture: (number) => sheetEngine.call('picture', [doc(), number]),
       cell: (row, col) => sheetEngine.call('cell', [doc(), index(), row, col]),
       onSelect,
       onCopy: (range) => void copyText(sheetEngine.call('copy', [doc(), index(), range], { priority: 2 })),

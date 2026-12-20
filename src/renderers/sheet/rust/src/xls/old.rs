@@ -11,6 +11,7 @@ use crate::color::Color;
 use crate::sheet::SheetInfo;
 use crate::style::{Align, Border, Fill, Font, Horizontal, Line, Styles, Vertical, Xf, STACKED};
 
+use super::art::Art;
 use super::records::{is_beginning, record, records, FILE_PASS};
 use super::rows::own_records;
 use super::text::Encoding;
@@ -40,7 +41,7 @@ pub fn open(mut stream: Vec<u8>) -> Result<(Book, Box<dyn Source>), String> {
     let mut book = Book { sheets: vec![SheetInfo { name: "Sheet1".into(), ..SheetInfo::default() }], ..Book::default() };
     let encoding = globals(&stream, &mut book);
     let place = Place { at: 0, is_chart: kind == 0x20, filter: None };
-    let source = Xls { stream: stream.into(), sheets: vec![place], encoding, group: Vec::new(), images: Vec::new() };
+    let source = Xls { stream: stream.into(), sheets: vec![place], encoding, art: Art::new(&[]) };
     Ok((book, Box::new(source)))
 }
 

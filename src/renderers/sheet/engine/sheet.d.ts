@@ -14,6 +14,11 @@ export class Engine {
      */
     copy(doc: number, sheet: number, r0: number, c0: number, r1: number, c1: number): string;
     /**
+     * The display list of a drawing of a sheet in a box of this size, in
+     * pixels at 100 %: `{ words, text }`.
+     */
+    drawing(doc: number, sheet: number, number: number, width: number, height: number): any;
+    /**
      * The sheet to show first when `wanted` is asked for.
      */
     first(doc: number, wanted: number): number;
@@ -25,10 +30,6 @@ export class Engine {
      * Row heights: pairs of a first row and the pixels from there on.
      */
     heights(doc: number, sheet: number): Uint32Array;
-    /**
-     * The file of a picture.
-     */
-    image(doc: number, number: number): Uint8Array | undefined;
     /**
      * Merged areas, four numbers each.
      */
@@ -43,6 +44,11 @@ export class Engine {
      * the document, which must be closed one day.
      */
     open(data: Uint8Array, kind: string, now: number): number;
+    /**
+     * A picture that a display list names: `{ type, bytes, width, height }`,
+     * or `null` if it cannot be shown.
+     */
+    picture(doc: number, number: number): any;
     /**
      * Sheet, rows and columns that a link within the workbook leads to.
      */
@@ -70,14 +76,15 @@ export interface InitOutput {
     readonly engine_cell: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_close: (a: number, b: number) => void;
     readonly engine_copy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly engine_drawing: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
     readonly engine_first: (a: number, b: number, c: number) => number;
     readonly engine_head: (a: number, b: number, c: number) => [number, number];
     readonly engine_heights: (a: number, b: number, c: number) => [number, number];
-    readonly engine_image: (a: number, b: number, c: number) => [number, number];
     readonly engine_merges: (a: number, b: number, c: number) => [number, number];
     readonly engine_more: (a: number, b: number, c: number) => number;
     readonly engine_new: (a: any) => number;
     readonly engine_open: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly engine_picture: (a: number, b: number, c: number) => any;
     readonly engine_place: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_read_rows: (a: number, b: number, c: number) => number;
     readonly engine_sheets: (a: number, b: number) => [number, number];

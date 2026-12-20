@@ -60,6 +60,20 @@ export class Engine {
         }
     }
     /**
+     * The display list of a drawing of a sheet in a box of this size, in
+     * pixels at 100 %: `{ words, text }`.
+     * @param {number} doc
+     * @param {number} sheet
+     * @param {number} number
+     * @param {number} width
+     * @param {number} height
+     * @returns {any}
+     */
+    drawing(doc, sheet, number, width, height) {
+        const ret = wasm.engine_drawing(this.__wbg_ptr, doc, sheet, number, width, height);
+        return ret;
+    }
+    /**
      * The sheet to show first when `wanted` is asked for.
      * @param {number} doc
      * @param {number} wanted
@@ -97,21 +111,6 @@ export class Engine {
         const ret = wasm.engine_heights(this.__wbg_ptr, doc, sheet);
         var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
-    }
-    /**
-     * The file of a picture.
-     * @param {number} doc
-     * @param {number} number
-     * @returns {Uint8Array | undefined}
-     */
-    image(doc, number) {
-        const ret = wasm.engine_image(this.__wbg_ptr, doc, number);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        }
         return v1;
     }
     /**
@@ -163,6 +162,17 @@ export class Engine {
             throw takeFromExternrefTable0(ret[1]);
         }
         return ret[0] >>> 0;
+    }
+    /**
+     * A picture that a display list names: `{ type, bytes, width, height }`,
+     * or `null` if it cannot be shown.
+     * @param {number} doc
+     * @param {number} number
+     * @returns {any}
+     */
+    picture(doc, number) {
+        const ret = wasm.engine_picture(this.__wbg_ptr, doc, number);
+        return ret;
     }
     /**
      * Sheet, rows and columns that a link within the workbook leads to.
@@ -256,8 +266,24 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
+        __wbg_new_02d162bc6cf02f60: function() {
+            const ret = new Object();
+            return ret;
+        },
         __wbg_new_0def5ada1168ba49: function() { return handleError(function (arg0, arg1) {
             const ret = new TextDecoder(getStringFromWasm0(arg0, arg1));
+            return ret;
+        }, arguments); },
+        __wbg_new_from_slice_269e35316ed2d061: function(arg0, arg1) {
+            const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_new_from_slice_f92bf65e9a895613: function(arg0, arg1) {
+            const ret = new Uint32Array(getArrayU32FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_set_a0e911be3da02782: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = Reflect.set(arg0, arg1, arg2);
             return ret;
         }, arguments); },
         __wbg_wordEnds_f6f54e7a9f1625ed: function(arg0, arg1, arg2, arg3) {
@@ -267,7 +293,12 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
-        __wbindgen_cast_0000000000000001: function(arg0, arg1) {
+        __wbindgen_cast_0000000000000001: function(arg0) {
+            // Cast intrinsic for `F64 -> Externref`.
+            const ret = arg0;
+            return ret;
+        },
+        __wbindgen_cast_0000000000000002: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return ret;

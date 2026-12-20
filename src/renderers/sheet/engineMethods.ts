@@ -1,3 +1,4 @@
+import type { DisplayList, PictureFile } from '../office/painter';
 import { moving } from '../shared/engineServe';
 import { axesOf } from './axis';
 import type { Engine } from './engine/sheet';
@@ -77,9 +78,16 @@ export function engineMethods(engine: () => Engine): SheetApi {
     },
     cell: (doc, index, row, col) => engine().cell(doc, index, row, col),
     copy: (doc, index, { r0, c0, r1, c1 }) => engine().copy(doc, index, r0, c0, r1, c1),
-    image(doc, number) {
-      const bytes = engine().image(doc, number);
-      return bytes ? moving(bytes, [bytes.buffer]) : null;
+    drawings(doc, index, wanted) {
+      const lists: DisplayList[] = [];
+      for (let i = 0; i < wanted.length; i += 3) {
+        lists.push(engine().drawing(doc, index, wanted[i], wanted[i + 1], wanted[i + 2]) as DisplayList);
+      }
+      return moving(lists, lists.map((list) => list.words.buffer));
+    },
+    picture(doc, number) {
+      const picture = engine().picture(doc, number) as PictureFile | null;
+      return picture && moving(picture, [picture.bytes.buffer]);
     },
     place: (doc, text, from) => Array.from(engine().place(doc, text, from) ?? []),
   };

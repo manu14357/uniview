@@ -1,6 +1,9 @@
 //! Pictures, charts and shapes that lie over the cells of a sheet.
 
+use std::rc::Rc;
+
 use crate::json::Json;
+use crate::xls::drawing::OldShape;
 
 /// A distance into a column or row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,34 +34,25 @@ pub enum Anchor {
     Sheet,
 }
 
+/// What is drawn, and where the file tells about it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
-    Picture(Picture),
-    /// A part of the package that the drawing engine reads, by its name.
-    Chart(String),
-    /// A shape or group: the number of its element in the drawing part.
-    Shape { part: String, node: u32 },
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Picture {
-    /// Number in the workbook's list of pictures.
-    pub image: u32,
-    /// Parts cut off: left, top, right, bottom.
-    pub crop: [f64; 4],
-    /// Degrees clockwise.
-    pub rotation: f64,
-    pub flip: (bool, bool),
-    pub opacity: f64,
-    pub alt: String,
-    /// A checked web or mail address.
-    pub link: Option<String>,
+    /// A part of the package that is a picture.
+    Picture(Rc<str>),
+    /// Shapes, pictures and charts: the number of their anchor in a drawing part.
+    Shapes { part: Rc<str>, node: u32 },
+    /// A shape of an `.xls` file.
+    Old(Rc<OldShape>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawing {
     pub anchor: Anchor,
     pub content: Content,
+    /// What it shows, in words.
+    pub alt: String,
+    /// A checked web or mail address.
+    pub link: Option<String>,
 }
 
 impl Anchor {
@@ -100,42 +94,12 @@ impl Drawing {
     pub fn write(&self, j: &mut Json) {
         j.object(|j| {
             self.anchor.write(j.key("anchor"));
-            match &self.content {
-                Content::Picture(picture) => picture.write(j),
-                Content::Chart(_) => {
-                    j.key("kind").text("chart");
-                }
-                Content::Shape { .. } => {
-                    j.key("kind").text("shape");
-                }
+            if !self.alt.is_empty() {
+                j.key("alt").text(&self.alt);
+            }
+            if let Some(link) = &self.link {
+                j.key("url").text(link);
             }
         });
-    }
-}
-
-impl Picture {
-    fn write(&self, j: &mut Json) {
-        j.key("image").number(f64::from(self.image)).key("alt").text(&self.alt);
-        if self.crop != [0.0; 4] {
-            j.key("crop").list(|j| {
-                for part in self.crop {
-                    j.number(part);
-                }
-            });
-        }
-        if self.rotation != 0.0 {
-            j.key("rotation").number(self.rotation);
-        }
-        if self.flip != (false, false) {
-            j.key("flip").list(|j| {
-                j.flag(self.flip.0).flag(self.flip.1);
-            });
-        }
-        if self.opacity < 1.0 {
-            j.key("opacity").number(self.opacity);
-        }
-        if let Some(link) = &self.link {
-            j.key("url").text(link);
-        }
     }
 }

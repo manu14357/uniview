@@ -1,180 +1,120 @@
-//! Pictures of `.xls`, which Office keeps in a tree of its own records
-//! ([MS-ODRAW]).
+//! Shapes of `.xls`, which Office keeps in a tree of its own records
+//! ([MS-ODRAW]). Here they are only found; `art` paints them.
 
-use std::borrow::Cow;
-use std::ops::Range as Span;
+use std::collections::HashMap;
+use std::rc::Rc;
 
+use uniview_drawing::data::Data;
+use uniview_drawing::escher::{self, Props, Record};
 use uniview_opc::relationships::is_safe_link;
 
-use crate::bytes::{u16_at, u32_at, utf16, Bytes};
-use crate::drawing::{Anchor, Content, Corner, Drawing, Offset, Picture};
+use crate::bytes::{u32_at, utf16, Bytes};
+use crate::drawing::{Anchor, Content, Corner, Drawing, Offset};
+use crate::grid::Run;
 
-/// Records within others, no deeper than this.
-const DEEPEST: u32 = 12;
+/// Groups inside groups are followed this far.
+const DEEPEST: u32 = 32;
 /// More shapes in one sheet are left out.
 const MOST: usize = 20_000;
-/// The largest picture that is unpacked.
-const LARGEST: usize = 256 << 20;
 
-const GROUP_STORE: u16 = 0xF001;
-const STORED: u16 = 0xF007;
+const PAGE: u16 = 0xF002;
+const GROUP: u16 = 0xF003;
 const SHAPE: u16 = 0xF004;
 
-struct Part<'a> {
-    kind: u16,
-    /// The upper part of the first number, which has another meaning in each record.
-    instance: u16,
-    data: &'a [u8],
-    /// Where `data` begins.
-    at: usize,
+/// The text of a shape, from its record `TxO`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShapeText {
+    pub text: String,
+    /// 1 left, 2 in the middle, 3 right, 4 justified, 7 distributed.
+    pub across: u8,
+    /// 1 above, 2 in the middle, 3 below.
+    pub down: u8,
+    /// 1 letters below each other, 2 turned upwards, 3 turned downwards.
+    pub turned: u16,
+    pub runs: Vec<Run>,
 }
 
-/// The records side by side in `data`, which begins at `at`.
-fn parts(data: &[u8], at: usize) -> impl Iterator<Item = Part<'_>> {
-    let mut b = Bytes(data);
-    std::iter::from_fn(move || {
-        let (first, kind, length) = (b.u16()?, b.u16()?, b.u32()? as usize);
-        let here = at + (data.len() - b.0.len());
-        let inside = b.take(length.min(b.0.len()))?;
-        Some(Part { kind, instance: first >> 4, data: inside, at: here })
-    })
-}
-
-/// Call `found` for every record of a kind, however deep it is.
-fn find<'a>(data: &'a [u8], at: usize, depth: u32, kind: u16, found: &mut dyn FnMut(Part<'a>)) {
-    for part in parts(data, at) {
-        if part.kind == kind {
-            found(part);
-        } else if (0xF000..=0xF003).contains(&part.kind) && depth < DEEPEST {
-            find(part.data, part.at, depth + 1, kind, found);
-        }
-    }
-}
-
-/// The pictures of the workbook, as places in its drawing data.
-pub fn images(group: &[u8]) -> Vec<Span<usize>> {
-    let mut images = Vec::new();
-    find(group, 0, 0, GROUP_STORE, &mut |store| {
-        for part in parts(store.data, store.at) {
-            let name = part.data.get(33).map_or(0, |n| usize::from(*n));
-            images.push(match part.kind {
-                STORED if part.data.len() > 36 + name => part.at + 36 + name..part.at + part.data.len(),
-                STORED => 0..0, // deleted, but it keeps its number
-                _ => part.at - 8..part.at + part.data.len(),
-            });
-        }
-    });
-    images
-}
-
-/// The file inside a stored picture.
-pub fn image(stored: &[u8]) -> Option<Cow<'_, [u8]>> {
-    let part = parts(stored, 0).next()?;
-    // A picture that was changed has the number of the first version as well.
-    let is_changed = matches!(part.instance, 0x3D5 | 0x217 | 0x543 | 0x46B | 0x6E3 | 0x6E1 | 0x7A9 | 0x6E5);
-    let numbers = if is_changed { 32 } else { 16 };
-    match part.kind {
-        0xF01A | 0xF01B => {
-            let header = part.data.get(numbers..numbers + 34)?;
-            let data = &part.data[numbers + 34..];
-            match header[32] {
-                0 => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, LARGEST).ok().map(Cow::Owned),
-                _ => Some(Cow::Borrowed(data)),
-            }
-        }
-        0xF01F => bitmap(part.data.get(numbers + 1..)?).map(Cow::Owned),
-        0xF01D | 0xF01E | 0xF029 | 0xF02A => part.data.get(numbers + 1..).map(Cow::Borrowed),
-        _ => None,
-    }
-}
-
-/// A `.bmp` file from a picture without the header of the file.
-fn bitmap(data: &[u8]) -> Option<Vec<u8>> {
-    let header = u32_at(data, 0) as usize;
-    let (depth, used, masks) = match header {
-        12 => (u16_at(data, 10), 0, 0),
-        40..=255 => (u16_at(data, 14), u32_at(data, 32) as usize, usize::from(header == 40 && u32_at(data, 16) == 3) * 12),
-        _ => return None,
-    };
-    let colors = if depth <= 8 && used == 0 { 1 << depth } else { used.min(256) };
-    let pixels = 14 + header + masks + colors * if header == 12 { 3 } else { 4 };
-    let mut file = Vec::with_capacity(data.len() + 14);
-    file.extend(b"BM");
-    file.extend((data.len() as u32 + 14).to_le_bytes());
-    file.extend([0; 4]);
-    file.extend((pixels as u32).to_le_bytes());
-    file.extend(data);
-    Some(file)
-}
-
-/// What the record `Obj` says about each shape, in the order of the shapes.
-#[derive(Clone, Copy, Debug, Default)]
+/// What the record `Obj` says about a shape, and those that belong to it.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Object {
     pub kind: u16,
     pub id: u16,
+    pub text: Option<Rc<ShapeText>>,
+    /// Where its chart begins in the stream.
+    pub chart: Option<usize>,
 }
 
-const PICTURE: u16 = 8;
+pub const CHART: u16 = 5;
+const DROPDOWN: u16 = 0x14;
+const NOTE: u16 = 0x19;
 
-/// The pictures of a sheet. `data` is its drawing, `objects` are its records `Obj`.
-pub fn read(data: &[u8], objects: &[Object], drawings: &mut Vec<Drawing>) {
-    let mut number = 0;
-    find(data, 0, 0, SHAPE, &mut |shape| {
-        let object = objects.get(number).copied().unwrap_or_default();
-        let mut anchor = None;
-        let mut picture = None;
-        let mut flip = (false, false);
-        for part in parts(shape.data, shape.at) {
-            match part.kind {
-                0xF00A => {
-                    let flags = u32_at(part.data, 4);
-                    flip = (flags & 0x40 != 0, flags & 0x80 != 0);
-                }
-                0xF00B => picture = properties(&part).or(picture.take()),
-                0xF010 => anchor = client_anchor(part.data),
-                0xF011 => number += 1,
-                _ => {}
-            }
-        }
-        if let (Some(anchor), Some(picture), PICTURE | 0) = (anchor, picture, object.kind) {
-            if drawings.len() < MOST {
-                drawings.push(Drawing { anchor, content: Content::Picture(Picture { flip, ..picture }) });
-            }
+/// A shape or group that lies on the sheet itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OldShape {
+    /// Its record within a group that stands for the page.
+    pub records: Vec<u8>,
+    /// What the file says about the shapes, by their number.
+    pub objects: Rc<HashMap<u32, Object>>,
+}
+
+/// A record with its head.
+fn written(kind: u16, record: &Record, data: &[u8]) -> Vec<u8> {
+    let first = record.instance << 4 | u16::from(record.version);
+    [&first.to_le_bytes()[..], &kind.to_le_bytes(), &(data.len() as u32).to_le_bytes(), data].concat()
+}
+
+/// Call `found` for every shape, in their order.
+fn each_shape<'a>(record: Record<'a>, depth: u32, found: &mut dyn FnMut(Record<'a>)) {
+    match record.kind {
+        SHAPE => found(record),
+        PAGE | GROUP if depth < DEEPEST => record.children().for_each(|child| each_shape(child, depth + 1, found)),
+        _ => {}
+    }
+}
+
+fn number_of(shape: &Record) -> u32 {
+    shape.child(0xF00A).map_or(0, |head| head.data.u32(0))
+}
+
+/// The shapes of a sheet. `data` is its drawing; `objects` are its records
+/// `Obj`, one for each shape that Excel knows.
+pub fn read(data: &[u8], objects: Vec<Object>, drawings: &mut Vec<Drawing>) {
+    let Some(page) = escher::records(Data(data)).find(|record| record.kind == PAGE) else { return };
+    let (mut known, mut objects) = (HashMap::new(), objects.into_iter());
+    each_shape(page, 0, &mut |shape| {
+        if shape.child(0xF011).is_some() {
+            known.extend(objects.next().map(|object| (number_of(&shape), object)));
         }
     });
-}
-
-/// The picture that the properties of a shape describe.
-fn properties(part: &Part) -> Option<Picture> {
-    let count = usize::from(part.instance);
-    let mut fixed = Bytes(part.data);
-    // Long values come one after the other behind the list.
-    let mut long = Bytes(part.data.get(count * 6..).unwrap_or(&[]));
-    let mut picture = Picture { opacity: 1.0, ..Picture::default() };
-    let (mut image, mut hidden) = (None, false);
-    for _ in 0..count {
-        let (id, value) = (fixed.u16()?, fixed.u32()?);
-        let data = if id & 0x8000 != 0 { long.take((value as usize).min(long.0.len()))? } else { &[] };
-        let part = f64::from(value as i32) / 65536.0;
-        match id & 0x3FFF {
-            0x0004 => picture.rotation = part,
-            0x0100 => picture.crop[1] = part,
-            0x0101 => picture.crop[3] = part,
-            0x0102 => picture.crop[0] = part,
-            0x0103 => picture.crop[2] = part,
-            0x0104 => image = value.checked_sub(1),
-            0x0381 => picture.alt = utf16(data),
-            0x0382 => picture.link = link(data),
-            0x03BF => hidden = value & 0x0002_0002 == 0x0002_0002,
-            _ => {}
+    let known = Rc::new(known);
+    let Some(group) = page.child(GROUP) else { return };
+    // The first one stands for the sheet.
+    for record in group.children().skip(1) {
+        let Some(shape) = (if record.kind == GROUP { record.child(SHAPE) } else { Some(record) }) else { continue };
+        let Some(anchor) = shape.child(0xF010).and_then(|anchor| client_anchor(anchor.data.0)) else { continue };
+        let kind = known.get(&number_of(&shape)).map_or(0, |object| object.kind);
+        let mut props = Props::default();
+        shape.children().filter(|part| matches!(part.kind, 0xF00B | 0xF121 | 0xF122)).for_each(|part| props.read(&part));
+        let hidden = props.flag(0x3BF, 0x02).unwrap_or(false);
+        // Dropdowns are the buttons of filters, which the page draws itself.
+        if hidden || matches!(kind, DROPDOWN | NOTE) {
+            continue;
         }
+        if drawings.len() >= MOST {
+            return;
+        }
+        let records = written(GROUP, &group, &[written(SHAPE, &shape, &[]), written(record.kind, &record, record.data.0)].concat());
+        drawings.push(Drawing {
+            anchor,
+            content: Content::Old(Rc::new(OldShape { records, objects: known.clone() })),
+            alt: props.text(0x381).unwrap_or_default(),
+            link: props.data(0x382).and_then(|data| link(data.0)),
+        });
     }
-    picture.image = image?;
-    (!hidden).then_some(picture)
 }
 
 /// The address in the link of a shape.
-fn link(data: &[u8]) -> Option<String> {
+pub fn link(data: &[u8]) -> Option<String> {
     let at = data.windows(4).position(|w| w == [0xE0, 0xC9, 0xEA, 0x79])? + 16;
     let length = u32_at(data, at) as usize;
     let address = utf16(data.get(at + 4..)?.get(..length)?);
@@ -194,47 +134,48 @@ fn client_anchor(data: &[u8]) -> Option<Anchor> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn part(instance: u16, kind: u16, data: &[u8]) -> Vec<u8> {
-        let container = if kind <= 0xF004 { 0xF } else { 0 };
+    pub fn part(instance: u16, kind: u16, data: &[u8]) -> Vec<u8> {
+        let container = if kind <= SHAPE { 0xF } else { 0 };
         let head = [(instance << 4 | container).to_le_bytes(), kind.to_le_bytes()].concat();
         [head, (data.len() as u32).to_le_bytes().to_vec(), data.to_vec()].concat()
     }
 
-    #[test]
-    fn a_picture_is_found_by_its_number() {
-        let png = part(0x6E0, 0xF01E, &[&[7; 16][..], &[0xFF], b"\x89PNG"].concat());
-        let stored = part(6, STORED, &[&[0; 36][..], &png].concat());
-        let store = part(2, GROUP_STORE, &[part(0, STORED, &[0; 36]), stored].concat());
-        let group = part(0, 0xF000, &store);
-        let images = images(&group);
-        assert_eq!((images.len(), images[0].is_empty()), (2, true));
-        assert_eq!(image(&group[images[1].clone()]).as_deref(), Some(&b"\x89PNG"[..]));
+    /// A shape between two cells with a number, a kind and properties of four bytes.
+    pub fn shape(id: u32, kind: u16, props: &[(u16, u32)]) -> Vec<u8> {
+        let list: Vec<u8> = props.iter().flat_map(|(id, value)| [&id.to_le_bytes()[..], &value.to_le_bytes()].concat()).collect();
+        let anchor: Vec<u8> = [0u16, 1, 512, 2, 128, 3, 0, 4, 0].iter().flat_map(|n| n.to_le_bytes()).collect();
+        let head = part(kind, 0xF00A, &[id.to_le_bytes(), [0, 2, 0, 0]].concat());
+        part(0, SHAPE, &[head, part(props.len() as u16, 0xF00B, &list), part(0, 0xF010, &anchor), part(0, 0xF011, &[])].concat())
+    }
+
+    pub fn page(shapes: &[Vec<u8>]) -> Vec<u8> {
+        part(0, PAGE, &part(0, GROUP, &[part(0, SHAPE, &[]), shapes.concat()].concat()))
     }
 
     #[test]
-    fn shapes_with_a_picture_are_drawn_where_they_are_anchored() {
-        let properties = part(2, 0xF00B, &[&[4, 1, 2, 0, 0, 0][..], &[2, 1, 0, 0x40, 0, 0]].concat());
-        let anchor: Vec<u8> = [0u16, 1, 512, 2, 128, 3, 0, 4, 0].iter().flat_map(|n| n.to_le_bytes()).collect();
-        let shape = [part(75, 0xF00A, &[0, 4, 0, 0, 0x40, 0, 0, 0]), properties, part(0, 0xF010, &anchor), part(0, 0xF011, &[])];
-        let group = part(0, 0xF002, &part(0, 0xF003, &part(0, SHAPE, &shape.concat())));
+    fn shapes_lie_where_they_are_anchored() {
+        let hidden = shape(8, 1, &[(0x3BF, 0x0002_0002)]);
+        let data = page(&[shape(5, 1, &[]), hidden, shape(6, 1, &[]), shape(7, 75, &[])]);
+        let object = |kind| Object { kind, ..Object::default() };
         let mut drawings = Vec::new();
-        read(&group, &[Object { kind: PICTURE, id: 1 }], &mut drawings);
-        let Content::Picture(picture) = &drawings[0].content else { panic!() };
-        assert_eq!((picture.image, picture.crop, picture.flip), (1, [0.25, 0.0, 0.0, 0.0], (true, false)));
+        read(&data, [2, 2, NOTE, 8].map(object).to_vec(), &mut drawings);
+        assert_eq!(drawings.len(), 2, "notes and hidden shapes are left out");
         let from = Corner { col: 1, x: Offset::Part(0.5), row: 2, y: Offset::Part(0.5) };
         assert!(matches!(drawings[0].anchor, Anchor::Between(corner, _) if corner == from));
+        let Content::Old(old) = &drawings[1].content else { panic!() };
+        assert_eq!(old.objects[&7].kind, 8);
+        let again = escher::Drawing::read(Data(&old.records));
+        assert_eq!((again.shapes.len(), again.shapes[0].id, again.shapes[0].kind), (1, 7, 75));
     }
 
     #[test]
-    fn a_bitmap_gets_the_header_of_a_file() {
-        let mut dib = vec![0; 40 + 8 + 4];
-        dib[0] = 40;
-        dib[14] = 1;
-        let file = bitmap(&dib).unwrap();
-        assert_eq!((&file[..2], u32_at(&file, 10)), (&b"BM"[..], 14 + 40 + 8));
-        assert_eq!(bitmap(&[1, 2, 3]), None);
+    fn drawings_that_are_cut_off_give_what_is_there() {
+        let data = page(&[shape(5, 1, &[(4, 9)]), shape(6, 1, &[])]);
+        for end in 0..data.len() {
+            read(&data[..end], Vec::new(), &mut Vec::new());
+        }
     }
 }

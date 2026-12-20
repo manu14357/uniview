@@ -1,7 +1,8 @@
 //! Workbooks of Excel 5 to 2003: `.xls` in a compound file ([MS-XLS]).
 
 pub mod conditional;
-mod drawing;
+mod art;
+pub mod drawing;
 mod links;
 pub mod old;
 mod records;
@@ -12,15 +13,17 @@ pub mod text;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
-use std::ops::Range as Span;
 use std::rc::Rc;
 
 use uniview_cfb::{CompoundFile, Error};
+use uniview_drawing::media::PictureFile;
+use uniview_drawing::List;
+use uniview_text::Fonts;
 
 use crate::book::{refused, Book, Opened, Source};
 use crate::bytes::{u16_at, u32_at, Bytes};
 use crate::color::PALETTE;
+use crate::drawing::{Content, Drawing};
 use crate::grid::{Range, Strings};
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
@@ -45,9 +48,7 @@ struct Xls {
     stream: Rc<[u8]>,
     sheets: Vec<Place>,
     encoding: Encoding,
-    /// The drawing data that all sheets share, and the pictures in it.
-    group: Vec<u8>,
-    images: Vec<Span<usize>>,
+    art: art::Art,
 }
 
 /// Open the workbook in a compound file. `name` is its stream, `Workbook` or `Book`.
@@ -65,8 +66,8 @@ pub fn open_stream(mut stream: Vec<u8>) -> Result<(Book, Box<dyn Source>), Strin
     })?;
     let mut globals = Globals::new(Encoding { biff8, code_page: 1252 });
     let book = globals.read(&stream)?;
-    let images = drawing::images(&globals.group);
-    let source = Xls { stream: stream.into(), sheets: globals.places, encoding: globals.encoding, group: globals.group, images };
+    let art = art::Art::new(&globals.group);
+    let source = Xls { stream: stream.into(), sheets: globals.places, encoding: globals.encoding, art };
     Ok((book, Box::new(source)))
 }
 
@@ -74,6 +75,7 @@ pub fn open_stream(mut stream: Vec<u8>) -> Result<(Book, Box<dyn Source>), Strin
 struct Globals {
     encoding: Encoding,
     places: Vec<Place>,
+    /// The drawing data that all sheets share.
     group: Vec<u8>,
     /// First sheet of each place that formulas can refer to.
     references: Vec<u16>,
@@ -295,7 +297,14 @@ impl Source for Xls {
         (sheet, Some(Box::new(rows)))
     }
 
-    fn image(&self, number: u32) -> Option<Cow<'_, [u8]>> {
-        drawing::image(self.group.get(self.images.get(number as usize)?.clone())?)
+    fn draw(&self, drawing: &Drawing, size: (f32, f32), book: &Book, fonts: &mut Fonts) -> List {
+        match &drawing.content {
+            Content::Old(shape) => self.art.draw(shape, size, &book.styles, fonts),
+            _ => List::new(),
+        }
+    }
+
+    fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
+        self.art.picture(number)
     }
 }

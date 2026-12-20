@@ -1,3 +1,5 @@
+import type { DisplayList, PictureFile } from '../office/painter';
+
 /** What the page and the spreadsheet worker tell each other. */
 
 /** Excel's limits. */
@@ -27,15 +29,7 @@ type AnchorCorner = [col: number, x: number, xPart: number, row: number, y: numb
 
 export interface SheetDrawing {
   anchor: { from?: AnchorCorner; to?: AnchorCorner; at?: [number, number]; size?: [number, number] };
-  /** Number of a picture. */
-  image?: number;
-  /** Something other than a picture. */
-  kind?: 'chart' | 'shape';
   alt?: string;
-  crop?: [left: number, top: number, right: number, bottom: number];
-  rotation?: number;
-  flip?: [boolean, boolean];
-  opacity?: number;
   url?: string;
 }
 
@@ -184,7 +178,10 @@ export interface SheetApi {
   tiles(doc: number, index: number, places: number[], known: number): TileData[];
   cell(doc: number, index: number, row: number, col: number): string;
   copy(doc: number, index: number, range: CellRange): string;
-  image(doc: number, number: number): Uint8Array | null;
+  /** How to paint drawings of a sheet: the number, width and height of each. */
+  drawings(doc: number, index: number, wanted: number[]): DisplayList[];
+  /** A picture that a display list names. */
+  picture(doc: number, number: number): PictureFile | null;
   /** Sheet, rows and columns of a place such as `Sheet2!A1`. */
   place(doc: number, text: string, from: number): number[] | null;
   [method: string]: (...args: never[]) => unknown;

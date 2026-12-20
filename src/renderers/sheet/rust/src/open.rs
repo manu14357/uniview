@@ -25,6 +25,9 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
     if xls::old::is_stream(&data) {
         return xls::old::open(data);
     }
+    if let Some(program) = other_program(&data) {
+        return Err(format!("[unsupported] This is {program}. Open it in Excel or LibreOffice and save it as .xlsx."));
+    }
     if !is_text(&data) {
         return Err(refused::NOT_A_SHEET.into());
     }
@@ -58,6 +61,33 @@ fn compound(data: Vec<u8>) -> Result<Workbook, String> {
     }
 }
 
+/// Files that Excel opens by any name, although they are not its own.
+fn other_program(data: &[u8]) -> Option<&'static str> {
+    let byte = |at: usize| data.get(at).copied().unwrap_or(0);
+    let starts = |start: &[u8]| data.get(..start.len()).is_some_and(|found| found.eq_ignore_ascii_case(start));
+    if data.starts_with(&[0, 0, 2, 0]) || data.starts_with(&[0, 0, 0x1A, 0]) {
+        return Some("a file of Lotus 1-2-3 or Quattro Pro");
+    }
+    if starts(b"{\\rtf") {
+        return Some("a text document (RTF), not a spreadsheet");
+    }
+    if starts(b"TABLE\r\n0,1") || starts(b"TABLE\n0,1") {
+        return Some("a file in the old exchange format DIF");
+    }
+    // Lists separated by semicolons often begin with a column named ID.
+    let head = &data[..data.len().min(4096)];
+    if starts(b"ID;P") && [&b"\nC;"[..], b"\nF;", b"\nP;", b"\nB;"].iter().any(|line| memchr::memmem::find(head, line).is_some()) {
+        return Some("a file in the old exchange format SYLK");
+    }
+    let header = usize::from(u16::from_le_bytes([byte(8), byte(9)]));
+    let is_table = matches!(byte(0), 0x02 | 0x03 | 0x30 | 0x31 | 0x43 | 0x63 | 0x83 | 0x8B | 0xCB | 0xF5 | 0xFB);
+    let has_date = (1..=12).contains(&byte(2)) && (1..=31).contains(&byte(3));
+    if is_table && has_date && header > 32 && (byte(header - 1) == 0x0D || byte(header.saturating_sub(264)) == 0x0D) {
+        return Some("a database table (dBase or FoxPro)");
+    }
+    None
+}
+
 /// No text has many control characters; UTF-16 has zeros, but a mark or a pattern as well.
 fn is_text(data: &[u8]) -> bool {
     if data.starts_with(&[0xFF, 0xFE]) || data.starts_with(&[0xFE, 0xFF]) {
@@ -85,6 +115,27 @@ mod tests {
         assert!(error(b"PK\x03\x04 and nothing more", "xlsx").starts_with("[damaged]"));
         let noise: Vec<u8> = (0..2000u32).map(|i| (i * 7919 % 251) as u8).collect();
         assert!(error(&noise, "csv").starts_with("[unsupported]"));
+    }
+
+    #[test]
+    fn files_of_other_programs_are_named() {
+        let mut table = vec![3, 99, 12, 31, 1, 0, 0, 0, 65, 0, 4, 0];
+        table.resize(64, 0);
+        table.extend(b"\r abc");
+        let files: [(&[u8], &str); 6] = [
+            (&[0, 0, 2, 0, 6, 4, 6, 0], "Lotus"),
+            (&[0, 0, 0x1A, 0, 0, 16, 4, 0], "Lotus"),
+            (b"{\\rtf1\\ansi hello}", "RTF"),
+            (b"TABLE\r\n0,1\r\n\"EXCEL\"\r\n", "DIF"),
+            (b"ID;PWXL;N;E\r\nP;PGeneral\r\nC;Y1;X1;K1\r\nE\r\n", "SYLK"),
+            (&table, "dBase"),
+        ];
+        for (data, name) in files {
+            let message = error(data, "xls");
+            assert!(message.starts_with("[unsupported]") && message.contains(name), "{message}");
+        }
+        assert!(open(b"ID;Price\n1;2\n".to_vec(), "csv").is_ok());
+        assert!(open(b"TABLE,0,1\n".to_vec(), "csv").is_ok());
     }
 
     #[test]
