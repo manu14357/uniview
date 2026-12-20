@@ -30,6 +30,8 @@ class FakeWorker {
   onerror = null;
   private readonly files = new Map<number, { kind: number; name: number; pages: number }>();
   terminated = false;
+  /** Works on a call that never ends, so it hears nothing else. */
+  private hangs = false;
   constructor() {
     workers.push(this);
   }
@@ -37,11 +39,12 @@ class FakeWorker {
     this.terminated = true;
   }
   postMessage(request: EngineRequest) {
-    if (request.type !== 'call') return;
+    if (request.type !== 'call' || this.hangs) return;
     const answer = (response: object) =>
       setTimeout(() => this.onmessage?.({ data: { id: request.id, ...response } as never }));
     const refuse = (code: string | undefined, message: string, fatal = false) =>
       answer({ type: 'error', code, message, fatal });
+    answer({ type: 'started' });
     const [id, second, password] = request.args as [number, ArrayBuffer | number, string?];
     if (trapNext === request.method) {
       trapNext = null;
@@ -51,7 +54,7 @@ class FakeWorker {
       const [kind, name = 0] = new Uint8Array(second as ArrayBuffer);
       if (kind === DAMAGED) return refuse('damaged', 'This file is damaged.');
       if (kind === PROTECTED && password !== 'right') return refuse('password', 'This file is protected.');
-      if (kind === ENDLESS) return;
+      if (kind === ENDLESS) return void (this.hangs = true);
       opened.push(id);
       this.files.set(id, { kind, name, pages: 1 });
       const pages = { first: 0, sizes: Float32Array.of(600, 800, 0), complete: kind !== LONG };

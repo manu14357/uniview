@@ -11,14 +11,17 @@ class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
   onerror = null;
   readonly files = new Set<number>();
+  /** Works on a call that never ends, so it hears nothing else. */
+  private hangs = false;
   constructor() {
     workers.push(this);
   }
   terminate() {}
   postMessage(request: EngineRequest) {
-    if (request.type !== 'call') return;
+    if (request.type !== 'call' || this.hangs) return;
     const [file, data] = request.args as [number, ArrayBuffer];
     const answer = (response: object) => setTimeout(() => this.onmessage?.({ data: { id: request.id, ...response } as never }));
+    answer({ type: 'started' });
     if (request.method === 'open') {
       if (!data.byteLength) return answer({ type: 'error', message: 'unreachable', fatal: true });
       this.files.add(file);
@@ -28,7 +31,7 @@ class FakeWorker {
       this.files.delete(file);
       return answer({ type: 'result' });
     }
-    if (isStuck) return;
+    if (isStuck) return void (this.hangs = true);
     if (!this.files.has(file)) return answer({ type: 'error', code: 'closed', message: 'This image was closed.', fatal: false });
     return answer({ type: 'result', value: { drawnOf: file } });
   }
@@ -55,7 +58,7 @@ describe('open TIFF files', () => {
     const data = bytes();
     const scan = await openTiff(data);
     expect(data.byteLength).toBe(8); // kept, to open the file again
-    await expect(openTiff(bytes(0))).rejects.toThrow('unreachable');
+    await expect(openTiff(bytes(0))).rejects.toThrow('made the viewer stop');
     expect(await scan.draw(1, area, 1)).toBeTruthy();
     expect(workers.length).toBeGreaterThan(1);
     scan.close();
