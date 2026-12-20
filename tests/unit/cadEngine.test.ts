@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Drawing, initSync } from '../../src/renderers/cad/engine/cad_engine.js';
-import { dashArray, scenePolylines, sceneToSvg } from '../../src/renderers/cad/cadExport';
+import { sceneToSvg } from '../../src/renderers/cad/cadExport';
 import { compileScene } from '../../src/renderers/cad/packScene';
+import { dashArray, scenePolylines } from '../../src/renderers/cad/sceneShapes';
 import { PATTERN_ROW, SEGMENT_STRIDE, type CadDrawingInfo } from '../../src/renderers/cad/protocol';
 
 const root = join(import.meta.dirname, '..', '..');
