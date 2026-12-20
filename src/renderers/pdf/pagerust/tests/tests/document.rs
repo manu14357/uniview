@@ -143,6 +143,45 @@ fn an_image_drawn_again_looks_the_same() {
 }
 
 #[test]
+fn a_stencil_shown_again_has_its_own_color_size_and_opacity() {
+    let page = "/Resources << /ExtGState << /Half << /ca 0.5 >> >> /XObject << /X0 6 0 R /X1 7 0 R >> >>";
+    let stencil = |more: &str| {
+        stream(&format!("/Type /XObject /Subtype /Image /ImageMask true /Width 8 /Height 4 /BitsPerComponent 1 /Filter /ASCIIHexDecode {more}"), "f0 0f aa 55>")
+    };
+    let objects = [stencil(""), stencil("/Decode [1 0]")];
+    let file = |content: &str| one_page(content, page, &[&objects[0], &objects[1]]);
+    let inline = |bits: &str, more: &str| format!("BI /IM true /W 8 /H 4 /BPC 1 /F /AHx {more} ID {bits}> EI");
+    // Each differs from another one in a single thing.
+    let shown = [
+        "1 0 0 rg 20 0 0 20 5 5 cm /X0 Do".to_string(),
+        "0 0 1 rg 20 0 0 20 5 5 cm /X0 Do".into(),
+        "1 0 0 rg 4 0 0 2.5 5 5 cm /X0 Do".into(),
+        "1 0 0 rg /Half gs 20 0 0 20 5 5 cm /X0 Do".into(),
+        "1 0 0 rg 20 0 0 20 5 5 cm /X1 Do".into(),
+        format!("1 0 0 rg 20 0 0 20 5 5 cm {}", inline("f0 0f aa 55", "")),
+        format!("1 0 0 rg 20 0 0 20 5 5 cm {}", inline("f0 0f aa 00", "")),
+        format!("1 0 0 rg 20 0 0 20 5 5 cm {}", inline("f0 0f aa 55", "/D [1 0]")),
+    ];
+    let alone: Vec<_> = shown.iter().map(|one| draw(&open(file(one)), 0, 0.0, 0.0, 50, 200)).collect();
+    for (i, one) in alone.iter().enumerate() {
+        assert!(one.chunks(4).any(|pixel| pixel != [255; 4]), "{i}");
+        // The same picture as an object and in the page: 0 and 5, 4 and 7.
+        for (j, other) in alone.iter().enumerate().skip(i + 1) {
+            assert_eq!(one == other, [(0, 5), (4, 7)].contains(&(i, j)), "{i} {j}");
+        }
+    }
+
+    // All on one page, next to each other.
+    let content: Vec<_> = shown.iter().enumerate().map(|(i, one)| format!("q 1 0 0 1 {} 0 cm {one} Q", i * 25)).collect();
+    let document = open(file(&content.join("\n")));
+    for _ in 0..2 {
+        for (i, one) in alone.iter().enumerate() {
+            assert!(*one == draw(&document, 0, i as f64 * 50.0, 0.0, 50, 200), "{i}");
+        }
+    }
+}
+
+#[test]
 fn a_mask_that_hides_nothing_changes_nothing() {
     let image = |dict: &str, pixels: &str| {
         stream(&format!("/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /Filter /ASCIIHexDecode {dict}"), pixels)

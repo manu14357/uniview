@@ -2,8 +2,10 @@ use crate::Renderer;
 use crate::limited_cache::LimitedCache;
 use fearless_simd::{Level, Select, Simd, SimdBase, SimdInto, mask8x32, u8x32, u16x16};
 use kurbo::{Affine, Rect};
-use pagerust_interpret::util::x_y_advances;
-use pagerust_interpret::{FillRule, ImageData, ImageDrawProps, LumaData, Paint, RgbData};
+use pagerust_interpret::util::{hash128, x_y_advances};
+use pagerust_interpret::{
+    CacheKey, FillRule, ImageData, ImageDrawProps, LumaData, Paint, RgbData, StencilImage,
+};
 use pic_scale::{
     ImageSize, ImageStore, ImageStoreMut, PicScaleError, Resampling, ResamplingFunction, Scaler,
 };
@@ -37,6 +39,14 @@ impl Renderer<'_> {
 
         match image {
             pagerust_interpret::Image::Stencil(s) => {
+                if let Paint::Color(color) = s.paint() {
+                    let target = (target_width, target_height);
+                    self.draw_color_stencil(&s, color.to_rgba().to_rgba8(), transform, target);
+                    self.ctx
+                        .set_aliasing_threshold(self.global.aliasing_threshold);
+                    return;
+                }
+
                 s.with_stencil(
                     |stencil, paint| {
                         transform *= Affine::scale_non_uniform(
@@ -44,96 +54,50 @@ impl Renderer<'_> {
                             stencil.scale_factors.1 as f64,
                         );
 
-                        match paint {
-                            Paint::Color(c) => {
-                                let color = c.to_rgba().to_rgba8();
-                                let alpha = color[3];
-
-                                let blend_mode = self.ctx.blend_mode();
-                                let push_layer =
-                                    alpha != 255 || blend_mode != peniko::BlendMode::default();
-                                self.ctx.set_transform(transform);
-                                if push_layer {
-                                    self.ctx.push_layer(
-                                        None,
-                                        Some(blend_mode),
-                                        Some(alpha as f32 / 255.0),
-                                        None,
-                                        None,
-                                    );
-                                }
-                                let old_rule = *self.ctx.fill_rule();
-                                self.ctx.set_fill_rule(Fill::NonZero);
-
-                                self.draw_image(
-                                    RenderImageData::Solid(SolidColorImage {
-                                        color: [color[0], color[1], color[2]],
-                                        width: stencil.width,
-                                        height: stencil.height,
-                                        interpolate: stencil.interpolate,
-                                    }),
-                                    Some(stencil),
-                                );
-
-                                if push_layer {
-                                    self.ctx.pop_layer();
-                                }
-
-                                self.ctx.set_fill_rule(old_rule);
-                            }
-                            Paint::Pattern(_) => {
-                                let (width, height) = (self.ctx.width(), self.ctx.height());
-                                let stencil_rect = Rect::new(
-                                    0.0,
-                                    0.0,
-                                    stencil.width as f64,
-                                    stencil.height as f64,
-                                );
-                                let mask_pix = {
-                                    let rgb_bytes = ImageData::Rgb(RgbData {
-                                        data: vec![
-                                            255;
-                                            stencil.width as usize
-                                                * stencil.height as usize
-                                                * 3
-                                        ],
-                                        width: stencil.width,
-                                        height: stencil.height,
-                                        interpolate: stencil.interpolate,
-                                        scale_factors: stencil.scale_factors,
-                                    });
-                                    let mut ctx = self.child_context(width, height);
-                                    let mut sub_renderer = Renderer::new(&mut ctx, self.global);
-                                    let mut sub_pix = Pixmap::new(width, height);
-                                    sub_renderer.ctx.set_transform(transform);
-                                    sub_renderer.draw_image(rgb_bytes, Some(stencil));
-                                    sub_renderer.ctx.flush();
-                                    let mut resources = vello_cpu::Resources::default();
-                                    sub_renderer.ctx.render(&mut sub_pix, &mut resources);
-                                    sub_pix
-                                };
-
-                                self.ctx.push_layer(
-                                    None,
-                                    Some(self.ctx.blend_mode()),
-                                    None,
-                                    Some(Mask::new_luminance(&mask_pix)),
-                                    None,
-                                );
-                                self.ctx.set_transform(transform);
-
-                                let clip_path = self.set_paint(paint, || stencil_rect, false);
-                                if let Some(clip_path) = clip_path.as_ref() {
-                                    self.push_clip_path_inner(clip_path, FillRule::NonZero);
-                                }
-                                self.ctx.fill_rect(&stencil_rect);
-                                if clip_path.is_some() {
-                                    self.ctx.pop_clip();
-                                }
-
-                                self.ctx.pop_layer();
-                            }
+                        let (width, height) = (self.ctx.width(), self.ctx.height());
+                        let stencil_rect =
+                            Rect::new(0.0, 0.0, stencil.width as f64, stencil.height as f64);
+                        let mask_pix = {
+                            let rgb_bytes = ImageData::Rgb(RgbData {
+                                data: vec![
+                                    255;
+                                    stencil.width as usize * stencil.height as usize * 3
+                                ],
+                                width: stencil.width,
+                                height: stencil.height,
+                                interpolate: stencil.interpolate,
+                                scale_factors: stencil.scale_factors,
+                            });
+                            let mut ctx = self.child_context(width, height);
+                            let mut sub_renderer = Renderer::new(&mut ctx, self.global);
+                            let mut sub_pix = Pixmap::new(width, height);
+                            sub_renderer.ctx.set_transform(transform);
+                            sub_renderer.draw_image(rgb_bytes, Some(stencil));
+                            sub_renderer.ctx.flush();
+                            let mut resources = vello_cpu::Resources::default();
+                            sub_renderer.ctx.render(&mut sub_pix, &mut resources);
+                            sub_pix
                         };
+
+                        self.ctx.push_layer(
+                            None,
+                            Some(self.ctx.blend_mode()),
+                            None,
+                            Some(Mask::new_luminance(&mask_pix)),
+                            None,
+                        );
+                        self.ctx.set_transform(transform);
+
+                        let clip_path = self.set_paint(paint, || stencil_rect, false);
+                        if let Some(clip_path) = clip_path.as_ref() {
+                            self.push_clip_path_inner(clip_path, FillRule::NonZero);
+                        }
+                        self.ctx.fill_rect(&stencil_rect);
+                        if clip_path.is_some() {
+                            self.ctx.pop_clip();
+                        }
+
+                        self.ctx.pop_layer();
                     },
                     Some((target_width, target_height)),
                 );
@@ -141,12 +105,7 @@ impl Renderer<'_> {
             pagerust_interpret::Image::Raster(r) => {
                 let special = self.in_type3_glyph || self.global.force_image_interpolation;
                 let reusable = r.reuse_key().filter(|_| !special);
-                let key = reusable.map(|image| {
-                    // Nothing is made smaller for a scale of 1 or more.
-                    let full = x.length() >= 1.0 && y.length() >= 1.0;
-                    let scale = if full { (1.0, 1.0) } else { (x.length(), y.length()) };
-                    (image, scale.0.to_bits(), scale.1.to_bits())
-                });
+                let key = reusable.map(|image| picture_key(image, &transform));
                 self.ctx.set_transform(transform);
 
                 let kept = key.and_then(|key| self.global.picture_cache.borrow().get(&key));
@@ -162,9 +121,7 @@ impl Renderer<'_> {
                                 .placed(decoded);
                             self.draw_picture(&picture);
                             if let Some(key) = key {
-                                let bytes = picture.bytes();
-                                let mut kept = self.global.picture_cache.borrow_mut();
-                                kept.insert(key, picture, bytes);
+                                self.keep_picture(key, picture);
                             }
                         },
                         Some((target_width, target_height)),
@@ -175,6 +132,75 @@ impl Renderer<'_> {
 
         self.ctx
             .set_aliasing_threshold(self.global.aliasing_threshold);
+    }
+
+    /// Paint the marked pixels of a stencil. Scanned text, and the letters of
+    /// fonts made of pictures, show the same stencil again and again, so what is
+    /// painted is kept.
+    fn draw_color_stencil(
+        &mut self,
+        stencil: &StencilImage<'_, '_>,
+        [r, g, b, alpha]: [u8; 4],
+        transform: Affine,
+        target: (u32, u32),
+    ) {
+        let looks = (
+            stencil.cache_key(),
+            [r, g, b],
+            self.in_type3_glyph,
+            self.global.force_image_interpolation,
+        );
+        let key = picture_key(hash128(&looks), &transform);
+        let kept = self.global.picture_cache.borrow().get(&key);
+        let picture = kept.or_else(|| {
+            let mut made = None;
+            stencil.with_stencil(
+                |mask, _| {
+                    let (sx, sy) = mask.scale_factors;
+                    let decoded = Affine::scale_non_uniform(sx as f64, sy as f64);
+                    let solid = RenderImageData::Solid(SolidColorImage {
+                        color: [r, g, b],
+                        width: mask.width,
+                        height: mask.height,
+                        interpolate: mask.interpolate,
+                    });
+                    let picture = self
+                        .make_picture(solid, Some(mask), transform * decoded)
+                        .placed(decoded);
+                    self.keep_picture(key, picture.clone());
+                    made = Some(picture);
+                },
+                Some(target),
+            );
+            made
+        });
+        let Some(picture) = picture else {
+            return;
+        };
+
+        let blend_mode = self.ctx.blend_mode();
+        let push_layer = alpha != 255 || blend_mode != peniko::BlendMode::default();
+        self.ctx.set_transform(transform);
+        if push_layer {
+            let opacity = Some(alpha as f32 / 255.0);
+            self.ctx
+                .push_layer(None, Some(blend_mode), opacity, None, None);
+        }
+        let old_rule = *self.ctx.fill_rule();
+        self.ctx.set_fill_rule(Fill::NonZero);
+
+        self.draw_picture(&picture);
+
+        if push_layer {
+            self.ctx.pop_layer();
+        }
+        self.ctx.set_fill_rule(old_rule);
+    }
+
+    fn keep_picture(&self, key: (u128, u64, u64), picture: Picture) {
+        let bytes = picture.bytes();
+        let mut kept = self.global.picture_cache.borrow_mut();
+        kept.insert(key, picture, bytes);
     }
 
     fn draw_image(&mut self, image_data: impl Into<RenderImageData>, alpha_data: Option<LumaData>) {
@@ -228,8 +254,10 @@ impl Renderer<'_> {
                 .ceil()
                 .max(1.0)
                 .min((u16::MAX / 2) as f32) as u32;
+            // The scaler made the picture as large as it is shown, so the costly
+            // filter would only smooth what is smooth already.
             if self.in_type3_glyph {
-                quality = ImageQuality::High;
+                quality = ImageQuality::Medium;
             }
             (w, h)
         } else {
@@ -541,7 +569,8 @@ impl Renderer<'_> {
             },
         };
 
-        self.ctx.set_transform(*self.ctx.transform() * picture.transform);
+        self.ctx
+            .set_transform(*self.ctx.transform() * picture.transform);
         self.ctx.set_paint(image);
         self.ctx
             .fill_rect(&Rect::new(0.0, 0.0, width as f64, height as f64));
@@ -550,6 +579,19 @@ impl Renderer<'_> {
 
 /// The pictures that were made, by image and scale.
 pub(crate) type PictureCache = LimitedCache<(u128, u64, u64), Picture>;
+
+/// Where the picture of an image is kept: nothing is made smaller for a scale
+/// of 1 or more, so that all such scales share one.
+fn picture_key(image: u128, transform: &Affine) -> (u128, u64, u64) {
+    let (x, y) = x_y_advances(transform);
+    let full = x.length() >= 1.0 && y.length() >= 1.0;
+    let (x, y) = if full {
+        (1.0, 1.0)
+    } else {
+        (x.length(), y.length())
+    };
+    (image, x.to_bits(), y.to_bits())
+}
 
 /// An image, ready to be painted.
 #[derive(Clone)]

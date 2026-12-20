@@ -134,7 +134,8 @@ impl PointExt for kurbo::Point {
     }
 }
 
-pub(crate) fn hash128<T: Hash + ?Sized>(value: &T) -> u128 {
+/// A key for keeping things by their content.
+pub fn hash128<T: Hash + ?Sized>(value: &T) -> u128 {
     let mut state = SipHasher13::new();
     value.hash(&mut state);
     state.finish128().as_u128()
