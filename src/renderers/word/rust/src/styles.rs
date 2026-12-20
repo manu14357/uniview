@@ -64,7 +64,7 @@ pub struct Resolved {
     pub parts: Vec<(TablePart, PartProps)>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Styles {
     pub all: HashMap<Rc<str>, Style>,
     pub default_run: RunProps,
