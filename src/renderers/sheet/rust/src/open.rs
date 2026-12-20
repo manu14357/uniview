@@ -5,7 +5,7 @@ use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Error, Kind};
 
 use crate::book::{refused, Book, Source};
 use crate::parts::Parts;
-use crate::{ods, text, xls, xlsx};
+use crate::{ods, text, xls, xlsx, xml2003};
 
 type Workbook = (Book, Box<dyn Source>);
 
@@ -22,8 +22,14 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
     if is_compound_file(&data) {
         return compound(data);
     }
+    if xls::old::is_stream(&data) {
+        return xls::old::open(data);
+    }
     if !is_text(&data) {
         return Err(refused::NOT_A_SHEET.into());
+    }
+    if xml2003::is_workbook(&data) {
+        return xml2003::open(data);
     }
     if ods::is_flat(&data) {
         return ods::open_flat(data);

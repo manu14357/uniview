@@ -2,7 +2,7 @@
 
 use crate::bytes::{u16_at, u32_at, Bytes};
 use crate::color::{tinted, Color, Colors};
-use crate::style::{Align, Border, Dxf, Fill, Font, Horizontal, Line, Styles, Vertical, Xf, STACKED};
+use crate::style::{place, Align, Border, Dxf, Fill, Font, Horizontal, Line, Styles, Vertical, Xf, STACKED};
 
 use super::text::Encoding;
 
@@ -77,15 +77,6 @@ pub fn xf(data: &[u8], biff8: bool, styles: &mut Styles) {
     let fill = place(&mut styles.fills, fill);
     let border = place(&mut styles.borders, border);
     styles.xfs.push(Xf { font, fill, border, format, align });
-}
-
-fn place<T: PartialEq>(list: &mut Vec<T>, item: T) -> u32 {
-    let from = list.len().saturating_sub(32);
-    let at = list[from..].iter().position(|other| *other == item).map(|at| at + from);
-    at.unwrap_or_else(|| {
-        list.push(item);
-        list.len() - 1
-    }) as u32
 }
 
 /// A colour with a tint, as Excel 2007 adds it for newer programs.

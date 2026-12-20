@@ -8,7 +8,7 @@ use uniview_opc::xml::{Reader, Start};
 
 use crate::color::Color;
 use crate::numfmt::Format;
-use crate::style::{Align, Border, Dxf, Fill, Font, Horizontal, Line, Styles, Vertical, Xf, STACKED};
+use crate::style::{place, Align, Border, Dxf, Fill, Font, Horizontal, Line, Styles, Vertical, Xf, STACKED};
 use crate::xlsx::styles::hex_color;
 
 use super::formats::{is_format, Formats};
@@ -393,16 +393,6 @@ impl Sheets {
         });
         styles.dxfs.len() as u32 - 1
     }
-}
-
-/// The place of an item in a list, added when it is not among the last ones.
-fn place<T: PartialEq>(list: &mut Vec<T>, item: T) -> u32 {
-    let from = list.len().saturating_sub(64);
-    let at = list[from..].iter().position(|other| *other == item).map(|at| at + from);
-    at.unwrap_or_else(|| {
-        list.push(item);
-        list.len() - 1
-    }) as u32
 }
 
 /// The first of the families, without its quotes.

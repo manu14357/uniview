@@ -6,7 +6,7 @@ mod conditional;
 mod formats;
 mod places;
 mod rows;
-mod scan;
+pub mod scan;
 mod settings;
 mod styles;
 

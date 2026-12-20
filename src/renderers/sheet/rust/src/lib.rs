@@ -29,3 +29,4 @@ pub mod tile;
 pub mod xls;
 pub mod xlsb;
 pub mod xlsx;
+pub mod xml2003;

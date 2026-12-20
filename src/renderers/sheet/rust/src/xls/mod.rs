@@ -3,6 +3,7 @@
 pub mod conditional;
 mod drawing;
 mod links;
+pub mod old;
 mod records;
 pub mod rows;
 pub mod styles;

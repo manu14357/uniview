@@ -17,7 +17,7 @@ pub struct Tag {
 
 impl Tag {
     /// The name with its prefix.
-    fn full_name<'a>(&self, text: &'a str) -> &'a str {
+    pub fn full_name<'a>(&self, text: &'a str) -> &'a str {
         let inside = &text[self.start + 1 + usize::from(self.closing)..self.end - 1];
         let length = inside.bytes().position(|b| b.is_ascii_whitespace() || b == b'/').unwrap_or(inside.len());
         &inside[..length]

@@ -193,6 +193,16 @@ pub struct Xf {
     pub align: Align,
 }
 
+/// The place of an item in a list, added when it is not among the last ones.
+pub fn place<T: PartialEq>(list: &mut Vec<T>, item: T) -> u32 {
+    let from = list.len().saturating_sub(64);
+    let at = list[from..].iter().position(|other| *other == item).map(|at| at + from);
+    at.unwrap_or_else(|| {
+        list.push(item);
+        list.len() - 1
+    }) as u32
+}
+
 /// What a table style or a conditional format changes; `None` leaves it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dxf {
@@ -215,6 +225,7 @@ pub struct Styles {
     pub formats: Vec<Format>,
     /// Where each format number of the file is in `formats`.
     format_ids: HashMap<u32, u32>,
+    format_codes: HashMap<String, u32>,
     pub xfs: Vec<Xf>,
     pub dxfs: Vec<Dxf>,
     pub table_styles: HashMap<String, TableStyle>,
@@ -253,6 +264,24 @@ impl Styles {
     pub fn define_format(&mut self, id: u32, code: &str) {
         self.formats.push(Format::new(code));
         self.format_ids.insert(id, self.formats.len() as u32 - 1);
+    }
+
+    /// The place in `formats` of a format that is given by its code.
+    pub fn format_of(&mut self, code: &str) -> u32 {
+        if let Some(&at) = self.format_codes.get(code) {
+            return at;
+        }
+        self.formats.push(Format::new(code));
+        let at = self.formats.len() as u32 - 1;
+        self.format_codes.insert(code.to_string(), at);
+        at
+    }
+
+    /// Add the format of a cell, and those of its parts that are new.
+    pub fn add(&mut self, font: Font, fill: Fill, border: Border, format: u32, align: Align) -> u32 {
+        let (font, fill, border) = (place(&mut self.fonts, font), place(&mut self.fills, fill), place(&mut self.borders, border));
+        self.xfs.push(Xf { font, fill, border, format, align });
+        self.xfs.len() as u32 - 1
     }
 
     /// The place in `formats` of a format number.
