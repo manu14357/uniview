@@ -90,8 +90,8 @@ describe('PDF engine', () => {
 
   it('warms up without leaving anything open', () => {
     expect(() => {
-      warmUp();
-      warmUp();
+      warmUp(0);
+      warmUp(1);
     }).not.toThrow();
   });
 });

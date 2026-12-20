@@ -85,10 +85,11 @@ export const pdfMethods: PdfApi = {
   },
 };
 
-/** Draw and read the built-in file once. */
-export function warmUp(): void {
+/** Draw and read the built-in file once; the first time as large as pages are, so that the memory for them is there. */
+export function warmUp(run: number): void {
   const document = new PdfDocument(warmUpPdf(), '');
-  document.draw(0, 1.5, 0, 0, 300, 300);
+  const size = run ? 600 : 1600;
+  document.draw(0, size / 300, 0, 0, size, size);
   document.text(0).free();
   document.free();
 }
