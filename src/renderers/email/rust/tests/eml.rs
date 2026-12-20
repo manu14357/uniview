@@ -260,3 +260,21 @@ fn random_damage_never_panics() {
         }
     }
 }
+
+/// Programs that do not mark such lines are common, so a sentence has to be told from a start.
+#[test]
+fn a_sentence_does_not_start_a_message() {
+    let first = "From a@x Fri Dec 11 16:30:00 2026\nSubject: one\n\nHello\n\nFrom there we walk, at 10:30\nPlace: the gate\n\nBye\n\n";
+    let mut mailbox = Mailbox::open(format!("{first}From MAILER-DAEMON Sat Dec 12 08:00:00 2026\nSubject: two\n\n2\n").into()).unwrap();
+    assert_eq!(mailbox.count(), 2);
+    assert_eq!(text(mailbox.message(0)), "Hello\n\nFrom there we walk, at 10:30\nPlace: the gate\n\nBye\n\n");
+}
+
+/// The mail of a few years is more than 10,000 messages.
+#[test]
+fn a_large_mailbox_is_read_to_its_end() {
+    let data: String = (0..25_000).map(|i| format!("From - Fri Dec 11 16:30:00 2026\nSubject: {i}\n\n{i}\n\n")).collect();
+    let mut mailbox = Mailbox::open(data.into()).unwrap();
+    assert_eq!(mailbox.count(), 25_000);
+    assert_eq!(mailbox.message(24_999).subject, "24999");
+}
