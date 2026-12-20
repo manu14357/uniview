@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use uniview_text::{is_rtl, is_symbol_font, symbol_to_unicode, FixedWidths, Fonts};
+use uniview_text::{is_rtl, FixedWidths, Fonts};
 
 use crate::color::Color;
 use crate::geometry::{point, Matrix, Path, Point, Rect, Segment};
 use crate::list::{Image, List, Rule};
 use crate::media::Media;
 use crate::paint::{Cap, Font, Join, Paint, PictureEffect, Place, Stroke, TextRun};
+use crate::text::{is_sign_font, sign};
 
 #[derive(Clone, Debug)]
 pub struct Pen {
@@ -624,8 +625,8 @@ impl<'m> Gdi<'m> {
         if !(0.01..1e5).contains(&size) || state.invisible {
             return;
         }
-        let symbols = is_symbol_font(&state.font.family);
-        let text: String = text.chars().map(|c| if symbols { symbol_to_unicode(&state.font.family, c).unwrap_or(c) } else { c }).collect();
+        let symbols = is_sign_font(&state.font.family);
+        let text: String = text.chars().map(|c| if symbols { sign(&state.font.family, c) } else { c }).collect();
         let text = text.trim_end_matches(['\0', '\r', '\n']);
         if text.is_empty() {
             return;
