@@ -31,6 +31,11 @@ export function open(data: Uint8Array): number;
  */
 export function report_panics(): void;
 
+/**
+ * A document in RTF as HTML.
+ */
+export function rich_text(data: Uint8Array): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -39,6 +44,7 @@ export interface InitOutput {
     readonly count: (a: number) => [number, number, number];
     readonly message: (a: number, b: number) => [number, number, number];
     readonly open: (a: number, b: number) => [number, number, number];
+    readonly rich_text: (a: number, b: number) => [number, number, number, number];
     readonly close: (a: number) => void;
     readonly report_panics: () => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
