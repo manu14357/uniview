@@ -6,6 +6,7 @@ import { engineMethods } from '../../src/renderers/sheet/engineMethods';
 import type { CellLook, OpenedWorkbook, SheetApi, TileData } from '../../src/renderers/sheet/protocol';
 import { looksAfter, NUMBER, readTile, TileStore, type Tile } from '../../src/renderers/sheet/tiles';
 import { warmUpFile } from '../../src/renderers/sheet/warmUp';
+import { protectedXls } from './protectedSheet';
 
 const root = join(import.meta.dirname, '..', '..');
 const VIEW = { width: 1200, height: 800 };
@@ -122,6 +123,17 @@ describe('spreadsheet engine', () => {
     expect(() => open(sample('pattern.png'), 'xlsx', 0, VIEW)).toThrow(/^\[unsupported\]/);
     expect(() => open(sample('kickoff-notes.docx'), 'xlsx', 0, VIEW)).toThrow(/^\[(unsupported|damaged)\]/);
     const { doc } = open(warmUpFile(), 'xlsx', 0, VIEW);
+    api.close(doc);
+  });
+
+  it('opens a protected file with its password only', () => {
+    const file = () => new Uint8Array(protectedXls('hidden', 'p\u00e4ss')).buffer;
+    expect(() => open(file(), 'xls', 0, VIEW)).toThrow(/^\[password\] This file is protected/);
+    for (const wrong of ['', 'pass']) {
+      expect(() => open(file(), 'xls', 0, VIEW, wrong)).toThrow(/^\[password\] The password is not correct/);
+    }
+    const { doc } = open(file(), 'xls', 0, VIEW, 'p\u00e4ss');
+    expect(api.cell(doc, 0, 0, 0)).toBe('hidden');
     api.close(doc);
   });
 

@@ -9,6 +9,7 @@ import { engineMethods } from '../../src/renderers/sheet/engineMethods';
 import type { SheetApi } from '../../src/renderers/sheet/protocol';
 import { dropSheetRead, SheetFile, startSheetRead, takeSheetRead } from '../../src/renderers/sheet/sheetClient';
 import { readTile } from '../../src/renderers/sheet/tiles';
+import { protectedXls } from './protectedSheet';
 
 const measurer = {
   advances: (_css: string, _bold: boolean, _italic: boolean, texts: string) =>
@@ -73,7 +74,7 @@ describe('spreadsheets in a worker that is replaced', () => {
   it('opens an idle file again, and never shows another one', async () => {
     const a = await SheetFile.open(bytes('file A,x'), 'csv', 1);
     const before = workers.length;
-    await expect(SheetFile.open(bytes(TRAP), 'csv', 1)).rejects.toThrow('made the viewer stop');
+    await expect(SheetFile.open(bytes(TRAP), 'csv', 1)).rejects.toMatchObject({ code: 'stopped' });
     const b = await SheetFile.open(bytes('file B,y'), 'csv', 1);
     expect(workers.length).toBeGreaterThan(before);
     expect(await firstCell(a)).toBe('file A');
@@ -91,7 +92,7 @@ describe('spreadsheets in a worker that is replaced', () => {
     const broken = SheetFile.open(bytes(TRAP), 'csv', 1);
     broken.catch(() => undefined);
     const waiting = SheetFile.open(bytes('fine'), 'csv', 1);
-    await expect(broken).rejects.toThrow('made the viewer stop');
+    await expect(broken).rejects.toMatchObject({ code: 'stopped' });
     const file = await waiting;
     expect(await firstCell(file)).toBe('fine');
     file.close();
@@ -113,6 +114,15 @@ describe('spreadsheets in a worker that is replaced', () => {
     expect([looks.length, tile.read, text]).toEqual([2, Infinity, '60000']);
     readTile(tile, looks[0]);
     expect(looks[0]).toHaveLength(known);
+    file.close();
+  });
+
+  it('opens a protected file again without asking for its password', async () => {
+    const data = new Uint8Array(protectedXls('hidden', 'word')).buffer;
+    await expect(SheetFile.open(data, 'xls', 1)).rejects.toMatchObject({ code: 'password' });
+    const file = await SheetFile.open(data, 'xls', 1, 'word');
+    await SheetFile.open(bytes(TRAP), 'csv', 1).catch(() => undefined);
+    expect(await firstCell(file)).toBe('hidden');
     file.close();
   });
 
