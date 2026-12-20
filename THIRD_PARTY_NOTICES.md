@@ -10,7 +10,7 @@ The DWG and DXF engine is a WebAssembly build of a small bridge crate
 
 ### caddyrust
 
-- Source of the version built into the engine: https://crates.io/crates/caddyrust/0.1.0
+- Source of the version built into the engine: https://crates.io/crates/caddyrust/0.2.1
   (repository: https://github.com/manu14357/caddyrust)
 - Copyright: Hakan AK and contributors (original library), Manohar Choppa (changes)
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
@@ -208,18 +208,59 @@ These Rust crates are compiled into the engine; `cargo tree` in
 | zlib-rs, brotli, brotli-decompressor, alloc-no-stdlib, alloc-stdlib | compressed data | Zlib (zlib-rs); BSD-3-Clause and MIT (brotli) |
 | self_cell, ab_glyph_rasterizer | keeping files open, small text | Apache-2.0 |
 | yoke, zerofrom | used by the drawing crates | Unicode-3.0 |
-| the other helper crates (rustc-hash, siphasher, phf, smallvec, bitflags, bytemuck, memchr, png, flate2, and others) | as above | MIT, Apache-2.0 or Zlib |
+| the other helper crates (rustc-hash, siphasher, phf, phf_shared, smallvec, arrayvec, bitflags, bytemuck, memchr, png, flate2, fdeflate, miniz_oxide, simd-adler32, crc32fast, hashbrown, foldhash, num-traits, euclid, etagere, guillotiere, polycool, linebender_resource_handle, stable_deref_trait, thiserror, log, and others) | as above | MIT, Apache-2.0 or Zlib |
 | wasm-bindgen, js-sys | the bridge to the browser | MIT or Apache-2.0 |
 
-## Email and TIFF engines (`src/renderers/email/engine`, `src/renderers/image/engine`)
+brotli, brotli-decompressor, alloc-no-stdlib and alloc-stdlib:
 
-Written for UniView. These Rust crates are compiled into them:
+> Copyright (c) 2016 Dropbox, Inc.
+> All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+>
+> 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+>
+> 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+brotli, for the parts taken from the original library:
+
+> Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+> THE SOFTWARE.
+
+## Word, Excel, PowerPoint, email and TIFF engines
+
+Written for UniView (`src/renderers/word`, `sheet`, `slides`, `email` and `image`,
+with the shared parts in `src/renderers/office`). These Rust crates are compiled
+into them; `cargo tree` in `src/renderers` lists them all:
 
 | Crate | Used by | License |
 | --- | --- | --- |
-| wasm-bindgen, js-sys | both | MIT or Apache-2.0 |
-| aes, cipher, sha1, sha2, md-5, digest and their helpers (hybrid-array, typenum, block-buffer, crypto-common, inout, cpubits, cfg-if) | email, through the reader of Office containers | MIT or Apache-2.0 |
-| miniz_oxide, adler2 | TIFF, zlib | MIT, Apache-2.0 or Zlib (adler2 also 0BSD) |
+| wasm-bindgen, js-sys, once_cell, futures-*, pin-project-lite, slab | all | MIT or Apache-2.0 (slab: MIT) |
+| aes, cipher, sha1, sha2, md-5, digest and their helpers (hybrid-array, typenum, block-buffer, crypto-common, inout, cpubits, cfg-if) | Word, Excel, PowerPoint and email: files with a password | MIT or Apache-2.0 |
+| miniz_oxide, adler2, simd-adler32 | Word, Excel, PowerPoint and TIFF: compressed data | MIT, Apache-2.0 or Zlib (adler2 also 0BSD; simd-adler32: MIT) |
+| memchr | Word, Excel and PowerPoint: reading XML | Unlicense or MIT |
+| unicode-bidi, unicode-segmentation | Word, Excel and PowerPoint: laying out text | MIT or Apache-2.0 |
 | zune-jpeg, zune-core | TIFF, JPEG | MIT, Apache-2.0 or Zlib |
 
 ## JavaScript dependencies
