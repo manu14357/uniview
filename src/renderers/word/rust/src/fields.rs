@@ -1,10 +1,8 @@
 //! Fields: an instruction such as `PAGE`, and the result Word stored for it.
 
-use super::measure::switch;
 use crate::model::{Field, Link, Links, NumberFormat};
 use crate::props::RunProps;
 use std::rc::Rc;
-use uniview_opc::xml::Reader;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldKind {
@@ -12,6 +10,8 @@ pub enum FieldKind {
     Value(Field),
     Link(u32),
     Checkbox(bool),
+    /// What was chosen in a list of a form.
+    Choice(Rc<str>),
     /// The stored result is shown.
     Stored,
 }
@@ -26,6 +26,7 @@ struct Open {
     done: bool,
     props: Rc<RunProps>,
     checked: Option<bool>,
+    chosen: Option<Rc<str>>,
 }
 
 /// The fields that are open at this point of the text.
@@ -43,6 +44,7 @@ impl Fields {
             done: false,
             props: Rc::new(RunProps::default()),
             checked: None,
+            chosen: None,
         });
     }
 
@@ -58,25 +60,17 @@ impl Fields {
         }
     }
 
-    /// Reads `w:ffData`.
-    pub fn checkbox(&mut self, xml: &mut Reader) {
-        let depth = xml.depth();
-        while let Some(tag) = xml.child(depth) {
-            if tag.name != "checkBox" {
-                continue;
-            }
-            let (mut default, mut checked) = (false, None);
-            let depth = xml.depth();
-            while let Some(tag) = xml.child(depth) {
-                match tag.name {
-                    "default" => default = switch(&tag),
-                    "checked" => checked = Some(switch(&tag)),
-                    _ => {}
-                }
-            }
-            if let Some(field) = self.open.last_mut() {
-                field.checked = Some(checked.unwrap_or(default));
-            }
+    /// Whether the box of a form is checked.
+    pub fn checked(&mut self, checked: bool) {
+        if let Some(field) = self.open.last_mut() {
+            field.checked = Some(checked);
+        }
+    }
+
+    /// What is chosen in the list of a form.
+    pub fn chosen(&mut self, text: String) {
+        if let Some(field) = self.open.last_mut() {
+            field.chosen = Some(text.into());
         }
     }
 
@@ -119,7 +113,10 @@ impl Fields {
     pub fn end(&mut self) -> Option<(FieldKind, Rc<RunProps>)> {
         let mut field = self.open.pop()?;
         if !field.in_result {
-            field.kind = kind_of(&field.instruction, field.checked, &mut Links::default());
+            field.kind = match field.chosen.take() {
+                Some(text) => FieldKind::Choice(text),
+                None => kind_of(&field.instruction, field.checked, &mut Links::default()),
+            };
         }
         if field.done || self.open.iter().any(|outer| !outer.in_result || matches!(outer.kind, FieldKind::Value(_))) {
             return None;

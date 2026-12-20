@@ -5,6 +5,7 @@ const SAMPLES = [
   'floor-plan.dxf',
   'product-brief.pdf',
   'kickoff-notes.docx',
+  'garden-plan.doc',
   'project-review.pptx',
   'site-survey.ppt',
   'site-report.eml',

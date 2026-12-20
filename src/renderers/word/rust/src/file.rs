@@ -5,8 +5,8 @@ use crate::draw::{self, Shared};
 use crate::layout::item::Item;
 use crate::layout::para::Mark;
 use crate::layout::{Layouter, SavedBreak};
-use crate::docx;
-use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Kind};
+use crate::{doc, docx};
+use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Kind, Properties};
 use uniview_drawing::media::PictureFile;
 use uniview_drawing::Encoded;
 use uniview_opc::Package;
@@ -59,6 +59,12 @@ impl WordFile {
             }
             Kind::RightsManaged => {
                 Err("[password] This file is protected by the rights management of an organisation. Open it in Word.".into())
+            }
+            Kind::Word => {
+                let mut document = doc::open(&file, password)?;
+                let properties = Properties::read(&file);
+                document.saved_pages = properties.pages;
+                Ok(Self::new(document, properties.title, properties.author))
             }
             _ => Err(OTHER_KIND.into()),
         }

@@ -1,6 +1,7 @@
 //! Turns a laid out page into a display list.
 
 mod lines;
+mod old;
 mod picture;
 mod shape;
 
