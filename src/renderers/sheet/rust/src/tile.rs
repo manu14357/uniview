@@ -8,7 +8,7 @@ use uniview_text::Fonts;
 use crate::book::Book;
 use crate::conditional::{Active, Outcome};
 use crate::csv::Csv;
-use crate::formula::{error_text, Cells, Val, STEPS};
+use crate::formula::{error_text, Cells, Val, REF, STEPS};
 use crate::grid::{Cell, Range, Run, Strings, Value, NO_XF};
 use crate::json::Json;
 use crate::layout::{wrap, Face, Span, Unit, PADDING};
@@ -36,6 +36,8 @@ const LONGEST_WRAPPED: usize = 8000;
 pub struct Maker<'a> {
     pub book: &'a Book,
     pub sheet: &'a Sheet,
+    /// Other sheets, by their number, that conditional formats look at.
+    pub others: Vec<(u32, &'a Sheet)>,
     pub table_styles: &'a [Option<TableStyle>],
     pub looks: &'a mut Looks,
     pub fonts: &'a mut Fonts,
@@ -104,25 +106,37 @@ impl Tile {
 /// The cells of a sheet as conditional formats see them.
 struct Looked<'a> {
     sheet: &'a Sheet,
+    others: &'a [(u32, &'a Sheet)],
     shared: &'a Strings,
     date1904: bool,
     now: f64,
 }
 
+impl Looked<'_> {
+    fn on(&self, sheet: Option<u32>) -> Option<&Sheet> {
+        match sheet {
+            None => Some(self.sheet),
+            Some(wanted) => self.others.iter().find(|(number, _)| *number == wanted).map(|(_, sheet)| *sheet),
+        }
+    }
+}
+
 impl Cells for Looked<'_> {
-    fn value(&self, row: u32, col: u32) -> Val {
-        match self.sheet.grid.cell(row, col).map_or(Value::Blank, Cell::value) {
+    fn value(&self, sheet: Option<u32>, row: u32, col: u32) -> Val {
+        let Some(sheet) = self.on(sheet) else { return Val::Error(REF) };
+        match sheet.grid.cell(row, col).map_or(Value::Blank, Cell::value) {
             Value::Blank => Val::Empty,
             Value::Number(n) => Val::Number(n),
             Value::Bool(b) => Val::Bool(b),
             Value::Error(e) => Val::Error(e),
             Value::Shared(n) => Val::Text(self.shared.get(n).to_string()),
-            Value::Own(n) => Val::Text(self.sheet.strings.get(n).to_string()),
+            Value::Own(n) => Val::Text(sheet.strings.get(n).to_string()),
         }
     }
 
-    fn extent(&self) -> (u32, u32) {
-        (self.sheet.grid.rows().last().map_or(0, |row| row.index + 1), self.sheet.grid.cols)
+    fn extent(&self, sheet: Option<u32>) -> (u32, u32) {
+        let Some(sheet) = self.on(sheet) else { return (0, 0) };
+        (sheet.grid.rows().last().map_or(0, |row| row.index + 1), sheet.grid.cols)
     }
 
     fn format(&self, v: f64, code: &str) -> String {
@@ -145,7 +159,8 @@ pub fn shown(book: &Book, sheet: &Sheet, value: Value, format: &Format) -> (Show
         Value::Blank => (Shown::default(), 0),
         Value::Number(n) if n == 0.0 && !sheet.view.zeros => (Shown::default(), NUMBER),
         Value::Number(n) => (format.number(n, book.date1904), NUMBER),
-        Value::Bool(b) => (Shown::plain(if b { "TRUE" } else { "FALSE" }), CENTERED),
+        // Formats treat them as texts: `;;;` hides them, as it does below check boxes.
+        Value::Bool(b) => (text(if b { "TRUE" } else { "FALSE" }).0, CENTERED),
         Value::Error(e) => (Shown::plain(error_text(e)), CENTERED),
         Value::Shared(n) => text(book.shared.table.get(n)),
         Value::Own(n) => text(sheet.strings.get(n)),
@@ -186,6 +201,7 @@ struct Context<'a> {
     active: &'a Active<'a>,
     steps: &'a Counter<u32>,
     tables: &'a [usize],
+    others: &'a [(u32, &'a Sheet)],
 }
 
 impl Context<'_> {
@@ -193,7 +209,7 @@ impl Context<'_> {
         if self.active.is_empty() {
             return Outcome::default();
         }
-        let cells = Looked { sheet, shared: &book.shared.table, date1904: book.date1904, now };
+        let cells = Looked { sheet, others: self.others, shared: &book.shared.table, date1904: book.date1904, now };
         self.active.apply(&cells, row, col, self.steps)
     }
 }
@@ -312,7 +328,8 @@ impl Maker<'_> {
         let alike = sheet.merges_look_alike && !merged.is_empty();
         let dense = alike || !tables.is_empty() || !active.is_empty() || columns.any(|c| self.shows(c.xf));
         let steps = Counter::new(STEPS);
-        let context = Context { active: &active, steps: &steps, tables: &tables };
+        let others = std::mem::take(&mut self.others);
+        let context = Context { active: &active, steps: &steps, tables: &tables, others: &others };
         for range in merged.iter().filter(|range| !area.contains(range.r0, range.c0)) {
             let place = Place { row: range.r0, col: range.c0, cell: None, merge: Some(range), flag: OUTSIDE };
             self.cell(&mut tile, place, &context);

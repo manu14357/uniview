@@ -17,13 +17,13 @@ use uniview_opc::xml::Reader;
 use uniview_text::Fonts;
 
 use crate::art::Art;
-use crate::book::{refused, Book, Opened, Source};
+use crate::book::{refused, Book, Name, Opened, Source};
 use crate::chart_cells::Answers;
 use crate::color::Colors;
 use crate::drawing::Drawing;
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
-use crate::strings::SharedStrings;
+use crate::strings::{excel_escapes, SharedStrings};
 
 use comments::People;
 use rows::Rows;
@@ -75,7 +75,7 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
                         Some("veryHidden") => Visibility::VeryHidden,
                         _ => Visibility::Visible,
                     };
-                    let name = tag.attr("name").unwrap_or_default().into_owned();
+                    let name = excel_escapes(tag.attr("name").unwrap_or_default()).into_owned();
                     book.sheets.push(SheetInfo { name, visibility, ..SheetInfo::default() });
                     sheets.push(part);
                 }
@@ -83,7 +83,8 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
             "definedNames" => {
                 while let Some(tag) = reader.child(2) {
                     let Some(name) = tag.attr("name") else { continue };
-                    book.names.push((name.into_owned(), reader.text().into_owned()));
+                    let sheet = tag.int("localSheetId").and_then(|n| usize::try_from(n).ok());
+                    book.names.push(Name { name: name.into_owned(), place: reader.text().into_owned(), sheet });
                 }
             }
             _ => {}

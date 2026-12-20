@@ -21,7 +21,17 @@ pub struct Book {
     /// The sheet that was open when the file was saved.
     pub active: usize,
     /// Names for places of the workbook, which links can lead to.
-    pub names: Vec<(String, String)>,
+    pub names: Vec<Name>,
+}
+
+/// A name that a workbook gives to cells or to a formula.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Name {
+    pub name: String,
+    /// Such as `'Sheet 1'!$A$1:$B$2`.
+    pub place: String,
+    /// The only sheet it is valid on.
+    pub sheet: Option<usize>,
 }
 
 impl Book {
@@ -30,7 +40,7 @@ impl Book {
         let Some(info) = self.sheets.get(sheet) else { return };
         let quoted = info.name.replace('\'', "''");
         let place = format!("'{quoted}'!{}", r.a1());
-        self.names.push((name, place));
+        self.names.push(Name { name, place, sheet: None });
     }
 
     /// The sheet to start with: the one asked for unless it is hidden.

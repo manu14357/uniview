@@ -8,6 +8,7 @@ use uniview_text::Fonts;
 use crate::book::{Book, Source};
 use crate::chart_cells::Values;
 use crate::grid::{Range, Value, MAX_COLS, MAX_ROWS, NO_XF};
+use crate::formula::Names;
 use crate::json::Json;
 use crate::layout::{row_pixels, Unit};
 use crate::looks::Looks;
@@ -29,6 +30,8 @@ struct Loaded {
     table_styles: Vec<Option<TableStyle>>,
     /// Heights in pixels of the rows that do not have the usual one.
     heights: Vec<(u32, u32)>,
+    /// Other sheets that the conditional formats look at.
+    looks_at: Vec<usize>,
 }
 
 pub struct Document {
@@ -88,8 +91,9 @@ impl Document {
             self.book.sheets[index].tab = sheet.tab;
         }
         let complete = reader.is_none();
-        self.sheets[index] = Some(Loaded { sheet, reader, table_styles, heights: Vec::new() });
+        self.sheets[index] = Some(Loaded { sheet, reader, table_styles, heights: Vec::new(), looks_at: Vec::new() });
         if complete {
+            self.resolve_names(index);
             self.measure_rows(index, true, fonts);
         } else {
             self.more(index, fonts);
@@ -105,11 +109,34 @@ impl Document {
         let done = reader.read(&mut loaded.sheet, &mut self.book);
         if done {
             loaded.reader = None;
+            self.resolve_names(index);
         }
         if done || early {
             self.measure_rows(index, done, fonts);
         }
         done
+    }
+
+    /// The conditional formats are there: find what the names in them stand for.
+    fn resolve_names(&mut self, index: usize) {
+        let Some(loaded) = self.sheets[index].as_mut().filter(|loaded| !loaded.sheet.conditionals.is_empty()) else { return };
+        let mut names = Names::new(&self.book, index);
+        for rule in loaded.sheet.conditionals.iter_mut().flat_map(|c| &mut c.rules) {
+            rule.test.resolve(&mut names);
+        }
+        loaded.looks_at = names.sheets;
+    }
+
+    /// Read all of the sheets that the conditional formats of a sheet look at.
+    fn load_others(&mut self, index: usize, fonts: &mut Fonts) {
+        let others = self.sheets[index].as_mut().map_or(Vec::new(), |loaded| loaded.looks_at.clone());
+        for &other in &others {
+            self.load(other, fonts);
+            while !self.more(other, fonts) {}
+            if let Some(other) = &self.sheets[other] {
+                need(&mut self.book, &other.sheet, 0, MAX_ROWS, false);
+            }
+        }
     }
 
     /// Work out the heights of the rows.
@@ -228,15 +255,22 @@ impl Document {
     /// The cells of a block, with the looks from number `known` on.
     pub fn tile(&mut self, index: usize, area: Range, known: usize, fonts: &mut Fonts) -> Vec<u8> {
         let Some(area) = area.checked().filter(|_| self.load(index, fonts)) else { return Vec::new() };
+        let meets = |range: &Range| range.meets(&area);
         let Some(loaded) = &self.sheets[index] else { return Vec::new() };
-        let conditional = loaded.sheet.conditionals.iter().any(|c| c.ranges.iter().any(|range| range.meets(&area)));
+        let conditional = loaded.sheet.conditionals.iter().any(|c| c.ranges.iter().any(meets));
+        if conditional && !loaded.looks_at.is_empty() {
+            self.load_others(index, fonts);
+        }
+        let Some(loaded) = &self.sheets[index] else { return Vec::new() };
         let (from, to) = if conditional { (0, MAX_ROWS) } else { (area.r0, area.r1) };
         need(&mut self.book, &loaded.sheet, from, to, false);
         // Merged areas that began before the block show their text in it.
         for merge in loaded.sheet.merges.iter().filter(|m| m.r0 < area.r0 && m.meets(&area)) {
             need(&mut self.book, &loaded.sheet, merge.r0, merge.r0, false);
         }
-        let tile = maker(&self.book, loaded, &mut self.looks, fonts, self.unit, self.now).tile(area);
+        let mut maker = maker(&self.book, loaded, &mut self.looks, fonts, self.unit, self.now);
+        maker.others = loaded.looks_at.iter().filter_map(|&at| Some((at as u32, &self.sheets[at].as_ref()?.sheet))).collect();
+        let tile = maker.tile(area);
         tile.finish(&self.looks, known)
     }
 
@@ -363,8 +397,8 @@ impl Document {
     /// Where a link within the workbook leads: sheet, and the range in it.
     pub fn place(&self, text: &str, from: usize) -> Option<[u32; 5]> {
         let text = text.trim_start_matches('#');
-        let named = self.book.names.iter().find(|(name, _)| name.eq_ignore_ascii_case(text));
-        let text = named.map_or(text, |(_, place)| place.trim_start_matches('='));
+        let named = |sheet: Option<usize>| self.book.names.iter().find(|n| n.sheet == sheet && n.name.eq_ignore_ascii_case(text));
+        let text = named(Some(from)).or_else(|| named(None)).map_or(text, |name| name.place.trim_start_matches('='));
         let (sheet, cells) = match text.rsplit_once('!') {
             Some((name, cells)) => {
                 let name = name.strip_prefix('\'').and_then(|n| n.strip_suffix('\'')).unwrap_or(name).replace("''", "'");
@@ -393,6 +427,7 @@ fn maker<'a>(book: &'a Book, loaded: &'a Loaded, looks: &'a mut Looks, fonts: &'
     Maker {
         book,
         sheet: &loaded.sheet,
+        others: Vec::new(),
         table_styles: &loaded.table_styles,
         looks,
         fonts,

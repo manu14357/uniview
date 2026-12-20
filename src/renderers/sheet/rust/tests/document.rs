@@ -1,7 +1,7 @@
 //! What the page is told about a workbook.
 
 mod common;
-use common::{area, pack, with_drawings, workbook, Open};
+use common::{area, pack, parts, with_drawings, workbook, Open};
 use uniview_cfb::Writer;
 
 fn one(sheet: &str) -> Open {
@@ -163,4 +163,48 @@ fn shapes_pictures_and_charts_over_the_cells() {
     ["\"Plain\"", "\"North\"", "\"South\"", "\"10\""].iter().for_each(|text| says(2, text));
     assert!(open.document.picture(0).is_some());
     assert!(open.document.picture(99).is_none());
+}
+
+#[test]
+fn formats_that_hide_hide_true_and_false_too() {
+    let list = parts(&["<sheetData><row r='1'><c r='A1' s='1' t='b'><v>1</v></c><c r='B1' t='b'><v>0</v></c><c r='C1' s='1' t='e'><v>#N/A</v></c></row></sheetData>".into()]);
+    let hide = |(name, text): (String, String)| (name, text.replace("#,##0.00;[Red]-#,##0.00", ";;;"));
+    let list: Vec<_> = list.into_iter().map(hide).collect();
+    let mut open = Open::new(pack(&list), "xlsx").unwrap();
+    open.read(0);
+    let block = open.tile(0, area(0, 0, 63, 31));
+    assert_eq!([0, 1, 2].map(|col| block.text(0, col)), ["", "FALSE", "#N/A"]);
+}
+
+#[test]
+fn a_bar_hides_its_number_when_either_rule_says_so() {
+    let mut open = one("<sheetData><row r='1'><c r='A1'><v>5</v></c></row></sheetData>\
+        <conditionalFormatting sqref='A1'><cfRule type='dataBar' priority='1'><dataBar showValue='0'><cfvo type='num' val='0'/><cfvo type='num' val='10'/><color rgb='FF638EC6'/></dataBar>\
+        <extLst><ext xmlns:x14='http://schemas.microsoft.com/office/spreadsheetml/2009/9/main'><x14:id>{A}</x14:id></ext></extLst></cfRule></conditionalFormatting>\
+        <extLst><ext xmlns:x14='http://schemas.microsoft.com/office/spreadsheetml/2009/9/main'><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm='http://schemas.microsoft.com/office/excel/2006/main'>\
+        <x14:cfRule type='dataBar' id='{A}'><x14:dataBar minLength='0' maxLength='100' gradient='0'><x14:cfvo type='num'><xm:f>0</xm:f></x14:cfvo><x14:cfvo type='num'><xm:f>10</xm:f></x14:cfvo></x14:dataBar></x14:cfRule>\
+        <xm:sqref>A1</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>");
+    let block = open.tile(0, area(0, 0, 63, 31));
+    assert_eq!(block.text(0, 0), "");
+    assert!(block.json.contains("\"gradient\":false") && block.json.contains("\"to\":0.5"), "{}", block.json);
+}
+
+#[test]
+fn conditional_formats_look_at_names_and_other_sheets() {
+    let rule = |formula: &str| format!("<cfRule type='expression' priority='1' dxfId='0'><formula>{formula}</formula></cfRule>");
+    let sheet = |formula: &str| {
+        let rule = rule(formula);
+        format!("<sheetData><row r='1'><c r='A1'><v>4</v></c></row><row r='2'><c r='A2'><v>9</v></c></row></sheetData><conditionalFormatting sqref='A1:A2'>{rule}</conditionalFormatting>")
+    };
+    let other = "<sheetData><row r='2'><c r='B2'><v>9</v></c></row><row r='3'><c r='C3'><v>5</v></c></row></sheetData>";
+    for formula in ["COUNTIF(Total,A1)&gt;0", "A1&gt;S1!$C$3", "COUNTIF('S1'!$A$1:$C$9,A1)=1", "A1=SUM(Total)-5"] {
+        let mut list = parts(&[sheet(formula), other.into()]);
+        let styles = list.iter_mut().find(|(name, _)| name == "xl/styles.xml").unwrap();
+        styles.1 = styles.1.replace("</styleSheet>", "<dxfs count='1'><dxf><fill><patternFill><bgColor rgb='FF00FF00'/></patternFill></fill></dxf></dxfs></styleSheet>");
+        let mut open = Open::new(pack(&list), "xlsx").unwrap();
+        open.read(0);
+        let block = open.tile(0, area(0, 0, 63, 31));
+        assert_ne!(block.cells[0].3, block.cells[1].3, "{formula}: {}", block.json);
+        assert!(block.json.contains("#00ff00"), "{formula}");
+    }
 }

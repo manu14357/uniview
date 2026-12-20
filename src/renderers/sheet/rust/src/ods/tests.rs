@@ -133,7 +133,7 @@ fn what_is_in_and_over_cells() {
     assert!(matches!((&sheet.drawings[1].anchor, &sheet.drawings[1].content), (Anchor::Sized(corner, ..), Content::Picture(p)) if corner.col == 2 && &**p == "Pictures/1.png"));
     assert!(matches!(sheet.conditionals[0].rules.iter().map(|r| &r.test).collect::<Vec<_>>()[..], [Test::Cell(..), Test::Scale(_)]));
     assert_eq!((sheet.filters[0].range.c1, &sheet.filters[0].active[..]), (2, &[1][..]));
-    assert_eq!(book.names, [("Total".to_string(), "'One'!B2:C3".to_string())]);
+    assert_eq!((&*book.names[0].name, &*book.names[0].place), ("Total", "'One'!B2:C3"));
     let sheets: Vec<_> = book.sheets.iter().map(|s| (s.name.as_str(), s.visibility)).collect();
     assert_eq!(sheets, [("One", Visibility::Visible), ("Two & more", Visibility::Hidden)]);
 }

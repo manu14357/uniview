@@ -201,7 +201,7 @@ fn the_workbook_and_how_cells_look() {
     let names: Vec<(&str, Visibility)> = book.sheets.iter().map(|s| (s.name.as_str(), s.visibility)).collect();
     assert_eq!(names, [("One", Visibility::Visible), ("Two", Visibility::Hidden)]);
     assert_eq!((book.date1904, book.active), (true, 1));
-    assert_eq!(book.names, [("Total".to_string(), "'One'!A2:B3".to_string())]);
+    assert_eq!((&*book.names[0].name, &*book.names[0].place), ("Total", "'One'!A2:B3"));
     let look = book.styles.look(1, std::iter::empty());
     assert_eq!((look.font.bold, look.font.size, &*look.font.name), (true, 12.0, "Arial"));
     assert_eq!((look.fill, look.border.top.kind), (Fill::Solid(crate::color::Color::Rgb(0xFF0000)), 1));

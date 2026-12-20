@@ -4,7 +4,7 @@ use super::*;
 struct Small;
 
 impl Cells for Small {
-    fn value(&self, row: u32, col: u32) -> Val {
+    fn value(&self, _: Option<u32>, row: u32, col: u32) -> Val {
         match (row, col) {
             (0, 0) => Val::Number(1.0),
             (1 | 3, 0) => Val::Number(2.0),
@@ -19,7 +19,7 @@ impl Cells for Small {
         }
     }
 
-    fn extent(&self) -> (u32, u32) {
+    fn extent(&self, _: Option<u32>) -> (u32, u32) {
         (5, 3)
     }
 
@@ -151,10 +151,11 @@ fn logic() {
 
 #[test]
 fn what_is_not_known_is_refused() {
-    for bad in ["Sheet2!A1", "total", "1+", "(1", "A1:", "\"open", "SUM(1", "{1,2}", "Table1[x]", ""] {
+    for bad in ["[1]Sheet2!A1", "'[1]Two'!A1", "Sheet2!", "'Two", "1+", "(1", "A1:", "\"open", "SUM(1", "{1,2}", "Table1[x]", ""] {
         assert_eq!(parse(bad, 0, 0), None, "{bad}");
     }
     assert_eq!(parse(&"(".repeat(10_000), 0, 0), None);
+    assert_eq!(parse(&vec!["1"; 100_000].join("+"), 0, 0), None);
     assert!(parse(&format!("{}1{}", "(".repeat(50), ")".repeat(50)), 0, 0).is_some());
 }
 
