@@ -418,6 +418,15 @@ impl Image {
         let (samples, bits) = (self.block_samples(), self.bits);
         let size = bits / 8;
         match self.predictor {
+            2 if bits == 8 && samples == 3 => {
+                for row in data.chunks_mut(row_bytes) {
+                    let mut sum = [0u8; 3];
+                    for pixel in row.as_chunks_mut::<3>().0 {
+                        sum = [0, 1, 2].map(|i| pixel[i].wrapping_add(sum[i]));
+                        *pixel = sum;
+                    }
+                }
+            }
             2 if bits == 8 => {
                 for row in data.chunks_mut(row_bytes) {
                     for i in samples..row.len() {

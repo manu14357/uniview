@@ -87,8 +87,9 @@ impl Bits<'_> {
     /// The length of a run; `None` where no code is.
     fn run(&mut self, black: bool) -> Option<usize> {
         let mut total = 0;
+        let runs = runs(black);
         loop {
-            let (length, run) = runs(black)[self.peek(LONGEST_CODE) as usize];
+            let (length, run) = runs[self.peek(LONGEST_CODE) as usize];
             if length == 0 || self.at_end() {
                 return None;
             }
@@ -222,9 +223,9 @@ fn read_row_against(bits: &mut Bits, width: usize, above: &Row, row: &mut Row) -
 pub fn decode(data: &[u8], method: Method, width: usize, rows: usize) -> Vec<u8> {
     let mut bits = Bits { data, at: 0 };
     let mut out = Vec::new();
-    let mut above = Row::default();
+    let (mut above, mut row) = (Row::default(), Row::default());
     for _ in 0..rows {
-        let mut row = Row::default();
+        row.0.clear();
         let mut alone = true;
         match method {
             Method::Group4 => alone = false,
@@ -266,7 +267,7 @@ pub fn decode(data: &[u8], method: Method, width: usize, rows: usize) -> Vec<u8>
             }
         }
         row.write(width, &mut out);
-        above = row;
+        std::mem::swap(&mut above, &mut row);
     }
     out
 }

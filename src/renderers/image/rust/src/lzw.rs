@@ -14,24 +14,42 @@ pub fn decode(data: &[u8], limit: usize) -> Vec<u8> {
     }
 }
 
+/// Short pieces are copied as a whole of this size, which is faster than counting.
+const PIECE: usize = 16;
+
 fn decode_codes<const OLD: bool>(data: &[u8], limit: usize) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
+    // Filled up to `at`; there is always room for the longest entry and a piece more.
+    let room = 1 << 13;
+    let mut out = vec![0u8; limit.min(data.len().saturating_mul(3)) + room];
+    let mut at = 0;
     // Every entry is a piece of what was written before: where it starts and its length.
     let mut entries = [(0u32, 0u16); 4096];
     let mut next = END + 1;
     let mut width = 9;
     let mut previous: Option<(u32, u16)> = None;
     let (mut held, mut bits) = (0u64, 0u32);
-    let mut input = data.iter();
-    while out.len() < limit {
+    let mut input = data;
+    while at < limit {
         while bits < width {
-            let Some(&byte) = input.next() else { return out };
+            if let Some((four, rest)) = input.split_first_chunk::<4>() {
+                if OLD {
+                    held |= (u32::from_le_bytes(*four) as u64) << bits;
+                } else {
+                    held = held << 32 | u32::from_be_bytes(*four) as u64;
+                }
+                (input, bits) = (rest, bits + 32);
+                continue;
+            }
+            let Some((&byte, rest)) = input.split_first() else {
+                out.truncate(at.min(limit));
+                return out;
+            };
             if OLD {
                 held |= (byte as u64) << bits;
             } else {
                 held = held << 8 | byte as u64;
             }
-            bits += 8;
+            (input, bits) = (rest, bits + 8);
         }
         bits -= width;
         let code = if OLD {
@@ -49,34 +67,45 @@ fn decode_codes<const OLD: bool>(data: &[u8], limit: usize) -> Vec<u8> {
             END => break,
             _ => {}
         }
-        let start = out.len() as u32;
+        let start = at;
+        if out.len() < start + room {
+            let larger = (out.len() * 2).min(limit.saturating_add(room));
+            out.resize(larger.max(start + room), 0);
+        }
         let length = if code < CLEAR {
-            out.push(code as u8);
+            out[start] = code as u8;
             1
         } else {
-            // The entry about to be made is the last one with its first byte again.
             let (from, length) = match previous {
-                Some((from, length)) if code == next => (from, length + 1),
+                // The entry about to be made is the last one with its first byte again.
+                Some((from, length)) if code == next => {
+                    out[start] = out[from as usize];
+                    (from, length + 1)
+                }
                 Some(_) if code < next => entries[code],
-                _ => return out,
+                _ => break,
             };
-            let (from, end) = (from as usize, from as usize + length as usize);
-            if end <= out.len() {
-                out.extend_from_within(from..end);
+            let (from, count) = (from as usize, length as usize);
+            if count <= PIECE && from + PIECE <= start {
+                let (written, free) = out.split_at_mut(start);
+                free[..PIECE].copy_from_slice(&written[from..from + PIECE]);
+            } else if from + count <= start {
+                out.copy_within(from..from + count, start);
             } else {
-                for i in from..end {
-                    out.push(out[i]);
+                for i in 0..count {
+                    out[start + i] = out[from + i];
                 }
             }
             length
         };
+        at = start + length as usize;
         if let Some((from, length)) = previous {
             if next < entries.len() {
                 entries[next] = (from, length + 1);
                 next += 1;
             }
         }
-        previous = Some((start, length));
+        previous = Some((start as u32, length));
         // The new way changes the width one code early.
         width = match next + usize::from(!OLD) {
             ..=511 => 9,
@@ -85,7 +114,7 @@ fn decode_codes<const OLD: bool>(data: &[u8], limit: usize) -> Vec<u8> {
             _ => 12,
         };
     }
-    out.truncate(limit);
+    out.truncate(at.min(limit));
     out
 }
 
