@@ -366,6 +366,7 @@ interface ViewerError {
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
 | `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
+| `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
 | `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN |
 | `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
@@ -408,16 +409,18 @@ file in a list:
 
 ```tsx
 import { useEffect } from 'react';
-import { preloadCad, preloadModel } from 'univiewer';
+import { preloadModel, preloadPdf, preloadWord } from 'univiewer';
 
 useEffect(() => {
+  preloadPdf();           // the PDF viewer and engine
+  preloadWord();          // Word, with the fonts documents use most
   preloadModel('sldprt'); // the 3D viewer and the SolidWorks engine
-  preloadCad();           // the DWG and DXF engine
 }, []);
 ```
 
-Both warm the engine up in its worker, so the first file opens about as fast as
-the next ones. `preloadModel()` with no extension loads only the 3D viewer.
+Each of them warms its engine up in a worker, so the first file opens about as
+fast as the next ones. Load only what your users open: each engine is a
+download of its own. `preloadModel()` with no extension loads only the 3D viewer.
 They return promises and do nothing during server rendering.
 
 ### Hosting the engines yourself
