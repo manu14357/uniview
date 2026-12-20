@@ -6,6 +6,7 @@ import { CodeIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
 import { decodeText } from '../../utils/encoding';
 import { formatJson } from './formatJson';
+import { RichPages } from '../word/RichPages';
 import { RichText } from './RichText';
 import { useTextViewer } from './TextView';
 
@@ -13,13 +14,15 @@ const PROSE = new Set(['txt', 'md', 'rtf']);
 /** Formatting larger JSON would hold up the page for too long. */
 const MAX_FORMAT_BYTES = 30 * 1024 * 1024;
 
-const isRichText = (data: ArrayBuffer) =>
-  new TextDecoder('windows-1252').decode(data.slice(0, 64)).trimStart().startsWith('{\\rtf');
+const startOf = (data: ArrayBuffer) => new TextDecoder('windows-1252').decode(data.slice(0, 1024)).trimStart();
+/** Outlook wraps web pages and plain text in rich text, which show best as what they were. */
+const WRAPPED = /\\from(html|text)/;
 
 export default function TextRenderer(props: RendererProps) {
   // Some programs save plain text under the name of a rich one.
-  const rich = props.format === 'rtf' && isRichText(props.data);
-  return rich ? <RichText {...props} /> : <PlainText {...props} />;
+  const start = props.format === 'rtf' ? startOf(props.data) : '';
+  if (!start.startsWith('{\\rtf')) return <PlainText {...props} />;
+  return WRAPPED.test(start) ? <RichText {...props} /> : <RichPages {...props} />;
 }
 
 function PlainText({ data, format, onReady }: RendererProps) {

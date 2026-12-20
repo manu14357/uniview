@@ -47,6 +47,7 @@ export const SAMPLES: Sample[] = [
   { file: 'product-brief.pdf', title: 'Product brief', detail: 'PDF · 8 pages, links', group: 'Documents' },
   { file: 'kickoff-notes.docx', title: 'Kickoff notes', detail: 'Word · table, headings', group: 'Documents' },
   { file: 'garden-plan.doc', title: 'Garden plan', detail: 'Word 97-2003 · table, footnote', group: 'Documents' },
+  { file: 'harvest-fair.rtf', title: 'Harvest fair', detail: 'Rich text · lists, columns, picture', group: 'Documents' },
   { file: 'project-review.pptx', title: 'Project review', detail: 'PowerPoint · 5 slides, charts', group: 'Documents' },
   { file: 'site-survey.ppt', title: 'Site survey', detail: 'PowerPoint 97-2003 · 3 slides', group: 'Documents' },
   { file: 'site-report.eml', title: 'Site report', detail: 'Email · inline image, attachment', group: 'Documents' },

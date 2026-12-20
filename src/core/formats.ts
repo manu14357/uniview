@@ -288,6 +288,6 @@ export function detectFormat({ name, mime, data, explicit }: DetectInput): Suppo
   const named = formatFromName(name) ?? formatFromMime(mime);
   if (!named) return formatFromBytes(data);
   // A document with the ending of another kind of document.
-  const office = OFFICE.has(formatFamily(named)) ? officeFormat(data) : null;
+  const office = OFFICE.has(formatFamily(named)) || named === 'rtf' ? officeFormat(data) : null;
   return office && formatFamily(office) !== formatFamily(named) ? office : named;
 }

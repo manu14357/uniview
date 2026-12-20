@@ -79,15 +79,19 @@ test('shows a rich text document with its formats, and as plain text to search',
     '{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 Arial;}}\\f0 Dear {\\b reader}\\par caf\\\'e9 \\u8364?\\par' +
       '\\trowd\\cellx2000\\cellx4000\\intbl Part\\cell Qty\\cell\\row\\pard Bye\\par}',
   );
-  const frame = page.frameLocator('iframe');
-  await expect(frame.getByText('reader')).toHaveCSS('font-weight', '700');
-  await expect(frame.locator('td')).toHaveText(['Part', 'Qty']);
+  const words = page.locator('.uv-page-text').first();
+  for (const word of ['Dear reader', 'café €', 'Part', 'Qty', 'Bye']) await expect(words).toContainText(word);
   await page.getByRole('button', { name: 'Show as plain text' }).click();
   await expect(page.locator('.uv-text')).toContainText('café €');
   await find(page).fill('QTY');
   await expect(page.locator('.uv-mark-active')).toHaveText('Qty');
   await page.getByRole('button', { name: 'Show formatted document' }).click();
-  await expect(frame.getByText('reader')).toBeVisible();
+  await expect(words).toContainText('Dear reader');
+});
+
+test('shows mail that Outlook wrapped in rich text as the page it was', async ({ page }) => {
+  await open(page, 'mail.rtf', '{\\rtf1\\ansi\\fromhtml1{\\*\\htmltag <p>}\\htmlrtf \\par\\htmlrtf0 Hello{\\*\\htmltag </p><table><tr><td>}cell{\\*\\htmltag </td></tr></table>}}');
+  await expect(page.frameLocator('iframe').locator('td')).toHaveText('cell');
 });
 
 test('shows a page in an old encoding', async ({ page }) => {

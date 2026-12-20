@@ -51,6 +51,7 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   spreadsheet: preloadSheet,
   word: preloadWord,
   slides: preloadSlides,
+  text: (format) => Promise.all([RENDERERS.text(), format === 'rtf' && preloadWord()]),
 };
 
 /** Families whose worker reads the file while the page sets up the viewer. */
