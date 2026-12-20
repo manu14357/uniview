@@ -11,17 +11,15 @@ class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
   onerror = null;
   readonly files = new Set<number>();
-  /** Works on a call that never ends, so it hears nothing else. */
-  private hangs = false;
+  private isBusy = false;
   constructor() {
     workers.push(this);
   }
   terminate() {}
   postMessage(request: EngineRequest) {
-    if (request.type !== 'call' || this.hangs) return;
+    if (request.type !== 'call') return;
     const [file, data] = request.args as [number, ArrayBuffer];
     const answer = (response: object) => setTimeout(() => this.onmessage?.({ data: { id: request.id, ...response } as never }));
-    answer({ type: 'started' });
     if (request.method === 'open') {
       if (!data.byteLength) return answer({ type: 'error', message: 'unreachable', fatal: true });
       this.files.add(file);
@@ -31,7 +29,11 @@ class FakeWorker {
       this.files.delete(file);
       return answer({ type: 'result' });
     }
-    if (isStuck) return void (this.hangs = true);
+    if (isStuck) {
+      if (!this.isBusy) answer({ type: 'started' }); // the calls behind it wait
+      this.isBusy = true;
+      return;
+    }
     if (!this.files.has(file)) return answer({ type: 'error', code: 'closed', message: 'This image was closed.', fatal: false });
     return answer({ type: 'result', value: { drawnOf: file } });
   }
