@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{one_page, path, pdf, read};
+use common::{one_page, path, pdf, read, settings, stream};
 use pagerust::pagerust_interpret::InterpreterSettings;
 use pagerust::pagerust_syntax::{DecryptionError, LoadPdfError};
 use pagerust::{Area, Document, RenderSettings};
@@ -53,6 +53,65 @@ fn a_part_outside_the_page_is_drawn_without_harm() {
     for (left, top) in [(-1e9, 0.0), (1e30, 1e30), (f64::NAN, 0.0), (0.0, f64::INFINITY)] {
         assert_eq!(draw(&document, 0, left, top, 8, 8).len(), 8 * 8 * 4);
     }
+}
+
+/// How many pixels of a page are dark.
+fn ink(document: &Document) -> usize {
+    draw(document, 0, 0.0, 0.0, 200, 200).chunks(4).filter(|pixel| pixel[0] < 144).count()
+}
+
+#[test]
+fn damaged_words_do_not_lose_the_page() {
+    let content = stream("", "10 10 50 50 re f");
+    for (kids, page) in [
+        ("[3 0 R]", "/CropBox [0.000.00 200 100]"),
+        ("[3 0R]", ""),
+        ("[7R 3 0 R nul]", "/Fo R"),
+        ("[3 0 R]", "/Rotate 0x /Trapped tru /Group 12abc"),
+        ("[3 0 R]", "/ArtBox [0.0 0.0595.0 84.0]0 R"),
+    ] {
+        let document = open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            format!("<< /Type /Pages /Count 1 /Kids {kids} >>"),
+            format!("<< /Type /Page /Parent 2 0 R {page} /MediaBox [0 0 100 100] /Contents 4 0R >>"),
+            content.clone(),
+        ]));
+        assert_eq!(document.page_sizes().count(), 1, "{kids} {page}");
+        assert_eq!(ink(&document), 10_000, "{kids} {page}");
+    }
+}
+
+#[test]
+fn a_form_without_a_box_is_drawn() {
+    let form = stream("/Type /XObject /Subtype /Form", "10 10 50 50 re f");
+    let document = open(one_page("/X0 Do", "/Resources << /XObject << /X0 6 0 R >> >>", &[&form]));
+    assert_eq!(ink(&document), 10_000);
+}
+
+#[test]
+fn a_font_of_an_unknown_kind_is_read_as_what_it_looks_like() {
+    for subtype in ["/Subtype /Tye1", "/Subtype 5", ""] {
+        let font = format!("<< /Type /Font /BaseFont /Times-Roman {subtype} >>");
+        let page = "/Resources << /Font << /F1 6 0 R >> >>";
+        let file = one_page("BT /F1 40 Tf 10 20 Td (Hello) Tj ET", page, &[&font]);
+        let document = Document::open(file, "", settings()).unwrap();
+        let run = &document.text(0, 1.0)[0];
+        assert_eq!(run.text, "Hello\n", "{subtype}");
+        // The width of the letters in Times, not in Helvetica.
+        assert!((run.width - 88.9).abs() < 1.0, "{subtype} {}", run.width);
+        assert!(ink(&document) > 500, "{subtype} {}", ink(&document));
+    }
+}
+
+#[test]
+fn thin_lines_of_a_pattern_are_visible() {
+    let pattern = stream(
+        "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>",
+        "0 w 5.25 0 m 5.25 10 l S",
+    );
+    let page = "/Resources << /Pattern << /P0 6 0 R >> >>";
+    let document = open(one_page("/Pattern cs /P0 scn 0 0 200 100 re f", page, &[&pattern]));
+    assert!(ink(&document) > 1500, "{}", ink(&document));
 }
 
 #[test]

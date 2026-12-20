@@ -125,6 +125,12 @@ impl Renderer<'_> {
                         continue;
                     };
 
+                    if outline.is_missing() {
+                        let transform = props.transform * glyph.transform();
+                        self.fill_system_glyph(outline, transform, color);
+                        continue;
+                    }
+
                     let id = outline.identifier().glyph_key();
                     let (path, transform, hinted) =
                         self.fill_outline(outline, id, props.transform * glyph.transform(), hint);

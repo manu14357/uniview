@@ -57,6 +57,8 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   gif: 'image',
   webp: 'image',
   bmp: 'image',
+  avif: 'image',
+  ico: 'image',
   svg: 'image',
   tiff: 'image',
   eml: 'email',
@@ -84,6 +86,11 @@ const MODEL_EXTENSIONS = Object.fromEntries(
 const EXTENSIONS: Record<string, SupportedFormat> = {
   ...(Object.fromEntries(Object.keys(FAMILY).map((f) => [f, f])) as Record<string, SupportedFormat>),
   tif: 'tiff',
+  apng: 'png',
+  jfif: 'jpg',
+  jpe: 'jpg',
+  dib: 'bmp',
+  cur: 'ico',
   htm: 'html',
   xhtml: 'html',
   text: 'txt',
@@ -132,6 +139,11 @@ const MIME: Record<string, SupportedFormat> = {
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/bmp': 'bmp',
+  'image/x-ms-bmp': 'bmp',
+  'image/apng': 'png',
+  'image/avif': 'avif',
+  'image/x-icon': 'ico',
+  'image/vnd.microsoft.icon': 'ico',
   'image/svg+xml': 'svg',
   'image/tiff': 'tiff',
   'message/rfc822': 'eml',
@@ -154,6 +166,8 @@ const MIME: Record<string, SupportedFormat> = {
 
 /** Known formats UniView deliberately does not render, with a reason. */
 const UNSUPPORTED: Record<string, string> = {
+  heic: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
+  heif: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   doc: 'Legacy Word 97-2003 (.doc) files cannot be displayed. Save the file as .docx.',
   slddrw: 'SolidWorks drawings (.slddrw) cannot be displayed. Export the drawing as PDF or DWG.',
   idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
@@ -224,9 +238,10 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   if (ascii.startsWith('BM') && data.byteLength >= 6) {
     if (new DataView(data).getUint32(2, true) === data.byteLength) return 'bmp';
   }
-  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) {
-    return 'tiff';
-  }
+  // The second pair is BigTIFF, for files over 4 GB.
+  if (/^(II[*+]\0|MM\0[*+])/.test(ascii)) return 'tiff';
+  if (/^.{4}ftypavi[fs]/s.test(ascii)) return 'avif';
+  if (startsWith(bytes, [0, 0, 1, 0]) && bytes[4] > 0 && bytes[5] === 0 && bytes[9] === 0) return 'ico';
   if (ascii.startsWith('{\\rtf')) return 'rtf';
   if (startsWith(bytes, TNEF)) return 'msg';
   const office = officeFormat(data);

@@ -38,6 +38,7 @@ use std::rc::Rc;
 pub use kurbo;
 pub use document::{Area, Document};
 pub use pagerust_interpret;
+pub use system_glyph::{GlyphPicture, SystemGlyphFn};
 pub use pagerust_interpret::pagerust_syntax;
 pub use vello_cpu;
 
@@ -56,6 +57,7 @@ mod mask;
 mod paint;
 mod path;
 pub mod text;
+mod system_glyph;
 mod tiling;
 
 /// The longest side of a picture. The rasterizer fails close to `u16::MAX`.
@@ -157,6 +159,8 @@ pub struct RenderCache<'a> {
     pub(crate) outline_cache: Rc<RefCell<OutlineCache>>,
     pub(crate) glyph_cache: Rc<RefCell<GlyphCache>>,
     pub(crate) hinting_cache: HintingCache,
+    /// Draws the characters of fonts that are not in the file, and not in the substitutes.
+    pub system_glyphs: Option<SystemGlyphFn>,
 }
 
 impl<'a> RenderCache<'a> {
@@ -167,6 +171,7 @@ impl<'a> RenderCache<'a> {
             outline_cache: Rc::new(RefCell::new(FxHashMap::default())),
             glyph_cache: Rc::new(RefCell::new(GlyphCache::default())),
             hinting_cache: HintingCache::new(),
+            system_glyphs: None,
         }
     }
 }
@@ -258,6 +263,7 @@ struct GlobalState {
     outline_cache: Rc<RefCell<OutlineCache>>,
     glyph_cache: Rc<RefCell<GlyphCache>>,
     hinting_cache: HintingCache,
+    system_glyphs: Option<SystemGlyphFn>,
     scaler: Scaler,
     force_image_interpolation: bool,
     aliasing_threshold: Option<u8>,
@@ -272,6 +278,7 @@ impl GlobalState {
             outline_cache: cache.outline_cache.clone(),
             glyph_cache: cache.glyph_cache.clone(),
             hinting_cache: cache.hinting_cache.clone(),
+            system_glyphs: cache.system_glyphs.clone(),
             scaler: Scaler::new(image::RESAMPLING_FUNCTION),
             force_image_interpolation: settings.force_image_interpolation,
             aliasing_threshold: settings.aliasing_threshold,

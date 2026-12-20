@@ -69,7 +69,15 @@ pub fn interpret<'a>(
 
     context.save_state();
 
+    let mut operations = 0_u32;
+
     while let Some(op) = ops.next() {
+        // Often enough for slow operations, seldom enough for a clock.
+        if operations.is_multiple_of(32) && (context.settings.should_stop)() {
+            break;
+        }
+        operations = operations.wrapping_add(1);
+
         match op {
             TypedInstruction::SaveState(_) => context.save_state(),
             TypedInstruction::StrokeColorDeviceRgb(s) => {
@@ -558,6 +566,9 @@ pub struct InterpreterSettings {
     pub cmap_resolver: CMapResolverFn,
     /// Receives the warnings emitted during interpretation.
     pub warning_sink: WarningSinkFn,
+    /// Asked again and again while a page is interpreted. Once it says yes, the
+    /// rest of the page is left out, so that a file can't keep the program busy forever.
+    pub should_stop: StopFn,
     /// Which parts of a page should be rendered.
     pub render_content: RenderContent,
 }
@@ -577,6 +588,7 @@ impl Default for InterpreterSettings {
             #[cfg(not(feature = "embed-cmaps"))]
             cmap_resolver: Arc::new(|_| None),
             warning_sink: Arc::new(|_| {}),
+            should_stop: Arc::new(|| false),
             render_content: RenderContent::all(),
         }
     }
@@ -604,6 +616,9 @@ pub enum InterpreterWarning {
     /// The normal appearance of an annotation could not be loaded.
     UnresolvedAnnotationAppearance,
 }
+
+/// A callback function that tells whether to stop interpreting.
+pub type StopFn = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// A callback function for resolving warnings during interpretation.
 pub type WarningSinkFn = Arc<dyn Fn(InterpreterWarning) + Send + Sync>;
