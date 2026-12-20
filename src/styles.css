@@ -98,7 +98,8 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 48px;
+  /* As high as with all its buttons: what is below must not move when they come. */
+  min-height: 49px;
   padding: 6px 10px;
   background: var(--uv-surface);
   border-bottom: 1px solid var(--uv-border);
