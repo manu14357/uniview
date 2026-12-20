@@ -235,7 +235,9 @@ impl Reader {
             for position in at..next {
                 let unit = self.text.units[position];
                 let is_marked = marks.first().is_some_and(|(at, _)| *at <= position);
-                if unit >= 0x20 && !look.special && !is_marked {
+                // Many files do not mark a symbol as something special.
+                let is_symbol = unit == 0x28 && look.symbol.is_some();
+                if unit >= 0x20 && !look.special && !is_symbol && !is_marked {
                     letters.push(unit);
                     continue;
                 }
@@ -273,6 +275,9 @@ impl Reader {
             0x0E => Content::Break(Break::Column),
             0x13 => {
                 flow.inlines.begin_field(props);
+                if let Some(name) = self.field_name(at) {
+                    flow.inlines.fields.name(name);
+                }
                 return None;
             }
             0x14 => {
@@ -312,6 +317,40 @@ impl Reader {
         };
         flow.inlines.push(content, props);
         None
+    }
+
+    /// What the field at this place is, whose instruction may be written in the
+    /// language of the Word that made it.
+    fn field_name(&self, at: usize) -> Option<&'static str> {
+        let l = &self.lengths;
+        let parts = [
+            (Table::HeaderBoxFields, l.header_text_boxes_start()),
+            (Table::BoxFields, l.text_boxes_start()),
+            (Table::EndnoteFields, l.endnotes_start()),
+            (Table::HeaderFields, l.headers_start()),
+            (Table::FootnoteFields, l.body),
+            (Table::Fields, 0),
+        ];
+        let (table, start) = parts.into_iter().find(|(_, start)| *start <= at)?;
+        let places = Plc::new(self.streams.table(table), 2);
+        let field = places.item(places.search(at - start)?);
+        if field.u8(0) & 0x1F != 0x13 {
+            return None;
+        }
+        Some(match field.u8(1) {
+            3 => "REF",
+            26 => "NUMPAGES",
+            33 => "PAGE",
+            37 => "PAGEREF",
+            49 => "EQ",
+            50 => "GOTOBUTTON",
+            51 => "MACROBUTTON",
+            57 => "SYMBOL",
+            66 => "SECTIONPAGES",
+            71 => "FORMCHECKBOX",
+            88 => "HYPERLINK",
+            _ => return None,
+        })
     }
 
     fn anchor(&self, flow: &Flow, at: usize, links: &mut Links) -> Option<Anchor> {

@@ -14,7 +14,7 @@ pub use flow::{Cursor, Region, Source};
 pub use page::Page;
 
 use crate::document::Document;
-use crate::model::{LineNumbers, NoteRestart, Paragraph, Section, Table};
+use crate::model::{Block, LineNumbers, NoteRestart, Paragraph, Section, Table};
 use cascade::Cascade;
 use grid::{Grid, TableStyles};
 use item::{Item, Layers};
@@ -109,9 +109,15 @@ impl Layouter {
         para
     }
 
-    /// The next page starts without what was kept for this one.
+    /// The next page starts without what was kept for this one. Only the paragraph
+    /// that goes on there is kept: one of many pages would be made again for each.
     pub fn forget_paragraphs(&mut self) {
-        self.paragraphs.clear();
+        let next = &self.rest.cursor;
+        let goes_on = if next.at > 0 && !self.is_done() { self.document.block(next.block) } else { None };
+        match goes_on {
+            Some(Block::Paragraph(p)) => self.paragraphs.retain(|_, (known, _)| Rc::ptr_eq(known, &p)),
+            _ => self.paragraphs.clear(),
+        }
         if self.grids.len() > 64 {
             self.grids.clear();
         }

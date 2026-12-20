@@ -260,6 +260,8 @@ impl<'a> Reader<'a> {
     fn token(&mut self, token: Token) {
         match token {
             Token::Byte(_) | Token::Sign(_) if self.to_skip > 0 => self.to_skip -= 1,
+            // A dash or quote may also stand in for the letter.
+            Token::Word(name, _) if self.to_skip > 0 && letter_of(name).is_some() => self.to_skip -= 1,
             Token::Byte(byte) => self.letters(&[byte]),
             Token::Text(text) => {
                 let skipped = text.len().min(self.to_skip as usize);
@@ -357,6 +359,7 @@ impl<'a> Reader<'a> {
     fn letter(&mut self, letter: char) {
         match self.goal() {
             Goal::LevelText => self.lists.sign(Sign::Letter(letter)),
+            Goal::Fonts => self.font.letter(letter),
             Goal::Text if matches!(letter, '\u{F020}'..='\u{F0FF}') => match self.symbol_font() {
                 Some(font) => self.push(Content::Symbol(font, letter)),
                 None => self.text(letter.encode_utf8(&mut [0; 4])),
@@ -568,6 +571,12 @@ impl<'a> Reader<'a> {
                 (Goal::Shape, Some(End::Shape))
             }
             "shpinst" => (Goal::Shape, None),
+            // Drawings of Word 6 and 95, which some programs still write.
+            "do" if shows && self.shapes.len() < DEEPEST_SHAPE => {
+                self.shapes.push(Draft::old());
+                (Goal::Shape, Some(End::Shape))
+            }
+            "dptxbxtext" if goal == Goal::Shape && self.begin_flow() => (Goal::Text, Some(End::ShapeText)),
             "sn" if goal == Goal::Shape => (Goal::Words, Some(End::PropertyName)),
             "sv" if goal == Goal::Shape => (Goal::Words, Some(End::PropertyValue)),
             "shptxt" if goal == Goal::Shape && self.begin_flow() => (Goal::Text, Some(End::ShapeText)),
@@ -587,7 +596,7 @@ impl<'a> Reader<'a> {
             "listtext" if self.lists.lists.lists.is_empty() => (goal, None),
             "object" | "result" | "pntext" | "mmath" | "moMath" | "moMathPara" | "ud" => (goal, None),
             // What is not shown, or shown in another way.
-            "stylesheet" | "listtext" | "levelnumbers" | "listpicture" | "listname" | "shprslt" | "shptxt" | "footnote"
+            "stylesheet" | "listtext" | "levelnumbers" | "listpicture" | "listname" | "shprslt" | "shptxt" | "dptxbxtext" | "footnote"
             | "nonesttables" | "objdata" | "objclass" | "objname" | "pn" | "pntxta" | "pntxtb" | "comment" | "xe" | "tc"
             | "tcn" | "txe" | "rxe" | "revtbl" | "rsidtbl" | "filetbl" | "ftnsep" | "ftnsepc" | "ftncn" | "aftnsep"
             | "aftnsepc" | "aftncn" | "private" | "template" | "do" => (Goal::Skip, None),

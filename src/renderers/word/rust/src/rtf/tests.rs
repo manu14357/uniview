@@ -351,3 +351,70 @@ fn damaged_files_do_not_stop_the_engine() {
     }
     assert!(opened > 500, "only {opened} of 600 opened");
 }
+
+#[test]
+fn a_mark_before_the_first_brace() {
+    let text = format!("\u{feff}{HEAD}text\\par}}");
+    assert_eq!(pages(&open_bytes(text.as_bytes())), [["text"]]);
+}
+
+/// Readers that do not know Unicode see the second way to write a letter.
+#[test]
+fn words_for_letters_may_be_stand_ins() {
+    let file = open(r"a\uc1\u8212\emdash b\u8217\rquote c\emdash d\par");
+    assert_eq!(pages(&file), [["a—b’c—d"]]);
+}
+
+#[test]
+fn names_of_fonts_in_unicode() {
+    let text = r"{\rtf1\ansi\deff0{\fonttbl{\f0\fcharset128 \u65325 \'82\'6c\u12288 \'81\'40\u26126 \'96\'be;}}\pard\'93\'fa\par}";
+    let mut file = open_bytes(text.as_bytes());
+    assert_eq!(pages(&file), [["日"]]);
+    let font = paragraph(&mut file, 0).content[0].props.clone();
+    assert!(format!("{font:?}").contains("Ｍ"), "{font:?}");
+}
+
+/// Word 6 wrote drawings as a list of words.
+#[test]
+fn drawings_of_word_6() {
+    let body = r"Text{\*\do\dobxpage\dobypage\dodhgt8192\dptxbx\dptxbxmar40{\dptxbxtext \pard In a box\par}
+\dpx1000\dpy2000\dpxsize2000\dpysize800\dplinew15\dplinecor200\dplinecog0\dplinecob0\dpfillbgcr0\dpfillbgcg0\dpfillbgcb255\dpfillpat1}\par
+{\*\do\dobxpage\dobypage\dpline\dpptx0\dppty0\dpptx1000\dppty500\dpx100\dpy100\dpxsize1000\dpysize500\dplinew20}\par";
+    let mut file = WordFile::open(format!("{HEAD}{body}}}").into_bytes(), None).unwrap();
+    let mut fonts = fonts();
+    while file.next_page(&mut fonts) {}
+    let drawn = file.draw(0, &mut fonts);
+    assert!(drawn.text.contains("In a box"), "{:?}", drawn.text);
+    let mut anchors = 0;
+    for i in 0..2 {
+        anchors += paragraph(&mut file, i).content.iter().filter(|inline| matches!(inline.content, Content::Anchor(_))).count();
+    }
+    assert_eq!(anchors, 2);
+}
+
+/// Counts and sizes that no real file has.
+#[test]
+fn numbers_out_of_all_bounds() {
+    let big = i32::MAX;
+    for (name, body) in [
+        ("edges of cells", (0..20_000).map(|i| format!(r"\cellx{i}")).collect::<String>() + r"\pard\intbl a\cell\row"),
+        ("cells in a wrong order", format!(r"\trowd\trleft-{big}\cellx{big}\cellx-{big}\cellx0\pard\intbl a\cell b\cell c\cell d\row").repeat(30)),
+        ("rows without a definition", r"\intbl a\cell b\cell\row".repeat(500)),
+        ("sizes", format!(r"\fs{big}\expndtw{big}\charscalex{big}\up{big} a\par\fs0 b\par\fs-5 c\par")),
+        ("indents", format!(r"\li{big}\ri{big}\fi-{big}\sb{big}\sl-{big}\qj some text\par\tx{big}\tab a\par")),
+        ("pages", format!(r"\sectd\pghsxn{big}\pgwsxn0\cols{big}\pgnstarts{big}\margtsxn{big} a\par\sect b\par")),
+        ("bytes", format!(r"a\bin{big} bc\par")),
+        ("bytes before the start", format!(r"a\bin-{big} bc\par")),
+        ("letters", format!(r"\uc{big}\u{big} abc\uc0\u-{big} d\u55357\u55357 e\par")),
+        ("pictures", format!(r"{{\pict\pngblip\picwgoal{big}\pichgoal{big}\picscalex{big} {PNG}}}{{\pict\wmetafile8\picw-1\pich0 0}}\par")),
+        ("shapes", format!(r"{{\shp{{\*\shpinst\shpleft-{big}\shptop-{big}\shpright{big}\shpbottom{big}\shpwr2{{\sp{{\sn shapeType}}{{\sv {big}}}}}}}}}a\par").repeat(20)),
+        ("drawings", format!(r"{{\*\do\dptxbx\dpx{big}\dpy{big}\dpxsize{big}\dpysize-{big}\dplinew{big}{{\dptxbxtext a{{\*\do\dptxbx{{\dptxbxtext b}}}}}}}}c\par")),
+        ("lists", format!(r"\ls{big}\ilvl{big} a\par\ls-1\ilvl-1 b\par")),
+        ("fonts and colours", format!(r"\f{big}\cf{big}\cb-{big}\highlight{big}\s{big} a\par")),
+        ("fields", r"{\field{\*\fldinst EQ \\f(}{\fldrslt }}".repeat(5000) + r"\par"),
+    ] {
+        let start = std::time::Instant::now();
+        assert!(survives(format!("{HEAD}{body}}}").into_bytes()), "{name}");
+        println!("{name}: {} ms", start.elapsed().as_millis());
+    }
+}

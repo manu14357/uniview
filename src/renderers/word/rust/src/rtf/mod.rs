@@ -25,11 +25,16 @@ pub struct Rtf {
 
 /// Whether the file is rich text, whatever its name is.
 pub fn is_rtf(bytes: &[u8]) -> bool {
-    bytes.trim_ascii_start().starts_with(b"{\\rtf")
+    without_mark(bytes).trim_ascii_start().starts_with(b"{\\rtf")
 }
 
 pub fn open(bytes: &[u8]) -> Rtf {
-    reader::Reader::new(bytes).read()
+    reader::Reader::new(without_mark(bytes)).read()
+}
+
+/// Some programs put the byte order mark of UTF-8 in front.
+fn without_mark(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
 }
 
 /// The whole file is read at once; this hands out its parts.

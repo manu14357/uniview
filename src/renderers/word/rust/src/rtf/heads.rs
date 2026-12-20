@@ -16,6 +16,8 @@ pub struct FontDraft {
     number: i32,
     font: Font,
     name: Vec<u8>,
+    /// Letters of the name that were given in Unicode, after those before them.
+    decoded: String,
 }
 
 impl FontDraft {
@@ -47,9 +49,22 @@ impl FontDraft {
         }
     }
 
+    /// A letter of the name in Unicode.
+    pub fn letter(&mut self, letter: char) {
+        self.decode();
+        if self.decoded.len() < 1000 {
+            self.decoded.push(letter);
+        }
+    }
+
+    fn decode(&mut self) {
+        self.decoded.push_str(&decode_code_page(&std::mem::take(&mut self.name), self.font.code_page.unwrap_or(1252)));
+    }
+
     fn finish(&mut self, tables: &mut Tables) {
+        self.decode();
         let mut font = std::mem::take(&mut self.font);
-        let name = decode_code_page(&std::mem::take(&mut self.name), font.code_page.unwrap_or(1252));
+        let name = std::mem::take(&mut self.decoded);
         let name = name.trim();
         if !name.is_empty() && tables.fonts.len() < MOST {
             font.name = name.into();

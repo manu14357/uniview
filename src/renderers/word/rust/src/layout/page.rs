@@ -27,7 +27,7 @@ pub struct Page {
 /// What is left to lay out.
 #[derive(Clone)]
 pub struct Rest {
-    cursor: Cursor,
+    pub(super) cursor: Cursor,
     section: usize,
     /// The next page is the first of its section.
     section_starts: bool,
@@ -163,13 +163,11 @@ impl Layouter {
             body: layers,
             version: 0,
         });
-        // A page that did not get on would be made again for ever.
-        let stuck = next.stage == rest.stage
-            && next.section == rest.section
-            && next.cursor.block == rest.cursor.block
-            && next.cursor.at == rest.cursor.at
-            && next.cursor.table.as_ref().map(|t| t.row) == rest.cursor.table.as_ref().map(|t| t.row)
-            && next.notes.len() >= rest.notes.len();
+        // A page that did not get on would be made again for ever. One row or note
+        // may be many pages long: then its cells or the note got on.
+        let notes_got_on = next.notes.len() < rest.notes.len() || next.notes.len() == rest.notes.len() && next.notes != rest.notes;
+        let stuck =
+            next.stage == rest.stage && next.section == rest.section && next.cursor == rest.cursor && !notes_got_on;
         self.stuck = if stuck { self.stuck + 1 } else { 0 };
         self.rest = next;
         if self.stuck > 3 {
@@ -315,12 +313,12 @@ impl Layouter {
                 _ => break,
             }
         }
+        if matches!(next.stage, Stage::Endnotes(_)) && !next.notes.is_empty() {
+            // The text is at its end, but not the footnotes: they go on on a page without text.
+            next.stage = Stage::Body;
+        }
         if let Stage::Endnotes(start) = next.stage {
             self.endnotes(start, &mut next, area, (y, bottom), numbers, &mut layers);
-        }
-        if next.stage == Stage::Done && !next.notes.is_empty() {
-            // The text is at its end, but not the footnotes.
-            next.stage = Stage::Endnotes(self.endnotes.len());
         }
         let free = (bottom - y).max(0.0);
         match first_section.align {

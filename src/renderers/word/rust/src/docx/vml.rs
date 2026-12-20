@@ -17,7 +17,7 @@ pub fn read(raw: &str, outer: &mut ContentReader) -> Vec<Content> {
     let mut xml = Reader::new(&source);
     xml.root();
     let Some(_) = xml.child(1) else { return Vec::new() };
-    let mut content = ContentReader::new(outer.part, outer.links, &source);
+    let mut content = outer.inside(&source);
     let mut vml = Vml { types: HashMap::new() };
     let mut found = Vec::new();
     let depth = xml.depth();

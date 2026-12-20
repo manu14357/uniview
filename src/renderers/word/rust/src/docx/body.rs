@@ -43,6 +43,14 @@ impl<'a> ContentReader<'a> {
         ContentReader { part, links, source, fields: Fields::default(), nesting: 0, last_props: None, plain }
     }
 
+    /// For text boxes whose source is read on its own: they count as inside this content.
+    pub fn inside<'b>(&'b mut self, source: &'b str) -> ContentReader<'b>
+    where
+        'a: 'b,
+    {
+        ContentReader { nesting: self.nesting, ..ContentReader::new(self.part, self.links, source) }
+    }
+
     /// All blocks in the element that just started.
     pub fn blocks(&mut self, xml: &mut Reader<'a>) -> Vec<Block> {
         let mut blocks = Vec::new();
@@ -208,9 +216,7 @@ impl<'a> ContentReader<'a> {
                     let depth = xml.depth();
                     while let Some(tag) = xml.child(depth) {
                         if tag.name == "ffData" {
-                            if let Some(checked) = checkbox(xml) {
-                                self.fields.checked(checked);
-                            }
+                            form(xml, &mut self.fields);
                         }
                     }
                     self.fields.props(props.clone());
@@ -312,6 +318,7 @@ impl<'a> ContentReader<'a> {
             let content = match kind {
                 FieldKind::Value(field) => Content::Field(field),
                 FieldKind::Checkbox(checked) => Content::Text(if checked { "☒" } else { "☐" }.into()),
+                FieldKind::Made(content) => content,
                 _ => return,
             };
             self.push(out, props, content, link);
@@ -421,26 +428,42 @@ fn look(tag: &Start) -> Look {
     }
 }
 
-/// Whether the box is checked that `w:ffData` describes.
-fn checkbox(xml: &mut Reader) -> Option<bool> {
-    let mut found = None;
+/// What was checked or chosen in the field of a form that `w:ffData` describes.
+fn form(xml: &mut Reader, fields: &mut Fields) {
     let depth = xml.depth();
     while let Some(tag) = xml.child(depth) {
-        if tag.name != "checkBox" {
-            continue;
-        }
-        let (mut default, mut checked) = (false, None);
-        let depth = xml.depth();
-        while let Some(tag) = xml.child(depth) {
-            match tag.name {
-                "default" => default = switch(&tag),
-                "checked" => checked = Some(switch(&tag)),
-                _ => {}
+        match tag.name {
+            "checkBox" => {
+                let (mut default, mut checked) = (false, None);
+                let depth = xml.depth();
+                while let Some(tag) = xml.child(depth) {
+                    match tag.name {
+                        "default" => default = switch(&tag),
+                        "checked" => checked = Some(switch(&tag)),
+                        _ => {}
+                    }
+                }
+                fields.checked(checked.unwrap_or(default));
             }
+            "ddList" => {
+                let (mut default, mut result, mut items) = (0, None, Vec::new());
+                let depth = xml.depth();
+                while let Some(tag) = xml.child(depth) {
+                    match tag.name {
+                        "default" => default = tag.int("val").unwrap_or(0),
+                        "result" => result = tag.int("val"),
+                        "listEntry" if items.len() < 1000 => items.push(tag.attr("val").unwrap_or_default().into_owned()),
+                        _ => {}
+                    }
+                }
+                let chosen = usize::try_from(result.unwrap_or(default)).unwrap_or(0);
+                if chosen < items.len() {
+                    fields.chosen(items.swap_remove(chosen));
+                }
+            }
+            _ => {}
         }
-        found = Some(checked.unwrap_or(default));
     }
-    found
 }
 
 fn ruby(xml: &mut Reader) -> Option<Content> {

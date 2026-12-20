@@ -12,7 +12,7 @@ use std::rc::Rc;
 use uniview_drawing::{Matrix, Point, Rect};
 
 /// Where a table goes on on the next page.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCursor {
     pub row: usize,
     /// For a row that was split: where each of its cells goes on.
@@ -21,7 +21,7 @@ pub struct TableCursor {
     pub merged: Vec<(usize, usize, Rest)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Rest {
     At(Cursor),
     Done,
@@ -48,6 +48,9 @@ impl Layouter {
         }
         let start = cursor.table.as_deref().cloned().unwrap_or_default();
         let x = f.region.x + grid.x;
+        if cursor.table.is_none() {
+            self.below_floats(x, total_width(&grid), f);
+        }
         let top = f.y;
         let mut rows = Rows { table, grid: &grid, x, open: Vec::new(), y: top, finished: Vec::new() };
         let mark = f.layers.mark();
@@ -140,6 +143,21 @@ impl Layouter {
         let keep = grid.rows.len() > 1 && self.row_keeps_next(table, grid.rows.len() - 1, f.context);
         f.keep_with_next(keep);
         Progress::Done
+    }
+
+    /// Text goes around a drawing, but a table that would run over it starts below it.
+    fn below_floats(&self, x: f32, width: f32, f: &mut Filling<'_>) {
+        // As far as the space beside the drawing, or the outer edge of a table, may reach over it.
+        const SLACK: f32 = 6.0;
+        let mut floats: Vec<Rect> = f.region.floats.iter().map(|float| float.rect).collect();
+        floats.sort_by(|a, b| a.y.total_cmp(&b.y));
+        for rect in floats {
+            let beside = rect.right() <= x + SLACK || rect.x >= x + width - SLACK;
+            let covers = rect.y < f.y + 1.0 && rect.bottom() > f.y + 1.0;
+            if covers && !beside && rect.bottom() < f.limit() {
+                f.y = rect.bottom();
+            }
+        }
     }
 
     /// The grid of a table, kept while the table goes on over pages.

@@ -482,3 +482,128 @@ fn diagrams_are_drawn() {
     let drawn = open(&body, &parts).draw(0, &mut fonts());
     assert!(drawn.text.contains("Plan") && drawn.text.contains("Build"), "{:?}", drawn.text);
 }
+
+#[test]
+fn forms_show_what_was_chosen() {
+    let list = "<w:fldChar w:fldCharType='begin'><w:ffData><w:ddList><w:result w:val='1'/><w:listEntry w:val='Red'/>\
+        <w:listEntry w:val='Blue'/></w:ddList></w:ffData></w:fldChar>";
+    let field = |name: &str, data: &str| {
+        format!("<w:r>{data}</w:r><w:r><w:instrText xml:space='preserve'> {name} </w:instrText></w:r><w:r><w:fldChar w:fldCharType='end'/></w:r>")
+    };
+    let begin = "<w:fldChar w:fldCharType='begin'/>";
+    let body = format!(
+        "<w:p>{}</w:p><w:p>{}</w:p><w:p>{}</w:p>",
+        field("FORMDROPDOWN", list),
+        field("MACROBUTTON NoMacro Click me", begin),
+        field("EQ \\o\\ac(○,7)", begin)
+    );
+    assert_eq!(pages(&open(&body, &[])), [["Blue", "Click me", "⑦"]]);
+}
+
+/// Counts, sizes and circles that no real file has: the engine must neither stop nor take all memory.
+#[test]
+fn numbers_out_of_all_bounds() {
+    let grid = |count: usize| format!("<w:tblGrid>{}</w:tblGrid>", "<w:gridCol w:w='10'/>".repeat(count));
+    let span = |count: &str| cell(1000, &format!("<w:gridSpan w:val='{count}'/>"), "A");
+    let look = |inner: &str| format!("<w:p><w:r><w:rPr>{inner}</w:rPr><w:t>some text here</w:t></w:r></w:p>");
+    let para = |inner: &str| format!("<w:p><w:pPr>{inner}</w:pPr><w:r><w:t>some text here</w:t></w:r></w:p>");
+    let page = |inner: &str| format!("{}<w:sectPr>{inner}</w:sectPr>", numbered(3));
+    let mut bodies = vec![
+        ("wide cells", table("", &format!("<w:tr>{}{}</w:tr>", span("2000000000"), span("-5")).repeat(20))),
+        ("columns before", table("", &format!("<w:tr><w:trPr><w:gridBefore w:val='2000000000'/><w:gridAfter w:val='9999999'/></w:trPr>{}</w:tr>", span("3")))),
+        ("many columns", format!("<w:tbl>{}{}</w:tbl>", grid(20_000), format!("<w:tr>{}</w:tr>", span("1")).repeat(50))),
+        ("many cells", table("", &format!("<w:tr>{}</w:tr>", span("1").repeat(5_000)))),
+        ("a high row", table("", &format!("<w:tr><w:trPr><w:trHeight w:val='2000000000' w:hRule='exact'/></w:trPr>{}</w:tr>", span("1")))),
+        ("only headers", table("", &format!("<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>{}</w:tr>", span("1")).repeat(60))),
+        ("a cell without text", "<w:tbl><w:tr><w:tc/></w:tr><w:tr/></w:tbl><w:tbl/>".into()),
+        ("large letters", look("<w:sz w:val='2000000000'/><w:spacing w:val='-2000000000'/><w:w w:val='999999'/><w:position w:val='-99999999'/>")),
+        ("no size", look("<w:sz w:val='0'/><w:w w:val='0'/><w:fitText w:val='1'/>")),
+        ("indents", para("<w:ind w:left='2000000000' w:right='2000000000' w:firstLine='-2000000000'/><w:jc w:val='both'/>")),
+        ("negative indents", para("<w:ind w:left='-2000000000' w:hanging='2000000000'/><w:spacing w:before='2000000000' w:line='-2000000000' w:lineRule='exact'/>")),
+        ("no height of lines", para("<w:spacing w:line='0' w:lineRule='exact'/>").repeat(500)),
+        ("a drop cap", para("<w:framePr w:dropCap='drop' w:lines='2000000000' w:w='-5' w:hSpace='99999999'/>")),
+        ("a frame", para("<w:framePr w:w='1' w:h='2000000000' w:hRule='exact' w:x='-99999999' w:y='99999999' w:wrap='around'/>").repeat(30)),
+        ("columns", page("<w:pgSz w:w='4000' w:h='4000'/><w:cols w:num='2000000000' w:space='99999'/>")),
+        ("no page", page("<w:pgSz w:w='0' w:h='0'/><w:pgMar w:top='-9' w:left='0' w:right='0' w:bottom='0'/>")),
+        ("a huge page", page("<w:pgSz w:w='2000000000' w:h='2000000000'/>")),
+        ("only margins", page("<w:pgSz w:w='4000' w:h='4000'/><w:pgMar w:top='3000' w:bottom='3000' w:left='3000' w:right='3000' w:header='9000' w:footer='9000'/>")),
+        ("a grid", page("<w:pgSz w:w='4000' w:h='4000'/><w:docGrid w:type='linesAndChars' w:linePitch='1' w:charSpace='-99999999'/>")),
+        ("page numbers", page("<w:pgNumType w:start='2000000000' w:fmt='lowerRoman'/><w:lnNumType w:countBy='1' w:start='2000000000'/>")),
+        ("a long word", p(&"a".repeat(200_000))),
+        ("a tab at the end of the world", para("<w:tabs><w:tab w:val='right' w:pos='2000000000'/><w:tab w:val='left' w:pos='-2000000000'/></w:tabs>")),
+        ("deep boxes", format!("{}x{}", "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>".repeat(500), "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>".repeat(500))),
+        ("deep tables", format!("{}{}{}", "<w:tbl><w:tr><w:tc>".repeat(500), p("in"), "</w:tc></w:tr></w:tbl>".repeat(500))),
+        ("deep controls", format!("{}{}{}", "<w:sdt><w:sdtContent>".repeat(20_000), p("in"), "</w:sdtContent></w:sdt>".repeat(20_000))),
+        ("fields without end", format!("<w:p>{}</w:p>", "<w:r><w:fldChar w:fldCharType='begin'/></w:r>".repeat(20_000))),
+        ("marks of notes", format!("<w:p>{}</w:p>", "<w:r><w:footnoteReference w:id='1'/></w:r>".repeat(300))),
+    ];
+    let offset = "<w:r><w:drawing><wp:anchor behindDoc='0'><wp:positionH relativeFrom='page'><wp:posOffset>0</wp:posOffset></wp:positionH>\
+        <wp:positionV relativeFrom='paragraph'><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx='99999999999' cy='99999999999'/>\
+        <wp:wrapSquare wrapText='bothSides'/><a:graphic><a:graphicData uri='x'><wps:wsp><wps:spPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>";
+    bodies.push(("no room beside a picture", format!("<w:p>{offset}<w:r><w:t>text</w:t></w:r></w:p>").repeat(20)));
+    // Notes that name themselves, and lists and styles that name each other.
+    let note = format!("<w:footnotes {W}><w:footnote w:id='1'><w:p><w:r><w:footnoteReference w:id='1'/><w:t>{}</w:t></w:r></w:p></w:footnote></w:footnotes>", "note ".repeat(400));
+    let style = |id: &str, base: &str| {
+        format!("<w:style w:type='paragraph' w:styleId='{id}'><w:basedOn w:val='{base}'/><w:link w:val='{base}'/><w:pPr><w:numPr><w:numId w:val='1'/></w:numPr></w:pPr></w:style>")
+    };
+    let parts = [
+        relationships(&[("footnotes", "footnotes.xml"), ("numbering", "numbering.xml"), ("styles", "styles.xml"), ("header", "header1.xml")]),
+        ("word/footnotes.xml", note),
+        ("word/styles.xml", format!("<w:styles {W}>{}{}</w:styles>", style("a", "b"), style("b", "a"))),
+        ("word/header1.xml", format!("<w:hdr {W}>{}</w:hdr>", p("Header").repeat(200))),
+        (
+            "word/numbering.xml",
+            format!(
+                "<w:numbering {W}><w:abstractNum w:abstractNumId='0'><w:numStyleLink w:val='a'/></w:abstractNum><w:abstractNum w:abstractNumId='1'>\
+                 <w:styleLink w:val='a'/><w:lvl w:ilvl='0'><w:start w:val='2147483647'/><w:numFmt w:val='upperRoman'/><w:lvlText w:val='%1%2%3%4%5%6%7%8%9%9'/></w:lvl>\
+                 </w:abstractNum><w:num w:numId='1'><w:abstractNumId w:val='0'/></w:num></w:numbering>"
+            ),
+        ),
+    ];
+    bodies.push(("lists in a circle", para("<w:pStyle w:val='a'/><w:numPr><w:ilvl w:val='99'/><w:numId w:val='1'/></w:numPr>").repeat(5)));
+    bodies.push(("a header higher than the page", page("<w:headerReference w:type='default' r:id='rId4'/><w:pgSz w:w='4000' w:h='4000'/>")));
+    for (name, body) in &bodies {
+        let start = std::time::Instant::now();
+        assert!(survives(package(body, &parts)), "{name}");
+        println!("{name}: {} ms", start.elapsed().as_millis());
+    }
+}
+
+#[test]
+fn a_frame_of_several_paragraphs_is_one_box() {
+    let side = |name: &str| format!("<w:{name} w:val='single' w:sz='6' w:space='1' w:color='auto'/>");
+    let framed = format!(
+        "<w:p><w:pPr><w:framePr w:w='2000' w:hSpace='180' w:wrap='around' w:vAnchor='text' w:hAnchor='text' w:y='1'/><w:pBdr>{}{}{}{}</w:pBdr></w:pPr><w:r><w:t>in</w:t></w:r></w:p>",
+        side("top"),
+        side("left"),
+        side("bottom"),
+        side("right")
+    );
+    let cells = format!("<w:tr>{}{}</w:tr>", cell(1500, "", "A"), cell(1500, "", "B"));
+    let file = open(&format!("{}{}{}", framed.repeat(3), table("", &cells), section("")), &[]);
+    let across = |item: &Item| matches!(item, Item::Border { from, to, .. } if from.y == to.y && from.x > 18.0 && from.x < 19.0);
+    let all = &file.layouter.pages[0].body;
+    let borders = all.main.iter().filter(|item| across(item)).count();
+    assert_eq!(borders, 2, "{:?}", pages(&file));
+    // A table would run over the frame, so it stands below.
+    let lines = lines(&file, 0);
+    let y = |text_wanted: &str| lines.iter().filter(|line| text(line) == text_wanted).map(|line| line.y).fold(0.0, f32::max);
+    assert!(y("A") > y("in") + 10.0, "{} {}", y("A"), y("in"));
+}
+
+/// Many files have all their text in one cell, as a frame around it.
+#[test]
+fn a_row_or_note_of_many_pages_is_shown_to_its_end() {
+    let all: Vec<String> = (1..=100).map(|i| format!("L{i}")).collect();
+    let shown = |file: &WordFile| -> Vec<String> { pages(file).concat().into_iter().filter(|line| line.starts_with('L')).collect() };
+    let inside = format!("<w:tc><w:tcPr><w:tcW w:w='3000' w:type='dxa'/></w:tcPr>{}</w:tc>", numbered(100));
+    let row = format!("<w:tr>{inside}</w:tr>");
+    let file = open(&format!("{}{}", table("", &row), section("")), &[]);
+    assert_eq!(shown(&file), all);
+    let nested = format!("<w:tr><w:tc>{}<w:p/></w:tc></w:tr>", table("", &row));
+    assert_eq!(shown(&open(&format!("{}{}", table("", &nested), section("")), &[])), all);
+    let notes = format!("<w:footnotes {W}><w:footnote w:id='1'>{}</w:footnote></w:footnotes>", numbered(100));
+    let body = format!("<w:p><w:r><w:t>x</w:t><w:footnoteReference w:id='1'/></w:r></w:p>{}", section(""));
+    let file = open(&body, &[relationships(&[("footnotes", "footnotes.xml")]), ("word/footnotes.xml", notes)]);
+    assert_eq!(shown(&file), all);
+}

@@ -50,7 +50,7 @@ impl Inlines {
                 FieldKind::Checkbox(checked) => {
                     self.put(Content::Text(if checked { "☒" } else { "☐" }.into()), props, link);
                 }
-                FieldKind::Choice(text) => self.put(Content::Text(text), props, link),
+                FieldKind::Made(content) => self.put(content, props, link),
                 _ => {}
             }
         }
