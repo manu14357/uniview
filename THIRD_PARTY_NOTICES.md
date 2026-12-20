@@ -58,6 +58,12 @@ The DWG reader and writer include code ported from **ACadSharp**:
 
 `cargo metadata` in `cad-engine/` lists the exact versions.
 
+## Letters of the CAD engine (`cad-engine/fonts/simplex.txt`)
+
+Most letters in this table are the Simplex letters of the Hershey Fonts, which
+were originally created by Dr. A. V. Hershey while working at the U.S. National
+Bureau of Standards.
+
 ## Parasolid reader (`src/renderers/model/parasolid/rust`)
 
 The lists of Parasolid node types and their fields (`src/layouts.txt`) follow
