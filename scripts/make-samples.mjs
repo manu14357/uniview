@@ -5,11 +5,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { sampleDeck, warmUpDeck } from './sample-deck.mjs';
 import { gearsGlb } from './sample-gears.mjs';
+import { productBrief } from './sample-pdf.mjs';
 
 const out = join(import.meta.dirname, '..', 'demo', 'public', 'samples');
 mkdirSync(out, { recursive: true });
@@ -93,111 +93,6 @@ function spreadsheet() {
       ...orders.map((o) => [o.id, o.date.toISOString().slice(0, 10), o.region, o.product, o.units, o.price.toFixed(2)].join(',')),
     ].join('\n') + '\n',
   );
-}
-
-// ---------- PDF ----------
-
-function pdf() {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  doc.setProperties({ title: 'UniView product brief', author: 'UniView' });
-  const page = (title, body) => {
-    doc.setFillColor(37, 99, 235);
-    doc.rect(0, 0, 210, 28, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(20);
-    doc.text(title, 18, 18);
-    doc.setTextColor(30, 30, 30);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(11);
-    body();
-    doc.setFontSize(9);
-    doc.setTextColor(120, 120, 120);
-    doc.text(`Page ${doc.getNumberOfPages()}`, 190, 287, { align: 'right' });
-  };
-  page('UniView product brief', () => {
-    doc.text(
-      doc.splitTextToSize(
-        'UniView shows DWG and DXF drawings, PDF, Word, spreadsheets, images, email and text files in one React component. ' +
-          'This brief is a sample PDF generated for the demo. Select this text to see the text layer, or use the links below.',
-        174,
-      ),
-      18,
-      42,
-    );
-    doc.setFont('helvetica', 'bold');
-    doc.text('Supported formats', 18, 66);
-    doc.setFont('helvetica', 'normal');
-    const formats = [
-      ['CAD', 'DWG (R13 to 2018+), DXF'],
-      ['Documents', 'PDF, DOCX, RTF'],
-      ['Spreadsheets', 'XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV'],
-      ['Images', 'PNG, JPEG, GIF, WebP, BMP, SVG, TIFF'],
-      ['Email', 'EML, Outlook MSG'],
-      ['Text', 'TXT, Markdown, JSON, XML, YAML, logs, HTML'],
-    ];
-    formats.forEach(([k, v], i) => {
-      const y = 76 + i * 9;
-      doc.setFillColor(i % 2 ? 255 : 243, i % 2 ? 255 : 246, i % 2 ? 255 : 252);
-      doc.rect(18, y - 6, 174, 9, 'F');
-      doc.text(k, 22, y);
-      doc.text(v, 70, y);
-    });
-    doc.setTextColor(37, 99, 235);
-    doc.textWithLink('Project on GitHub', 18, 140, { url: 'https://github.com/manu14357/uniview' });
-    doc.textWithLink('Jump to page 3', 80, 140, { pageNumber: 3 });
-    // A simple bar chart.
-    doc.setTextColor(30, 30, 30);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Load time by format (ms, lower is better)', 18, 160);
-    doc.setFont('helvetica', 'normal');
-    const bars = [
-      ['DWG 26 MB', 357],
-      ['DXF 4 MB', 120],
-      ['PDF 40 pages', 90],
-      ['XLSX 20k rows', 210],
-    ];
-    bars.forEach(([label, ms], i) => {
-      const y = 170 + i * 12;
-      doc.text(label, 18, y + 5);
-      doc.setFillColor(96, 165, 250);
-      doc.rect(60, y, (ms / 400) * 120, 7, 'F');
-      doc.text(String(ms), 62 + (ms / 400) * 120, y + 5);
-    });
-  });
-  doc.addPage('a4', 'landscape');
-  doc.setFillColor(37, 99, 235);
-  doc.rect(0, 0, 297, 28, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
-  doc.text('A landscape page', 18, 18);
-  doc.setTextColor(30, 30, 30);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(11);
-  doc.text('Pages can differ in size and orientation; the viewer lays each one out at its own size.', 18, 44);
-  for (let i = 0; i < 12; i++) {
-    doc.setDrawColor(37, 99, 235);
-    doc.circle(40 + i * 20, 110, 6 + i, 'S');
-  }
-  doc.setFontSize(9);
-  doc.setTextColor(120, 120, 120);
-  doc.text('Page 2', 280, 200, { align: 'right' });
-  for (let p = 3; p <= 8; p++) {
-    doc.addPage('a4', 'portrait');
-    page(`Section ${p - 1}`, () => {
-      const paragraph =
-        'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante venenatis dapibus. ' +
-        'Maecenas faucibus mollis interdum. Cras justo odio, dapibus ac facilisis in, egestas eget quam. ';
-      let y = 42;
-      for (let k = 0; k < 9; k++) {
-        const lines = doc.splitTextToSize(paragraph.repeat(2), 174);
-        doc.text(lines, 18, y);
-        y += lines.length * 5 + 6;
-      }
-    });
-  }
-  write('product-brief.pdf', Buffer.from(doc.output('arraybuffer')));
 }
 
 // ---------- Word (.docx) ----------
@@ -495,7 +390,7 @@ import 'univiewer/style.css';
 console.log(`Writing samples to ${out}`);
 write('gears.glb', gearsGlb());
 spreadsheet();
-pdf();
+write('product-brief.pdf', await productBrief());
 await docx();
 await presentation();
 images();
