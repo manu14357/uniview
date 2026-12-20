@@ -1,4 +1,5 @@
-import { type CallOptions, EngineError, EngineHost } from '../shared/engineHost';
+import { EngineFile } from '../shared/engineFile';
+import { type CallOptions, type EngineError, EngineHost, isGone } from '../shared/engineHost';
 import { sheetEngineUrl } from './engineUrl';
 import type { OpenedWorkbook, SheetApi } from './protocol';
 
@@ -10,19 +11,8 @@ const host = new EngineHost<SheetApi>(
 /** Start the worker and the spreadsheet engine, so that a file only has to be read. */
 export const prepareSheetEngine = () => host.prepare();
 
-/**
- * The page numbers the files, not the worker: a worker that had to be replaced
- * would give the same numbers to other files.
- */
-let nextFile = 1;
-
 /** The size of the viewer is not known yet; the window is never smaller. */
 export const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
-
-const closeInEngine = (id: number) => void host.call('close', [id]).catch(() => undefined); // gone with its worker
-
-/** Another file stopped the engine, and this call went down with it. */
-const isInterrupted = (error: unknown) => error instanceof EngineError && error.restarted && error.code !== 'stopped';
 
 type FileMethod = 'sheet' | 'more' | 'tiles' | 'cell' | 'copy' | 'drawings' | 'picture' | 'place';
 /** What each call needs besides the number of the file. */
@@ -32,25 +22,39 @@ type FileArgs = {
 
 /** An open spreadsheet. Close it when it is no longer shown. */
 export class SheetFile {
-  /** The sheet that is shown. */
-  index: number;
+  /** What was shown first. */
+  opened!: OpenedWorkbook;
   /**
    * The file was opened again in another worker, which knows nothing of the
    * looks and pictures that the page has; it has read all rows of the sheet.
    */
   onReopen: () => void = () => undefined;
-  private reopening: Promise<void> | null = null;
-  private closed = false;
+  private readonly file: EngineFile<OpenedWorkbook>;
 
   private constructor(
-    private readonly id: number,
-    private readonly data: ArrayBuffer,
-    private readonly kind: string,
-    private readonly password: string | undefined,
-    /** The first sheet that is shown. */
-    readonly opened: OpenedWorkbook,
+    data: ArrayBuffer,
+    kind: string,
+    /** The sheet that is shown. */
+    public index: number,
+    password?: string,
   ) {
-    this.index = opened.page.index;
+    this.file = new EngineFile({
+      open: async (id, signal) => {
+        const attempt = () => {
+          const copy = data.slice(0);
+          const args: Parameters<SheetApi['open']> = [id, copy, kind, this.index, windowSize(), password];
+          return host.call('open', args, { transfer: [copy], signal });
+        };
+        // A file in front of this one may stop the engine twice, since it is given a second chance as well.
+        const opened = await attempt().catch((error: unknown) => {
+          if (isGone(error) && (error as EngineError).code !== 'stopped') return attempt();
+          throw error;
+        });
+        if (this.opened) await this.catchUp(id, opened);
+        return opened;
+      },
+      close: (id) => host.call('close', [id]),
+    });
   }
 
   /**
@@ -64,73 +68,27 @@ export class SheetFile {
     password?: string,
     signal?: AbortSignal,
   ): Promise<SheetFile> {
-    const id = nextFile++;
-    const attempt = () => openInEngine(id, data, kind, Math.max(1, page) - 1, password, signal);
-    try {
-      const opened = await attempt().catch((error: unknown) => {
-        if (isInterrupted(error)) return attempt();
-        throw error;
-      });
-      return new SheetFile(id, data, kind, password, opened);
-    } catch (error) {
-      if (signal?.aborted) closeInEngine(id);
-      throw error;
-    }
+    const sheet = new SheetFile(data, kind, Math.max(1, page) - 1, password);
+    sheet.opened = await sheet.file.open(signal);
+    sheet.index = sheet.opened.page.index;
+    return sheet;
   }
 
-  /**
-   * Call the engine about this file, and open the file again if its worker was
-   * replaced, now or before. The arguments are asked for anew after that.
-   */
-  async call<M extends FileMethod>(
-    method: M,
-    args: () => [...FileArgs[M]],
-    options?: CallOptions,
-  ): Promise<Awaited<ReturnType<SheetApi[M]>>> {
-    const attempt = () => host.call(method, [this.id, ...args()] as unknown as Parameters<SheetApi[M]>, options);
-    await this.reopening;
-    try {
-      return await attempt();
-    } catch (error) {
-      const isGone = isInterrupted(error) || (error instanceof EngineError && error.code === 'closed');
-      if (!isGone || this.closed) throw error;
-      await this.reopen();
-      return attempt();
-    }
+  /** Call the engine about this file. The arguments are asked for anew when it had to be opened again. */
+  call<M extends FileMethod>(method: M, args: () => [...FileArgs[M]], options?: CallOptions) {
+    return this.file.call((id) => host.call(method, [id, ...args()] as unknown as Parameters<SheetApi[M]>, options));
   }
 
   close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    closeInEngine(this.id);
+    this.file.close();
   }
 
-  private reopen(): Promise<void> {
-    this.reopening ??= this.readAgain().finally(() => {
-      this.reopening = null;
-      if (this.closed) closeInEngine(this.id);
-    });
-    return this.reopening;
-  }
-
-  private async readAgain(): Promise<void> {
-    const { page } = await openInEngine(this.id, this.data, this.kind, this.index, this.password);
+  /** The page counts on the rows that were read before. */
+  private async catchUp(id: number, { page }: OpenedWorkbook): Promise<void> {
     let isComplete = page.head.complete;
-    while (!isComplete && !this.closed) isComplete = !!(await host.call('more', [this.id, page.index])).page;
-    if (!this.closed) this.onReopen();
+    while (!isComplete) isComplete = !!(await host.call('more', [id, page.index])).page;
+    this.onReopen();
   }
-}
-
-function openInEngine(
-  id: number,
-  data: ArrayBuffer,
-  kind: string,
-  sheet: number,
-  password?: string,
-  signal?: AbortSignal,
-) {
-  const copy = data.slice(0);
-  return host.call('open', [id, copy, kind, sheet, windowSize(), password], { transfer: [copy], signal });
 }
 
 /** A file on its way to be open. */

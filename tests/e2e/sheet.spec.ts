@@ -119,11 +119,15 @@ test('goes on with a workbook whose engine was replaced while nobody used it', a
   });
   await page.getByRole('tab', { name: 'Products' }).click();
   await expect(page.getByRole('tab', { name: 'Products' })).toHaveAttribute('aria-selected', 'true');
-  await grid.click(cell(80, 35));
-  await expect(page.locator('.uv-sheet-value')).not.toBeEmpty();
+  // The sheet is on its way; a click before it is there selects a cell of the old one.
+  const shows = async (y: number, text: RegExp) =>
+    expect(async () => {
+      await grid.click(cell(80, y));
+      await expect(page.locator('.uv-sheet-value')).toHaveText(text, { timeout: 500 });
+    }).toPass(OPENED);
+  await shows(35, /./);
   await page.getByRole('tab', { name: 'Orders' }).click();
-  await grid.click(cell(80, 55));
-  await expect(page.locator('.uv-sheet-value')).toHaveText('SO-10001');
+  await shows(55, /^SO-10001$/);
   await expect(page.locator('.uv-sheet .uv-error-text')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { sheetWorkers: Worker[] }).sheetWorkers.length)).toBe(2);
 });
@@ -134,10 +138,10 @@ test('asks for the password of a protected workbook', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles(file);
   const input = page.getByLabel(/password protected/);
   await input.fill('wrong');
-  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await input.press('Enter');
   await expect(page.getByRole('alert')).toContainText('not correct', OPENED);
   await input.fill('open sesame');
-  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await input.press('Enter');
   await expect(page.locator('.uv-sheet-size')).toHaveText('1 rows × 1 columns');
   await page.getByRole('grid').click(cell(80, 35));
   await expect(page.locator('.uv-sheet-value')).toHaveText('for your eyes');

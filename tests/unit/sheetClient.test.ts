@@ -74,7 +74,7 @@ describe('spreadsheets in a worker that is replaced', () => {
   it('opens an idle file again, and never shows another one', async () => {
     const a = await SheetFile.open(bytes('file A,x'), 'csv', 1);
     const before = workers.length;
-    await expect(SheetFile.open(bytes(TRAP), 'csv', 1)).rejects.toThrow('unreachable');
+    await expect(SheetFile.open(bytes(TRAP), 'csv', 1)).rejects.toMatchObject({ code: 'stopped' });
     const b = await SheetFile.open(bytes('file B,y'), 'csv', 1);
     expect(workers.length).toBeGreaterThan(before);
     expect(await firstCell(a)).toBe('file A');
@@ -92,7 +92,7 @@ describe('spreadsheets in a worker that is replaced', () => {
     const broken = SheetFile.open(bytes(TRAP), 'csv', 1);
     broken.catch(() => undefined);
     const waiting = SheetFile.open(bytes('fine'), 'csv', 1);
-    await expect(broken).rejects.toThrow('unreachable');
+    await expect(broken).rejects.toMatchObject({ code: 'stopped' });
     const file = await waiting;
     expect(await firstCell(file)).toBe('fine');
     file.close();
