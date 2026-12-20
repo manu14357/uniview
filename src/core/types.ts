@@ -37,6 +37,7 @@ export type SupportedFormat =
   | 'docm'
   | 'dotx'
   | 'dotm'
+  | 'doc'
   | 'pptx'
   | 'ppsx'
   | 'pptm'

@@ -98,7 +98,7 @@ describe('unsupportedReason', () => {
   it('explains formats the viewer cannot show', () => {
     expect(unsupportedReason('deck.ppt')).toMatch(/PowerPoint/i);
     expect(unsupportedReason('deck.pptx')).toBeNull();
-    expect(unsupportedReason('old.doc')).toBeTruthy();
+    expect(unsupportedReason('old.doc')).toBeNull();
     expect(unsupportedReason('plan.dwg')).toBeNull();
   });
 });
