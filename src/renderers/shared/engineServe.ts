@@ -13,7 +13,7 @@ export interface EngineSetup<Api extends EngineApi> {
   methods: Api;
   /**
    * Runs the engine on a small built-in file. Browsers optimise a function
-   * after it has run for a while, so it runs `warmUpRuns` times (default 8).
+   * after it has run for a while, so it runs `warmUpRuns` times (default 16).
    */
   warmUp?: (run: number) => void;
   warmUpRuns?: number;
@@ -43,7 +43,7 @@ function isFatal(error: unknown): boolean {
 
 /** Answer the calls of an {@link EngineHost} in this worker. */
 export function serveEngine<Api extends EngineApi>(
-  { load, methods, warmUp, warmUpRuns = 8 }: EngineSetup<Api>,
+  { load, methods, warmUp, warmUpRuns = 16 }: EngineSetup<Api>,
   scope: EngineScope = self as unknown as EngineScope,
 ): void {
   type Call = Extract<EngineRequest, { type: 'call' }>;
