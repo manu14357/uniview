@@ -3,6 +3,7 @@
 mod broken;
 mod builder;
 mod content;
+mod diagrams;
 mod inherited;
 mod looks;
 mod old;
