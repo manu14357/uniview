@@ -10,7 +10,8 @@ const savesData = () =>
 
 /** Gets ready for the formats people open most, one after the other. */
 async function prepareFormats() {
-  for (const prepare of [preloadPdf, preloadWord, preloadSheet, preloadSlides, preloadImage, preloadEmail]) await prepare();
+  for (const prepare of [preloadPdf, preloadWord, preloadSheet, preloadSlides, preloadEmail]) await prepare();
+  await preloadImage('tiff');
   await preloadModel();
   for (const format of ['prt', 'ipt', 'sldprt']) await preloadModel(format);
   await preloadCad();
