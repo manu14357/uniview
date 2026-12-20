@@ -35,7 +35,8 @@ an engine; see below.
 ### Project Structure
 
 - `src/core/` — the `UniView` component, format detection, loading, types
-- `src/renderers/` — one renderer per format family: `model` (3D), `cad` (2D), `pdf`, `docx`, `sheet`, `image`, `email`, `text`
+- `src/renderers/` — one renderer per format family: `model` (3D), `cad` (2D), `pdf`, `word`, `slides`, `sheet`, `image`, `email`, `text`
+- `src/renderers/office/` — Rust crates the Word, Excel and PowerPoint engines share
 - `src/renderers/model/<format>/` — one folder per 3D format: `index.ts` (extensions, MIME types, detection), `rust/` (the engine's source) and `engine/` (its build output)
 - `src/ui/` — toolbar, loading and error panels, icons
 - `src/utils/` — sanitising, text decoding, downloads
@@ -67,6 +68,41 @@ colour, and no node may be removed; nodes and meshes may be added, and nodes
 shown or hidden. So add the whole tree first and the meshes after it.
 `tests/unit/looks.test.ts` checks for every format that a model that grew is the
 same as one read in one go.
+
+### The document engines
+
+Word, Excel, PowerPoint, email and TIFF each have an engine in
+`src/renderers/<viewer>/rust/`, built to WebAssembly in the `engine/` folder next
+to it. They are one Rust workspace. The build output is committed. With the tools
+listed under the 2D engine below:
+
+```bash
+cd src/renderers && cargo test --workspace           # their own tests
+node scripts/build-document-engines.mjs word slides  # in the root folder; no names: all of them
+```
+
+Commit the rebuilt `engine/` files with the Rust change. While the page is idle,
+a preloaded engine opens a small built-in file a few times, so that the browser
+has optimised it before the first real one. Those files come from
+`scripts/make-warm-up*.mjs` and `scripts/make-samples.mjs`.
+
+### The PDF engine
+
+The PDF viewer draws with our own engine. Its library, pagerust, is in
+`src/renderers/pdf/pagerust/`: a Rust workspace that opens files, draws pages,
+and reads text and links. `src/renderers/pdf/rust/` is the thin bridge to the
+viewer, built to WebAssembly in `src/renderers/pdf/engine/`. The build output is
+committed. To change the engine, with the tools listed under the 2D engine
+below:
+
+```bash
+cd src/renderers/pdf/pagerust && cargo test --release --workspace
+node scripts/build-document-engines.mjs pdf   # in the root folder
+```
+
+`pagerust/tests/` draws real pages and compares them with
+`pagerust/tests/pages.lock`; the top of `tests/tests/raster.rs` says how to
+accept a change. Commit the rebuilt `engine/` files with the Rust change.
 
 ### The 2D CAD engine
 

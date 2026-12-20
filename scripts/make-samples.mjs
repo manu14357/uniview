@@ -5,10 +5,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
-import * as XLSX from 'xlsx';
+import { sampleDeck, warmUpDeck } from './sample-deck.mjs';
 import { gearsGlb } from './sample-gears.mjs';
+import { productBrief } from './sample-pdf.mjs';
+import { salesReport } from './sample-sheet.mjs';
 
 const out = join(import.meta.dirname, '..', 'demo', 'public', 'samples');
 mkdirSync(out, { recursive: true });
@@ -21,7 +22,6 @@ const write = (name, data) => {
 
 const regions = ['North', 'South', 'East', 'West', 'Central'];
 const products = ['Sensors', 'Controllers', 'Cables', 'Enclosures', 'Software'];
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 let seed = 7;
 const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const orders = Array.from({ length: 480 }, (_, i) => {
@@ -39,52 +39,8 @@ const orders = Array.from({ length: 480 }, (_, i) => {
 
 // ---------- Spreadsheet (.xlsx) and CSV ----------
 
-function spreadsheet() {
-  const wb = XLSX.utils.book_new();
-  const header = ['Order', 'Date', 'Region', 'Product', 'Units', 'Unit price', 'Total'];
-  const rows = orders.map((o, i) => [o.id, o.date, o.region, o.product, o.units, o.price, { f: `E${i + 2}*F${i + 2}` }]);
-  const ws = XLSX.utils.aoa_to_sheet([header, ...rows], { cellDates: true });
-  for (let r = 2; r <= rows.length + 1; r++) {
-    ws[`B${r}`].z = 'yyyy-mm-dd';
-    ws[`F${r}`].z = '#,##0.00';
-    ws[`G${r}`].z = '#,##0.00';
-    ws[`G${r}`].v = orders[r - 2].units * orders[r - 2].price;
-    ws[`G${r}`].t = 'n';
-  }
-  ws['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 13 }, { wch: 7 }, { wch: 11 }, { wch: 12 }];
-  ws['!autofilter'] = { ref: `A1:G${rows.length + 1}` };
-  XLSX.utils.book_append_sheet(wb, ws, 'Orders');
-
-  const summary = [['Sales summary 2026'], [], ['Region', ...months, 'Year']];
-  for (const region of regions) {
-    const byMonth = months.map((_, m) =>
-      orders
-        .filter((o) => o.region === region && o.date.getUTCMonth() === m)
-        .reduce((sum, o) => sum + o.units * o.price, 0),
-    );
-    summary.push([region, ...byMonth.map((v) => Math.round(v)), Math.round(byMonth.reduce((a, b) => a + b, 0))]);
-  }
-  const ss = XLSX.utils.aoa_to_sheet(summary);
-  ss['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 13 } }];
-  ss['!cols'] = [{ wch: 12 }, ...months.map(() => ({ wch: 9 })), { wch: 11 }];
-  for (const key of Object.keys(ss)) {
-    if (!key.startsWith('!') && ss[key].t === 'n') ss[key].z = '#,##0';
-  }
-  XLSX.utils.book_append_sheet(wb, ss, 'Summary');
-
-  const products2 = XLSX.utils.aoa_to_sheet([
-    ['Product', 'Description', 'Datasheet'],
-    ['Sensors', 'Temperature, humidity and pressure sensors', 'https://example.com/sensors'],
-    ['Controllers', 'Programmable logic controllers', 'https://example.com/controllers'],
-    ['Cables', 'Shielded signal and power cables', 'https://example.com/cables'],
-    ['Enclosures', 'IP66 steel and polycarbonate enclosures', 'https://example.com/enclosures'],
-    ['Software', 'Monitoring dashboards and licences', 'https://example.com/software'],
-  ]);
-  for (let r = 2; r <= 6; r++) products2[`C${r}`].l = { Target: products2[`C${r}`].v };
-  products2['!cols'] = [{ wch: 13 }, { wch: 44 }, { wch: 34 }];
-  XLSX.utils.book_append_sheet(wb, products2, 'Products');
-
-  write('sales-report.xlsx', XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+async function spreadsheet() {
+  write('sales-report.xlsx', await salesReport(orders, regions));
   write(
     'orders.csv',
     [
@@ -92,111 +48,6 @@ function spreadsheet() {
       ...orders.map((o) => [o.id, o.date.toISOString().slice(0, 10), o.region, o.product, o.units, o.price.toFixed(2)].join(',')),
     ].join('\n') + '\n',
   );
-}
-
-// ---------- PDF ----------
-
-function pdf() {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  doc.setProperties({ title: 'UniView product brief', author: 'UniView' });
-  const page = (title, body) => {
-    doc.setFillColor(37, 99, 235);
-    doc.rect(0, 0, 210, 28, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(20);
-    doc.text(title, 18, 18);
-    doc.setTextColor(30, 30, 30);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(11);
-    body();
-    doc.setFontSize(9);
-    doc.setTextColor(120, 120, 120);
-    doc.text(`Page ${doc.getNumberOfPages()}`, 190, 287, { align: 'right' });
-  };
-  page('UniView product brief', () => {
-    doc.text(
-      doc.splitTextToSize(
-        'UniView shows DWG and DXF drawings, PDF, Word, spreadsheets, images, email and text files in one React component. ' +
-          'This brief is a sample PDF generated for the demo. Select this text to see the text layer, or use the links below.',
-        174,
-      ),
-      18,
-      42,
-    );
-    doc.setFont('helvetica', 'bold');
-    doc.text('Supported formats', 18, 66);
-    doc.setFont('helvetica', 'normal');
-    const formats = [
-      ['CAD', 'DWG (R13 to 2018+), DXF'],
-      ['Documents', 'PDF, DOCX, RTF'],
-      ['Spreadsheets', 'XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV'],
-      ['Images', 'PNG, JPEG, GIF, WebP, BMP, SVG, TIFF'],
-      ['Email', 'EML, Outlook MSG'],
-      ['Text', 'TXT, Markdown, JSON, XML, YAML, logs, HTML'],
-    ];
-    formats.forEach(([k, v], i) => {
-      const y = 76 + i * 9;
-      doc.setFillColor(i % 2 ? 255 : 243, i % 2 ? 255 : 246, i % 2 ? 255 : 252);
-      doc.rect(18, y - 6, 174, 9, 'F');
-      doc.text(k, 22, y);
-      doc.text(v, 70, y);
-    });
-    doc.setTextColor(37, 99, 235);
-    doc.textWithLink('Project on GitHub', 18, 140, { url: 'https://github.com/manu14357/uniview' });
-    doc.textWithLink('Jump to page 3', 80, 140, { pageNumber: 3 });
-    // A simple bar chart.
-    doc.setTextColor(30, 30, 30);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Load time by format (ms, lower is better)', 18, 160);
-    doc.setFont('helvetica', 'normal');
-    const bars = [
-      ['DWG 26 MB', 357],
-      ['DXF 4 MB', 120],
-      ['PDF 40 pages', 90],
-      ['XLSX 20k rows', 210],
-    ];
-    bars.forEach(([label, ms], i) => {
-      const y = 170 + i * 12;
-      doc.text(label, 18, y + 5);
-      doc.setFillColor(96, 165, 250);
-      doc.rect(60, y, (ms / 400) * 120, 7, 'F');
-      doc.text(String(ms), 62 + (ms / 400) * 120, y + 5);
-    });
-  });
-  doc.addPage('a4', 'landscape');
-  doc.setFillColor(37, 99, 235);
-  doc.rect(0, 0, 297, 28, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
-  doc.text('A landscape page', 18, 18);
-  doc.setTextColor(30, 30, 30);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(11);
-  doc.text('Pages can differ in size and orientation; the viewer lays each one out at its own size.', 18, 44);
-  for (let i = 0; i < 12; i++) {
-    doc.setDrawColor(37, 99, 235);
-    doc.circle(40 + i * 20, 110, 6 + i, 'S');
-  }
-  doc.setFontSize(9);
-  doc.setTextColor(120, 120, 120);
-  doc.text('Page 2', 280, 200, { align: 'right' });
-  for (let p = 3; p <= 8; p++) {
-    doc.addPage('a4', 'portrait');
-    page(`Section ${p - 1}`, () => {
-      const paragraph =
-        'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante venenatis dapibus. ' +
-        'Maecenas faucibus mollis interdum. Cras justo odio, dapibus ac facilisis in, egestas eget quam. ';
-      let y = 42;
-      for (let k = 0; k < 9; k++) {
-        const lines = doc.splitTextToSize(paragraph.repeat(2), 174);
-        doc.text(lines, 18, y);
-        y += lines.length * 5 + 6;
-      }
-    });
-  }
-  write('product-brief.pdf', Buffer.from(doc.output('arraybuffer')));
 }
 
 // ---------- Word (.docx) ----------
@@ -271,6 +122,27 @@ async function docx() {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`,
   );
   write('kickoff-notes.docx', await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+}
+
+// ---------- Presentation (.pptx) ----------
+
+async function presentation() {
+  // A control panel at dusk: a soft sky, and rows of lamps.
+  const photo = png(570, 380, (x, y) => {
+    const lamp = Math.hypot((x % 57) - 28, (y % 54) - 27);
+    const lit = y > 108 && y < 324 && lamp < 9;
+    const on = (Math.floor(x / 57) * 7 + Math.floor(y / 54) * 3) % 5 > 0;
+    if (lit) return on ? [52, 211, 153, 255] : [248, 113, 113, 255];
+    const shade = y > 90 && y < 342 ? 0.45 : 1;
+    return [30 + x * 0.12, 58 + y * 0.1, 138 + (380 - y) * 0.2].map((c) => Math.round(c * shade)).concat(255);
+  });
+  write('project-review.pptx', await sampleDeck(photo));
+  // Not a sample: the slides engine draws this one before the first file comes.
+  const warmUp = (await warmUpDeck()).toString('base64');
+  writeFileSync(
+    join(import.meta.dirname, '../src/renderers/slides/warmUpDeck.ts'),
+    `/** A small .pptx file in base64, made by scripts/make-samples.mjs. */\nexport const WARM_UP_DECK =\n  '${warmUp}';\n`,
+  );
 }
 
 // ---------- Images ----------
@@ -472,9 +344,10 @@ import 'univiewer/style.css';
 
 console.log(`Writing samples to ${out}`);
 write('gears.glb', gearsGlb());
-spreadsheet();
-pdf();
+await spreadsheet();
+write('product-brief.pdf', await productBrief());
 await docx();
+await presentation();
 images();
 email();
 texts();

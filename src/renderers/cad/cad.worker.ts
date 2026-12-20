@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import init, { Drawing, warm_up } from './engine/cad_engine.js';
-import { compileScene } from './packScene';
+import { compileFirst, compileScene } from './packScene';
 import type { CadDrawingInfo, CadScene, WorkerRequest, WorkerResponse } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -46,19 +46,6 @@ function scheduleWarmUp() {
 
 function sendScene(id: number, scene: CadScene) {
   post({ type: 'scene', id, scene }, [scene.segments, scene.points, scene.fills, scene.patterns.buffer]);
-}
-
-/**
- * Model space, or the first layout that shows something: the model space of
- * Inventor and Revit sheets only holds view references.
- */
-function compileFirst(drawing: Drawing, layouts: string[]): CadScene {
-  let scene = compileScene(drawing, layouts[0]);
-  for (const layout of layouts.slice(1)) {
-    if (scene.segmentCount + scene.fillCount + scene.pointCount > 0) break;
-    scene = compileScene(drawing, layout);
-  }
-  return scene;
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {

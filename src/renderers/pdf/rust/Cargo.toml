@@ -1,0 +1,24 @@
+[package]
+name = "uniview-pdf"
+version = "0.1.0"
+edition = "2024"
+description = "WebAssembly bridge between pagerust and the PDF viewer of UniView"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Our PDF library: reads and draws PDF files (MIT or Apache-2.0).
+pagerust = { path = "../pagerust/pagerust" }
+js-sys = "=0.3.98"
+wasm-bindgen = "=0.2.121"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[workspace]

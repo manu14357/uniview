@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist', 'docs', 'coverage', 'test-results', 'playwright-report', 'cad-engine/target', 'src/renderers/**/engine', 'src/renderers/model/target'],
+    ignores: ['dist', 'docs', 'coverage', 'test-results', 'playwright-report', 'cad-engine/target', 'src/renderers/**/engine', 'src/renderers/model/target', 'src/renderers/target', 'src/renderers/pdf/rust/target', 'src/renderers/pdf/pagerust', '.worktrees'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -19,7 +19,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.mjs', '*.config.{js,ts}', 'tests/**/*.ts'],
+    files: ['scripts/**/*.mjs', 'src/renderers/**/*.mjs', '*.config.{js,ts}', 'tests/**/*.ts'],
     languageOptions: { globals: globals.node },
   },
 );

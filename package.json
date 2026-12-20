@@ -1,7 +1,7 @@
 {
   "name": "univiewer",
-  "version": "2.1.1",
-  "description": "React component that previews 3D CAD (SolidWorks, Inventor, NX, Creo, CATIA, STEP and more), DWG, DXF, PDF, Word, Excel, images and email in the browser, with no server.",
+  "version": "2.2.0",
+  "description": "React component that previews 3D CAD (SolidWorks, Inventor, NX, Creo, CATIA, STEP and more), DWG, DXF, PDF, Word, Excel, PowerPoint, images and email in the browser, with no server.",
   "type": "module",
   "main": "dist/uniview.cjs",
   "module": "dist/uniview.js",
@@ -42,6 +42,7 @@
     "pdf viewer",
     "docx viewer",
     "xlsx viewer",
+    "pptx viewer",
     "webgl",
     "webassembly"
   ],
@@ -64,6 +65,7 @@
     "build:demo": "vite build --config vite.demo.config.ts",
     "build:engine": "node scripts/build-engine.mjs",
     "build:model-engines": "node scripts/build-model-engines.mjs",
+    "build:document-engines": "node scripts/build-document-engines.mjs",
     "samples": "node scripts/make-samples.mjs",
     "preview": "vite preview --config vite.demo.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
@@ -79,16 +81,6 @@
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0"
   },
-  "dependencies": {
-    "@kenjiuno/msgreader": "^1.29.0",
-    "docx-preview": "^0.4.1",
-    "jspdf": "^4.2.1",
-    "jszip": "^3.10.2",
-    "pdfjs-dist": "^4.10.38",
-    "postal-mime": "^4.2.1",
-    "utif": "^3.1.0",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
-  },
   "devDependencies": {
     "@eslint/js": "^9.20.0",
     "@playwright/test": "^1.66.0",
@@ -101,6 +93,8 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "globals": "^16.5.0",
     "jsdom": "^26.1.0",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^4.10.38",
     "prettier": "^3.4.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -108,6 +102,7 @@
     "typescript-eslint": "^8.24.0",
     "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

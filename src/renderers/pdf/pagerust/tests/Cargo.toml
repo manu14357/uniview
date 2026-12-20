@@ -1,0 +1,23 @@
+[package]
+name = "pagerust-tests"
+version = "0.1.0"
+description = "Regression tests of pagerust."
+authors = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+publish = { workspace = true }
+
+[dev-dependencies]
+pagerust = { workspace = true, features = ["embed-cmaps"] }
+pagerust-syntax = { workspace = true, features = ["std", "unsafe"] }
+pagerust-jbig2 = { workspace = true }
+pagerust-jpeg2000 = { workspace = true, features = ["image"] }
+image = { workspace = true, features = ["png"] }
+pdf-writer = { workspace = true }
+serde_json = "1"
+sha2 = "0.11"
+
+[lints]
+workspace = true

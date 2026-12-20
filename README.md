@@ -7,7 +7,8 @@
 <h1 align="center">UniView</h1>
 <p align="center">
   <strong>Preview CAD models and documents in any React app.</strong><br/>
-  3D CAD, DWG, PDF, Word, Excel, images and email in one component. Runs in the browser; nothing is uploaded.
+  3D CAD, DWG, PDF, Word, Excel, PowerPoint, images and email in one component.<br/>
+  Its own Rust engines draw the first page in under 20 ms. Runs in the browser; nothing is uploaded.
 </p>
 
 <p align="center">
@@ -17,7 +18,20 @@
   <a href="https://github.com/manu14357/uniview/issues">Report a bug</a>
 </p>
 
----
+<p align="center">
+  <a href="https://manu14357.github.io/uniview/demo/?file=nist-mtc-assembly.jt">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://manu14357.github.io/uniview/img/demo-dark.jpg" />
+      <img src="https://manu14357.github.io/uniview/img/demo.jpg" width="840" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" />
+    </picture>
+  </a>
+</p>
+
+| Excel | PowerPoint |
+|---|---|
+| [![An Excel sheet with charts and sparklines](https://manu14357.github.io/uniview/img/excel.webp)](https://manu14357.github.io/uniview/demo/?file=sales-report.xlsx) | [![A slide with two charts](https://manu14357.github.io/uniview/img/powerpoint.webp)](https://manu14357.github.io/uniview/demo/?file=project-review.pptx) |
+| **PDF** | **DWG and DXF** |
+| [![The first page of a PDF](https://manu14357.github.io/uniview/img/pdf.webp)](https://manu14357.github.io/uniview/demo/?file=product-brief.pdf) | [![A floor plan](https://manu14357.github.io/uniview/img/dwg.webp)](https://manu14357.github.io/uniview/demo/?file=floor-plan.dwg) |
 
 ```tsx
 import { UniView } from 'univiewer';
@@ -44,40 +58,74 @@ plugin or conversion server.
 
 ## Features
 
-- **Native 3D CAD files.** SolidWorks, Inventor, NX, Creo, CATIA V5, Solid Edge,
+### Documents
+
+- **PDF, Word, Excel and PowerPoint as they were made.** Fonts, tables, charts,
+  SmartArt, sparklines, conditional formats and number formats are drawn as the
+  file describes them. Text can be selected and copied, and links work.
+- **The older files too.** DOC, XLS and PPT of Office 97 to 2003, XLSB, RTF and
+  OpenDocument spreadsheets.
+- **Files with a password.** PDF, Word, Excel and PowerPoint files open once the
+  password is typed in.
+- **Email.** EML, MSG, mailboxes and `winmail.dat`, with their pictures.
+  Attachments open in the viewer.
+- **Big files stay smooth.** PDF pages, spreadsheet cells and text lines are
+  virtualised; files are read in workers.
+
+### CAD
+
+- **Native 3D files.** SolidWorks, Inventor, NX, Creo, CATIA V5, Solid Edge,
   Fusion 360, Rhino, FreeCAD, Onshape, eDrawings, Parasolid, ACIS, STEP, IGES,
-  JT, glTF and OpenUSD. Each format is read by a small Rust engine compiled to
-  WebAssembly and written for UniView, in a worker, and drawn with WebGL2.
-- **Fast.** Once its engine is ready, a usual part opens in about 20 to 40 ms
-  (in the demo: Inventor 17 ms, NX 21 ms, CATIA 24 ms, glTF 19 ms,
-  SolidWorks 30 ms). Every 3D engine is 0.2 to 0.8 MB, and each is loaded only
-  when its format is opened.
-- **Models grow on the screen.** A large 3D model is shown while it is still
-  being read: its first parts appear, and the others join them, in every 3D
-  format. It can be turned and measured in the meantime.
-- **Large models.** Several workers draw a large STEP file together and read
-  the parts of an assembly side by side. In the demo on a laptop, a 160 MB STEP
-  file shows its first parts after about 1.1 seconds and is complete after 1.7;
-  a 260 MB SolidWorks assembly of 10,000 components after about 3 and 4.5.
-  While a heavy model turns, its smallest parts are left out.
+  JT, glTF and OpenUSD, drawn with WebGL2.
 - **Assemblies.** A parts tree to find, select, hide and show parts. Parts kept
   in other files are found with [`resolveFile`](#3d-assemblies).
 - **3D tools.** Turn, pan and zoom, standard views, edges on or off, and the
   model's size in millimetres.
-- **2D CAD.** DWG (AutoCAD 2000 to 2018 and later) and DXF, read by
-  [caddyrust](https://github.com/manu14357/caddyrust) compiled to WebAssembly.
-  Layers, model space and paper layouts, linetypes and lineweights, and export
-  to vector PDF, SVG or PNG. Japanese, Chinese, Korean and full-width text is
-  shown with the system's fonts.
-- **Documents.** PDF with selectable text and links, Word, Excel and other
-  spreadsheets, email, images, HTML and text.
-- **Big files stay smooth.** PDF pages, spreadsheet cells and text lines are
-  virtualised; parsing runs in workers.
+- **Models grow on the screen.** The first parts of a large model appear while
+  the others are still being read. It can be turned and measured in the meantime.
+- **2D drawings.** DWG (AutoCAD 2000 to 2018 and later) and DXF, read by
+  [caddyrust](https://github.com/manu14357/caddyrust). Layers, model space and
+  paper layouts, linetypes and lineweights, and export to vector PDF, SVG or
+  PNG. Japanese, Chinese, Korean and full-width text is shown with the system's
+  fonts.
+
+### In your app
+
+- **No other package.** UniView reads every format above with its own engines,
+  written in Rust and compiled to WebAssembly. It installs no dependencies;
+  React is a peer dependency.
 - **Private and safe.** Files never leave the browser. HTML and email bodies
   render in a sandboxed frame with scripts and remote content blocked.
-- **Loaded on demand.** Each renderer and engine is its own chunk, loaded the
-  first time its format is opened.
+- **Loaded on demand.** Each viewer and engine is its own chunk, loaded the
+  first time its format is opened, or [earlier if you ask](#faster-first-file).
 - **Themes.** Light, dark, or following the operating system.
+
+## Speed
+
+From choosing a file until its first page is drawn, for the documents of the
+demo:
+
+| Format | First file | Next files |
+|---|---|---|
+| PDF | 17 ms | 14 ms |
+| Word (DOCX) | 15 ms | 9 ms |
+| Word 97 to 2003 (DOC) | 16 ms | 9 ms |
+| Excel (XLSX) | 16 ms | 10 ms |
+| PowerPoint (PPTX) | 14 ms | 9 ms |
+| PowerPoint 97 to 2003 (PPT) | 14 ms | 8 ms |
+
+These are medians on a laptop in Chromium, with the engine
+[loaded before](#faster-first-file) and the file on the device. Larger documents
+often stay under 20 ms as well; pages full of pictures and large scans take
+longer.
+
+A usual CAD part opens in about 20 to 40 ms once its engine is ready: Inventor
+17 ms, glTF 19 ms, NX 21 ms, CATIA 24 ms and SolidWorks 30 ms in the demo.
+
+Large models are drawn by several workers together. A 160 MB STEP file shows
+its first parts after about 1.1 seconds and is complete after 1.7; a 260 MB
+SolidWorks assembly of 10,000 components after about 3 and 4.5. While a heavy
+model turns, its smallest parts are left out.
 
 ## Install
 
@@ -85,13 +133,9 @@ plugin or conversion server.
 npm install univiewer
 ```
 
-That is all you need. The engines ship prebuilt as WebAssembly, so there
-is no Rust toolchain or other build tool to install. React 18 or later is a
-peer dependency.
-
-SheetJS, which reads spreadsheets, is installed from its own CDN
-(`cdn.sheetjs.com`) rather than the npm registry, as SheetJS publishes there.
-Networks that allow only the npm registry need to allow that host too.
+That is all you need. The engines ship prebuilt as WebAssembly, so there is no
+Rust toolchain or other build tool to install, and UniView installs no other
+package. Your app brings React 18 or later.
 
 ## Usage
 
@@ -179,7 +223,7 @@ export function PrivateReport({ token }: { token: string }) {
   theme="auto" // 'light' (default), 'dark', or 'auto' to follow the system
   toolbar // show the toolbar (default true)
   allowDownload={false} // hide the download button
-  initialPage={3} // open a PDF, Word file or multi-page TIFF at page 3
+  initialPage={3} // open a PDF, Word file, presentation or TIFF at page 3
   onLoad={(info) => console.log(`${info.fileName}: ${info.pageCount} pages in ${info.loadTimeMs} ms`)}
   onError={(error) => console.error(error.code, error.message)}
 />
@@ -278,9 +322,9 @@ folder, its parts are looked for beside it first, so one grant of a whole
 project or drive serves every assembly in it:
 
 ```ts
-import { setFileHandle } from 'univiewer';
+import { FILE_PICKER_TYPES, setFileHandle } from 'univiewer';
 
-const [handle] = await window.showOpenFilePicker();
+const [handle] = await window.showOpenFilePicker({ types: FILE_PICKER_TYPES });
 setFileHandle(handle);
 setFile(await handle.getFile());
 ```
@@ -291,13 +335,14 @@ setFile(await handle.getFile());
 |---|---|---|
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
 | 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
-| PDF | PDF | PDF.js, with selectable text and links |
-| Word | DOCX | docx-preview |
-| Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
-| Images | PNG, JPG, GIF, WebP, BMP, SVG, TIFF | the browser, UTIF for TIFF |
-| Email | EML, MSG | postal-mime, msgreader |
+| PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
+| Word | DOCX, DOCM, DOTX, DOTM, DOC, DOT | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
+| Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |
+| Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | UniView's own Rust engine (→ WebAssembly) |
+| Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
+| Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
 | Web | HTML, HTM | sandboxed iframe |
-| Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in |
+| Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in; UniView's own Rust engine (→ WebAssembly) for RTF |
 
 Creo and NX both use `.prt`, and Creo and Solid Edge both use `.asm`; UniView
 tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open
@@ -316,11 +361,11 @@ file's first bytes. Pass `format` to override it.
 | `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Colour theme |
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
-| `initialPage` | `number` | `1` | First page to show, for PDF, Word and multi-page TIFF |
+| `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
 | `onError` | `(error: ViewerError) => void` | | It could not be loaded |
-| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, TIFF) or sheet changed; 1-based |
+| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, PowerPoint, TIFF) or sheet changed; 1-based |
 | `onZoomChange` | `(zoom: number) => void` | | The zoom changed; 1 is 100 % |
 | `className`, `style` | | | Applied to the root element |
 
@@ -358,11 +403,14 @@ interface ViewerError {
 |---|---|
 | `detectFormat({ name, mime?, data, explicit? })` | The format UniView would pick, or `null` |
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
-| `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
+| `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'slides'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
+| `FILE_PICKER_TYPES` | The same for `showOpenFilePicker({ types: FILE_PICKER_TYPES })`. Chrome takes no extension with `_` there, so Parasolid files (`.x_t`) are found under "All files" |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
 | `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
+| `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
+| `setDocumentEngineBase(url)` | The same for the document engines (`pdf_bg.wasm`, `word_bg.wasm`, `sheet_bg.wasm`, `slides_bg.wasm`, `email_bg.wasm`, `tiff_bg.wasm`) |
 | `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN |
 | `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
 
@@ -380,6 +428,7 @@ interface ViewerError {
 | Click | Select a part (3D) |
 | Double-click | Fit the drawing or model (CAD, 3D) |
 | Arrow keys, `Tab`, `Enter` | Move the cell selection (spreadsheets) |
+| Arrow keys | Move over a zoomed image |
 
 ## Bundling notes
 
@@ -388,9 +437,16 @@ loaded with `new URL(..., import.meta.url)`. Vite, webpack 5, Rollup and
 esbuild pick them up with no configuration. Each engine is fetched only when
 its format is opened:
 
-- Each 3D engine is 0.2 to 0.8 MB (0.06 to 0.3 MB compressed), STEP and
-  Parasolid included.
-- The DWG and DXF engine is 7 MB, about 2.3 MB compressed.
+| Engine | Size | Compressed |
+|---|---|---|
+| Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
+| DWG and DXF | 7.3 MB | 2.4 MB |
+| PDF | 4.9 MB | 2.0 MB |
+| Word and RTF | 2.2 MB | 0.9 MB |
+| Excel and CSV | 2.4 MB | 0.9 MB |
+| PowerPoint | 1.6 MB | 0.6 MB |
+| TIFF | 0.5 MB | 0.2 MB |
+| Email | 0.3 MB | 0.1 MB |
 
 Serve `.wasm` files compressed (gzip or Brotli) and with a long cache lifetime.
 
@@ -403,16 +459,18 @@ file in a list:
 
 ```tsx
 import { useEffect } from 'react';
-import { preloadCad, preloadModel } from 'univiewer';
+import { preloadModel, preloadPdf, preloadWord } from 'univiewer';
 
 useEffect(() => {
+  preloadPdf();           // the PDF viewer and engine
+  preloadWord();          // Word, with the fonts documents use most
   preloadModel('sldprt'); // the 3D viewer and the SolidWorks engine
-  preloadCad();           // the DWG and DXF engine
 }, []);
 ```
 
-Both warm the engine up in its worker, so the first file opens about as fast as
-the next ones. `preloadModel()` with no extension loads only the 3D viewer.
+Each of them warms its engine up in a worker, so the first file opens about as
+fast as the next ones. Load only what your users open: each engine is a
+download of its own. `preloadModel()` with no extension loads only the 3D viewer.
 They return promises and do nothing during server rendering.
 
 ### Hosting the engines yourself
@@ -421,10 +479,12 @@ To serve the engines from a CDN or another folder, copy the `.wasm` files there
 and point UniView at them before the first file is opened:
 
 ```ts
-import { setCadEngineUrl, setModelEngineBase } from 'univiewer';
+import { setCadEngineUrl, setDocumentEngineBase, setModelEngineBase } from 'univiewer';
 
-setModelEngineBase('https://cdn.example.com/uniview/engines/'); // step_bg.wasm, nx_bg.wasm, ...
-setCadEngineUrl('https://cdn.example.com/uniview/cad_engine_bg.wasm');
+const base = 'https://cdn.example.com/uniview/engines/';
+setDocumentEngineBase(base); // pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, ...
+setModelEngineBase(base); // step_bg.wasm, nx_bg.wasm, ...
+setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF
 ```
 
 ## CAD text and fonts
@@ -436,7 +496,22 @@ the viewer's system, such as MS Gothic, Yu Gothic, Hiragino Sans or
 Noto Sans CJK. SVG export keeps that text as text; PDF export places it as an
 image over the vector drawing, as PDF's built-in fonts have no CJK glyphs.
 
-## Upgrading from 1.x
+## Upgrading
+
+### From 2.0 or 2.1
+
+There is nothing to change: your code works as it is.
+
+- PDF, Word, Excel, email, TIFF and PDF export now use UniView's own engines.
+  The packages they used before are no longer installed.
+- New formats: PPTX, PPT and their variants, DOC, DOCM, DOTX, MBOX, AVIF and
+  ICO. RTF is shown as a document instead of as text.
+- `formatFamily` can also return `'slides'`.
+- New: `FILE_PICKER_TYPES`, `setDocumentEngineBase`, and `preloadPdf`,
+  `preloadWord`, `preloadSheet`, `preloadSlides`, `preloadEmail` and
+  `preloadImage`.
+
+### From 1.x
 
 2.0 is a rewrite. Its API is smaller:
 
@@ -458,23 +533,26 @@ npm install
 npm run dev          # demo at http://localhost:3000
 npm run check        # typecheck, lint, unit tests
 npm run test:e2e     # opens every demo sample in Chromium
-npm run build:model-engines  # rebuild the 3D engines (needs Rust)
+npm run build:document-engines  # rebuild the document engines (needs Rust)
+npm run build:model-engines     # rebuild the 3D engines (needs Rust)
+npm run build:engine            # rebuild the DWG and DXF engine (needs Rust)
 npm run build        # library into dist/
 npm run build:demo   # demo into docs/demo/
 ```
 
-The engines are committed prebuilt, in `src/renderers/cad/engine/` and
-`src/renderers/model/<format>/engine/`, so only people who change them need
-Rust. The 3D engines' sources are in `src/renderers/model/<format>/rust/`;
-`npm run build:model-engines` (or `node scripts/build-model-engines.mjs step nx`
-for some) rebuilds them, with the same tools as the 2D engine below.
+The engines are committed prebuilt, so only people who change them need Rust,
+with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.121.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
-The 2D CAD engine in `cad-engine/` is built on
-[caddyrust](https://github.com/manu14357/caddyrust), which Cargo downloads
-from crates.io. To change the engine, edit
-`cad-engine/` and run `npm run build:engine`; this needs the `wasm32-unknown-unknown` target and
-`wasm-bindgen-cli` 0.2.121. `cargo test --release` in `cad-engine/` runs its
-tests. The text layout font `cad-engine/fonts/uv-metrics.ttf` is generated by
+| Engines | Source | Rebuild |
+|---|---|---|
+| PDF, Word, Excel, PowerPoint, email, TIFF | `src/renderers/<viewer>/rust/`, and what the Office formats share in `src/renderers/office/` | `npm run build:document-engines`, or `node scripts/build-document-engines.mjs word pdf` for some |
+| 3D | `src/renderers/model/<format>/rust/` | `npm run build:model-engines`, or `node scripts/build-model-engines.mjs step nx` for some |
+| DWG and DXF | `cad-engine/` | `npm run build:engine` |
+
+The DWG and DXF engine is built on
+[caddyrust](https://github.com/manu14357/caddyrust), which Cargo downloads from
+crates.io. Its text layout font `cad-engine/fonts/uv-metrics.ttf` is generated by
 `python scripts/make-metrics-font.py` (needs fontTools).
 
 The demo samples in `demo/public/samples/` are generated: `npm run samples`
@@ -486,7 +564,8 @@ test models by NIST, in the public domain.
 ```
 src/
   core/        UniView component, format detection, loading, types
-  renderers/   model (3D, one folder per format), cad, pdf, docx, sheet, image, email, text
+  renderers/   model (3D, one folder per format), cad, pdf, word, slides, sheet, image, email, text;
+               office (Rust shared by the Office engines), pages and shared (used by several viewers)
   ui/          toolbar, panels, icons
   utils/       sanitising, text decoding, downloads
 cad-engine/    Rust bridge to caddyrust, built to WebAssembly

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>UniView: CAD models and documents in any React app</title>
-  <meta name="description" content="UniView is an open-source React component that shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, images and email in the browser. No server, nothing uploaded." />
+  <meta name="description" content="UniView is an open-source React component that shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, PowerPoint, images and email in the browser. Its own Rust engines draw the first page of a usual document in under 20 ms. No server, nothing uploaded." />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)" />
@@ -133,12 +133,6 @@
       border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); background: var(--bg-2);
     }
     .shot img { display: block; width: 100%; height: auto; }
-    .shot .dark { display: none; }
-    @media (prefers-color-scheme: dark) {
-      .shot .light { display: none; }
-      .shot .dark { display: block; }
-    }
-
     /* Facts strip */
     .facts { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg-2); }
     .facts dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin: 0; padding: 36px 0; }
@@ -150,6 +144,18 @@
     .kicker { margin-bottom: 10px; color: var(--accent); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
     .block h2 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; }
     .block .sub { max-width: 640px; margin-top: 12px; color: var(--muted); font-size: 17px; }
+
+    /* Pictures of each kind of file */
+    .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 40px; }
+    .card { display: block; color: var(--text); }
+    .card:hover { text-decoration: none; }
+    .card img {
+      display: block; width: 100%; height: auto;
+      border: 1px solid var(--border); border-radius: 12px; background: var(--bg-2); transition: border-color 0.15s;
+    }
+    .card:hover img { border-color: var(--accent); }
+    .card h3 { margin-top: 16px; font-size: 17px; font-weight: 650; }
+    .card p { margin-top: 4px; color: var(--muted); font-size: 15px; }
 
     .cases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
     .case { padding: 24px; border: 1px solid var(--border); border-radius: 12px; }
@@ -193,6 +199,17 @@
     }
     .steps strong { display: block; color: var(--text); font-weight: 600; }
 
+    /* Speed */
+    .speed { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: start; margin-top: 40px; }
+    .speed .table-wrap { margin-top: 0; }
+    .speed th:not(:first-child), .speed td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .speed td strong { font-weight: 650; }
+    .speed .note { margin-top: 14px; color: var(--muted); font-size: 13.5px; }
+    .points { margin: 0; padding: 0; list-style: none; }
+    .points li { color: var(--muted); font-size: 15px; }
+    .points li + li { margin-top: 20px; }
+    .points strong { display: block; color: var(--text); font-weight: 600; }
+
     /* Docs */
     .doc { margin-top: 48px; }
     .doc + .doc { margin-top: 56px; padding-top: 48px; border-top: 1px solid var(--border); }
@@ -224,7 +241,7 @@
 
     @media (max-width: 900px) {
       .facts dl { grid-template-columns: repeat(2, 1fr); }
-      .two { grid-template-columns: 1fr; gap: 32px; }
+      .two, .speed { grid-template-columns: minmax(0, 1fr); gap: 32px; }
       .controls { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 720px) {
@@ -232,8 +249,11 @@
       .hero { padding: 56px 0 40px; }
       .hero .lead { font-size: 17px; }
       .shot { margin-top: 40px; }
-      .cases, .formats { grid-template-columns: 1fr; }
+      .cases, .formats, .gallery { grid-template-columns: minmax(0, 1fr); }
       .group-3d { grid-row: auto; }
+      .speed td:first-child { white-space: normal; }
+      .speed th:last-child, .speed td:last-child { display: none; }
+      .speed .sizes { display: none; }
       section.block { padding-top: 72px; }
       .controls { grid-template-columns: 1fr; }
       .facts dl { gap: 24px; padding: 28px 0; }
@@ -252,8 +272,9 @@
       UniView
     </a>
     <nav class="nav-links" aria-label="Sections">
-      <a href="#use-cases">Use cases</a>
+      <a href="#examples">Examples</a>
       <a href="#formats">Formats</a>
+      <a href="#speed">Speed</a>
       <a href="#quick-start">Quick start</a>
       <a href="#docs">Docs</a>
       <a href="./demo/" class="nav-demo">Demo</a>
@@ -271,8 +292,8 @@
       <h1>Preview CAD models and documents in any React app.</h1>
       <p class="lead">
         UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG drawings, PDF,
-        Word, Excel, images and email with one component. Everything runs in the browser: no plugin,
-        no conversion server, and the file is never uploaded.
+        Word, Excel, PowerPoint, images and email with one component. It reads them with its own Rust
+        engines, in the browser: no plugin, no conversion server, and the file is never uploaded.
       </p>
       <div class="actions">
         <a href="./demo/" class="btn btn-primary">Open the live demo</a>
@@ -280,8 +301,7 @@
         <code class="install"><span>$</span> npm install univiewer</code>
       </div>
       <a class="shot" href="./demo/?file=nist-mtc-assembly.jt" aria-label="Open this assembly in the demo">
-        <img class="light" src="./img/demo.jpg" width="1400" height="820" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" />
-        <img class="dark" src="./img/demo-dark.jpg" width="1400" height="820" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" loading="lazy" />
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./img/demo-dark.webp" /><img src="./img/demo.webp" width="1400" height="820" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" /></picture>
       </a>
     </div>
   </section>
@@ -289,13 +309,53 @@
   <div class="facts">
     <div class="wrap">
       <dl>
-        <div><dt>20&ndash;40 ms</dt><dd>to open a usual CAD part once its engine is ready. Inventor 17 ms, NX 21 ms, CATIA 24 ms, SolidWorks 30 ms in the demo.</dd></div>
-        <div><dt>0.2&ndash;0.8 MB</dt><dd>for each 3D engine, loaded only when its format is opened.</dd></div>
+        <div><dt>Under 20 ms</dt><dd>to draw the first page of a usual PDF, Word, Excel or PowerPoint file, once its engine is ready.</dd></div>
+        <div><dt>20&ndash;40 ms</dt><dd>to open a usual CAD part, such as a SolidWorks, Inventor, NX or CATIA file.</dd></div>
         <div><dt>Nothing uploaded</dt><dd>Files are read in the browser, in a worker. They never leave the device.</dd></div>
-        <div><dt>One component</dt><dd>The same <code>&lt;UniView file /&gt;</code> for every format, in light or dark.</dd></div>
+        <div><dt>One package</dt><dd>It installs no other package and needs no server. React is all your app has to bring.</dd></div>
       </dl>
     </div>
   </div>
+
+  <section class="block" id="examples">
+    <div class="wrap">
+      <p class="kicker">Examples</p>
+      <h2>Documents as they were made.</h2>
+      <p class="sub">Not a plain-text preview: fonts, charts, tables, colours and number formats are drawn as the file describes them. Each picture opens its file in the demo.</p>
+      <div class="gallery">
+        <a class="card" href="./demo/?file=sales-report.xlsx">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="./img/excel-dark.webp" /><img src="./img/excel.webp" width="1120" height="744" alt="An Excel sheet with a coloured table, sparklines, a stacked column chart and a ring chart" loading="lazy" /></picture>
+          <h3>Excel</h3>
+          <p>Tables, charts, sparklines, data bars and colour scales, frozen rows and number formats. Long sheets scroll smoothly.</p>
+        </a>
+        <a class="card" href="./demo/?file=project-review.pptx">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="./img/powerpoint-dark.webp" /><img src="./img/powerpoint.webp" width="1120" height="744" alt="A slide with a column and line chart and a ring chart" loading="lazy" /></picture>
+          <h3>PowerPoint</h3>
+          <p>Charts, SmartArt, gradients, shadows and pictures, with text that can be selected and links that work.</p>
+        </a>
+        <a class="card" href="./demo/?file=product-brief.pdf">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="./img/pdf-dark.webp" /><img src="./img/pdf.webp" width="1120" height="744" alt="The first page of a PDF with a blue title and a table" loading="lazy" /></picture>
+          <h3>PDF</h3>
+          <p>Sharp at any zoom, also in documents of thousands of pages. Select and copy text, follow links, open files with a password.</p>
+        </a>
+        <a class="card" href="./demo/?file=kickoff-notes.docx">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="./img/word-dark.webp" /><img src="./img/word.webp" width="1120" height="744" alt="A Word document with headings, a list and a table" loading="lazy" /></picture>
+          <h3>Word</h3>
+          <p>Real pages with headings, lists, tables, headers and footnotes. Files of Word 97 to 2003 open too.</p>
+        </a>
+        <a class="card" href="./demo/?file=floor-plan.dwg">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="./img/dwg-dark.webp" /><img src="./img/dwg.webp" width="1120" height="744" alt="A floor plan drawing with dimensions" loading="lazy" /></picture>
+          <h3>DWG and DXF</h3>
+          <p>Layers to switch on and off, model space and paper layouts, linetypes and lineweights. Export to PDF, SVG or PNG.</p>
+        </a>
+        <a class="card" href="./demo/?file=site-report.eml">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="./img/email-dark.webp" /><img src="./img/email.webp" width="1120" height="744" alt="An email with a picture, a table and an attachment" loading="lazy" /></picture>
+          <h3>Email</h3>
+          <p>Messages with their pictures and attachments, which open in the viewer. Scripts and remote content stay blocked.</p>
+        </a>
+      </div>
+    </div>
+  </section>
 
   <section class="block" id="use-cases">
     <div class="wrap">
@@ -330,8 +390,8 @@
   <section class="block" id="formats">
     <div class="wrap">
       <p class="kicker">Formats</p>
-      <h2>Native CAD files, not just exports.</h2>
-      <p class="sub">3D files are read by small Rust engines compiled to WebAssembly, one per format and written for UniView. Assemblies show their parts tree, and a large model grows on the screen while it is still being read.</p>
+      <h2>Native CAD files and everyday documents.</h2>
+      <p class="sub">UniView reads them with its own engines, written in Rust and compiled to WebAssembly. 3D assemblies show their parts tree, and a large model grows on the screen while it is still being read.</p>
       <div class="formats">
         <div class="group group-3d">
           <h3>3D CAD <small>parts and assemblies</small></h3>
@@ -369,20 +429,54 @@
           <h3>Office and PDF</h3>
           <ul>
             <li><span>PDF</span><span>.pdf</span></li>
-            <li><span>Word</span><span>.docx</span></li>
+            <li><span>Word, Rich Text</span><span>.docx .docm .dotx .dotm .doc .dot .rtf</span></li>
+            <li><span>PowerPoint</span><span>.pptx .ppsx .pptm .potx .ppt .pps</span></li>
             <li><span>Excel, OpenDocument</span><span>.xlsx .xlsm .xlsb .xls .ods</span></li>
             <li><span>CSV, TSV</span><span>.csv .tsv</span></li>
-            <li><span>Email</span><span>.eml .msg</span></li>
+            <li><span>Email</span><span>.eml .msg .mbox .emlx .mht winmail.dat</span></li>
           </ul>
+          <p class="note">Selectable text and links in PDF, Word and PowerPoint. PDF, Word, Excel and PowerPoint files with a password open once it is typed in.</p>
         </div>
         <div class="group">
           <h3>Images and other</h3>
           <ul>
-            <li><span>Images</span><span>.png .jpg .gif .webp .bmp .svg .tiff</span></li>
+            <li><span>Images</span><span>.png .jpg .gif .webp .avif .bmp .ico .svg .tiff</span></li>
             <li><span>Web pages, sandboxed</span><span>.html .htm</span></li>
-            <li><span>Text and data</span><span>.txt .log .md .json .xml .yaml</span></li>
+            <li><span>Text and data</span><span>.txt .log .md .json .xml .yaml .ini</span></li>
           </ul>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="speed">
+    <div class="wrap">
+      <p class="kicker">Speed</p>
+      <h2>The first page in under 20 ms.</h2>
+      <p class="sub">How long it takes from choosing a demo document until its first page is drawn.</p>
+      <div class="speed">
+        <div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Format</th><th>First file</th><th>Next files</th><th>Engine download</th></tr></thead>
+              <tbody>
+              <tr><td>PDF</td><td>17 ms</td><td><strong>14 ms</strong></td><td>2.0 MB</td></tr>
+              <tr><td>Word (.docx)</td><td>15 ms</td><td><strong>9 ms</strong></td><td>0.9 MB</td></tr>
+              <tr><td>Word 97 to 2003 (.doc)</td><td>16 ms</td><td><strong>9 ms</strong></td><td>same engine</td></tr>
+              <tr><td>Excel (.xlsx)</td><td>16 ms</td><td><strong>10 ms</strong></td><td>0.9 MB</td></tr>
+              <tr><td>PowerPoint (.pptx)</td><td>14 ms</td><td><strong>9 ms</strong></td><td>0.6 MB</td></tr>
+              <tr><td>PowerPoint 97 to 2003 (.ppt)</td><td>14 ms</td><td><strong>8 ms</strong></td><td>same engine</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Medians on a laptop in Chromium, with the engine loaded and the file on the device. Pages full of pictures and large scans take longer. <span class="sizes">Engine sizes are compressed.</span></p>
+        </div>
+        <ul class="points">
+          <li><strong>Our own engines</strong>Each family of formats has an engine of its own, in Rust. It draws the first page before it reads the rest.</li>
+          <li><strong>In a worker</strong>Files are read away from the page, so your app keeps responding, also with a file of several hundred megabytes.</li>
+          <li><strong>Only what is needed</strong>An engine is downloaded the first time its format is opened, or <a href="#preload">earlier if you ask for it</a>. The engine of a 3D format is 0.06 to 0.3 MB.</li>
+          <li><strong>Large models grow</strong>The first parts of a 160 MB STEP file appear after about a second. It can be turned while the rest is read.</li>
+        </ul>
       </div>
     </div>
   </section>
@@ -401,7 +495,7 @@
         <ol class="steps">
           <li><strong>Give it a file</strong>A <code>File</code> from an input or a drop, a <code>Blob</code>, an <code>ArrayBuffer</code>, or a URL. The format is detected from the name, the MIME type and the first bytes.</li>
           <li><strong>Give its parent a height</strong>The viewer fills its parent. Import the stylesheet once, anywhere in your app.</li>
-          <li><strong>Nothing else to set up</strong>The engines ship prebuilt in the package. Vite, webpack 5, Rollup and esbuild bundle them with no configuration. React 18 or later.</li>
+          <li><strong>Nothing else to set up</strong>The engines ship prebuilt in the package, which installs no other one. Vite, webpack 5, Rollup and esbuild bundle them with no configuration. React 18 or later.</li>
         </ol>
       </div>
     </div>
@@ -429,25 +523,38 @@
         <p class="after">Parts that cannot be found are marked &ldquo;not loaded&rdquo; in the parts tree, and the viewer lists the files it needs. Stored paths are often out of date once a project is copied or archived, so a server should also look beside the assembly; the README has an example.</p>
       </div>
 
-      <div class="doc">
+      <div class="doc" id="preload">
         <h3>Have an engine ready before the click</h3>
         <p>UniView loads the engine of a format the first time such a file is opened. If you know what people are likely to open, load it earlier, for example when the page is idle or when the pointer is on a file in a list.</p>
-<pre><code><span class="k">import</span> { preloadCad, preloadModel } <span class="k">from</span> <span class="s">'univiewer'</span>;
+<pre><code><span class="k">import</span> { preloadModel, preloadPdf, preloadWord } <span class="k">from</span> <span class="s">'univiewer'</span>;
 
-preloadModel();          <span class="m">// the 3D viewer only</span>
-preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// and the SolidWorks engine</span>
-preloadCad();            <span class="m">// the DWG and DXF engine</span></code></pre>
-        <p class="after">Both return a promise and are safe to call more than once. They do nothing during server rendering.</p>
+preloadPdf();            <span class="m">// also preloadSheet(), preloadSlides(), preloadEmail(), preloadCad()</span>
+preloadWord();           <span class="m">// Word, with the fonts documents use most</span>
+preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// the 3D viewer and the SolidWorks engine</span></code></pre>
+        <p class="after">Each of them also warms its engine up, so the first file opens about as fast as the next ones. They return a promise, are safe to call more than once, and do nothing during server rendering.</p>
       </div>
 
       <div class="doc">
         <h3>Host the engines yourself</h3>
         <p>The engines are <code>.wasm</code> files next to the package's chunks, found with <code>new URL(..., import.meta.url)</code>. To serve them from a CDN or another folder, copy them there and point UniView at them before the first file is opened.</p>
-<pre><code><span class="k">import</span> { setCadEngineUrl, setModelEngineBase } <span class="k">from</span> <span class="s">'univiewer'</span>;
+<pre><code><span class="k">import</span> { setCadEngineUrl, setDocumentEngineBase, setModelEngineBase } <span class="k">from</span> <span class="s">'univiewer'</span>;
 
-setModelEngineBase(<span class="s">'https://cdn.example.com/uniview/engines/'</span>); <span class="m">// step_bg.wasm, nx_bg.wasm, ...</span>
-setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.wasm'</span>);</code></pre>
-        <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime. Each 3D engine is 0.2&ndash;0.8 MB (0.06&ndash;0.3 MB compressed), STEP and Parasolid included.</p>
+<span class="k">const</span> base = <span class="s">'https://cdn.example.com/uniview/engines/'</span>;
+setDocumentEngineBase(base); <span class="m">// pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, ...</span>
+setModelEngineBase(base);    <span class="m">// step_bg.wasm, nx_bg.wasm, ...</span>
+setCadEngineUrl(base + <span class="s">'cad_engine_bg.wasm'</span>); <span class="m">// DWG and DXF</span></code></pre>
+        <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime.</p>
+      </div>
+
+      <div class="doc">
+        <h3>Let people choose only files that open</h3>
+        <p>Both lists name every ending UniView opens, so the file window shows those files and leaves the others out.</p>
+<pre><code><span class="k">import</span> { ACCEPTED_EXTENSIONS, FILE_PICKER_TYPES } <span class="k">from</span> <span class="s">'univiewer'</span>;
+
+&lt;input type="file" accept={ACCEPTED_EXTENSIONS.join(',')} /&gt;
+
+<span class="m">// or, in Chrome and Edge</span>
+<span class="k">const</span> [handle] = <span class="k">await</span> window.showOpenFilePicker({ types: FILE_PICKER_TYPES });</code></pre>
       </div>
 
       <div class="doc">
@@ -463,7 +570,7 @@ setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.w
               <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td>Colour theme; <code>auto</code> follows the system. Default <code>light</code></td></tr>
               <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
-              <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word and multi-page TIFF</td></tr>
+              <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word, PowerPoint and multi-page TIFF</td></tr>
               <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
               <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>
               <tr><td><code>onPageChange</code>, <code>onZoomChange</code></td><td><code>(n: number) =&gt; void</code></td><td>The visible page or sheet, or the zoom, changed</td></tr>
@@ -481,6 +588,9 @@ setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.w
           <div><dt>Fit to the view</dt><dd>Double-click, <code>0</code></dd></div>
           <div><dt>Select a part</dt><dd>Click it, or pick it in Parts</dd></div>
           <div><dt>Pages</dt><dd><code>Page Up</code> <code>Page Down</code></dd></div>
+          <div><dt>Select and copy</dt><dd>Drag over text or cells, <code>Ctrl+C</code></dd></div>
+          <div><dt>Move between cells</dt><dd>Arrow keys, <code>Tab</code>, <code>Enter</code></dd></div>
+          <div><dt>Find in a text file</dt><dd><code>Ctrl+F</code></dd></div>
         </dl>
       </div>
     </div>

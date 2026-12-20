@@ -1,0 +1,23 @@
+[package]
+name = "uniview-sheet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Spreadsheet engine of UniView"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys.workspace = true
+memchr.workspace = true
+miniz_oxide.workspace = true
+uniview-cfb.workspace = true
+uniview-drawing.workspace = true
+uniview-opc.workspace = true
+uniview-text.workspace = true
+wasm-bindgen.workspace = true
+
+[dev-dependencies]
+uniview-opc = { workspace = true, features = ["testing"] }

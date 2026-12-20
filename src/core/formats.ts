@@ -1,4 +1,6 @@
+import { nameFromUrl } from './loadSource';
 import { MODEL_FORMATS } from '../renderers/model/formats';
+import { officeFormat } from './office';
 import type { FileSource, FormatFamily, SupportedFormat } from './types';
 
 const FAMILY: Record<SupportedFormat, FormatFamily> = {
@@ -34,6 +36,16 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   sab: 'model',
   pdf: 'pdf',
   docx: 'word',
+  docm: 'word',
+  dotx: 'word',
+  dotm: 'word',
+  doc: 'word',
+  pptx: 'slides',
+  ppsx: 'slides',
+  pptm: 'slides',
+  potx: 'slides',
+  ppt: 'slides',
+  pps: 'slides',
   xlsx: 'spreadsheet',
   xlsm: 'spreadsheet',
   xlsb: 'spreadsheet',
@@ -47,6 +59,8 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   gif: 'image',
   webp: 'image',
   bmp: 'image',
+  avif: 'image',
+  ico: 'image',
   svg: 'image',
   tiff: 'image',
   eml: 'email',
@@ -74,6 +88,11 @@ const MODEL_EXTENSIONS = Object.fromEntries(
 const EXTENSIONS: Record<string, SupportedFormat> = {
   ...(Object.fromEntries(Object.keys(FAMILY).map((f) => [f, f])) as Record<string, SupportedFormat>),
   tif: 'tiff',
+  apng: 'png',
+  jfif: 'jpg',
+  jpe: 'jpg',
+  dib: 'bmp',
+  cur: 'ico',
   htm: 'html',
   xhtml: 'html',
   text: 'txt',
@@ -81,12 +100,32 @@ const EXTENSIONS: Record<string, SupportedFormat> = {
   conf: 'config',
   yml: 'yaml',
   markdown: 'md',
+  dot: 'doc',
+  ppsm: 'ppsx',
+  potm: 'potx',
+  mbox: 'eml',
+  emlx: 'eml',
+  mht: 'eml',
+  mhtml: 'eml',
+  oft: 'msg',
+  tnef: 'msg',
   ...MODEL_EXTENSIONS,
 };
 
 const MIME: Record<string, SupportedFormat> = {
   'application/pdf': 'pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.template': 'dotx',
+  'application/vnd.ms-word.document.macroenabled.12': 'docm',
+  'application/vnd.ms-word.template.macroenabled.12': 'dotm',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.presentationml.slideshow': 'ppsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.template': 'potx',
+  'application/vnd.ms-powerpoint.presentation.macroenabled.12': 'pptm',
+  'application/vnd.ms-powerpoint.slideshow.macroenabled.12': 'ppsx',
+  'application/vnd.ms-powerpoint.template.macroenabled.12': 'potx',
+  'application/vnd.ms-powerpoint': 'ppt',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
   'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
@@ -104,10 +143,19 @@ const MIME: Record<string, SupportedFormat> = {
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/bmp': 'bmp',
+  'image/x-ms-bmp': 'bmp',
+  'image/apng': 'png',
+  'image/avif': 'avif',
+  'image/x-icon': 'ico',
+  'image/vnd.microsoft.icon': 'ico',
   'image/svg+xml': 'svg',
   'image/tiff': 'tiff',
   'message/rfc822': 'eml',
+  'application/mbox': 'eml',
+  'multipart/related': 'eml',
   'application/vnd.ms-outlook': 'msg',
+  'application/ms-tnef': 'msg',
+  'application/vnd.ms-tnef': 'msg',
   'text/html': 'html',
   'application/xhtml+xml': 'html',
   'text/plain': 'txt',
@@ -122,11 +170,8 @@ const MIME: Record<string, SupportedFormat> = {
 
 /** Known formats UniView deliberately does not render, with a reason. */
 const UNSUPPORTED: Record<string, string> = {
-  doc: 'Legacy Word 97-2003 (.doc) files cannot be displayed. Save the file as .docx.',
-  ppt: 'PowerPoint files cannot be displayed yet.',
-  pptx: 'PowerPoint files cannot be displayed yet.',
-  pps: 'PowerPoint files cannot be displayed yet.',
-  ppsx: 'PowerPoint files cannot be displayed yet.',
+  heic: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
+  heif: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   slddrw: 'SolidWorks drawings (.slddrw) cannot be displayed. Export the drawing as PDF or DWG.',
   idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
 };
@@ -136,38 +181,55 @@ export function formatFamily(format: SupportedFormat): FormatFamily {
 }
 
 export function isSupportedFormat(value: string): value is SupportedFormat {
-  return value in FAMILY;
+  return Object.hasOwn(FAMILY, value);
+}
+
+/** Look up what a file says of itself, which can be any word, also `constructor`. */
+function find<T>(table: Record<string, T>, key: string): T | null {
+  return Object.hasOwn(table, key) ? table[key] : null;
+}
+
+/** A format by any of its names, such as `tif` for `tiff`. */
+export function formatNamed(name: string): SupportedFormat | null {
+  return find(EXTENSIONS, name.toLowerCase().replace(/^\./, ''));
 }
 
 /** Lower-case extension of a file name or URL path, without the dot. */
 export function extensionOf(name: string): string {
-  const path = name.split(/[?#]/)[0];
+  // "#" and "?" end the path of a URL, but files are called "Part #3.step" as well.
+  const whole = endingOf(name);
+  return find(EXTENSIONS, whole) || find(UNSUPPORTED, whole) ? whole : endingOf(name.split(/[?#]/)[0]);
+}
+
+function endingOf(path: string): string {
   // Creo adds a version number: `cover.prt.12`.
-  const base = path.slice(path.lastIndexOf('/') + 1).replace(/(\.(?:prt|asm))\.\d+$/i, '$1');
+  const base = path.slice(path.lastIndexOf('/') + 1).trimEnd().replace(/(\.(?:prt|asm))\.\d+$/i, '$1');
   const dot = base.lastIndexOf('.');
   return dot > 0 || (dot === 0 && base.length > 1) ? base.slice(dot + 1).toLowerCase() : '';
 }
 
 export function formatFromName(name: string): SupportedFormat | null {
-  return EXTENSIONS[extensionOf(name)] ?? null;
+  return find(EXTENSIONS, extensionOf(name));
 }
 
 export function formatFromMime(mime: string | null | undefined): SupportedFormat | null {
   if (!mime) return null;
-  return MIME[mime.split(';')[0].trim().toLowerCase()] ?? null;
+  return find(MIME, mime.split(/[;,]/)[0].trim().toLowerCase());
 }
 
 /** The format a source most likely has, judged before any of it is read. */
 export function expectedFormat(source: FileSource, fileName?: string): SupportedFormat | null {
   if (fileName !== undefined) return formatFromName(fileName);
-  if (typeof source === 'string') return formatFromName(source);
+  if (typeof source === 'string') {
+    return /^data:/i.test(source) ? formatFromMime(source.slice(5, 200)) : formatFromName(nameFromUrl(source));
+  }
   if (!(source instanceof Blob)) return source instanceof ArrayBuffer ? formatFromBytes(source) : null;
   return (source instanceof File ? formatFromName(source.name) : null) ?? formatFromMime(source.type);
 }
 
 /** Reason a known but unrenderable format is refused, or `null`. */
 export function unsupportedReason(name: string): string | null {
-  return UNSUPPORTED[extensionOf(name)] ?? null;
+  return find(UNSUPPORTED, extensionOf(name));
 }
 
 function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean {
@@ -175,12 +237,11 @@ function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean
   return signature.every((value, i) => bytes[offset + i] === value);
 }
 
-/**
- * Detect a format from the first bytes of a file. Used when the name and MIME
- * type are missing or generic. Zip-based Office files cannot be told apart
- * from the signature alone and return `null`.
- */
-export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
+/** Outlook's `winmail.dat`. */
+const TNEF = [0x78, 0x9f, 0x3e, 0x22];
+
+/** A format whose first bytes leave no doubt about it. */
+function formatFromSignature(data: ArrayBuffer): SupportedFormat | null {
   const bytes = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
   const ascii = String.fromCharCode(...bytes.subarray(0, 64));
   if (ascii.startsWith('%PDF-')) return 'pdf';
@@ -194,10 +255,24 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   if (ascii.startsWith('BM') && data.byteLength >= 6) {
     if (new DataView(data).getUint32(2, true) === data.byteLength) return 'bmp';
   }
-  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) {
-    return 'tiff';
-  }
+  // The second pair is BigTIFF, for files over 4 GB.
+  if (/^(II[*+]\0|MM\0[*+])/.test(ascii)) return 'tiff';
+  if (/^.{4}ftypavi[fs]/s.test(ascii)) return 'avif';
+  if (startsWith(bytes, [0, 0, 1, 0]) && bytes[4] > 0 && bytes[5] === 0 && bytes[9] === 0) return 'ico';
   if (ascii.startsWith('{\\rtf')) return 'rtf';
+  if (startsWith(bytes, TNEF)) return 'msg';
+  return officeFormat(data);
+}
+
+/**
+ * Detect a format from the first bytes of a file. Used when the name and MIME
+ * type are missing or generic.
+ */
+export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
+  const certain = formatFromSignature(data);
+  if (certain) return certain;
+  const bytes = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
+  const ascii = String.fromCharCode(...bytes.subarray(0, 64));
   for (const model of MODEL_FORMATS) {
     const found = model.detect?.(bytes, ascii);
     if (found) return found;
@@ -210,11 +285,25 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   if (/^(Return-Path|Received|From|MIME-Version|Message-ID|Date|Subject):/im.test(text.slice(0, 200))) {
     return 'eml';
   }
+  if (/^From \S.*\d{4}\r?\n[\w-]+:/.test(text)) return 'eml'; // a mailbox
   return null;
 }
 
 /** Extensions to offer in a file picker's `accept` attribute. */
 export const ACCEPTED_EXTENSIONS: readonly string[] = Object.keys(EXTENSIONS).map((ext) => `.${ext}`);
+
+/**
+ * The `types` of `showOpenFilePicker`, so that it lists the files UniView opens.
+ * Browsers refuse an extension with `_` or `-` there, so Parasolid's `.x_t` and
+ * `.x_b` are found under "All files", which the file window offers as well.
+ */
+export const FILE_PICKER_TYPES: { description: string; accept: Record<string, string[]> }[] = [
+  {
+    description: 'Files that can be previewed',
+    // A type of our own: the browser adds the extensions it knows for a real one.
+    accept: { 'application/x-uniview': ACCEPTED_EXTENSIONS.filter((ext) => /^\.[a-z0-9]{1,15}$/.test(ext)) },
+  },
+];
 
 export interface DetectInput {
   name: string;
@@ -223,13 +312,36 @@ export interface DetectInput {
   explicit?: SupportedFormat;
 }
 
+/** Letters only at the start, as no file of Word has them; not for empty files. */
+function isPlainText(data: ArrayBuffer): boolean {
+  const start = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
+  const isText = (byte: number) => byte >= 32 || (byte >= 9 && byte <= 13);
+  return start.length > 0 && start.every(isText) && !startsWith(start, [0x50, 0x4b]);
+}
+
 /**
  * Pick the format for a loaded file. Order: explicit prop, extension, MIME
  * type, then content sniffing. The extension wins over the MIME type because
  * browsers report generic or wrong types for CAD and CSV files (Windows labels
- * `.csv` as `application/vnd.ms-excel`).
+ * `.csv` as `application/vnd.ms-excel`). A file whose first bytes are surely
+ * those of another kind, such as a photo called `scan.pdf`, is what they say.
+ * So is a web page called `.doc`: wikis and web programs export those for Word,
+ * on their own or packed like a mail. And a `.doc` of plain text is shown as text.
  */
 export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
   if (explicit) return explicit;
-  return formatFromName(name) ?? formatFromMime(mime) ?? formatFromBytes(data);
+  const certain = formatFromSignature(data);
+  const reason = unsupportedReason(name);
+  if (reason) return certain; // often a photo that a program saved as another kind than its name says
+  const named = formatFromName(name) ?? formatFromMime(mime);
+  if (!named) return certain ?? formatFromBytes(data);
+  const family = formatFamily(named);
+  if (!certain && family === 'word') {
+    const inside = formatFromBytes(data);
+    if (inside === 'html' || inside === 'eml') return inside;
+    return named === 'doc' && isPlainText(data) ? 'txt' : named;
+  }
+  // Parts and drawings are told apart by their engines.
+  if (!certain || family === 'cad' || family === 'model') return named;
+  return formatFamily(certain) === family ? named : certain;
 }

@@ -8,15 +8,24 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ControlsContext, createControlsStore } from './controls';
-import { detectFormat, expectedFormat, formatFamily, unsupportedReason } from './formats';
-import { useLatest, useResolvedTheme } from './hooks';
-import { FetchError, loadSource, type LoadedSource } from './loadSource';
+import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
+import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
+import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import { preloadCad } from '../renderers/cad/preload';
+import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
+import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { pixelRatio } from '../renderers/pages/layout';
+import type { ViewSize } from '../renderers/pages/types';
+import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
+import { preloadSheet } from '../renderers/sheet/preload';
+import { dropSheetRead, startSheetRead } from '../renderers/sheet/sheetClient';
+import { dropWordRead, preloadWord, startWordRead } from '../renderers/word/preload';
+import { dropSlidesRead, preloadSlides, startSlidesRead } from '../renderers/slides/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -25,12 +34,40 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   cad: () => import('../renderers/cad/CadRenderer'),
   model: () => import('../renderers/model/shared/ModelRenderer'),
   pdf: () => import('../renderers/pdf/PdfRenderer'),
-  word: () => import('../renderers/docx/DocxRenderer'),
+  word: () => import('../renderers/word/WordRenderer'),
+  slides: () => import('../renderers/slides/SlidesRenderer'),
   spreadsheet: () => import('../renderers/sheet/SheetRenderer'),
   image: () => import('../renderers/image/ImageRenderer'),
   email: () => import('../renderers/email/EmailRenderer'),
   html: () => import('../renderers/text/HtmlRenderer'),
   text: () => import('../renderers/text/TextRenderer'),
+};
+
+/** Load a family's engine together with its viewer. */
+const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promise<unknown>>> = {
+  cad: preloadCad,
+  model: preloadModel,
+  email: preloadEmail,
+  image: preloadImage,
+  pdf: preloadPdf,
+  spreadsheet: preloadSheet,
+  word: preloadWord,
+  slides: preloadSlides,
+  text: (format) => Promise.all([RENDERERS.text(), format === 'rtf' && preloadWord()]),
+};
+
+/** Families whose worker reads the file while the page sets up the viewer. */
+interface Read {
+  start: (data: ArrayBuffer, format: SupportedFormat, firstPage: number, view: ViewSize) => void;
+  drop: (data: ArrayBuffer) => void;
+}
+const READS: Partial<Record<FormatFamily, Read>> = {
+  email: { start: startEmailRead, drop: dropEmailRead },
+  image: { start: startImageRead, drop: dropImageRead },
+  pdf: { start: startPdfRead, drop: dropPdfRead },
+  spreadsheet: { start: startSheetRead, drop: dropSheetRead },
+  word: { start: startWordRead, drop: dropWordRead },
+  slides: { start: startSlidesRead, drop: dropSlidesRead },
 };
 
 /**
@@ -40,9 +77,8 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
 function preloadRenderer(format: SupportedFormat | null) {
   if (!format) return;
   const family = formatFamily(format);
-  const loading =
-    family === 'cad' ? preloadCad() : family === 'model' ? preloadModel(format) : RENDERERS[family]();
-  loading.catch(() => undefined);
+  const load: (format: SupportedFormat) => Promise<unknown> = PRELOADS[family] ?? RENDERERS[family];
+  load(format).catch(() => undefined);
 }
 
 /**
@@ -71,7 +107,7 @@ type State =
   | { phase: 'error'; error: ViewerError; source?: LoadedSource };
 
 function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
-  if (cause instanceof FetchError || (cause instanceof TypeError && /fetch/i.test(cause.message))) {
+  if (cause instanceof FetchError) {
     return { code: 'FETCH_FAILED', message: cause.message, cause };
   }
   return {
@@ -81,6 +117,9 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
     cause,
   };
 }
+
+/** Families that show an empty file as what it is. The others have nothing to show. */
+const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -93,7 +132,7 @@ function isEditable(target: EventTarget | null): boolean {
  */
 export function UniView({
   file,
-  format: explicitFormat,
+  format: wantedFormat,
   fileName,
   theme = 'light',
   toolbar = true,
@@ -108,12 +147,18 @@ export function UniView({
   style,
 }: UniViewProps) {
   const resolvedTheme = useResolvedTheme(theme);
+  // JavaScript can pass any word here. One that names no format is left out.
+  const explicitFormat = (wantedFormat && formatNamed(wantedFormat)) || undefined;
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const store = useMemo(createControlsStore, []);
   const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
   const loadCounter = useRef(0);
+  /** What the host was told of a load already. React runs effects twice in strict mode. */
+  const told = useRef({ loadId: 0, ready: false, failed: false });
+  const firstPage = useLatest(initialPage);
 
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
@@ -134,6 +179,7 @@ export function UniView({
     setState({ phase: 'loading' });
     const expected = explicitFormat ?? expectedFormat(file, fileName);
     let drawing = startPickedDrawing(file, expected);
+    let dropRead: (() => void) | undefined;
     preloadRenderer(expected);
     loadSource(file, {
       fileName,
@@ -145,23 +191,22 @@ export function UniView({
     })
       .then(async (source) => {
         if (controller.signal.aborted) return;
-        const reason = explicitFormat ? null : unsupportedReason(source.name);
-        if (reason) {
-          fail({ code: 'UNSUPPORTED_FORMAT', message: reason }, source);
+        const format = detectFormat({ ...source, explicit: explicitFormat });
+        if (!source.data.byteLength && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
+          fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
         }
-        const format = detectFormat({ ...source, explicit: explicitFormat });
         if (!format) {
-          fail(
-            {
-              code: 'UNKNOWN_FORMAT',
-              message: `"${source.name}" is not a file type UniView recognises. Pass the format prop to choose one.`,
-            },
-            source,
-          );
+          const reason = unsupportedReason(source.name);
+          const message = `"${source.name}" is not of a kind that can be shown here. Its name may have the wrong ending, or none.`;
+          fail(reason ? { code: 'UNSUPPORTED_FORMAT', message: reason } : { code: 'UNKNOWN_FORMAT', message }, source);
           return;
         }
         // The worker reads while the viewer is set up and shown.
+        const read = READS[formatFamily(format)];
+        const { clientWidth: width = 0, clientHeight: height = 0 } = bodyRef.current ?? {};
+        read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
+        dropRead = () => read?.drop(source.data);
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         if (formatFamily(format) === 'cad') {
           drawing ??= startCadRead(source.data.slice(0), format === 'dxf');
@@ -191,8 +236,9 @@ export function UniView({
       controller.abort();
       if (drawing) dropCadRead(drawing);
       drawing = null;
+      dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, fail]);
+  }, [file, fileName, explicitFormat, fail, firstPage]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -231,6 +277,8 @@ export function UniView({
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      // A viewer inside this one, such as an attachment of a mail, has keys of its own.
+      if (event.target instanceof Element && event.target.closest('.uv-root') !== event.currentTarget) return;
       if (isEditable(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
       const c = store.get();
       const actions: Record<string, (() => void) | undefined> = {
@@ -251,9 +299,12 @@ export function UniView({
   );
 
   const ready = state.phase === 'ready' ? state : null;
+  if (ready && told.current.loadId !== ready.loadId) told.current = { loadId: ready.loadId, ready: false, failed: false };
   const onReady = useCallback(
     (info: Omit<DocumentInfo, 'fileName' | 'fileSize' | 'format'>) => {
-      if (!ready) return;
+      const { loadId, ready: isKnown, failed } = told.current;
+      if (!ready || loadId !== ready.loadId || isKnown || failed) return;
+      told.current.ready = true;
       callbacks.current.onLoad?.({
         ...info,
         format: ready.format,
@@ -264,7 +315,14 @@ export function UniView({
     },
     [ready, callbacks],
   );
-  const onFail = useCallback((error: ViewerError) => fail(error, ready?.source), [fail, ready]);
+  const onFail = useCallback(
+    (error: ViewerError) => {
+      if (!ready || told.current.loadId !== ready.loadId || told.current.failed) return;
+      told.current.failed = true;
+      fail(error, ready.source);
+    },
+    [fail, ready],
+  );
 
   let body;
   if (state.phase === 'idle') {
@@ -295,13 +353,15 @@ export function UniView({
     );
   }
 
-  const displayName = source?.name ?? fileName ?? (typeof file === 'string' ? file : '');
+  const narrow = useIsNarrow(rootRef, 640);
+  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
   return (
     <ControlsContext.Provider value={store}>
       <div
         ref={rootRef}
         className={`uv-root${className ? ` ${className}` : ''}`}
         data-theme={resolvedTheme}
+        data-narrow={narrow || undefined}
         style={style}
         onKeyDown={onKeyDown}
         role="region"
@@ -317,7 +377,7 @@ export function UniView({
             fullscreen={fullscreen}
           />
         )}
-        <div className="uv-body">{body}</div>
+        <div ref={bodyRef} className="uv-body">{body}</div>
       </div>
     </ControlsContext.Provider>
   );

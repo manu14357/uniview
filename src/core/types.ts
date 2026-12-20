@@ -34,6 +34,16 @@ export type SupportedFormat =
   | 'sab'
   | 'pdf'
   | 'docx'
+  | 'docm'
+  | 'dotx'
+  | 'dotm'
+  | 'doc'
+  | 'pptx'
+  | 'ppsx'
+  | 'pptm'
+  | 'potx'
+  | 'ppt'
+  | 'pps'
   | 'xlsx'
   | 'xlsm'
   | 'xlsb'
@@ -47,6 +57,8 @@ export type SupportedFormat =
   | 'gif'
   | 'webp'
   | 'bmp'
+  | 'avif'
+  | 'ico'
   | 'svg'
   | 'tiff'
   | 'eml'
@@ -69,6 +81,7 @@ export type FormatFamily =
   | 'model'
   | 'pdf'
   | 'word'
+  | 'slides'
   | 'spreadsheet'
   | 'image'
   | 'email'
@@ -127,7 +140,10 @@ export interface DocumentInfo {
   format: SupportedFormat;
   fileName: string;
   fileSize: number;
-  /** Pages, sheets or CAD layouts. */
+  /**
+   * Pages, slides, sheets or CAD layouts. A long Word file that does not say how many it has
+   * is still being laid out when this is told: then it is the pages known so far.
+   */
   pageCount: number;
   title?: string;
   author?: string;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ThemeMode } from './types';
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -28,6 +28,23 @@ export function useResolvedTheme(theme: ThemeMode): 'light' | 'dark' {
   }, [theme]);
   if (theme === 'auto') return systemDark ? 'dark' : 'light';
   return theme;
+}
+
+/**
+ * Whether an element is at most this wide. The viewer may be a small part of
+ * a wide window, so its layout cannot go by media queries; a container query
+ * would make it collapse in a host that takes its width from its content.
+ */
+export function useIsNarrow(ref: RefObject<HTMLElement | null>, width: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setNarrow(element.clientWidth <= width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, width]);
+  return narrow;
 }
 
 /** Inner size of an element (without scrollbars), updated with a ResizeObserver. */

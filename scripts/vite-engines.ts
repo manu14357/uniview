@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 /** Files that hand an engine's URL to a worker. */
-const CLIENTS = ['/src/renderers/cad/cadClient.ts', '/src/renderers/model/engineUrls.ts'];
+const CLIENT = /\/src\/renderers\/(cad\/cadClient|model\/engineUrls|[\w-]+\/engineUrl)\.ts$/;
 const ENGINE_URL = /new URL\('(\.\/[\w/-]+_bg\.wasm)', import\.meta\.url\)/g;
 const LOADER = /\/src\/renderers\/[\w/-]+\/engine\/\w+\.js$/;
 const LOADER_DEFAULT = /new URL\('\w+_bg\.wasm', import\.meta\.url\)/;
@@ -23,7 +23,7 @@ export function engineAssets(): Plugin {
     apply: 'build',
     transform(code, id) {
       const file = id.replace(/\\/g, '/');
-      if (CLIENTS.some((client) => file.endsWith(client))) {
+      if (CLIENT.test(file)) {
         let found = 0;
         const changed = code.replace(ENGINE_URL, (_, path: string) => {
           found++;
@@ -39,6 +39,24 @@ export function engineAssets(): Plugin {
         return { code: code.replace(LOADER_DEFAULT, fallback), map: null };
       }
       return null;
+    },
+  };
+}
+
+const RELATIVE_IMPORT = /\bimport\s*\(\s*["'`]\.|\b(?:from|import)\s*["']\./;
+
+/** Stop the library build when a worker needs other files, which apps would not get. */
+export function completeWorkers(): Plugin {
+  return {
+    name: 'uniview:complete-workers',
+    apply: 'build',
+    writeBundle({ dir }) {
+      const assets = resolve(dir ?? 'dist', 'assets');
+      const workers = readdirSync(assets).filter((name) => /\.worker-[\w-]+\.js$/.test(name));
+      if (!workers.length) this.error('No workers were built');
+      for (const name of workers) {
+        if (RELATIVE_IMPORT.test(readFileSync(resolve(assets, name), 'utf8'))) this.error(`${name} imports another file`);
+      }
     },
   };
 }

@@ -1,0 +1,15 @@
+[package]
+name = "uniview-email"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Email engine of UniView"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys.workspace = true
+uniview-cfb.workspace = true
+wasm-bindgen.workspace = true
