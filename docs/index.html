@@ -251,6 +251,9 @@
       .shot { margin-top: 40px; }
       .cases, .formats, .gallery { grid-template-columns: minmax(0, 1fr); }
       .group-3d { grid-row: auto; }
+      .speed td:first-child { white-space: normal; }
+      .speed th:last-child, .speed td:last-child { display: none; }
+      .speed .sizes { display: none; }
       section.block { padding-top: 72px; }
       .controls { grid-template-columns: 1fr; }
       .facts dl { gap: 24px; padding: 28px 0; }
@@ -466,7 +469,7 @@
               </tbody>
             </table>
           </div>
-          <p class="note">Medians on a laptop in Chromium, with the engine loaded and the file on the device. Pages full of pictures and large scans take longer. Engine sizes are compressed.</p>
+          <p class="note">Medians on a laptop in Chromium, with the engine loaded and the file on the device. Pages full of pictures and large scans take longer. <span class="sizes">Engine sizes are compressed.</span></p>
         </div>
         <ul class="points">
           <li><strong>Our own engines</strong>Each family of formats has an engine of its own, in Rust. It draws the first page before it reads the rest.</li>
