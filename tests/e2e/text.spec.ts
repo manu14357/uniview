@@ -97,6 +97,25 @@ test('shows a page in an old encoding', async ({ page }) => {
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('部品');
 });
 
+test('links go to a place in the page, or to a new tab, but not to the site around the viewer', async ({ page, context }) => {
+  await open(
+    page,
+    'links.html',
+    '<a href="#end">Contents</a> <a href="/secret" target="_top">Relative</a> <a href="about:blank" target="_self">Outside</a>' +
+      '<div style="height:4000px"></div><p id="end">The end</p>',
+  );
+  const frame = page.frameLocator('iframe');
+  const address = page.url();
+  await frame.getByText('Relative').click();
+  await frame.getByText('Contents').click();
+  await expect(frame.getByText('The end')).toBeInViewport();
+  expect(context.pages().map((tab) => tab.url()).filter((url) => url !== 'about:blank')).toEqual([address]);
+  const opened = context.waitForEvent('page');
+  await frame.getByText('Outside').click();
+  await opened;
+  await expect(frame.getByText('The end')).toBeAttached();
+});
+
 test('a hostile page reaches nobody until asked', async ({ page }) => {
   // Requests that the policy stops are announced as well, so a real server counts.
   const reached: string[] = [];

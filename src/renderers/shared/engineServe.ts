@@ -37,6 +37,7 @@ function describe(error: unknown): { message: string; code?: string } {
 
 /** A trap: the engine's memory can no longer be trusted. */
 function isFatal(error: unknown): boolean {
+  if (typeof WebAssembly === 'undefined') return false;
   return error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
 }
 
@@ -52,8 +53,17 @@ export function serveEngine<Api extends EngineApi>(
   let warmUps = 0;
   let calls = 0;
 
+  const tryToLoad = async (wasmUrl: string) => {
+    // Some browsers switch it off in their strictest mode.
+    if (typeof WebAssembly === 'undefined') throw new Error('This browser does not allow WebAssembly, which is needed to show this file.');
+    try {
+      await load(wasmUrl);
+    } catch (error) {
+      throw new Error(`A part of the viewer could not be loaded. Check the connection, then open the file again. (${describe(error).message})`);
+    }
+  };
   const loaded = (wasmUrl: string) =>
-    (ready ??= load(wasmUrl).catch((error: unknown) => {
+    (ready ??= tryToLoad(wasmUrl).catch((error: unknown) => {
       ready = null; // a later file may find the network back
       throw error;
     }));
@@ -74,6 +84,7 @@ export function serveEngine<Api extends EngineApi>(
       await loaded(call.wasmUrl);
       const method = Object.hasOwn(methods, call.method) ? methods[call.method] : undefined;
       if (!method) throw new Error(`The engine has no method "${call.method}".`);
+      scope.postMessage({ type: 'started', id: call.id }, []);
       const value: unknown = await method(...call.args);
       const transfer = (value as { [TRANSFER]?: Transferable[] } | null | undefined)?.[TRANSFER] ?? [];
       scope.postMessage({ type: 'result', id: call.id, value }, transfer);

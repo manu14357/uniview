@@ -32,21 +32,18 @@ export function RichText({ data, fileName, format, onReady, onFail }: RendererPr
   const fail = useLatest(onFail);
 
   useEffect(() => {
-    let current = true;
-    // The worker gets a copy: the bytes are still needed, for saving the file.
-    readRichText(data.slice(0)).then(
+    const leaving = new AbortController();
+    readRichText(data, leaving.signal).then(
       (page) => {
-        if (!current) return;
+        if (leaving.signal.aborted) return;
         setHtml(page);
         ready.current({ pageCount: 1, version: 'RTF' });
       },
       (cause: unknown) => {
-        if (current) fail.current({ code: 'PARSE_FAILED', message: cause instanceof Error ? cause.message : 'This document could not be read.', format, cause });
+        if (!leaving.signal.aborted) fail.current({ code: 'PARSE_FAILED', message: cause instanceof Error ? cause.message : 'This document could not be read.', format, cause });
       },
     );
-    return () => {
-      current = false;
-    };
+    return () => leaving.abort();
   }, [data, format, ready, fail]);
 
   const text = useMemo(() => (plain && html !== null ? pageText(html) : ''), [plain, html]);

@@ -117,7 +117,7 @@ describe('readPlainText', () => {
 
   it('does not slow down on long lines and large texts', () => {
     const started = performance.now();
-    for (const value of ['a'.repeat(390_000), 'a.'.repeat(190_000), '>'.repeat(390_000), '@-'.repeat(190_000), 'x'.repeat(5e6)]) {
+    for (const value of ['a'.repeat(390_000), 'a.'.repeat(190_000), '>'.repeat(390_000), '@-'.repeat(190_000), `http://${'.'.repeat(380_000)}a`, 'x'.repeat(5e6)]) {
       readPlainText(value);
     }
     expect(performance.now() - started).toBeLessThan(2000);

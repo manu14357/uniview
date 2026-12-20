@@ -63,12 +63,37 @@ export function searchPattern(query: string): RegExp | null {
   return words ? new RegExp(words.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), 'giu') : null;
 }
 
-/** The first rows that have a match, at most `limit`. */
-export function findRows(rows: readonly string[], pattern: RegExp | null, limit: number): number[] {
+/** The first rows in which a match starts, at most `limit`. Of a long line, it may end in the next row. */
+export function findRows(rows: readonly string[], pattern: RegExp | null, limit: number, lineOf: TextRows['lineOf'] = null): number[] {
   if (!pattern) return [];
   // Without "g" a pattern does not remember where it was.
   const test = new RegExp(pattern.source, 'iu');
+  const reach = pattern.source.length;
+  const crosses = (i: number) => {
+    if (lineOf?.[i] !== lineOf?.[i + 1]) return false;
+    const end = rows[i].slice(-reach);
+    const at = test.exec(end + rows[i + 1].slice(0, reach))?.index;
+    return at !== undefined && at < end.length;
+  };
   const found: number[] = [];
-  for (let i = 0; i < rows.length && found.length < limit; i++) if (test.test(rows[i])) found.push(i);
+  for (let i = 0; i < rows.length && found.length < limit; i++) {
+    if (test.test(rows[i]) || (lineOf && crosses(i))) found.push(i);
+  }
+  return found;
+}
+
+/** Where the matches in a row are, from and to, with the parts of those that the cuts of a long line go through. */
+export function matchesIn({ rows, lineOf }: TextRows, row: number, pattern: RegExp): [from: number, to: number][] {
+  const reach = pattern.source.length;
+  const near = (other: number) => !!lineOf && lineOf[other] === lineOf[row];
+  const before = near(row - 1) ? rows[row - 1].slice(-reach) : '';
+  const after = near(row + 1) ? rows[row + 1].slice(0, reach) : '';
+  const { length } = rows[row];
+  const found: [number, number][] = [];
+  for (const { index, 0: words } of (before + rows[row] + after).matchAll(pattern)) {
+    const from = Math.max(0, index - before.length);
+    const to = Math.min(length, index - before.length + words.length);
+    if (from < to) found.push([from, to]);
+  }
   return found;
 }
