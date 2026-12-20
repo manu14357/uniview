@@ -382,6 +382,7 @@ interface ViewerError {
 | Click | Select a part (3D) |
 | Double-click | Fit the drawing or model (CAD, 3D) |
 | Arrow keys, `Tab`, `Enter` | Move the cell selection (spreadsheets) |
+| Arrow keys | Move over a zoomed image |
 
 ## Bundling notes
 

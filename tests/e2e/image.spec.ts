@@ -54,6 +54,24 @@ test('shows the pages of a TIFF file', async ({ page }) => {
   expect(await canvasSize(page, 0)).toEqual([90, 120]);
 });
 
+test('moves over a zoomed picture with the arrow keys', async ({ page }) => {
+  await page.goto('./');
+  await open(page, 'scan.tif', tiff([{ width: 300, height: 200 }]));
+  const sheet = page.locator('.uv-image-sheet');
+  const place = async () => (await sheet.boundingBox())!;
+  const fitted = await place();
+  await page.locator('.uv-image').focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await place()).toEqual(fitted); // all of it can be seen
+  await page.keyboard.press('+');
+  const zoomed = await place();
+  expect(zoomed.width).toBeGreaterThan(fitted.width);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => Math.round(zoomed.x - (await place()).x)).toBe(60);
+  expect(Math.round(zoomed.y - (await place()).y)).toBe(60);
+});
+
 test('draws a large scan smaller first, and sharp where one looks closer', async ({ page }) => {
   await page.goto('./');
   await open(page, 'plot.tif', tiff([{ width: 6000, height: 4000 }]));

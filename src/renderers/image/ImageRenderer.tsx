@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { usePublishControls } from '../../core/controls';
 import { useElementSize, useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
@@ -11,6 +11,15 @@ import { visibleArea, type View } from './viewArea';
 const MARGIN = 24;
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
+
+/** Where a key moves the window over the picture, in steps. */
+const MOVES: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+const KEY_STEP = 60;
 
 /** A huge picture is fitted at less than the zoom one can reach by hand. */
 const clampZoom = (zoom: number, fitted: number) => Math.min(MAX_ZOOM, Math.max(Math.min(MIN_ZOOM, fitted), zoom));
@@ -123,6 +132,13 @@ export default function ImageRenderer({ data, fileName, format, initialPage, onR
     drag.current = null;
   };
 
+  const onKeyDown = (event: KeyboardEvent) => {
+    const move = MOVES[event.key];
+    if (!move || fit || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    setView((v) => ({ ...v, x: v.x - move[0] * KEY_STEP, y: v.y - move[1] * KEY_STEP }));
+  };
+
   const goToPage = (next: number) => {
     setProblem('');
     setPage(Math.min(pageCount, Math.max(1, Math.round(next))));
@@ -151,6 +167,10 @@ export default function ImageRenderer({ data, fileName, format, initialPage, onR
     <div
       ref={hostRef}
       className="uv-image"
+      tabIndex={0}
+      role="group"
+      aria-label={fileName}
+      onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
