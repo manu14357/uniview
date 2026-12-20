@@ -19,6 +19,21 @@ impl Renderer<'_> {
         transform: Affine,
         color: AlphaColor<Srgb>,
     ) -> bool {
+        self.fill_glyph_picture(glyph, hinted, transform, color, |linear| {
+            rasterize(outline, linear)
+        })
+    }
+
+    /// Fill a glyph from its picture, which `draw` makes if there is none yet
+    /// for this size. Returns false if it makes none.
+    pub(crate) fn fill_glyph_picture(
+        &mut self,
+        glyph: u128,
+        hinted: bool,
+        transform: Affine,
+        color: AlphaColor<Srgb>,
+        draw: impl FnOnce(Affine) -> Option<Option<CachedGlyph>>,
+    ) -> bool {
         let [a, b, c, d, e, f] = transform.as_coeffs();
         let steps = (e * SUBPIXEL_STEPS).round() as i64;
         let x = steps.div_euclid(SUBPIXEL_STEPS as i64) as i32;
@@ -36,8 +51,7 @@ impl Renderer<'_> {
             Some(cached) => cached,
             None => {
                 let offset = f64::from(subpixel) / SUBPIXEL_STEPS;
-                let Some(rasterized) = rasterize(outline, Affine::new([a, b, c, d, offset, 0.0]))
-                else {
+                let Some(rasterized) = draw(Affine::new([a, b, c, d, offset, 0.0])) else {
                     return false;
                 };
                 let rasterized = rasterized.map(Arc::new);
@@ -101,6 +115,29 @@ pub(crate) struct CachedGlyph {
     y: i32,
 }
 
+impl CachedGlyph {
+    /// A glyph with one value of coverage for every pixel.
+    pub(crate) fn new(x: i32, y: i32, width: u16, height: u16, coverage: &[u8]) -> Self {
+        // TODO: Store a single coverage channel once vello supports one-channel images.
+        let data = coverage.iter().flat_map(|value| [0, 0, 0, *value]);
+        let pixmap = Pixmap::from_parts(
+            data.collect(),
+            width,
+            height,
+            PixelMetadata {
+                may_have_transparency: true,
+                alpha_type: ImageAlphaType::AlphaPremultiplied,
+            },
+        );
+
+        Self {
+            pixmap: Arc::new(pixmap),
+            x,
+            y,
+        }
+    }
+}
+
 const MAX_CACHED_SIZE: f64 = 128.0;
 
 fn rasterize(outline: &BezPath, transform: Affine) -> Option<Option<CachedGlyph>> {
@@ -159,25 +196,12 @@ fn rasterize(outline: &BezPath, transform: Affine) -> Option<Option<CachedGlyph>
         rasterizer.draw_line(to_point(last), to_point(start));
     }
 
-    // TODO: Store a single coverage channel once vello supports one-channel images.
-    let mut data = vec![0; usize::from(width) * usize::from(height) * 4];
-    rasterizer.for_each_pixel(|idx, coverage| {
-        data[idx * 4 + 3] = (coverage.min(1.0) * 255.0).round() as u8;
+    let mut coverage = vec![0; usize::from(width) * usize::from(height)];
+    rasterizer.for_each_pixel(|idx, value| {
+        coverage[idx] = (value.min(1.0) * 255.0).round() as u8;
     });
 
-    let pixmap = Pixmap::from_parts(
-        data,
-        width,
-        height,
-        PixelMetadata {
-            may_have_transparency: true,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-        },
-    );
-
-    Some(Some(CachedGlyph {
-        pixmap: Arc::new(pixmap),
-        x: x0 as i32,
-        y: y0 as i32,
-    }))
+    Some(Some(CachedGlyph::new(
+        x0 as i32, y0 as i32, width, height, &coverage,
+    )))
 }

@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use uniview_opc::unpack::gunzip;
 use uniview_opc::Package;
 
 use crate::metafile::Metafile;
@@ -57,7 +58,15 @@ enum Source {
 pub struct Media {
     sources: RefCell<Vec<Source>>,
     known: RefCell<HashMap<String, (u32, Cell<Option<PictureInfo>>)>>,
-    metafiles: RefCell<HashMap<String, Option<Rc<Metafile>>>>,
+    metafiles: RefCell<HashMap<u32, Option<Rc<Metafile>>>>,
+}
+
+/// Where the bytes of the pictures of a document are.
+#[derive(Clone, Copy)]
+pub struct PictureSource<'a> {
+    pub media: &'a Media,
+    /// Old files have none: their pictures are all in memory.
+    pub package: Option<&'a Package>,
 }
 
 /// How much of a picture is unpacked to find out its size.
@@ -97,7 +106,7 @@ impl Media {
         if let Ok(mut stream) = package.stream(name) {
             while head.len() < HEAD && stream.read_more(&mut head) {}
         }
-        let info = probe(&head);
+        let info = probe(&unpacked(Cow::Owned(head)));
         if let Some(cell) = cell {
             cell.set(Some(info));
         }
@@ -106,22 +115,31 @@ impl Media {
 
     /// What a picture made of drawing commands paints. Read once.
     pub fn metafile(&self, package: &Package, name: &str) -> Option<Rc<Metafile>> {
-        if let Some(known) = self.metafiles.borrow().get(name) {
+        self.metafile_at(Some(package), self.part(name))
+    }
+
+    /// The same for a picture by its number, also without a package.
+    pub fn metafile_at(&self, package: Option<&Package>, number: u32) -> Option<Rc<Metafile>> {
+        if let Some(known) = self.metafiles.borrow().get(&number) {
             return known.clone();
         }
-        let read = package.read(name).ok().and_then(|bytes| Metafile::read(&bytes, self)).map(Rc::new);
-        self.metafiles.borrow_mut().insert(name.to_string(), read.clone());
+        let read = self.read(package, number).and_then(|bytes| Metafile::read(&bytes, self)).map(Rc::new);
+        self.metafiles.borrow_mut().insert(number, read.clone());
         read
+    }
+
+    fn read<'a>(&self, package: Option<&'a Package>, number: u32) -> Option<Cow<'a, [u8]>> {
+        let source = self.sources.borrow().get(number as usize)?.clone();
+        Some(unpacked(match source {
+            Source::Part(name) => package?.read(&name).ok()?,
+            Source::Bytes(bytes) => Cow::Owned(bytes.to_vec()),
+        }))
     }
 
     /// The bytes of a picture for the page. `None` if it has no such number or
     /// browsers cannot show it.
     pub fn file<'a>(&self, package: Option<&'a Package>, number: u32) -> Option<PictureFile<'a>> {
-        let source = self.sources.borrow().get(number as usize)?.clone();
-        let bytes: Cow<'a, [u8]> = match source {
-            Source::Part(name) => package?.read(&name).ok()?,
-            Source::Bytes(bytes) => Cow::Owned(bytes.to_vec()),
-        };
+        let bytes = self.read(package, number)?;
         let PictureInfo { kind, width, height, .. } = probe(&bytes);
         let mime = match kind {
             PictureKind::Png => "image/png",
@@ -135,6 +153,11 @@ impl Media {
         };
         Some(PictureFile { mime, bytes, width, height })
     }
+}
+
+/// Some pictures are in gzip: `.emz`, `.wmz` and `.svgz`.
+fn unpacked(bytes: Cow<[u8]>) -> Cow<[u8]> {
+    gunzip(&bytes).map_or(bytes, Cow::Owned)
 }
 
 fn be16(data: &[u8], at: usize) -> Option<u32> {

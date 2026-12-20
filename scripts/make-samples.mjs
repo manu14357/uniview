@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { sampleDeck, warmUpDeck } from './sample-deck.mjs';
 import { gearsGlb } from './sample-gears.mjs';
 import { productBrief } from './sample-pdf.mjs';
 
@@ -166,6 +167,27 @@ async function docx() {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`,
   );
   write('kickoff-notes.docx', await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+}
+
+// ---------- Presentation (.pptx) ----------
+
+async function presentation() {
+  // A control panel at dusk: a soft sky, and rows of lamps.
+  const photo = png(570, 380, (x, y) => {
+    const lamp = Math.hypot((x % 57) - 28, (y % 54) - 27);
+    const lit = y > 108 && y < 324 && lamp < 9;
+    const on = (Math.floor(x / 57) * 7 + Math.floor(y / 54) * 3) % 5 > 0;
+    if (lit) return on ? [52, 211, 153, 255] : [248, 113, 113, 255];
+    const shade = y > 90 && y < 342 ? 0.45 : 1;
+    return [30 + x * 0.12, 58 + y * 0.1, 138 + (380 - y) * 0.2].map((c) => Math.round(c * shade)).concat(255);
+  });
+  write('project-review.pptx', await sampleDeck(photo));
+  // Not a sample: the slides engine draws this one before the first file comes.
+  const warmUp = (await warmUpDeck()).toString('base64');
+  writeFileSync(
+    join(import.meta.dirname, '../src/renderers/slides/warmUpDeck.ts'),
+    `/** A small .pptx file in base64, made by scripts/make-samples.mjs. */\nexport const WARM_UP_DECK =\n  '${warmUp}';\n`,
+  );
 }
 
 // ---------- Images ----------
@@ -370,6 +392,7 @@ write('gears.glb', gearsGlb());
 spreadsheet();
 write('product-brief.pdf', await productBrief());
 await docx();
+await presentation();
 images();
 email();
 texts();

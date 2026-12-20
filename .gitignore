@@ -12,4 +12,4 @@ cad-engine/.cargo/
 src/renderers/model/target/
 src/renderers/target/
 src/renderers/pdf/rust/target/
-src/renderers/pdf/rust/.cargo/
+src/renderers/pdf/pagerust/target/

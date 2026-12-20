@@ -21,6 +21,7 @@ import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
 import { dropWordRead, preloadWord, startWordRead } from '../renderers/word/preload';
+import { dropSlidesRead, preloadSlides, startSlidesRead } from '../renderers/slides/preload';
 import { downloadBlob } from '../utils/download';
 
 type Renderer = ComponentType<RendererProps>;
@@ -30,6 +31,7 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
   model: () => import('../renderers/model/shared/ModelRenderer'),
   pdf: () => import('../renderers/pdf/PdfRenderer'),
   word: () => import('../renderers/word/WordRenderer'),
+  slides: () => import('../renderers/slides/SlidesRenderer'),
   spreadsheet: () => import('../renderers/sheet/SheetRenderer'),
   image: () => import('../renderers/image/ImageRenderer'),
   email: () => import('../renderers/email/EmailRenderer'),
@@ -45,6 +47,7 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
   image: preloadImage,
   pdf: preloadPdf,
   word: preloadWord,
+  slides: preloadSlides,
 };
 
 /** Families whose worker reads the file while the page sets up the viewer. */
@@ -57,6 +60,7 @@ const READS: Partial<Record<FormatFamily, Read>> = {
   image: { start: startImageRead, drop: dropImageRead },
   pdf: { start: startPdfRead, drop: dropPdfRead },
   word: { start: startWordRead, drop: dropWordRead },
+  slides: { start: startSlidesRead, drop: dropSlidesRead },
 };
 
 /**

@@ -2,6 +2,7 @@ import type { PageLink, PageText, TextRun } from '../pages/types';
 import { moving } from '../shared/engineServe';
 import { PdfDocument } from './engine/pdf.js';
 import type { PdfApi } from './protocol';
+import { systemGlyph } from './systemGlyph';
 import { warmUpPdf } from './warmUp';
 
 const documents = new Map<number, PdfDocument>();
@@ -54,7 +55,7 @@ function readLinks(document: PdfDocument, page: number): PageLink[] {
 /** What the worker does for the page. */
 export const pdfMethods: PdfApi = {
   open: (data, password) => {
-    const document = new PdfDocument(new Uint8Array(data), password);
+    const document = new PdfDocument(new Uint8Array(data), password, systemGlyph);
     const id = nextId++;
     documents.set(id, document);
     const sizes = document.sizes();

@@ -2,7 +2,7 @@
 
 use crate::links::{Link, LinkReader};
 use crate::text::{TextRun, page_text};
-use crate::{MAX_SIDE, RenderCache, RenderSettings, page_transform, render_into};
+use crate::{MAX_SIDE, SystemGlyphFn, RenderCache, RenderSettings, page_transform, render_into};
 use kurbo::Affine;
 use pagerust_interpret::InterpreterSettings;
 use pagerust_interpret::pagerust_syntax::page::Page;
@@ -56,6 +56,13 @@ impl Document {
             settings,
             links: OnceCell::new(),
         })
+    }
+
+    /// Let `draw` make the characters of fonts that are not in the file, and
+    /// that the substitutes for them don't have, such as Chinese ones.
+    pub fn set_system_glyphs(&mut self, draw: SystemGlyphFn) {
+        self.opened
+            .with_dependent_mut(|_, cache| cache.system_glyphs = Some(draw));
     }
 
     /// The file itself.

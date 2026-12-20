@@ -77,6 +77,14 @@ impl TrueTypeFont {
         matches!(self.kind, Kind::Standard(_))
     }
 
+    /// The font that stands in for one that is not in the file.
+    pub(crate) fn standard_font(&self) -> Option<StandardFont> {
+        match &self.kind {
+            Kind::Standard(s) => Some(s.base_font()),
+            Kind::Embedded(_) => None,
+        }
+    }
+
     pub(crate) fn glyph_stretch(&self, glyph: GlyphId, code: u8) -> f64 {
         match &self.kind {
             Kind::Embedded(_) => 1.0,

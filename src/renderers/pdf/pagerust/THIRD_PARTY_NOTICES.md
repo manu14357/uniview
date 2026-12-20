@@ -13,8 +13,8 @@ Apache License, Version 2.0 (`LICENSE-APACHE`) or the MIT license
 
 > Copyright (c) The Hayro Authors
 
-The crates were renamed and their code has been changed since; the history of
-this repository shows every change. The text below, up to the next heading
+The crates were renamed, parts were left out (the SVG output, the demo, files
+used by no test), and the code has been changed since. The text below, up to the next heading
 "Files with their own licence", is hayro's own `NOTICE.md`, unchanged.
 
 The following parts of code have been adapted/translated from [PDFBox](https://github.com/apache/pdfbox), available 

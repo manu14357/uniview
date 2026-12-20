@@ -1,4 +1,5 @@
 import { MODEL_FORMATS } from '../renderers/model/formats';
+import { officeFormat } from './office';
 import type { FileSource, FormatFamily, SupportedFormat } from './types';
 
 const FAMILY: Record<SupportedFormat, FormatFamily> = {
@@ -37,6 +38,10 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   docm: 'word',
   dotx: 'word',
   dotm: 'word',
+  pptx: 'slides',
+  ppsx: 'slides',
+  pptm: 'slides',
+  potx: 'slides',
   xlsx: 'spreadsheet',
   xlsm: 'spreadsheet',
   xlsb: 'spreadsheet',
@@ -91,6 +96,8 @@ const EXTENSIONS: Record<string, SupportedFormat> = {
   conf: 'config',
   yml: 'yaml',
   markdown: 'md',
+  ppsm: 'ppsx',
+  potm: 'potx',
   mbox: 'eml',
   emlx: 'eml',
   mht: 'eml',
@@ -106,6 +113,12 @@ const MIME: Record<string, SupportedFormat> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.template': 'dotx',
   'application/vnd.ms-word.document.macroenabled.12': 'docm',
   'application/vnd.ms-word.template.macroenabled.12': 'dotm',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.presentationml.slideshow': 'ppsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.template': 'potx',
+  'application/vnd.ms-powerpoint.presentation.macroenabled.12': 'pptm',
+  'application/vnd.ms-powerpoint.slideshow.macroenabled.12': 'ppsx',
+  'application/vnd.ms-powerpoint.template.macroenabled.12': 'potx',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
   'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
@@ -153,10 +166,8 @@ const UNSUPPORTED: Record<string, string> = {
   heic: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   heif: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   doc: 'Legacy Word 97-2003 (.doc) files cannot be displayed. Save the file as .docx.',
-  ppt: 'PowerPoint files cannot be displayed yet.',
-  pptx: 'PowerPoint files cannot be displayed yet.',
-  pps: 'PowerPoint files cannot be displayed yet.',
-  ppsx: 'PowerPoint files cannot be displayed yet.',
+  ppt: 'Legacy PowerPoint 97-2003 (.ppt) files cannot be displayed yet. Save the file as .pptx.',
+  pps: 'Legacy PowerPoint 97-2003 (.pps) files cannot be displayed yet. Save the file as .ppsx.',
   slddrw: 'SolidWorks drawings (.slddrw) cannot be displayed. Export the drawing as PDF or DWG.',
   idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
 };
@@ -210,8 +221,7 @@ const TNEF = [0x78, 0x9f, 0x3e, 0x22];
 
 /**
  * Detect a format from the first bytes of a file. Used when the name and MIME
- * type are missing or generic. Zip-based Office files cannot be told apart
- * from the signature alone and return `null`.
+ * type are missing or generic.
  */
 export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   const bytes = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
@@ -233,6 +243,8 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   if (startsWith(bytes, [0, 0, 1, 0]) && bytes[4] > 0 && bytes[5] === 0 && bytes[9] === 0) return 'ico';
   if (ascii.startsWith('{\\rtf')) return 'rtf';
   if (startsWith(bytes, TNEF)) return 'msg';
+  const office = officeFormat(data);
+  if (office) return office;
   for (const model of MODEL_FORMATS) {
     const found = model.detect?.(bytes, ascii);
     if (found) return found;
@@ -251,6 +263,9 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
 /** Extensions to offer in a file picker's `accept` attribute. */
 export const ACCEPTED_EXTENSIONS: readonly string[] = Object.keys(EXTENSIONS).map((ext) => `.${ext}`);
 
+/** Families whose files are all zip files, and are easily given each other's endings. */
+const OFFICE = new Set<FormatFamily>(['word', 'spreadsheet', 'slides']);
+
 export interface DetectInput {
   name: string;
   mime?: string | null;
@@ -267,5 +282,9 @@ export interface DetectInput {
 export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
   if (explicit) return explicit;
   if (startsWith(new Uint8Array(data), TNEF)) return 'msg'; // named .dat, like many a text file
-  return formatFromName(name) ?? formatFromMime(mime) ?? formatFromBytes(data);
+  const named = formatFromName(name) ?? formatFromMime(mime);
+  if (!named) return formatFromBytes(data);
+  // A document with the ending of another kind of document.
+  const office = OFFICE.has(formatFamily(named)) ? officeFormat(data) : null;
+  return office && formatFamily(office) !== formatFamily(named) ? office : named;
 }

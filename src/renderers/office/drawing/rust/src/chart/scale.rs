@@ -32,6 +32,11 @@ fn nice(value: f64) -> f64 {
     step * power
 }
 
+/// Without the noise in the last digits that 6 × 0.2 leaves.
+fn clean(value: f64) -> f64 {
+    format!("{value:.12e}").parse().unwrap_or(value)
+}
+
 impl Scale {
     /// The range that Office chooses for values from `low` to `high`, with no
     /// more than `steps` steps.
@@ -62,8 +67,8 @@ impl Scale {
             let outer = |step: f64| ((to / step).ceil() - (from / step).floor()) / steps.max(1.0);
             if fixed.min.is_none() && fixed.max.is_none() && outer(step) > 1.0 + 1e-9 { nice(step * 1.01) } else { step }
         });
-        let min = fixed.min.unwrap_or_else(|| (from / major + 1e-9).floor() * major);
-        let max = fixed.max.unwrap_or_else(|| (to / major - 1e-9).ceil() * major);
+        let min = fixed.min.unwrap_or_else(|| clean((from / major + 1e-9).floor() * major));
+        let max = fixed.max.unwrap_or_else(|| clean((to / major - 1e-9).ceil() * major));
         let max = if max > min { max } else { min + major };
         let minor = fixed.minor.filter(|step| *step > 0.0 && (max - min) / step <= MOST_STEPS);
         Self { min, max, major, minor: minor.unwrap_or(major / 5.0), log: None }
@@ -107,7 +112,7 @@ impl Scale {
     fn multiples(&self, step: f64) -> Vec<f64> {
         let count = ((self.max - self.min) / step + 1e-6).floor().clamp(0.0, MOST_STEPS) as u32;
         (0..=count)
-            .map(|i| self.min + step * f64::from(i))
+            .map(|i| clean(self.min + step * f64::from(i)))
             .map(|value| if value.abs() < step * 1e-6 { 0.0 } else { value })
             .collect()
     }
@@ -130,6 +135,8 @@ mod tests {
         assert_eq!(auto(-5.0, -1.0), (-6.0, 0.0, 1.0));
         assert_eq!(auto(7.0, 7.0), (0.0, 8.0, 1.0));
         assert_eq!(auto(0.0, 0.0), (0.0, 1.2, 0.2));
+        let steps = Scale::new(0.0, 0.0, 8.0, Fixed::default()).steps();
+        assert_eq!(steps, [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2]);
         // Values that differ little do not start at 0.
         let (min, max, _) = auto(95.0, 98.0);
         assert!(min > 90.0 && max < 101.0);

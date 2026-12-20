@@ -70,8 +70,11 @@ fn draw_form<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
-    let [x0, y0, x1, y1] = form.bbox.map(f64::from);
-    let bbox = (form.matrix * kurbo::Rect::new(x0, y0, x1, y1).to_path(0.1)).bounding_box();
+    let form_box = match form.bbox.map(|bbox| bbox.map(f64::from)) {
+        Some([x0, y0, x1, y1]) => kurbo::Rect::new(x0, y0, x1, y1),
+        None => rect.with_origin((0.0, 0.0)),
+    };
+    let bbox = (form.matrix * form_box.to_path(0.1)).bounding_box();
     let sx = rect.width() / bbox.width();
     let sy = rect.height() / bbox.height();
 
