@@ -156,14 +156,19 @@ pub fn excel_escapes(text: Cow<'_, str>) -> Cow<'_, str> {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = &*text;
+    // The first half of a character that takes two codes, such as an emoji.
+    let mut half = None;
     while let Some(at) = rest.find("_x") {
+        half = half.filter(|_| at == 0);
         out.push_str(&rest[..at]);
         rest = &rest[at..];
         let code = rest.get(2..7).filter(|code| code.ends_with('_')).and_then(|code| u32::from_str_radix(&code[..4], 16).ok());
         match code {
             Some(code) => {
                 // A carriage return only doubles the end of line.
-                match char::from_u32(code) {
+                let whole = half.take().and_then(|half| char::decode_utf16([half, code as u16]).next()?.ok());
+                half = Some(code as u16).filter(|code| (0xD800..0xDC00).contains(code));
+                match whole.or(char::from_u32(code)) {
                     Some('\n' | '\t') => out.push(code as u8 as char),
                     Some(c) if !c.is_control() => out.push(c),
                     _ => {}
@@ -171,6 +176,7 @@ pub fn excel_escapes(text: Cow<'_, str>) -> Cow<'_, str> {
                 rest = &rest[7..];
             }
             None => {
+                half = None;
                 out.push_str("_x");
                 rest = &rest[2..];
             }
@@ -197,10 +203,10 @@ mod tests {
             "<?xml version='1.0'?>\n<sst xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main' count='7'>\n\
              <si><t>one</t></si><si><t xml:space='preserve'> a &amp; b </t></si><si/><si><t/></si>\
              <si><r><t>plain </t></r><r><rPr><b/><sz val='9'/><rFont val='Arial'/></rPr><t>bold</t></r></si>\
-             <si><t>漢字</t><rPh sb='0' eb='2'><t>かんじ</t></rPh></si><si><t>a_x000D_\nb_x0041__xZZ_</t></si></sst>",
+             <si><t>漢字</t><rPh sb='0' eb='2'><t>かんじ</t></rPh></si><si><t>a_x000D_\nb_x0041__xZZ_</t></si><si><t>_xD83D__xDE00_</t></si></sst>",
         );
         let all: Vec<&str> = (0..strings.table.len()).map(|i| strings.table.get(i)).collect();
-        assert_eq!(all, ["one", " a & b ", "", "", "plain bold", "漢字", "a\nbA_xZZ_"]);
+        assert_eq!(all, ["one", " a & b ", "", "", "plain bold", "漢字", "a\nbA_xZZ_", "😀"]);
         let runs = strings.table.runs(4);
         assert_eq!((runs[0].font, runs[1].start), (NO_XF, 6));
         assert_eq!(&*styles.font(runs[1].font).name, "Arial");

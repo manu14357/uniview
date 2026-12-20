@@ -98,7 +98,8 @@ impl<'a> Chart<'a, '_> {
         let separator = separator.unwrap_or(if parts.len() > 2 || spot.plot.is_round() { "\n" } else { "; " });
         let text = parts.join(separator);
 
-        let texts = sources.iter().find_map(|node| node.child("txPr"));
+        let told = rich.filter(|rich| rich.at("p/pPr/defRPr").is_some());
+        let texts = told.or_else(|| sources.iter().find_map(|node| node.child("txPr")));
         let (style, turn) = self.text(texts, 1.0, None);
         let body = match rich {
             Some(rich) => {

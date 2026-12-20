@@ -1,7 +1,6 @@
 //! The functions that conditional formats are usually made of.
 
-use super::{compare, to_number, to_text, Context, Expr, Result, Val, DIV0, NA, NAME, NUM, VALUE};
-use crate::grid::Range;
+use super::{compare, to_number, to_text, Area, Context, Expr, Result, Val, DIV0, NA, NAME, NUM, VALUE};
 use crate::numfmt::date;
 
 fn flag(b: bool) -> Result<Val> {
@@ -113,7 +112,7 @@ impl Context<'_> {
         Ok(all)
     }
 
-    fn area(&self, expr: &Expr) -> Result<Range> {
+    fn area(&self, expr: &Expr) -> Result<Area> {
         match self.run(expr) {
             Val::Area(a) => Ok(a),
             Val::Error(e) => Err(e),
@@ -128,14 +127,14 @@ impl Context<'_> {
             tests.push((self.area(&pair[0])?, Criterion::new(self.eval(&pair[1]))));
         }
         let Some((first, _)) = tests.first() else { return Err(VALUE) };
-        let (rows, cols) = self.cells.extent();
+        let (rows, cols) = self.cells.extent(first.sheet);
         let height = (first.r1 + 1).min(rows.max(first.r0)) - first.r0;
         let width = (first.c1 + 1).min(cols.max(first.c0)) - first.c0;
         let mut found = Vec::new();
         for r in 0..height {
             for c in 0..width {
                 self.step()?;
-                if tests.iter().all(|(range, test)| test.holds(&self.cells.value(range.r0 + r, range.c0 + c))) {
+                if tests.iter().all(|(range, test)| test.holds(&self.cells.value(range.sheet, range.r0 + r, range.c0 + c))) {
                     found.push((r, c));
                 }
             }
@@ -143,8 +142,8 @@ impl Context<'_> {
         Ok(found)
     }
 
-    fn sum_at(&self, range: Range, cells: &[(u32, u32)]) -> (f64, u32) {
-        let values = cells.iter().map(|(r, c)| self.cells.value(range.r0 + r, range.c0 + c));
+    fn sum_at(&self, range: Area, cells: &[(u32, u32)]) -> (f64, u32) {
+        let values = cells.iter().map(|(r, c)| self.cells.value(range.sheet, range.r0 + r, range.c0 + c));
         values.fold((0.0, 0), |(sum, n), v| if let Val::Number(x) = v { (sum + x, n + 1) } else { (sum, n) })
     }
 
@@ -326,7 +325,7 @@ impl Context<'_> {
                 let a = self.area(arg(1)?)?;
                 let exact = optional(2, 1.0)? == 0.0;
                 let pattern = if let Val::Text(t) = &wanted { lower(t) } else { Vec::new() };
-                let (rows, cols) = self.cells.extent();
+                let (rows, cols) = self.cells.extent(a.sheet);
                 let cells = match a.c0 == a.c1 {
                     true => (a.r1 + 1).min(rows.max(a.r0)) - a.r0,
                     false => (a.c1 + 1).min(cols.max(a.c0)) - a.c0,
@@ -334,7 +333,7 @@ impl Context<'_> {
                 let mut last = None;
                 for i in 0..cells {
                     self.step()?;
-                    let v = if a.c0 == a.c1 { self.cells.value(a.r0 + i, a.c0) } else { self.cells.value(a.r0, a.c0 + i) };
+                    let v = if a.c0 == a.c1 { self.cells.value(a.sheet, a.r0 + i, a.c0) } else { self.cells.value(a.sheet, a.r0, a.c0 + i) };
                     if std::mem::discriminant(&v) != std::mem::discriminant(&wanted) {
                         continue;
                     }

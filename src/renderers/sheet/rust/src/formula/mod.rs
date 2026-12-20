@@ -3,6 +3,7 @@
 //! cells are not worked out: files keep their results.
 
 mod functions;
+mod names;
 mod parse;
 mod tokens;
 
@@ -10,11 +11,13 @@ mod tokens;
 mod tests;
 
 pub use functions::percentile;
+pub use names::Names;
 pub use parse::parse;
 pub use tokens::{from_tokens, Dialect};
 
 use std::cell::Cell as Counter;
 use std::cmp::Ordering;
+use std::ops::Deref;
 
 use crate::grid::{Range, MAX_COLS, MAX_ROWS};
 
@@ -51,6 +54,21 @@ pub fn error_code(text: &str) -> Option<u8> {
     codes.into_iter().find(|&code| error_text(code).eq_ignore_ascii_case(text))
 }
 
+/// Cells of the sheet that the formula is on, or of another one by its number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub sheet: Option<u32>,
+    pub range: Range,
+}
+
+impl Deref for Area {
+    type Target = Range;
+
+    fn deref(&self) -> &Range {
+        &self.range
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
     Empty,
@@ -58,7 +76,7 @@ pub enum Val {
     Text(String),
     Bool(bool),
     Error(u8),
-    Area(Range),
+    Area(Area),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +114,12 @@ pub enum Expr {
     Value(Val),
     /// Rows and columns of both corners.
     Area { r0: At, c0: At, r1: At, c1: At },
+    /// References to the sheet with this number.
+    On(u32, Box<Expr>),
+    /// A name, and the sheet that is written before it. [`Names::resolve`] puts
+    /// what they stand for in their place.
+    Name(Option<String>, String),
+    OnNamed(String, Box<Expr>),
     Negate(Box<Expr>),
     Percent(Box<Expr>),
     Binary(Op, Box<Expr>, Box<Expr>),
@@ -104,9 +128,10 @@ pub enum Expr {
 
 /// The cells a formula looks at.
 pub trait Cells {
-    fn value(&self, row: u32, col: u32) -> Val;
+    /// `sheet` is none for the sheet that the formula is on.
+    fn value(&self, sheet: Option<u32>, row: u32, col: u32) -> Val;
     /// Rows and columns in use; nothing beyond is looked at.
-    fn extent(&self) -> (u32, u32);
+    fn extent(&self, sheet: Option<u32>) -> (u32, u32);
     /// Text of a number in a format code.
     fn format(&self, v: f64, code: &str) -> String;
     /// The serial number of now.
@@ -157,7 +182,7 @@ impl Context<'_> {
         let r = if a.r0 == a.r1 { a.r0 } else { self.row };
         let c = if a.c0 == a.c1 { a.c0 } else { self.col };
         if a.contains(r, c) {
-            self.cells.value(r, c)
+            self.cells.value(a.sheet, r, c)
         } else {
             Val::Error(VALUE)
         }
@@ -169,13 +194,20 @@ impl Context<'_> {
             Expr::Area { r0, c0, r1, c1 } => {
                 let rows = [r0.from(self.row, MAX_ROWS), r1.from(self.row, MAX_ROWS)];
                 let cols = [c0.from(self.col, MAX_COLS), c1.from(self.col, MAX_COLS)];
-                Val::Area(Range {
+                let range = Range {
                     r0: rows[0].min(rows[1]),
                     c0: cols[0].min(cols[1]),
                     r1: rows[0].max(rows[1]),
                     c1: cols[0].max(cols[1]),
-                })
+                };
+                Val::Area(Area { sheet: None, range })
             }
+            Expr::On(sheet, e) => match self.run(e) {
+                Val::Area(area) => Val::Area(Area { sheet: Some(*sheet), ..area }),
+                other => other,
+            },
+            Expr::Name(..) => Val::Error(NAME),
+            Expr::OnNamed(..) => Val::Error(REF),
             Expr::Negate(e) => self.number(e).map_or_else(Val::Error, |n| Val::Number(-n)),
             Expr::Percent(e) => self.number(e).map_or_else(Val::Error, |n| Val::Number(n / 100.0)),
             Expr::Binary(op, a, b) => self.binary(*op, a, b).unwrap_or_else(Val::Error),
@@ -241,11 +273,11 @@ impl Context<'_> {
         for arg in args {
             match self.run(arg) {
                 Val::Area(a) => {
-                    let (rows, cols) = self.cells.extent();
+                    let (rows, cols) = self.cells.extent(a.sheet);
                     for r in a.r0..(a.r1 + 1).min(rows.max(a.r0)) {
                         for c in a.c0..(a.c1 + 1).min(cols.max(a.c0)) {
                             self.step()?;
-                            take(self.cells.value(r, c), true)?;
+                            take(self.cells.value(a.sheet, r, c), true)?;
                         }
                     }
                 }

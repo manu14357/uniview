@@ -10,7 +10,7 @@
  * `textOf` and `linksOf` read what a text layer needs from the same list.
  */
 export { picturesOf, type DisplayList, type PictureNeed } from './format';
-export { paintList } from './paintList';
+export { paintList, type Ink } from './paintList';
 export type { PictureEffect } from './pictureEffects';
 export { PictureStore, type Picture, type PictureFile, type PictureSource } from './pictures';
 export { linksOf, textOf } from './readList';

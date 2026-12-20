@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Axis } from '../../src/renderers/sheet/axis';
 import { Merges } from '../../src/renderers/sheet/merges';
 import { contrast, mix, onDark, parseHex } from '../../src/renderers/sheet/paint/palette';
+import { drawingBox, isCollapsed } from '../../src/renderers/sheet/paint/drawings';
+import { squeezed } from '../../src/renderers/sheet/paint/text';
 import { columnName, MAX_COLS, MAX_ROWS } from '../../src/renderers/sheet/protocol';
 import { LONGEST, Scroller } from '../../src/renderers/sheet/scroller';
 import {
@@ -51,6 +53,32 @@ describe('positions of rows and columns', () => {
     const rows = new Axis([0, 20], MAX_ROWS, 4);
     expect(rows.start(MAX_ROWS)).toBe(MAX_ROWS * 80);
     expect(rows.at(MAX_ROWS * 80 - 1)).toBe(MAX_ROWS - 1);
+  });
+});
+
+describe('drawings over hidden cells', () => {
+  // Rows 2 and 3 are hidden, as is column 1.
+  const axes = { rows: new Axis([0, 10, 2, 0, 4, 10], 100, 1), cols: new Axis([0, 20, 1, 0, 2, 20], 100, 1) };
+  const collapsed = (from: [number, number, number], to: [number, number, number]) => {
+    const corner = ([col, row, y]: [number, number, number]): [number, number, number, number, number, number] => [col, 0, 0, row, y, 0];
+    const drawing = { anchor: { from: corner(from), to: corner(to) } };
+    return isCollapsed(drawing, axes, drawingBox(drawing, axes, 1));
+  };
+
+  it('are hidden with all of their rows or columns, but level lines are not', () => {
+    expect(collapsed([0, 2, 0], [3, 3, 5])).toBe(true);
+    expect(collapsed([1, 0, 0], [2, 5, 0])).toBe(true);
+    expect(collapsed([0, 1, 0], [3, 4, 0])).toBe(false);
+    expect(collapsed([0, 5, 3], [3, 5, 3])).toBe(false);
+  });
+});
+
+describe('texts that are a little too wide', () => {
+  it('are set narrower, but much too wide ones are cut off', () => {
+    expect(squeezed(50, 60)).toBe(1);
+    expect(squeezed(100, 95)).toBeCloseTo(0.95);
+    expect(squeezed(100, 60)).toBe(1);
+    expect(squeezed(100, Infinity)).toBe(1);
   });
 });
 

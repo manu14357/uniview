@@ -6,12 +6,15 @@ use crate::grid::{MAX_COLS, MAX_ROWS};
 /// Brackets within brackets; Excel allows 64.
 const MAX_DEPTH: u32 = 80;
 
+/// Operators in one formula: a long chain of them is a deep tree as well.
+const MAX_OPERATORS: u32 = 250;
+
 /// Read a formula. `row` and `col` are the cell it is written for: references
 /// without `$` move with the cell. `None` when it uses something that is not
-/// known here, such as another sheet or a name.
+/// known here, such as another file.
 pub fn parse(text: &str, row: u32, col: u32) -> Option<Expr> {
     let text = text.trim();
-    let mut parser = Parser { text: text.strip_prefix('=').unwrap_or(text), at: 0, depth: 0, row, col };
+    let mut parser = Parser { text: text.strip_prefix('=').unwrap_or(text), at: 0, depth: 0, operators: 0, row, col };
     let expr = parser.expression(0)?;
     parser.space();
     (parser.at == parser.text.len()).then_some(expr)
@@ -21,6 +24,7 @@ struct Parser<'a> {
     text: &'a str,
     at: usize,
     depth: u32,
+    operators: u32,
     row: u32,
     col: u32,
 }
@@ -63,6 +67,10 @@ impl<'a> Parser<'a> {
         let Some(operators) = LEVELS.get(level) else { return self.unary() };
         let mut left = self.expression(level + 1)?;
         while let Some((_, op)) = operators.iter().find(|(sign, _)| self.eat(sign)) {
+            self.operators += 1;
+            if self.operators > MAX_OPERATORS {
+                return None;
+            }
             let right = self.expression(level + 1)?;
             left = Expr::Binary(*op, Box::new(left), Box::new(right));
         }
@@ -101,7 +109,7 @@ impl<'a> Parser<'a> {
                 let expr = self.expression(0)?;
                 self.eat(")").then_some(expr)
             }
-            b'"' => self.string().map(|s| Expr::Value(Val::Text(s))),
+            b'"' => self.quoted('"').map(|s| Expr::Value(Val::Text(s))),
             b'#' => {
                 let end = self.rest().find(['!', '?', 'A']).map(|i| i + 1)?;
                 let end = if self.rest()[..end].ends_with("/A") { end } else { self.rest().find(['!', '?'])? + 1 };
@@ -110,21 +118,26 @@ impl<'a> Parser<'a> {
                 Some(Expr::Value(Val::Error(code)))
             }
             b'0'..=b'9' | b'.' => self.number().or_else(|| self.reference()),
+            b'\'' => {
+                let sheet = self.quoted('\'')?;
+                self.on_sheet(sheet)
+            }
             _ => self.reference().or_else(|| self.word()),
         }
     }
 
-    fn string(&mut self) -> Option<String> {
+    /// A text in quotes; two of them stand for one within it.
+    fn quoted(&mut self, quote: char) -> Option<String> {
         self.at += 1;
         let mut out = String::new();
         loop {
-            let end = self.rest().find('"')?;
+            let end = self.rest().find(quote)?;
             out.push_str(&self.rest()[..end]);
             self.at += end + 1;
-            if !self.rest().starts_with('"') {
+            if !self.rest().starts_with(quote) {
                 return Some(out);
             }
-            out.push('"');
+            out.push(quote);
             self.at += 1;
         }
     }
@@ -213,20 +226,41 @@ impl<'a> Parser<'a> {
         Some((row, col))
     }
 
-    /// TRUE, FALSE or a function.
-    fn word(&mut self) -> Option<Expr> {
-        let rest = self.rest();
-        let end = rest.find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '.')).unwrap_or(rest.len());
-        let name = rest[..end].to_ascii_uppercase();
-        if name.is_empty() {
+    /// What follows the name of a sheet.
+    fn on_sheet(&mut self, sheet: String) -> Option<Expr> {
+        // Names in brackets are those of other files.
+        if sheet.contains('[') || !self.eat("!") {
             return None;
         }
+        if let Some(cells) = self.reference() {
+            return Some(Expr::OnNamed(sheet, Box::new(cells)));
+        }
+        let name = self.plain_word();
+        (!name.is_empty() && !self.rest().starts_with(['(', '[', '!'])).then(|| Expr::Name(Some(sheet), name.into()))
+    }
+
+    fn plain_word(&mut self) -> &'a str {
+        let rest = self.rest();
+        let end = rest.find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '.' | '\\' | '?')).unwrap_or(rest.len());
         self.at += end;
+        &rest[..end]
+    }
+
+    /// TRUE, FALSE, a name or a function.
+    fn word(&mut self) -> Option<Expr> {
+        let word = self.plain_word();
+        let name = word.to_ascii_uppercase();
+        if name.is_empty() || self.rest().starts_with('[') {
+            return None;
+        }
+        if self.rest().starts_with('!') {
+            return self.on_sheet(word.into());
+        }
         if !self.rest().starts_with('(') {
             return match name.as_str() {
                 "TRUE" => Some(Expr::Value(Val::Bool(true))),
                 "FALSE" => Some(Expr::Value(Val::Bool(false))),
-                _ => None,
+                _ => Some(Expr::Name(None, word.into())),
             };
         }
         self.at += 1;

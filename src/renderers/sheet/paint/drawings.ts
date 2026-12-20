@@ -1,4 +1,4 @@
-import { paintList, type DisplayList, type PictureSource } from '../../office/painter';
+import { paintList, type DisplayList, type Ink, type PictureSource } from '../../office/painter';
 import type { Axes } from '../axis';
 import type { SheetDrawing } from '../protocol';
 import type { Box } from './fills';
@@ -31,7 +31,14 @@ export function drawingBox({ anchor }: SheetDrawing, { rows, cols }: Axes, scale
   return [left, top, width * scale, height * scale];
 }
 
-/** Paint the drawings that can be seen; the canvas is clipped to the pane. */
+/** Everything that a drawing lies on is hidden, and the drawing with it. A level line is not: it has no height of its own. */
+export function isCollapsed({ anchor: { from, to } }: SheetDrawing, { rows, cols }: Axes, [, , width, height]: Box): boolean {
+  if (!from || !to) return width < 1 && height < 1;
+  const none = width < 1 && to[0] > from[0] && !cols.size(Math.min(from[0], cols.count - 1));
+  return none || (height < 1 && (width < 1 || (to[3] > from[3] && !rows.size(Math.min(from[3], rows.count - 1)))));
+}
+
+/** Paint the drawings that can be seen; the canvas is clipped to the pane. `ink`: for what has no background of its own. */
 export function paintDrawings(
   context: CanvasRenderingContext2D,
   source: DrawingSource,
@@ -40,13 +47,13 @@ export function paintDrawings(
   dx: number,
   dy: number,
   mirrored: (box: Box) => Box,
+  ink?: Ink,
 ): void {
   const { width: viewWidth, height: viewHeight } = context.canvas;
   source.list.forEach((drawing, number) => {
     const place = drawingBox(drawing, axes, scale);
+    if (isCollapsed(drawing, axes, place)) return;
     const [x, y, width, height] = mirrored([place[0] + dx, place[1] + dy, place[2], place[3]]);
-    // Cells that are hidden hide what lies on them; a line has a length only.
-    if (width < 1 && height < 1) return;
     // Shadows, arrows and shapes that are turned reach out of their place.
     const more = Math.max(width, height) / 2 + 20 * scale;
     if (x - more > viewWidth || y - more > viewHeight || x + width + more < 0 || y + height + more < 0) return;
@@ -56,7 +63,7 @@ export function paintDrawings(
     context.save();
     const along = (size: number, full: number) => (full >= 1 && size >= 1 ? size / full : scale);
     context.setTransform(along(width, fullWidth), 0, 0, along(height, fullHeight), x, y);
-    paintList(context, list, source.pictures);
+    paintList(context, list, source.pictures, ink);
     context.restore();
   });
 }

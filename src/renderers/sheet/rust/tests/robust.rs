@@ -125,3 +125,84 @@ fn text_files_of_any_bytes() {
         look_at(text, "csv");
     }
 }
+
+/// Everything that shows of a workbook with drawings.
+fn shown(data: Vec<u8>) -> (Vec<String>, Vec<Vec<String>>) {
+    let mut open = Open::new(data, "xlsx").unwrap();
+    open.read(0);
+    let texts = open.tile(0, area(0, 0, 63, 31)).cells.into_iter().map(|cell| cell.2).collect();
+    (texts, open.drawn(0))
+}
+
+const CELLS: &str = "<sheetData><row r='1'><c r='A1' t='s'><v>1</v></c><c r='B1' s='1'><v>1234.5</v></c></row><row r='2'><c r='B2'><v>3</v></c></row></sheetData>";
+
+#[test]
+fn every_part_may_have_a_mark_or_be_utf16() {
+    use uniview_opc::testing::Zip;
+    let parts = with_drawings(CELLS);
+    let expected = shown(pack(&parts));
+    assert_eq!(expected.0, ["Two looks", "1,234.50", "3"]);
+    assert!(expected.1.iter().all(|list| !list.is_empty()));
+    let encodings: [fn(&str) -> Vec<u8>; 3] = [
+        |text| format!("\u{feff}<?xml version='1.0' encoding='UTF-8'?>\r\n{text}").into_bytes(),
+        |text| format!("\u{feff}<?xml version='1.0' encoding='UTF-16'?>{text}").encode_utf16().flat_map(u16::to_le_bytes).collect(),
+        |text| format!("\u{feff}{text}").encode_utf16().flat_map(u16::to_be_bytes).collect(),
+    ];
+    for (n, encode) in encodings.iter().enumerate() {
+        let zip = parts.iter().fold(Zip::default(), |zip, (name, text)| {
+            if name.ends_with(".svg") { zip.stored(name, text.as_bytes()) } else { zip.deflated(name, &encode(text)) }
+        });
+        assert_eq!(shown(zip.finish()), expected, "encoding {n}");
+    }
+}
+
+#[test]
+fn other_ways_to_name_parts_and_elements() {
+    let parts = with_drawings(CELLS);
+    let expected = shown(pack(&parts));
+    let changed = |change: &dyn Fn(&str, &str) -> (String, String)| {
+        shown(pack(&parts.iter().map(|(name, text)| change(name, text)).collect::<Vec<_>>()))
+    };
+    // Names of parts from the root, with another case, or with backslashes.
+    let from_root = |name: &str, text: &str| {
+        let text = text.replace("Target='../", "Target='/xl/").replace("Target='worksheets/", "Target='/xl/worksheets/").replace("Target='s", "Target='/xl/s");
+        (name.to_string(), text)
+    };
+    assert_eq!(changed(&from_root), expected);
+    let case = |name: &str, text: &str| (name.replace("sheet0.xml", "Sheet0.xml").replace("charts/", "Charts/"), text.to_string());
+    assert_eq!(changed(&case), expected);
+    let backslashes = |name: &str, text: &str| (name.replace('/', "\\"), text.to_string());
+    assert_eq!(changed(&backslashes), expected);
+    // The namespaces of the strict kind.
+    let strict = |name: &str, text: &str| {
+        let text = text.replace("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "http://purl.oclc.org/ooxml/officeDocument/relationships");
+        (name.to_string(), text.replace("http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main"))
+    };
+    assert_eq!(changed(&strict), expected);
+    // A prefix before each name of the main part.
+    let prefixed = |name: &str, text: &str| {
+        if !text.contains("spreadsheetml/2006/main") {
+            return (name.to_string(), text.to_string());
+        }
+        let text = text.replace("</", "\u{1}").replace('<', "<x:").replace('\u{1}', "</x:").replace("xmlns='", "xmlns:x='");
+        (name.to_string(), text)
+    };
+    assert_eq!(changed(&prefixed), expected);
+}
+
+#[test]
+fn absurd_sizes_and_areas() {
+    let all = "A1:XFD1048576";
+    let merges: String = (1..4000).map(|i| format!("<mergeCell ref='A{i}:XFD{}'/>", 1_048_576 - i)).collect();
+    let sheets = [
+        format!("<dimension ref='{all}'/><sheetData><row r='1048576'><c r='XFD1048576'><v>1</v></c></row></sheetData><mergeCells><mergeCell ref='{all}'/><mergeCell ref='{all}'/></mergeCells>"),
+        format!("<sheetData><row r='1'><c r='A1'><v>1</v></c></row></sheetData><mergeCells>{merges}</mergeCells>"),
+        "<sheetFormatPr defaultRowHeight='0' zeroHeight='1'/><cols><col min='1' max='16384' width='0' customWidth='1'/></cols><sheetData><row r='1' ht='99999999'><c r='A1'><v>1</v></c></row></sheetData>".into(),
+        "<sheetFormatPr defaultColWidth='1e9' defaultRowHeight='1e9'/><cols><col min='9' max='1' width='-5'/><col min='0' max='99999999' width='1e30'/></cols><sheetData><row r='0'><c r='A0'><v>1</v></c></row><row r='99999999'><c r='ZZZZ1'><v>1</v></c></row></sheetData>".into(),
+        format!("<sheetData/><conditionalFormatting sqref='{all}'><cfRule type='duplicateValues' priority='1' dxfId='0'/><cfRule type='top10' rank='4000000000' priority='2'/><cfRule type='expression' priority='3'><formula>COUNTIF({all},A1)&gt;SUM({all})</formula></cfRule></conditionalFormatting>"),
+        format!("<sheetViews><sheetView><pane xSplit='99999' ySplit='9999999' state='frozen' topLeftCell='ZZZ9999999'/></sheetView></sheetViews><sheetData/><autoFilter ref='{all}'/><hyperlinks><hyperlink ref='{all}' location='S0!A1'/></hyperlinks>"),
+    ];
+    for (n, sheet) in sheets.into_iter().enumerate() {
+        assert!(look_at(pack(&parts(&[sheet])), "xlsx"), "sheet {n}");
+    }
+}

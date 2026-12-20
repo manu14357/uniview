@@ -31,27 +31,51 @@ pub struct Csv {
 pub struct Field<'a> {
     raw: &'a [u8],
     quoted: bool,
+    /// What stands between the closing quote and the delimiter; it is shown as well.
+    rest: &'a [u8],
     legacy: bool,
+    decimal_comma: bool,
 }
 
 impl<'a> Field<'a> {
     pub fn text(&self) -> Cow<'a, str> {
-        let text = decode(self.raw, self.legacy);
+        let mut text = decode(self.raw, self.legacy);
         if self.quoted && text.contains("\"\"") {
-            Cow::Owned(text.replace("\"\"", "\""))
-        } else {
-            text
+            text = Cow::Owned(text.replace("\"\"", "\""));
+        }
+        if !self.rest.is_empty() {
+            text.to_mut().push_str(&decode(self.rest, self.legacy));
+        }
+        match written_as_text(&text).map(str::to_string) {
+            Some(inside) => Cow::Owned(inside),
+            None => text,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.raw.is_empty()
+        self.raw.is_empty() && self.rest.is_empty()
     }
 
     /// The cell holds a number, a percentage or an amount with thousands.
     pub fn is_number(&self) -> bool {
-        looks_numeric(self.raw)
+        self.rest.is_empty() && (looks_numeric(self.raw) || self.decimal_comma && has_decimal_comma(self.raw))
     }
+}
+
+/// The text of `="00123"`, which programs write so that Excel leaves it as it is.
+fn written_as_text(text: &str) -> Option<&str> {
+    let inside = text.strip_prefix("=\"")?.strip_suffix('"')?;
+    (!inside.contains('"')).then_some(inside)
+}
+
+/// A number like `-1.234,56`, as it is written where `;` separates the cells.
+fn has_decimal_comma(raw: &[u8]) -> bool {
+    let swap = |b: &u8| match b {
+        b',' => b'.',
+        b'.' => b',',
+        b => *b,
+    };
+    raw.len() < 64 && looks_numeric(&raw.iter().map(swap).collect::<Vec<u8>>())
 }
 
 /// `[-+]? digits with optional thousands groups, a fraction, an exponent or %`.
@@ -228,7 +252,14 @@ impl<'a> Iterator for Fields<'a> {
         let cell = scan(&csv.data, self.at, csv.delimiter);
         self.done = csv.data.get(cell.end) != Some(&csv.delimiter);
         self.at = cell.end + 1;
-        Some(Field { raw: &csv.data[cell.from..cell.to], quoted: cell.quoted, legacy: csv.legacy })
+        let rest = if cell.quoted { &csv.data[cell.to + 1..cell.end] } else { &[] };
+        Some(Field {
+            raw: &csv.data[cell.from..cell.to],
+            quoted: cell.quoted,
+            rest,
+            legacy: csv.legacy,
+            decimal_comma: csv.delimiter == b';',
+        })
     }
 }
 
@@ -253,7 +284,6 @@ fn scan(data: &[u8], at: usize, delimiter: u8) -> Scanned {
                 i += 2;
                 continue;
             }
-            // Text between the closing quote and the delimiter belongs to no cell.
             return Scanned { from: at + 1, to: i, quoted: true, end: plain_end(i + 1) };
         }
         // Never closed: an ordinary character, not a cell that swallows the rest of the file.
@@ -277,6 +307,21 @@ fn row_end(data: &[u8], mut at: usize, delimiter: u8) -> (usize, usize) {
     }
 }
 
+/// Whether the first rows are like `1,5;2,25`: every comma is inside of a number between semicolons.
+fn has_only_decimal_commas(data: &[u8]) -> bool {
+    let (mut at, mut rows) = (0, 0);
+    while at < data.len() && rows < SAMPLE_ROWS {
+        let (end, cols) = row_end(data, at, b';');
+        let mut cells = data[at..end].trim_ascii_end().split(|b| *b == b';');
+        if end - at > 2 && (cols < 2 || !cells.all(|cell| !cell.contains(&b',') || has_decimal_comma(cell))) {
+            return false;
+        }
+        at = end;
+        rows += 1;
+    }
+    rows > 0
+}
+
 /// The delimiter that splits the first rows into the same number of cells most often.
 fn guess_delimiter(data: &[u8]) -> u8 {
     let score = |delimiter: u8| {
@@ -295,6 +340,9 @@ fn guess_delimiter(data: &[u8]) -> u8 {
         }
         (same * 100 / counts.len().max(1), usual)
     };
+    if has_only_decimal_commas(data) {
+        return b';';
+    }
     // The first of equals wins, so the usual one comes first.
     let mut best = (b',', score(b','));
     for delimiter in [b';', b'\t', b'|'] {
@@ -323,7 +371,8 @@ mod tests {
         assert_eq!(read(b"a\rb\rc", None), [["a"], ["b"], ["c"]]);
         assert_eq!(read(b"a,,\n\n,b", None), [vec!["a", "", ""], vec![""], vec!["", "b"]]);
         assert_eq!(read(b"5\" pipe,x\n", None), [["5\" pipe", "x"]]);
-        assert_eq!(read(b"\"\",\"a\"z,b", None), [["", "a", "b"]]);
+        assert_eq!(read(b"\"\",\"a\"z,b", None), [["", "az", "b"]]);
+        assert_eq!(read(b"\"Ann\" Lee \"x\",b", None), [["Ann Lee \"x\"", "b"]]);
         assert!(read(b"", None).is_empty());
     }
 
@@ -339,6 +388,8 @@ mod tests {
         assert_eq!(Csv::new(b"a|b\n1|2\n".to_vec(), None).delimiter, b'|');
         assert_eq!(Csv::new(b"just text\n".to_vec(), None).delimiter, b',');
         assert_eq!(Csv::new(b"\"a;b\",c\n\"d;e\",f\n".to_vec(), None).delimiter, b',');
+        assert_eq!(Csv::new(b"1,5;2,5;3,5\n1,0;2,0;3,0\n".to_vec(), None).delimiter, b';');
+        assert_eq!(Csv::new(b"1,a;b,2\n1,c;d,2\n".to_vec(), None).delimiter, b',');
         assert_eq!(read(b"sep=;\r\na;b,c\n", None), [["a", "b,c"]]);
     }
 
@@ -372,6 +423,23 @@ mod tests {
         for s in ["", "-", "a1", "1-2", "1,23", "12:30", "1.2.3", "%", "e5", "1e", "0x10", "."] {
             assert!(!looks_numeric(s.as_bytes()), "{s}");
         }
+    }
+
+    #[test]
+    fn numbers_with_a_decimal_comma() {
+        let numbers = |data: &[u8]| {
+            let mut csv = Csv::new(data.to_vec(), None);
+            csv.read(1);
+            csv.row(0).map(|field| field.is_number()).collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(b"1,5;-1.234,56;12,5%;1.5;1.2.3;a"), [true, true, true, true, false, false]);
+        assert_eq!(numbers(b"1,5\t2\t3"), [false, true, true]);
+        assert_eq!(numbers(b"\"5\" pipe,5"), [false, true]);
+    }
+
+    #[test]
+    fn digits_that_are_written_as_text() {
+        assert_eq!(read(b"=\"00123\",\"=\"\"007\"\"\",=1+2,=\"\",=\"a\"&\"b\",=\"", None), [["00123", "007", "=1+2", "", "=\"a\"&\"b\"", "=\""]]);
     }
 
     #[test]

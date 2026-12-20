@@ -4,7 +4,7 @@ use std::cell::{Cell as Counter, OnceCell};
 use std::collections::HashMap;
 
 use crate::color::{between, Rgb};
-use crate::formula::{compare, parse, to_number, to_text, Cells, Context, Expr, Op, Val};
+use crate::formula::{compare, parse, to_number, to_text, Cells, Context, Expr, Names, Op, Val};
 use crate::grid::{column_name, Range};
 
 /// A limit of a colour scale, data bar or icon set.
@@ -116,6 +116,35 @@ impl Test {
     }
 }
 
+impl Test {
+    fn points(&mut self) -> Vec<&mut Point> {
+        match self {
+            Test::Scale(points) => points.iter_mut().map(|(point, _)| point).collect(),
+            Test::Bar(bar) => vec![&mut bar.min, &mut bar.max],
+            Test::Icons(rule) => rule.steps.iter_mut().map(|(point, _)| point).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Put what names stand for in the place of them.
+    pub fn resolve(&mut self, names: &mut Names) {
+        match self {
+            Test::Cell(_, e) | Test::Formula(e) => names.resolve(e),
+            Test::Between(_, a, b) => {
+                names.resolve(a);
+                names.resolve(b);
+            }
+            _ => {
+                for point in self.points() {
+                    if let Point::Formula(e) = point {
+                        names.resolve(e);
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Rule {
     /// The lowest number comes first.
@@ -205,12 +234,12 @@ fn key(v: &Val) -> Option<String> {
 }
 
 fn gather(test: &Test, ranges: &[Range], cells: &dyn Cells) -> Facts {
-    let (rows, cols) = cells.extent();
+    let (rows, cols) = cells.extent(None);
     let mut facts = Facts::default();
     for range in ranges {
         for r in range.r0..(range.r1 + 1).min(rows) {
             for c in range.c0..(range.c1 + 1).min(cols) {
-                let v = cells.value(r, c);
+                let v = cells.value(None, r, c);
                 if let Test::Repeated(_) = test {
                     if let Some(key) = key(&v) {
                         *facts.counts.entry(key).or_default() += 1;
@@ -407,7 +436,7 @@ impl<'a> Active<'a> {
             if !conditional.ranges.iter().any(|range| range.contains(row, col)) {
                 continue;
             }
-            let v = value.get_or_insert_with(|| cells.value(row, col));
+            let v = value.get_or_insert_with(|| cells.value(None, row, col));
             if rule.apply(&conditional.ranges, v, &context, &mut out) && rule.stop {
                 break;
             }
@@ -424,7 +453,7 @@ mod tests {
     struct Column;
 
     impl Cells for Column {
-        fn value(&self, row: u32, col: u32) -> Val {
+        fn value(&self, _: Option<u32>, row: u32, col: u32) -> Val {
             match (row, col) {
                 (0..=3, 0) => Val::Number(f64::from(row) * 10.0 - 10.0),
                 (4, 0) => Val::Number(20.0),
@@ -432,7 +461,7 @@ mod tests {
                 _ => Val::Empty,
             }
         }
-        fn extent(&self) -> (u32, u32) {
+        fn extent(&self, _: Option<u32>) -> (u32, u32) {
             (6, 1)
         }
         fn format(&self, v: f64, _: &str) -> String {

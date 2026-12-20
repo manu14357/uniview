@@ -20,6 +20,15 @@ const CAPS: CanvasLineCap[] = ['butt', 'round', 'square'];
 const JOINS: CanvasLineJoin[] = ['miter', 'round', 'bevel'];
 const RULES: CanvasFillRule[] = ['nonzero', 'evenodd'];
 
+/**
+ * Another colour for text and lines that lie on nothing which the list itself
+ * has painted; `x` and `y` are a place on the canvas.
+ */
+export type Ink = (color: string, x: number, y: number) => string;
+
+/** Left, top, right and bottom on the canvas. */
+type Edges = [number, number, number, number];
+
 /** A layer being painted: where to go back to, and what to do with it then. */
 interface Layer {
   parent: Context2D;
@@ -37,11 +46,16 @@ interface Layer {
  * the page (CSS pixels at 100 %) to the canvas; it is the same afterwards.
  * Pictures that are not there yet are left out.
  */
-export function paintList(context: Context2D, list: DisplayList, pictures: PictureSource): void {
+export function paintList(
+  context: Context2D,
+  list: DisplayList,
+  pictures: PictureSource,
+  ink?: Ink,
+): void {
   if (!isDisplayList(list)) return;
   const { a, b, c, d, e, f } = context.getTransform();
   context.save();
-  new Painter(context, [a, b, c, d, e, f], list, pictures).run();
+  new Painter(context, [a, b, c, d, e, f], list, pictures, ink).run();
   context.restore();
 }
 
@@ -54,12 +68,16 @@ class Painter {
   /** From the current coordinates to the canvas. Kept here: asking the canvas is slow. */
   private matrix: Matrix;
   private font = '';
+  /** Only for `ink`: what is painted already, and the edges of the current path. */
+  private readonly painted: Edges[] = [];
+  private outline: Edges | null = null;
 
   constructor(
     private context: Context2D,
     private readonly base: Matrix,
     private readonly list: DisplayList,
     private readonly pictures: PictureSource,
+    private readonly ink?: Ink,
   ) {
     this.words = list.words;
     this.floats = floatsOf(list.words);
@@ -105,14 +123,19 @@ class Painter {
         return;
       case Op.Fill:
         this.fill(RULES[words[at]] ?? 'nonzero', at + 1);
+        if (this.outline) this.painted.push(this.outline);
         return;
       case Op.Stroke:
         this.stroke(at, (style) => {
-          context.strokeStyle = style;
+          context.strokeStyle = this.outline ? this.inked(style, this.outline) : style;
           context.stroke();
         });
         return;
       case Op.FillRect:
+        if (this.ink) {
+          const [x, y, width, height] = floats.subarray(at, at + 4);
+          this.painted.push(this.edges([x, y, x + width, y + height]));
+        }
         this.fillRect(floats[at], floats[at + 1], floats[at + 2], floats[at + 3], words[at + 4]);
         return;
       case Op.Line:
@@ -135,6 +158,27 @@ class Painter {
     }
   }
 
+  /** The edges on the canvas of an area in the current coordinates. */
+  private edges([left, top, right, bottom]: Edges): Edges {
+    const [a, b, c, d, e, f] = this.matrix;
+    // A layer is a canvas of its own, which begins elsewhere.
+    const [dx, dy] = this.layers.reduce(
+      ([x, y], layer) => [x + (layer?.left ?? 0), y + (layer?.top ?? 0)],
+      [e, f],
+    );
+    const xs = [a * left + c * top, a * right + c * top, a * left + c * bottom, a * right + c * bottom];
+    const ys = [b * left + d * top, b * right + d * top, b * left + d * bottom, b * right + d * bottom];
+    return [Math.min(...xs) + dx, Math.min(...ys) + dy, Math.max(...xs) + dx, Math.max(...ys) + dy];
+  }
+
+  /** The colour for text or a line that has these edges on the canvas. */
+  private inked<T>(style: T, [left, top, right, bottom]: Edges): T | string {
+    if (!this.ink || typeof style !== 'string') return style;
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    const isOnFill = this.painted.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b);
+    return isOnFill ? style : this.ink(style, x, y);
+  }
+
   private setMatrix(matrix: Matrix) {
     this.matrix = matrix;
     this.context.setTransform(...matrix);
@@ -152,6 +196,7 @@ class Painter {
 
   private path(at: number, end: number) {
     const { context, words, floats } = this;
+    if (this.ink) this.outline = this.edges(this.reach(at, end));
     context.beginPath();
     while (at < end) {
       const verb = words[at];
@@ -171,6 +216,23 @@ class Painter {
       } else context.closePath();
       at += verb >= 4 ? 1 : verb === 3 ? 7 : verb === 2 ? 5 : 3;
     }
+  }
+
+  /** The smallest area with all points of a path. */
+  private reach(at: number, end: number): Edges {
+    const { words, floats } = this;
+    const area: Edges = [Infinity, Infinity, -Infinity, -Infinity];
+    while (at < end) {
+      const size = words[at] >= 4 ? 1 : words[at] === 3 ? 7 : words[at] === 2 ? 5 : 3;
+      for (let i = at + 1; i < at + size; i += 2) {
+        area[0] = Math.min(area[0], floats[i]);
+        area[1] = Math.min(area[1], floats[i + 1]);
+        area[2] = Math.max(area[2], floats[i]);
+        area[3] = Math.max(area[3], floats[i + 1]);
+      }
+      at += size;
+    }
+    return area;
   }
 
   private fill(rule: CanvasFillRule, at: number) {
@@ -287,7 +349,8 @@ class Painter {
     const [x1, y1, x2, y2, width] = floats.subarray(at, at + 5);
     const dashes = Array.from(floats.subarray(at + 6, end));
     const scale = this.scale();
-    context.strokeStyle = rgba(this.words[at + 5]);
+    const color = rgba(this.words[at + 5]);
+    context.strokeStyle = this.ink ? this.inked(color, this.edges([x1, y1, x2, y2])) : color;
     context.lineCap = 'butt';
     context.beginPath();
     if (this.isUpright() && (x1 === x2 || y1 === y2)) {
@@ -334,6 +397,7 @@ class Painter {
       Math.min(1, bottom),
     ];
     if (r <= l || b <= t) return;
+    if (this.ink) this.painted.push(this.edges([x, y, x + width, y + height]));
     const toX = (value: number) => x + ((value - left) / (right - left)) * width;
     const toY = (value: number) => y + ((value - top) / (bottom - top)) * height;
     const before = context.globalAlpha;
@@ -391,14 +455,16 @@ class Painter {
     };
 
     const paint = at + 9 + count;
+    const inked = (style: string | CanvasGradient | CanvasPattern) =>
+      this.ink ? this.inked(style, this.edges([x, baseline - size * 0.7, x + width, baseline])) : style;
     if (outline) {
       this.stroke(paint, (style) => {
-        context.strokeStyle = style;
+        context.strokeStyle = inked(style);
         draw();
       });
     } else {
       this.withStyle(paint, (style) => {
-        context.fillStyle = style;
+        context.fillStyle = inked(style);
         draw();
       });
     }

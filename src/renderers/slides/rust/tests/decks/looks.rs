@@ -107,10 +107,15 @@ fn the_shadow_of_text_that_runs_over_its_shape_does_not_cut_it() {
 
 /// The texts of a chart of `kind` with the sizes of their letters.
 fn chart(kind: &str, axes: &str, values: &[i32], all: &str) -> Vec<(String, f32)> {
+    chart_with_title("", kind, axes, values, all)
+}
+
+/// The same; `look` is what the paragraph of the title says.
+fn chart_with_title(look: &str, kind: &str, axes: &str, values: &[i32], all: &str) -> Vec<(String, f32)> {
     let points: String = values.iter().enumerate().map(|(i, v)| format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#)).collect();
     let series = format!(r#"<c:ser><c:idx val="0"/><c:val><c:numRef><c:numCache><c:ptCount val="{}"/>{points}</c:numCache></c:numRef></c:val></c:ser>"#, values.len());
     let ids = r#"<c:axId val="1"/><c:axId val="2"/>"#;
-    let title = r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Title</a:t></a:r></a:p></c:rich></c:tx></c:title>"#;
+    let title = format!("<c:title><c:tx><c:rich><a:bodyPr/><a:p>{look}<a:r><a:t>Title</a:t></a:r></a:p></c:rich></c:tx></c:title>");
     let content = format!(
         r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>{title}<c:plotArea><c:{kind}>{series}{ids}</c:{kind}>{axes}</c:plotArea></c:chart>{all}</c:chartSpace>"#
     );
@@ -136,6 +141,13 @@ fn the_title_of_a_chart_is_a_little_larger_than_text_of_a_given_size() {
     // 18 points are 24 pixels; without a size of its own, text has 10 points.
     assert!((title(own) - 24.0 * 1.2).abs() < 0.1, "{}", title(own));
     assert!((title("") - 24.0).abs() < 0.1, "{}", title(""));
+}
+
+#[test]
+fn the_title_of_a_chart_looks_as_its_paragraph_says() {
+    let texts = chart_with_title(r#"<a:pPr><a:defRPr sz="1200"/></a:pPr>"#, "barChart", AXES, &[1, 2], "");
+    let (_, size) = texts.iter().find(|(text, _)| text == "Title").unwrap();
+    assert!((size - 16.0).abs() < 0.1, "{size}");
 }
 
 #[test]
