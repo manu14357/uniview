@@ -104,8 +104,15 @@ test('opens a file from the open button', async ({ page }) => {
     const writable = await handle.createWritable();
     await writable.write('# Picked\n');
     await writable.close();
-    Object.assign(window, { showOpenFilePicker: () => Promise.resolve([handle]) });
+    const picker = window as unknown as { showOpenFilePicker: (options: object) => Promise<unknown>; refused?: string };
+    const real = picker.showOpenFilePicker.bind(window);
+    picker.showOpenFilePicker = (options) => {
+      // The browser checks the file types before it shows the window, which is closed here at once.
+      real(options).catch((error: Error) => (picker.refused = error.name));
+      return Promise.resolve([handle]);
+    };
   });
   await page.getByRole('button', { name: /Open your own file/ }).first().click();
   await expect(page.locator('.info')).toContainText('MD');
+  await expect.poll(() => page.evaluate(() => (window as { refused?: string }).refused)).toBe('AbortError');
 });

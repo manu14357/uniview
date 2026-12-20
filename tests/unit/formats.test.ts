@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACCEPTED_EXTENSIONS,
+  FILE_PICKER_TYPES,
   detectFormat,
   expectedFormat,
   extensionOf,
@@ -296,5 +297,15 @@ describe('web pages saved for Word', () => {
 
   it('leaves tables to the spreadsheet engine, which reads web pages itself', () => {
     expect(read('<html><table><tr><td>1</td></tr></table></html>', 'report.xls')).toBe('xls');
+  });
+});
+
+describe('FILE_PICKER_TYPES', () => {
+  it('lists what UniView opens, without the extensions that browsers refuse', () => {
+    const offered = FILE_PICKER_TYPES.flatMap(({ accept }) => Object.values(accept).flat());
+    for (const ext of ['.pdf', '.docx', '.xls', '.pptx', '.dwg', '.sldasm', '.3dm', '.step', '.png', '.msg']) expect(offered).toContain(ext);
+    const left = ACCEPTED_EXTENSIONS.filter((ext) => !offered.includes(ext));
+    expect(left.every((ext) => /[_-]/.test(ext))).toBe(true);
+    expect(offered.some((ext) => /[_-]/.test(ext))).toBe(false);
   });
 });

@@ -292,6 +292,19 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
 /** Extensions to offer in a file picker's `accept` attribute. */
 export const ACCEPTED_EXTENSIONS: readonly string[] = Object.keys(EXTENSIONS).map((ext) => `.${ext}`);
 
+/**
+ * The `types` of `showOpenFilePicker`, so that it lists the files UniView opens.
+ * Browsers refuse an extension with `_` or `-` there, so Parasolid's `.x_t` and
+ * `.x_b` are found under "All files", which the file window offers as well.
+ */
+export const FILE_PICKER_TYPES: { description: string; accept: Record<string, string[]> }[] = [
+  {
+    description: 'Files that can be previewed',
+    // A type of our own: the browser adds the extensions it knows for a real one.
+    accept: { 'application/x-uniview': ACCEPTED_EXTENSIONS.filter((ext) => /^\.[a-z0-9]{1,15}$/.test(ext)) },
+  },
+];
+
 export interface DetectInput {
   name: string;
   mime?: string | null;

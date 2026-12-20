@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react';
-import { ACCEPTED_EXTENSIONS, formatFamily, preloadCad, preloadEmail, preloadImage, preloadModel, preloadPdf, preloadSheet, preloadSlides, preloadWord, setFileHandle, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { ACCEPTED_EXTENSIONS, FILE_PICKER_TYPES, formatFamily, preloadCad, preloadEmail, preloadImage, preloadModel, preloadPdf, preloadSheet, preloadSlides, preloadWord, setFileHandle, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
 import { droppedFiles, fileSet, type FileSet } from './files';
 import { GROUPS, LOGOS, logoUrl, SAMPLES, sampleUrl, type Sample } from './samples';
 
@@ -160,13 +160,13 @@ export default function App() {
 
   // Chrome and Edge tell where a picked file is; the plain file input does not.
   const browse = () => {
-    const picker = window as { showOpenFilePicker?: (options: { multiple: boolean; id: string }) => Promise<FileSystemFileHandle[]> };
+    const picker = window as { showOpenFilePicker?: (options: object) => Promise<FileSystemFileHandle[]> };
     if (!picker.showOpenFilePicker) {
       inputRef.current?.click();
       return;
     }
     // Called on window: taken off it, the browser refuses the call.
-    picker.showOpenFilePicker({ multiple: true, id: 'uniview-open' }).then(
+    picker.showOpenFilePicker({ multiple: true, id: 'uniview-open', types: FILE_PICKER_TYPES }).then(
       async (handles) => {
         handles.forEach(setFileHandle);
         openAll(await Promise.all(handles.map((handle) => handle.getFile())));
