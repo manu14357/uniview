@@ -59,7 +59,8 @@ export class WordFile implements PagedSource {
     this.lists.set(key, first);
     this.forgetFailed(key, first);
     this.known = { pages: this.sizes.slice(), complete: opened.pages.complete };
-    if (!opened.pages.complete) void this.layOutRest();
+    // The pictures of the first page are asked for as soon as it is there, and go first.
+    if (!opened.pages.complete) first.catch(() => undefined).then(nextTask).then(() => this.layOutRest());
   }
 
   /**
@@ -295,6 +296,8 @@ export function openWord(data: ArrayBuffer, password?: string): WordOpening {
   };
   return { file, drop };
 }
+
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** Long enough for a small picture, too short to be noticed. */
 const soon = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
