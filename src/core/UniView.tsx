@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
-import { useLatest, useResolvedTheme } from './hooks';
+import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
@@ -349,6 +349,7 @@ export function UniView({
     );
   }
 
+  const narrow = useIsNarrow(rootRef, 640);
   const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
   return (
     <ControlsContext.Provider value={store}>
@@ -356,6 +357,7 @@ export function UniView({
         ref={rootRef}
         className={`uv-root${className ? ` ${className}` : ''}`}
         data-theme={resolvedTheme}
+        data-narrow={narrow || undefined}
         style={style}
         onKeyDown={onKeyDown}
         role="region"

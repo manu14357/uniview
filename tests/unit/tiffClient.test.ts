@@ -11,6 +11,7 @@ class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
   onerror = null;
   readonly files = new Set<number>();
+  private isBusy = false;
   constructor() {
     workers.push(this);
   }
@@ -28,7 +29,11 @@ class FakeWorker {
       this.files.delete(file);
       return answer({ type: 'result' });
     }
-    if (isStuck) return;
+    if (isStuck) {
+      if (!this.isBusy) answer({ type: 'started' }); // the calls behind it wait
+      this.isBusy = true;
+      return;
+    }
     if (!this.files.has(file)) return answer({ type: 'error', code: 'closed', message: 'This image was closed.', fatal: false });
     return answer({ type: 'result', value: { drawnOf: file } });
   }
@@ -55,7 +60,7 @@ describe('open TIFF files', () => {
     const data = bytes();
     const scan = await openTiff(data);
     expect(data.byteLength).toBe(8); // kept, to open the file again
-    await expect(openTiff(bytes(0))).rejects.toThrow('unreachable');
+    await expect(openTiff(bytes(0))).rejects.toThrow('made the viewer stop');
     expect(await scan.draw(1, area, 1)).toBeTruthy();
     expect(workers.length).toBeGreaterThan(1);
     scan.close();

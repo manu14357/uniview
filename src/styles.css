@@ -233,16 +233,26 @@
   text-align: center;
 }
 
-@media (max-width: 640px) {
-  .uv-toolbar {
-    flex-wrap: wrap;
-  }
-  .uv-toolbar-file {
-    flex-basis: 100%;
-  }
-  .uv-toolbar-actions {
-    flex-basis: auto;
-  }
+.uv-root[data-narrow] .uv-toolbar {
+  flex-wrap: wrap;
+}
+
+.uv-root[data-narrow] .uv-toolbar-file {
+  flex-basis: 100%;
+}
+
+/* Nothing but the buttons at the end: they fit beside the name. */
+.uv-root[data-narrow] .uv-toolbar-file:has(+ .uv-toolbar-center:empty) {
+  flex-basis: 0;
+}
+
+/* Its groups share the lines with the other buttons, so fewer lines are needed. */
+.uv-root[data-narrow] .uv-toolbar-center {
+  display: contents;
+}
+
+.uv-root[data-narrow] .uv-toolbar-actions {
+  flex-basis: auto;
 }
 
 /* ---------- Body, panels and overlays ---------- */
@@ -707,14 +717,12 @@
   font-size: 13px;
 }
 
-@media (max-width: 640px) {
-  .uv-side-panel {
-    position: absolute;
-    inset: 0 0 0 auto;
-    z-index: 6;
-    width: min(300px, 90%);
-    box-shadow: var(--uv-shadow-lg);
-  }
+.uv-root[data-narrow] .uv-side-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 6;
+  width: min(300px, 90%);
+  box-shadow: var(--uv-shadow-lg);
 }
 
 /* ---------- 3D models ---------- */

@@ -280,3 +280,21 @@ describe('engineFor', () => {
     expect(engineFor('step', raw(1, 2, 3)).engine).toBe('step');
   });
 });
+
+describe('web pages saved for Word', () => {
+  const read = (text: string, name: string, mime?: string) =>
+    detectFormat({ name, mime, data: new TextEncoder().encode(text).buffer as ArrayBuffer });
+
+  it('opens them as what they are', () => {
+    const page = '\uFEFF<html xmlns:w="urn:schemas-microsoft-com:office:word"><body>Page</body></html>';
+    expect(read(page, 'page.doc')).toBe('html');
+    expect(read(page, '', 'application/msword')).toBe('html');
+    const packed = 'Date: Mon, 1 Jan 2024 10:00:00 +0000\nSubject: Export\nMIME-Version: 1.0\n\n';
+    expect(read(packed, 'wiki.doc')).toBe('eml');
+    expect(read('not a page', 'a.doc')).toBe('doc');
+  });
+
+  it('leaves tables to the spreadsheet engine, which reads web pages itself', () => {
+    expect(read('<html><table><tr><td>1</td></tr></table></html>', 'report.xls')).toBe('xls');
+  });
+});
