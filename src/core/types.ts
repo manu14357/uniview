@@ -141,7 +141,7 @@ export interface DocumentInfo {
   fileName: string;
   fileSize: number;
   /**
-   * Pages, slides or sheets. A long Word file that does not say how many it has
+   * Pages, slides, sheets or CAD layouts. A long Word file that does not say how many it has
    * is still being laid out when this is told: then it is the pages known so far.
    */
   pageCount: number;
