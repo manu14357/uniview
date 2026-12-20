@@ -5,7 +5,7 @@ use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Error, Kind};
 
 use crate::book::{refused, Book, Source};
 use crate::parts::Parts;
-use crate::{ods, text, xls, xlsx, xml2003};
+use crate::{html, ods, text, xls, xlsx, xml2003};
 
 type Workbook = (Book, Box<dyn Source>);
 
@@ -33,6 +33,10 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
     }
     if ods::is_flat(&data) {
         return ods::open_flat(data);
+    }
+    // A text with separators may begin with a bracket as well.
+    if !matches!(kind, "csv" | "tsv") && html::is_page(&data) {
+        return Ok(html::open(data));
     }
     Ok(text::open(data, (kind == "tsv").then_some(b'\t')))
 }

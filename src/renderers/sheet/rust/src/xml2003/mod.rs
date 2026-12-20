@@ -4,7 +4,7 @@
 
 mod cell;
 mod rows;
-mod styles;
+pub mod styles;
 
 #[cfg(test)]
 mod tests;

@@ -203,7 +203,7 @@ fn font(tag: &Start, font: &mut Font) {
 }
 
 /// Formats that have a name in this kind of file.
-fn named_format(code: &str) -> &str {
+pub fn named_format(code: &str) -> &str {
     match code {
         "General Number" => "General",
         "General Date" => "m/d/yyyy h:mm",

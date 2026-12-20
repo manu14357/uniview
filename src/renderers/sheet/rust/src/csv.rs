@@ -55,7 +55,7 @@ impl<'a> Field<'a> {
 }
 
 /// `[-+]? digits with optional thousands groups, a fraction, an exponent or %`.
-fn looks_numeric(raw: &[u8]) -> bool {
+pub fn looks_numeric(raw: &[u8]) -> bool {
     let s = raw.trim_ascii();
     let s = s.strip_prefix(b"-").or_else(|| s.strip_prefix(b"+")).unwrap_or(s);
     let s = s.strip_suffix(b"%").unwrap_or(s);

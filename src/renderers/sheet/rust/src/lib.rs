@@ -12,6 +12,7 @@ pub mod document;
 pub mod drawing;
 pub mod formula;
 pub mod grid;
+pub mod html;
 pub mod json;
 pub mod layout;
 pub mod looks;
