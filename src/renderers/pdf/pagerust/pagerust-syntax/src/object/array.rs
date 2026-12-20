@@ -421,8 +421,26 @@ mod tests {
     }
 
     #[test]
-    fn malformed_ref_is_not_valid_array() {
-        assert!(array_ref_impl(b"[8 0R]").is_none());
+    fn ref_without_the_last_space_is_read() {
+        // Damaged files have them, and losing the array can lose all pages.
+        let res = array_ref_impl(b"[8 0R]").unwrap();
+        assert_eq!(res.len(), 1);
+        assert!(matches!(
+            res[0],
+            MaybeRef::Ref(ObjRef {
+                obj_number: 8,
+                gen_number: 0
+            })
+        ));
+    }
+
+    #[test]
+    fn what_only_looks_like_a_ref_is_none() {
+        for array in ["[8 R]", "[8 0 Rx]", "[8 0Rx]", "[80R]", "[8 -1 R]", "[8 0 r]", "[8.0 0 R]"] {
+            let items = array_ref_impl(array.as_bytes()).unwrap_or_default();
+            let is_ref = |item: &MaybeRef<_>| matches!(item, MaybeRef::Ref(_));
+            assert!(!items.iter().any(is_ref), "{array}");
+        }
     }
 
     #[test]
