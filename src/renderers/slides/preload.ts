@@ -1,4 +1,4 @@
-import { prepareSlidesEngine, SlidesFile } from './slidesClient';
+import { openSlides, prepareSlidesEngine, type SlidesOpening } from './slidesClient';
 
 let view: Promise<unknown> | null = null;
 
@@ -18,7 +18,7 @@ export async function preloadSlides(): Promise<void> {
 }
 
 /** Files opened before the viewer was shown, by their bytes. */
-const started = new WeakMap<ArrayBuffer, Promise<SlidesFile>>();
+const started = new WeakMap<ArrayBuffer, SlidesOpening>();
 
 /**
  * Open a file as soon as its bytes are there: the engine reads while the page
@@ -26,13 +26,13 @@ const started = new WeakMap<ArrayBuffer, Promise<SlidesFile>>();
  */
 export function startSlidesRead(data: ArrayBuffer): void {
   if (typeof Worker === 'undefined') return;
-  const opening = SlidesFile.open(data);
-  opening.catch(() => undefined); // reported by the viewer, if it is still shown
+  const opening = openSlides(data);
+  opening.file.catch(() => undefined); // reported by the viewer, if it is still shown
   started.set(data, opening);
 }
 
 /** The file that {@link startSlidesRead} opened for these bytes, once. */
-export function takeSlidesRead(data: ArrayBuffer): Promise<SlidesFile> | undefined {
+export function takeSlidesRead(data: ArrayBuffer): SlidesOpening | undefined {
   const opening = started.get(data);
   started.delete(data);
   return opening;
@@ -40,8 +40,5 @@ export function takeSlidesRead(data: ArrayBuffer): Promise<SlidesFile> | undefin
 
 /** Close a file that {@link startSlidesRead} opened and no viewer took. */
 export function dropSlidesRead(data: ArrayBuffer): void {
-  takeSlidesRead(data)?.then(
-    (file) => file.close(),
-    () => undefined,
-  );
+  takeSlidesRead(data)?.drop();
 }

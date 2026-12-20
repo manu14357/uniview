@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePublishControls } from '../../core/controls';
 import { useElementSize, useLatest } from '../../core/hooks';
-import { drawScale, pageAt, pageOffsets, rotatedSize, unrotated } from './layout';
+import { drawScale, largestZoom, pageAt, pageOffsets, rotatedSize, unrotated } from './layout';
 import { Page } from './Page';
 import { PageQueue } from './pageQueue';
 import type { Box, PagedSource, PageSize } from './types';
@@ -51,8 +51,6 @@ export interface PagedViewProps {
   /** Shown instead of the pages while there is no source: a loading panel, a password form. */
   children?: ReactNode;
 }
-
-const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
 /** The ratio of the screen, followed when the window moves to another one or the browser zooms. */
 function usePixelRatio(): number {
@@ -116,17 +114,21 @@ export function PagedView({
 
   const rotated = useMemo(() => pages.map((page) => rotatedSize(page, rotation)), [pages, rotation]);
 
-  // Zoom for the fit modes, from the first page.
+  // Thousands of pages can be too much for the browser at a high zoom: the last ones would be out of reach.
+  const maxZoom = useMemo(() => largestZoom(rotated, GAP, MAX_ZOOM), [rotated]);
+  // Zoom for the fit modes, from the first page. In a view smaller than its margins, a page still has a size.
   const first = rotated[0];
+  const widthZoom = first ? Math.max(1, size.width - PADDING * 2) / Math.max(1, first.width) : 1;
+  const pageZoom = first ? Math.min(widthZoom, Math.max(1, size.height - PADDING * 2) / Math.max(1, first.height)) : 1;
   const fitZoom = (mode: Exclude<FitMode, null>) => {
-    if (!first || !size.width) return 1;
-    const width = (size.width - PADDING * 2) / Math.max(1, first.width);
-    const page = Math.min(width, (size.height - PADDING * 2) / Math.max(1, first.height));
-    if (mode === 'width') return clampZoom(width);
-    if (mode === 'page') return clampZoom(page);
-    return clampZoom(first.width > first.height ? page : Math.min(width, 1.5));
+    if (!first || !size.width) return Math.min(1, maxZoom);
+    if (mode === 'width') return Math.min(maxZoom, widthZoom);
+    if (mode === 'page') return Math.min(maxZoom, pageZoom);
+    return Math.min(maxZoom, first.width > first.height ? pageZoom : Math.min(widthZoom, 1.5));
   };
-  const zoom = fit ? fitZoom(fit) : customZoom;
+  const zoom = fit ? fitZoom(fit) : Math.min(maxZoom, customZoom);
+  /** The plan of a factory is larger than what the smallest zoom shows: then one may go on until it is all there. */
+  const minZoom = Math.min(MIN_ZOOM, pageZoom, maxZoom);
 
   const layout = useMemo<Layout>(() => {
     // Whole device pixels, so that the canvas pixels meet those of the screen.
@@ -188,10 +190,10 @@ export function PagedView({
     (next: number, clientX?: number, clientY?: number) => {
       rememberAnchor(clientX, clientY);
       setFit(null);
-      setCustomZoom(clampZoom(next));
+      setCustomZoom(Math.min(maxZoom, Math.max(minZoom, next)));
       setZooming(true);
     },
-    [rememberAnchor],
+    [rememberAnchor, minZoom, maxZoom],
   );
 
   useEffect(() => {
@@ -294,6 +296,11 @@ export function PagedView({
     shownFor.current = source;
     callbacks.current.onShown?.();
   }, [source, callbacks]);
+
+  // Nothing is drawn in a hidden view, but the document is there: a host may wait for that to show it.
+  useEffect(() => {
+    if (source && pageCount && !scrollRef.current?.clientHeight) onDrawn();
+  }, [source, pageCount, onDrawn, scrollRef]);
 
   /** The part of a page that is on screen, on the page as the source knows it. */
   const visiblePart = (index: number, left: number): Box | undefined => {

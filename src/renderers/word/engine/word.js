@@ -1,7 +1,7 @@
 /* @ts-self-types="./word.d.ts" */
 
 /**
- * All open documents, and the fonts they share.
+ * All open documents by the numbers that the page gave them, and the fonts they share.
  */
 export class Word {
     __destroy_into_raw() {
@@ -55,17 +55,18 @@ export class Word {
         return ret[0] !== 0;
     }
     /**
-     * Open a file and lay out its first page: `{ id, title, author, savedPages }`.
+     * Open a file and lay out its first page: `{ title, author, savedPages }`.
+     * @param {number} id
      * @param {Uint8Array} bytes
      * @param {string | null} [password]
      * @returns {any}
      */
-    open(bytes, password) {
+    open(id, bytes, password) {
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         var ptr1 = isLikeNone(password) ? 0 : passStringToWasm0(password, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         var len1 = WASM_VECTOR_LEN;
-        const ret = wasm.word_open(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        const ret = wasm.word_open(this.__wbg_ptr, id, ptr0, len0, ptr1, len1);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }

@@ -1,4 +1,4 @@
-import { prepareWordEngine, WordFile } from './wordClient';
+import { openWord, prepareWordEngine, type WordOpening } from './wordClient';
 
 let view: Promise<unknown> | null = null;
 
@@ -18,7 +18,7 @@ export async function preloadWord(): Promise<void> {
 }
 
 /** Files opened before the viewer was shown, by their bytes. */
-const started = new WeakMap<ArrayBuffer, Promise<WordFile>>();
+const started = new WeakMap<ArrayBuffer, WordOpening>();
 
 /**
  * Open a file as soon as its bytes are there: the engine reads while the page
@@ -26,13 +26,13 @@ const started = new WeakMap<ArrayBuffer, Promise<WordFile>>();
  */
 export function startWordRead(data: ArrayBuffer): void {
   if (typeof Worker === 'undefined') return;
-  const opening = WordFile.open(data);
-  opening.catch(() => undefined); // reported by the viewer, if it is still shown
+  const opening = openWord(data);
+  opening.file.catch(() => undefined); // reported by the viewer, if it is still shown
   started.set(data, opening);
 }
 
 /** The file that {@link startWordRead} opened for these bytes, once. */
-export function takeWordRead(data: ArrayBuffer): Promise<WordFile> | undefined {
+export function takeWordRead(data: ArrayBuffer): WordOpening | undefined {
   const opening = started.get(data);
   started.delete(data);
   return opening;
@@ -40,8 +40,5 @@ export function takeWordRead(data: ArrayBuffer): Promise<WordFile> | undefined {
 
 /** Close a file that {@link startWordRead} opened and no viewer took. */
 export function dropWordRead(data: ArrayBuffer): void {
-  takeWordRead(data)?.then(
-    (file) => file.close(),
-    () => undefined,
-  );
+  takeWordRead(data)?.drop();
 }

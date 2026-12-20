@@ -1,9 +1,7 @@
 import type { DisplayList, PictureFile } from '../office/painter';
 
-/** A document that the engine has read. */
+/** What the engine says about a document that it has read. */
 export interface OpenedWord {
-  /** Its number in the engine. */
-  id: number;
   title: string;
   author: string;
   /** How many pages the program counted that saved the file, or 0. */
@@ -22,10 +20,10 @@ export interface WordPages {
   complete: boolean;
 }
 
-/** What the worker answers. */
+/** What the worker answers. The page numbers the documents it opens. */
 export interface WordApi {
   [method: string]: (...args: never[]) => unknown;
-  open(data: ArrayBuffer, password?: string): OpenedWord;
+  open(id: number, data: ArrayBuffer, password?: string): OpenedWord;
   /** Lay out pages for about this many milliseconds. */
   layout(id: number, known: number, milliseconds: number): WordPages;
   draw(id: number, index: number): DisplayList;

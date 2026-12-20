@@ -6,6 +6,8 @@ import type { Box, PageSize } from './types';
  * in full resolution on top. It stays under what iOS Safari allows a canvas.
  */
 export const MAX_WHOLE_PIXELS = 9_000_000;
+/** Longest side of a canvas that every browser draws; the pages of a roll are very long. */
+export const MAX_SIDE = 16_384;
 /** Size of the whole page behind the sharp visible part. */
 const BACKDROP_PIXELS = 3_000_000;
 /** Largest canvas for the visible part. */
@@ -15,8 +17,39 @@ const MAX_PART_PIXELS = 16_000_000;
 export function drawScale(page: PageSize, zoom: number, dpr: number): { scale: number; partial: boolean } {
   const area = Math.max(1, page.width * page.height);
   const scale = zoom * dpr;
-  if (area * scale * scale <= MAX_WHOLE_PIXELS) return { scale, partial: false };
-  return { scale: Math.sqrt(BACKDROP_PIXELS / area), partial: true };
+  const longest = Math.max(1, page.width, page.height);
+  if (area * scale * scale <= MAX_WHOLE_PIXELS && longest * scale <= MAX_SIDE) return { scale, partial: false };
+  return { scale: Math.min(scale, Math.sqrt(BACKDROP_PIXELS / area), MAX_SIDE / longest), partial: true };
+}
+
+/** Firefox makes no element taller than this, other browsers almost twice as tall. */
+const TALLEST_ANYWHERE = 17_800_000;
+let tallest: number | undefined;
+
+/** The height up to which pages can be put below each other in this browser. */
+export function tallestContent(): number {
+  if (tallest === undefined) {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;width:1px;height:100000000px';
+    const holder = document.createElement('div');
+    holder.style.cssText = 'position:absolute;overflow:hidden;width:1px;height:1px';
+    holder.append(probe);
+    document.body.append(holder);
+    // A little less, for the rounding of the browser.
+    tallest = Math.max(TALLEST_ANYWHERE, probe.getBoundingClientRect().height * 0.99);
+    holder.remove();
+  }
+  return tallest;
+}
+
+/**
+ * The zoom up to `most` at which all the pages still find room below each
+ * other; the gaps stay as they are.
+ */
+export function largestZoom(pages: readonly PageSize[], gap: number, most: number): number {
+  const height = pages.reduce((sum, page) => sum + page.height, 0);
+  const left = (limit: number) => (limit - gap * (pages.length + 3)) / Math.max(1, height);
+  return left(TALLEST_ANYWHERE) >= most ? most : Math.min(most, left(tallestContent()));
 }
 
 /** The canvas size for a length at a scale: at least one pixel, whatever the document says. */
