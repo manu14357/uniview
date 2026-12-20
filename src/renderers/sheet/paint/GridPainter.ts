@@ -1,3 +1,4 @@
+import type { Ink } from '../../office/painter';
 import type { Axes } from '../axis';
 import { cellKey, contains, type Merges } from '../merges';
 import { columnName, MAX_COLS, MAX_ROWS, type CellLook, type CellNote, type CellRange, type SheetHead } from '../protocol';
@@ -149,9 +150,24 @@ export class GridPainter {
     this.paintBorders(placed, pane, merges);
     for (const item of placed) this.paintContent(item);
     this.paintMarks(pane, merges);
-    paintDrawings(context, scene.drawings, scene.axes, scene.scale, pane.dx, pane.dy, (box) => this.mirrored(box));
+    const ink = scene.palette.dark ? this.inkOver(pane, merges) : undefined;
+    paintDrawings(context, scene.drawings, scene.axes, scene.scale, pane.dx, pane.dy, (box) => this.mirrored(box), ink);
     this.paintSelection(pane);
     this.unclip();
+  }
+
+  /** Dark text and lines of a drawing without a background are made lighter, but not over a cell that has one. */
+  private inkOver({ dx, dy }: Pane, merges: Map<number, CellRange>): Ink {
+    const { axes, tiles, looks, palette, head, width } = this.scene;
+    return (color, x, y) => {
+      const row = axes.rows.at(y - dy);
+      const col = axes.cols.at((head.rightToLeft ? width - x : x) - dx);
+      const merge = merges.get(cellKey(row, col));
+      const [r, c] = merge ? [merge.r0, merge.c0] : [row, col];
+      const cell = tiles.at(r, c)?.rows.get(r)?.find((one) => one.col === c);
+      if (cell && isFilled(looks[cell.look] ?? PLAIN, cell.extra?.fill)) return color;
+      return onDark(color.slice(0, 7), palette.surface) + color.slice(7);
+    };
   }
 
   private paintGridlines({ area, dx, dy, box }: Pane): void {

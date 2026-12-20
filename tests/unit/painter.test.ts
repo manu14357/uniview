@@ -206,6 +206,26 @@ describe('paintList', () => {
     expect(painted(image(8, 0, 1))).toEqual([]);
   });
 
+  it('asks for other colours where the list has painted nothing below', () => {
+    const line = (y: number) => [9, f(0), f(y), f(20), f(y), f(1), 0x000000ff];
+    const words = (x: number, y: number) => [11, 0, 2, 0, f(10), f(x), f(y), f(20), 0, 0, 0, 0x000000ff];
+    const list = makeList(
+      [line(5), [8, f(100), f(0), f(50), f(50), 0xffffffff], words(110, 25), words(200, 25)],
+      'ab',
+      { fonts: ['Arial'] },
+    );
+    const { calls, context } = recorder([2, 0, 0, 2, 10, 0]);
+    const asked: string[] = [];
+    paintList(context, list, NO_PICTURES, (color, x, y) => {
+      asked.push(`${color} ${x} ${y}`);
+      return '#dddddd';
+    });
+    // The line, and the text that does not stand on the white area.
+    expect(asked).toEqual(['#000000ff 30 10', '#000000ff 430 43']);
+    const colors = calls.filter((call) => /^(strokeStyle|fillStyle)/.test(call));
+    expect(colors).toEqual(['strokeStyle=#dddddd', 'fillStyle=#ffffffff', 'fillStyle=#000000ff', 'fillStyle=#dddddd']);
+  });
+
   it('ignores lists it does not know', () => {
     const { calls, context } = recorder();
     paintList(context, { words: new Uint32Array(0), text: '' }, NO_PICTURES);

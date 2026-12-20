@@ -1,4 +1,4 @@
-import { paintList, type DisplayList, type PictureSource } from '../../office/painter';
+import { paintList, type DisplayList, type Ink, type PictureSource } from '../../office/painter';
 import type { Axes } from '../axis';
 import type { SheetDrawing } from '../protocol';
 import type { Box } from './fills';
@@ -38,7 +38,7 @@ export function isCollapsed({ anchor: { from, to } }: SheetDrawing, { rows, cols
   return none || (height < 1 && (width < 1 || (to[3] > from[3] && !rows.size(Math.min(from[3], rows.count - 1)))));
 }
 
-/** Paint the drawings that can be seen; the canvas is clipped to the pane. */
+/** Paint the drawings that can be seen; the canvas is clipped to the pane. `ink`: for what has no background of its own. */
 export function paintDrawings(
   context: CanvasRenderingContext2D,
   source: DrawingSource,
@@ -47,6 +47,7 @@ export function paintDrawings(
   dx: number,
   dy: number,
   mirrored: (box: Box) => Box,
+  ink?: Ink,
 ): void {
   const { width: viewWidth, height: viewHeight } = context.canvas;
   source.list.forEach((drawing, number) => {
@@ -62,7 +63,7 @@ export function paintDrawings(
     context.save();
     const along = (size: number, full: number) => (full >= 1 && size >= 1 ? size / full : scale);
     context.setTransform(along(width, fullWidth), 0, 0, along(height, fullHeight), x, y);
-    paintList(context, list, source.pictures);
+    paintList(context, list, source.pictures, ink);
     context.restore();
   });
 }
