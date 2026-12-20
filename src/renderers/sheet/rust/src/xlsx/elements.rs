@@ -4,7 +4,7 @@ use uniview_opc::relationships::is_safe_link;
 use uniview_opc::xml::{Reader, Start};
 use uniview_opc::Relationships;
 
-use super::{conditional, styles, tables};
+use super::{conditional, sparklines, styles, tables};
 use crate::book::Book;
 use crate::grid::{Range, MAX_COLS, MAX_ROWS, NO_XF};
 use crate::numfmt::date;
@@ -67,7 +67,11 @@ pub fn read(text: &str, rels: &Relationships, sheet: &mut Sheet, book: &mut Book
             "extLst" => {
                 while reader.child(2).is_some() {
                     while let Some(tag) = reader.child(3) {
-                        if tag.name == "conditionalFormattings" {
+                        if tag.name == "sparklineGroups" {
+                            while let Some(tag) = reader.child(4) {
+                                sparklines::read(&tag, &mut reader, sheet, &book.styles.colors);
+                            }
+                        } else if tag.name == "conditionalFormattings" {
                             while reader.child(4).is_some() {
                                 conditional::read_extended(&mut reader, sheet, &mut book.styles, &bars);
                             }

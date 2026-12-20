@@ -3,8 +3,9 @@ import { Axis } from '../../src/renderers/sheet/axis';
 import { Merges } from '../../src/renderers/sheet/merges';
 import { contrast, mix, onDark, parseHex } from '../../src/renderers/sheet/paint/palette';
 import { drawingBox, isCollapsed } from '../../src/renderers/sheet/paint/drawings';
+import { paintSparkline } from '../../src/renderers/sheet/paint/sparkline';
 import { squeezed } from '../../src/renderers/sheet/paint/text';
-import { columnName, MAX_COLS, MAX_ROWS } from '../../src/renderers/sheet/protocol';
+import { columnName, MAX_COLS, MAX_ROWS, type Sparkline } from '../../src/renderers/sheet/protocol';
 import { LONGEST, Scroller } from '../../src/renderers/sheet/scroller';
 import {
   addressOf,
@@ -16,6 +17,37 @@ import {
   selectRows,
   type Ground,
 } from '../../src/renderers/sheet/selection';
+
+describe('sparklines', () => {
+  /** What is painted, with whole numbers for places. */
+  function painted(spark: Sparkline, box: [number, number, number, number], scale = 1) {
+    const calls: string[] = [];
+    const values: Record<string, unknown> = {};
+    const context = new Proxy(values, {
+      get: (_, name: string) => (...args: number[]) => {
+        if (/fillRect|To$|^arc$/.test(name)) calls.push(`${name} ${args.slice(0, 4).map(Math.round).join(' ')} ${name === 'fillRect' ? values.fillStyle : ''}`.trim());
+      },
+      set: (target, name: string, value) => ((target[name] = value), true),
+    }) as unknown as CanvasRenderingContext2D;
+    paintSparkline(context, spark, box, scale, (color) => color ?? 'text');
+    return calls;
+  }
+
+  it('stand on their axis as columns', () => {
+    const spark: Sparkline = { line: false, color: 'blue', zero: 0.25, points: [0, null, 1, 0.25], axis: null, marks: [[2, 'red']] };
+    expect(painted(spark, [0, 0, 45, 25])).toEqual(['fillRect 2 17 8 5 blue', 'fillRect 22 2 8 15 red', 'fillRect 32 16 8 1 blue', 'fillRect 2 17 40 1 text']);
+    expect(painted({ ...spark, axis: undefined }, [0, 0, 90, 50], 2)[0]).toBe('fillRect 4 35 16 10 blue');
+    expect(painted(spark, [0, 0, 4, 25])).toEqual([]);
+    expect(painted({ line: false, color: null, zero: 1, points: [1] }, [0, 0, 45, 25])).toEqual(['fillRect 2 2 32 1 text']);
+  });
+
+  it('leave a gap in a line where there is no number', () => {
+    const spark: Sparkline = { line: true, color: 'blue', weight: 0.75, zero: 0, points: [0, 1, null, 0.5, null] };
+    const calls = painted(spark, [0, 0, 47, 27]);
+    expect(calls).toEqual(['moveTo 3 23', 'lineTo 13 3', 'moveTo 33 13', 'arc 33 13 1 0']);
+    expect(painted({ ...spark, marks: [[0, 'red']] }, [0, 0, 47, 27]).filter((call) => call.startsWith('arc'))).toHaveLength(2);
+  });
+});
 
 describe('column names', () => {
   it('count like a spreadsheet', () => {

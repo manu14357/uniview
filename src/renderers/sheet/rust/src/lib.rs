@@ -23,6 +23,7 @@ pub mod ods;
 pub mod open;
 pub mod parts;
 pub mod sheet;
+pub mod sparkline;
 pub mod strings;
 pub mod style;
 pub mod table;

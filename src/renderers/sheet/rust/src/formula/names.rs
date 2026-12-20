@@ -1,9 +1,11 @@
-//! Names and sheets in formulas: what they stand for in this workbook.
+//! Names, sheets and tables in formulas: what they stand for in this workbook.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use super::{parse, Expr, Val, NAME, REF};
+use super::{parse, At, Expr, TableRef, Val, NAME, REF};
 use crate::book::Book;
+use crate::table::Table;
 
 /// Names within names are followed this far.
 const MAX_DEPTH: u32 = 8;
@@ -20,15 +22,18 @@ pub struct Names<'a> {
     own: usize,
     /// By name in small letters, and the sheet it is valid on.
     names: HashMap<(String, Option<usize>), &'a str>,
+    /// Every table with the number of its sheet: looked for when a formula has one.
+    tables: OnceCell<Vec<(usize, Table)>>,
+    find_tables: &'a dyn Fn() -> Vec<(usize, Table)>,
     left: u32,
     /// The other sheets that the formulas look at.
     pub sheets: Vec<usize>,
 }
 
 impl<'a> Names<'a> {
-    pub fn new(book: &'a Book, own: usize) -> Names<'a> {
+    pub fn new(book: &'a Book, own: usize, find_tables: &'a dyn Fn() -> Vec<(usize, Table)>) -> Names<'a> {
         let names = book.names.iter().map(|n| ((n.name.to_lowercase(), n.sheet), &*n.place)).collect();
-        Names { book, own, names, left: MOST, sheets: Vec::new() }
+        Names { book, own, names, tables: OnceCell::new(), find_tables, left: MOST, sheets: Vec::new() }
     }
 
     /// Put what names and sheets stand for in their place.
@@ -39,6 +44,48 @@ impl<'a> Names<'a> {
     fn sheet(&self, name: &str) -> Option<usize> {
         let name = name.to_lowercase();
         self.book.sheets.iter().position(|sheet| sheet.name.to_lowercase() == name)
+    }
+
+    /// `cells` of the sheet with the number `at`.
+    fn on(&mut self, at: usize, cells: Expr) -> Expr {
+        if at == self.own {
+            return cells;
+        }
+        if !self.sheets.contains(&at) {
+            self.sheets.push(at);
+        }
+        Expr::On(at as u32, Box::new(cells))
+    }
+
+    /// The sheet and cells of a part of a table.
+    fn table(&self, wanted: &TableRef) -> Option<(usize, Expr)> {
+        let same = |a: &str, b: &str| a == b || a.to_lowercase() == b.to_lowercase();
+        let column = |table: &Table, name: &str| table.columns.iter().position(|known| same(known, name)).map(|at| at as u32);
+        let tables = self.tables.get_or_init(self.find_tables);
+        let (sheet, table) = tables.iter().find(|(sheet, table)| match &wanted.columns {
+            _ if !wanted.table.is_empty() => same(&table.name, &wanted.table),
+            // Its own table is not named: one of this sheet that has such a column.
+            Some((name, _)) => *sheet == self.own && column(table, name).is_some(),
+            None => *sheet == self.own,
+        })?;
+        let r = &table.range;
+        let (first, last) = match &wanted.columns {
+            Some((first, last)) => (column(table, first)?, column(table, last)?),
+            None => (0, r.c1 - r.c0),
+        };
+        let (c0, c1) = (r.c0 + first.min(last), r.c0 + first.max(last));
+        // The first row and the one after the last, for each of the three parts.
+        let data = (r.r0 + table.header_rows, (r.r1 + 1).saturating_sub(table.total_rows));
+        let parts = [(wanted.headers, (r.r0, data.0)), (wanted.data, data), (wanted.totals, (data.1, r.r1 + 1))];
+        let mut rows = parts.into_iter().filter(|(is_wanted, (from, to))| *is_wanted && from < to).map(|(_, rows)| rows);
+        let fixed = |value: u32| At { value: value as i32, relative: false };
+        let (r0, r1) = if wanted.this_row {
+            (At { value: 0, relative: true }, At { value: 0, relative: true })
+        } else {
+            let first = rows.next()?;
+            (fixed(first.0), fixed(rows.last().unwrap_or(first).1 - 1))
+        };
+        (c1 <= r.c1).then(|| (*sheet, Expr::Area { r0, c0: fixed(c0), r1, c1: fixed(c1) }))
     }
 
     fn walk(&mut self, expr: &mut Expr, depth: u32, nest: u32) {
@@ -55,14 +102,13 @@ impl<'a> Names<'a> {
                 let cells = std::mem::replace(&mut **cells, Expr::Value(Val::Empty));
                 *expr = match self.sheet(sheet) {
                     None => Expr::Value(Val::Error(REF)),
-                    Some(at) if at == self.own => cells,
-                    Some(at) => {
-                        if !self.sheets.contains(&at) {
-                            self.sheets.push(at);
-                        }
-                        Expr::On(at as u32, Box::new(cells))
-                    }
+                    Some(at) => self.on(at, cells),
                 };
+            }
+            Expr::Table(wanted) => {
+                let found = if self.left > 0 { self.table(wanted) } else { None };
+                self.left = self.left.saturating_sub(1);
+                *expr = found.map_or(Expr::Value(Val::Error(REF)), |(sheet, cells)| self.on(sheet, cells));
             }
             Expr::Name(sheet, name) => {
                 let scope = match sheet {
@@ -87,6 +133,7 @@ impl<'a> Names<'a> {
 mod tests {
     use super::*;
     use crate::book::Name;
+    use crate::grid::Range;
     use crate::sheet::SheetInfo;
 
     fn book(names: &[(&str, &str, Option<usize>)]) -> Book {
@@ -97,10 +144,41 @@ mod tests {
 
     fn resolved(text: &str, names: &[(&str, &str, Option<usize>)]) -> (Expr, Vec<usize>) {
         let book = book(names);
-        let mut names = Names::new(&book, 0);
+        let columns = ["Item", "Price [net]", "Tax"].map(String::from).to_vec();
+        let table = |name: &str, r0, r1| Table { name: name.into(), columns: columns.clone(), range: Range { r0, c0: 1, r1, c1: 3 }, header_rows: 1, ..Table::default() };
+        let tables = || vec![(0, Table { total_rows: 1, ..table("Sales", 2, 9) }), (1, table("Other", 0, 4)), (0, table("Empty", 20, 20))];
+        let mut names = Names::new(&book, 0, &tables);
         let mut expr = parse(text, 4, 4).unwrap();
         names.resolve(&mut expr);
         (expr, names.sheets)
+    }
+
+    #[test]
+    fn parts_of_tables_become_references() {
+        for (text, cells) in [
+            ("Sales[Item]", "$B$4:$B$9"),
+            ("SALES[]", "$B$4:$D$9"),
+            ("Sales[#All]", "$B$3:$D$10"),
+            ("Sales[price '[net']]", "$C$4:$C$9"),
+            ("Sales[[#Totals],[Tax]]", "$D$10:$D$10"),
+            ("Sales[[#Headers],[#Data],[Item]:[Price '[net']]]", "$B$3:$C$9"),
+            ("Sales[ [#Data] , [Tax]:[Item] ]", "$B$4:$D$9"),
+            ("[@Tax]", "$D5:$D5"),
+            ("Sales[@[Item]:[Tax]]", "$B5:$D5"),
+            ("Sales[[#This Row],[Tax]]", "$D5:$D5"),
+        ] {
+            assert_eq!(resolved(text, &[]), (parse(cells, 4, 4).unwrap(), vec![]), "{text}");
+        }
+        let (expr, sheets) = resolved("SUM(Total)", &[("Total", "Other[Tax]", None)]);
+        assert_eq!(sheets, [1]);
+        let Expr::Call(_, args) = expr else { panic!() };
+        assert_eq!(args, [Expr::On(1, Box::new(parse("$D$2:$D$5", 0, 0).unwrap()))]);
+        for text in ["Gone[Tax]", "Sales[Gone]", "Empty[Tax]", "Other[#Totals]", "[@Gone]"] {
+            assert_eq!(resolved(text, &[]).0, Expr::Value(Val::Error(REF)), "{text}");
+        }
+        for text in ["Sales[", "Sales[Tax", "Sales[[Tax]", "Sales[#Wrong]", "Sales['", "Sales[[Tax]:]", "Sales[[Tax],[Item]]", "Sales[[]]", "[1]Sheet!A1", "[2]!Name"] {
+            assert_eq!(parse(text, 0, 0), None, "{text}");
+        }
     }
 
     #[test]

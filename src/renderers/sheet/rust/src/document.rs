@@ -14,6 +14,7 @@ use crate::layout::{row_pixels, Unit};
 use crate::looks::Looks;
 use crate::numfmt;
 use crate::sheet::{RowReader, Sheet, Visibility};
+use crate::sparkline::{self, Line, Sparks};
 use crate::table::{builtin_style, TableStyle};
 use crate::tile::{shown, Maker};
 
@@ -22,6 +23,9 @@ const FIRST_ROWS: usize = 300;
 
 /// More values than these in one reference of a chart are left out.
 const MOST_VALUES: usize = 100_000;
+
+/// Cells looked at for all sparklines of a sheet.
+const MOST_IN_SPARKLINES: usize = 4_000_000;
 
 struct Loaded {
     sheet: Sheet,
@@ -32,6 +36,8 @@ struct Loaded {
     heights: Vec<(u32, u32)>,
     /// Other sheets that the conditional formats look at.
     looks_at: Vec<usize>,
+    /// Made when one of them comes into view.
+    sparks: Option<Sparks>,
 }
 
 pub struct Document {
@@ -91,7 +97,7 @@ impl Document {
             self.book.sheets[index].tab = sheet.tab;
         }
         let complete = reader.is_none();
-        self.sheets[index] = Some(Loaded { sheet, reader, table_styles, heights: Vec::new(), looks_at: Vec::new() });
+        self.sheets[index] = Some(Loaded { sheet, reader, table_styles, heights: Vec::new(), looks_at: Vec::new(), sparks: None });
         if complete {
             self.resolve_names(index);
             self.measure_rows(index, true, fonts);
@@ -120,7 +126,8 @@ impl Document {
     /// The conditional formats are there: find what the names in them stand for.
     fn resolve_names(&mut self, index: usize) {
         let Some(loaded) = self.sheets[index].as_mut().filter(|loaded| !loaded.sheet.conditionals.is_empty()) else { return };
-        let mut names = Names::new(&self.book, index);
+        let tables = || self.source.tables();
+        let mut names = Names::new(&self.book, index, &tables);
         for rule in loaded.sheet.conditionals.iter_mut().flat_map(|c| &mut c.rules) {
             rule.test.resolve(&mut names);
         }
@@ -137,6 +144,73 @@ impl Document {
                 need(&mut self.book, &other.sheet, 0, MAX_ROWS, false);
             }
         }
+    }
+
+    /// Make the sparklines of a sheet when one of them may be in `area`.
+    fn make_sparks(&mut self, index: usize, area: &Range, fonts: &mut Fonts) {
+        let Some(loaded) = &self.sheets[index] else { return };
+        let sheet = &loaded.sheet;
+        if sheet.sparklines.is_empty() || loaded.sparks.is_some() {
+            return;
+        }
+        let mut lines = sheet.sparklines.iter().flat_map(|group| &group.lines);
+        let is_near = lines.any(|line| area.contains(line.cell.0, line.cell.1));
+        // In a merged area, it may belong to a cell outside.
+        if !is_near && !sheet.merges.iter().any(|m| m.meets(area) && !area.contains(m.r0, m.c0)) {
+            return;
+        }
+        let groups = sheet.sparklines.clone();
+        let (mut sparks, mut left) = (Sparks::default(), MOST_IN_SPARKLINES);
+        for group in &groups {
+            let values = group.lines.iter().map(|line| self.numbers(&line.place, index, group.hidden, &mut left, fonts)).collect();
+            let made = group.lines.iter().zip(group.sparks(values));
+            sparks.extend(made.filter_map(|(line, spark)| Some((line.cell, spark?))));
+        }
+        if let Some(loaded) = &mut self.sheets[index] {
+            loaded.sparks = Some(sparks);
+        }
+    }
+
+    /// The numbers in the cells of a reference, for a sparkline on the sheet `from`.
+    fn numbers(&mut self, reference: &str, from: usize, hidden: bool, left: &mut usize, fonts: &mut Fonts) -> sparkline::Values {
+        let mut values = Vec::new();
+        // Looking for the sheet or name takes time as well.
+        *left = left.saturating_sub(self.book.sheets.len() + self.book.names.len());
+        if *left == 0 {
+            return values;
+        }
+        let Some([sheet, r0, c0, r1, c1]) = self.place(reference, from) else { return values };
+        let sheet = sheet as usize;
+        if !self.load(sheet, fonts) {
+            return values;
+        }
+        while self.read_rows(sheet) <= f64::from(r1) && !self.more(sheet, fonts) {}
+        let Some(Loaded { sheet, .. }) = &self.sheets[sheet] else { return values };
+        // Empty cells at the end count, but not all those of a whole row or column.
+        let (rows, cols) = used(sheet);
+        let r1 = if r1 == MAX_ROWS - 1 { rows.saturating_sub(1) } else { r1 };
+        let c1 = if c1 == MAX_COLS - 1 { cols.saturating_sub(1) } else { c1 };
+        for row in r0..=r1 {
+            let found = sheet.grid.row(row);
+            if *left == 0 || values.len() >= MOST_VALUES {
+                break;
+            }
+            *left -= 1;
+            if !hidden && found.is_some_and(|row| row.format.hidden) {
+                continue;
+            }
+            for col in c0..=c1 {
+                *left = left.saturating_sub(1);
+                if hidden || !sheet.column(col).is_some_and(|c| c.hidden) {
+                    let value = found.and_then(|_| sheet.grid.cell(row, col)).map(|cell| cell.value());
+                    values.push(match value {
+                        Some(Value::Number(n)) if n.is_finite() => Some(n),
+                        _ => None,
+                    });
+                }
+            }
+        }
+        values
     }
 
     /// Work out the heights of the rows.
@@ -261,6 +335,7 @@ impl Document {
         if conditional && !loaded.looks_at.is_empty() {
             self.load_others(index, fonts);
         }
+        self.make_sparks(index, &area, fonts);
         let Some(loaded) = &self.sheets[index] else { return Vec::new() };
         let (from, to) = if conditional { (0, MAX_ROWS) } else { (area.r0, area.r1) };
         need(&mut self.book, &loaded.sheet, from, to, false);
@@ -428,6 +503,7 @@ fn maker<'a>(book: &'a Book, loaded: &'a Loaded, looks: &'a mut Looks, fonts: &'
         book,
         sheet: &loaded.sheet,
         others: Vec::new(),
+        sparks: loaded.sparks.as_ref(),
         table_styles: &loaded.table_styles,
         looks,
         fonts,
@@ -510,6 +586,9 @@ fn drawn(sheet: &Sheet, book: &Book, looks: &mut Looks, fonts: &mut Fonts) -> (u
     let ranges = sheet.merges.iter().chain(sheet.tables.iter().map(|table| &table.range));
     for range in ranges.filter(|range| range.r1 < MAX_ROWS - 1 && range.c1 < MAX_COLS - 1) {
         (rows, cols) = (rows.max(range.r1 + 1), cols.max(range.c1 + 1));
+    }
+    for &Line { cell: (row, col), .. } in sheet.sparklines.iter().flat_map(|group| &group.lines) {
+        (rows, cols) = (rows.max(row + 1), cols.max(col + 1));
     }
     (rows, cols)
 }

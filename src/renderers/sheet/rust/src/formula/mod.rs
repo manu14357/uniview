@@ -109,6 +109,20 @@ impl At {
     }
 }
 
+/// `Sales[[#Totals],[Price]]`: rows and columns of a table.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableRef {
+    /// Empty for the table that the cell itself is in.
+    pub table: String,
+    pub headers: bool,
+    pub data: bool,
+    pub totals: bool,
+    /// Only the row of the cell that is worked out.
+    pub this_row: bool,
+    /// The first and last column; all of them when there are none.
+    pub columns: Option<(String, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
     Value(Val),
@@ -120,6 +134,8 @@ pub enum Expr {
     /// what they stand for in their place.
     Name(Option<String>, String),
     OnNamed(String, Box<Expr>),
+    /// Part of a table; [`Names::resolve`] finds the cells.
+    Table(TableRef),
     Negate(Box<Expr>),
     Percent(Box<Expr>),
     Binary(Op, Box<Expr>, Box<Expr>),
@@ -207,7 +223,7 @@ impl Context<'_> {
                 other => other,
             },
             Expr::Name(..) => Val::Error(NAME),
-            Expr::OnNamed(..) => Val::Error(REF),
+            Expr::OnNamed(..) | Expr::Table(_) => Val::Error(REF),
             Expr::Negate(e) => self.number(e).map_or_else(Val::Error, |n| Val::Number(-n)),
             Expr::Percent(e) => self.number(e).map_or_else(Val::Error, |n| Val::Number(n / 100.0)),
             Expr::Binary(op, a, b) => self.binary(*op, a, b).unwrap_or_else(Val::Error),

@@ -59,6 +59,9 @@ impl TableStyle {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Table {
+    /// What formulas call it.
+    pub name: String,
+    pub columns: Vec<String>,
     pub range: Range,
     pub header_rows: u32,
     pub total_rows: u32,

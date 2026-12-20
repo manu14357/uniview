@@ -211,3 +211,65 @@ fn conditional_formats_look_at_names_and_other_sheets() {
         assert!(block.json.contains("#00ff00"), "{formula}");
     }
 }
+
+/// Cells with groups of sparklines in the extension of the sheet.
+fn with_sparklines(cells: &str, groups: &str) -> String {
+    format!("{cells}<extLst><ext uri='{{05C60535-1F16-4fd2-B633-F4F36F0B64E0}}'><x14:sparklineGroups xmlns:x14='a' xmlns:xm='b'>{groups}</x14:sparklineGroups></ext></extLst>")
+}
+
+/// The parts of two sheets with one more name.
+fn with_name(sheets: [String; 2], name: &str, place: &str) -> Vec<(String, String)> {
+    let mut parts = parts(&sheets);
+    let workbook = parts.iter_mut().find(|(name, _)| name == "xl/workbook.xml").unwrap();
+    workbook.1 = workbook.1.replace("<definedNames>", &format!("<definedNames><definedName name='{name}'>{place}</definedName>"));
+    parts
+}
+
+#[test]
+fn sparklines_show_the_values_of_their_cells() {
+    let cells = "<sheetData><row r='1'><c r='A1'><v>1</v></c><c r='B1'><v>-1</v></c><c r='C1' t='e'><v>#N/A</v></c><c r='D1'><v>3</v></c></row>\
+        <row r='2' hidden='1'><c r='A2'><v>99</v></c></row><row r='3'><c r='A3'><v>5</v></c></row></sheetData>\
+        <mergeCells count='1'><mergeCell ref='F1:G90'/></mergeCells>";
+    let group = |looks: &str, lines: &[(&str, &str)]| {
+        let line = |(place, cell): &(&str, &str)| format!("<x14:sparkline><xm:f>{place}</xm:f><xm:sqref>{cell}</xm:sqref></x14:sparkline>");
+        let lines: String = lines.iter().map(line).collect();
+        format!("<x14:sparklineGroup {looks}><x14:colorSeries rgb='FF112233'/><x14:colorAxis rgb='FF000000'/><x14:colorLow rgb='FFFF0000'/><x14:sparklines>{lines}</x14:sparklines></x14:sparklineGroup>")
+    };
+    let groups = [
+        group("type='column' displayEmptyCellsAs='gap' displayXAxis='1' low='1'", &[("A1:D1", "E1"), ("Gone!A1:B1", "E2"), ("", "E3")]),
+        group("displayEmptyCellsAs='span' lineWeight='1.5'", &[("S0!A1:A3", "F1"), ("Other", "J200")]),
+        group("displayHidden='1'", &[("'S0'!A1:A3", "H1")]),
+    ];
+    let other = "<sheetData><row r='7'><c r='A7'><v>4</v></c><c r='B7'><v>6</v></c></row></sheetData>";
+    let parts = with_name([with_sparklines(cells, &groups.concat()), other.into()], "Other", "S1!$A$7:$B$7");
+    let mut open = Open::new(pack(&parts), "xlsx").unwrap();
+    let head = open.read(0);
+    assert!(head.contains("\"drawnRows\":200,\"drawnCols\":10"), "{head}");
+    let json = open.tile(0, area(0, 0, 63, 31)).json;
+    let column = r##""spark":{"line":false,"color":"#112233","zero":0.25,"points":[0.5,0,null,1],"axis":"#000000","marks":[[1,"#ff0000"]]}"##;
+    assert!(json.contains(column), "{json}");
+    // The hidden row does not count, unless the file says so.
+    assert!(json.contains(r##""spark":{"line":true,"color":"#112233","zero":0,"weight":1.5,"points":[0,1]}"##), "{json}");
+    assert!(json.contains(r#""weight":0.75,"points":[0,1,0.0408]"#), "{json}");
+    assert_eq!(json.matches("\"spark\"").count(), 3);
+    // The merged area reaches into the block below with what it shows.
+    assert_eq!(open.tile(0, area(64, 0, 127, 31)).json.matches("\"spark\"").count(), 1);
+    assert!(open.tile(0, area(192, 0, 255, 31)).json.contains(r#""points":[0,1]"#));
+    assert!(!open.tile(1, area(0, 0, 63, 31)).json.contains("spark"));
+}
+
+#[test]
+fn conditional_formats_look_at_parts_of_tables() {
+    let cells = "<sheetData><row r='1'><c r='A1'><v>25</v></c></row></sheetData>\
+        <conditionalFormatting sqref='A1'><cfRule type='dataBar' priority='1'><dataBar minLength='0' maxLength='100'><cfvo type='num' val='0'/><cfvo type='formula' val='Income'/><color rgb='FF638EC6'/></dataBar></cfRule></conditionalFormatting>";
+    let other = "<sheetData><row r='3'><c r='B3'><v>60</v></c></row><row r='4'><c r='B4'><v>40</v></c></row><row r='5'><c r='B5'><v>1000</v></c></row></sheetData>";
+    let mut parts = with_name([cells.into(), other.into()], "Income", "SUM(tblIncome[The&#10;amount])");
+    parts.extend([
+        ("xl/worksheets/_rels/sheet1.xml.rels".into(), "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='t' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/table' Target='../tables/table1.xml'/></Relationships>".into()),
+        ("xl/tables/table1.xml".into(), "<table name='x' displayName='tblIncome' ref='A2:B5' totalsRowCount='1'><tableColumns><tableColumn name='Item'/><tableColumn name='The_x000a_amount'/></tableColumns></table>".into()),
+    ]);
+    let mut open = Open::new(pack(&parts), "xlsx").unwrap();
+    open.read(0);
+    let json = open.tile(0, area(0, 0, 63, 31)).json;
+    assert!(json.contains("\"from\":0,\"to\":0.25"), "{json}");
+}

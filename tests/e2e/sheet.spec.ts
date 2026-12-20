@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sparklineWorkbook } from '../unit/sparklineWorkbook';
 import { protectedXls } from '../unit/protectedSheet';
 
 const OPENED = { timeout: 45_000 };
@@ -130,6 +131,23 @@ test('goes on with a workbook whose engine was replaced while nobody used it', a
   await shows(55, /^SO-10001$/);
   await expect(page.locator('.uv-sheet .uv-error-text')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { sheetWorkers: Worker[] }).sheetWorkers.length)).toBe(2);
+});
+
+test('draws sparklines in their cells', async ({ page }) => {
+  await page.goto('./');
+  const buffer = await sparklineWorkbook();
+  await page.locator('input[type=file]').setInputFiles({ name: 'trend.xlsx', mimeType: '', buffer });
+  await expect(page.getByRole('grid')).toBeVisible(OPENED);
+  // The columns are red, and nothing else is.
+  const red = () =>
+    page.locator('.uv-grid-canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 240 && data[i + 1] < 10 && data[i + 2] < 10) count++;
+      return count;
+    });
+  await expect.poll(red).toBeGreaterThan(100);
+  expect(await red()).toBeLessThan(2000);
 });
 
 test('asks for the password of a protected workbook', async ({ page }) => {

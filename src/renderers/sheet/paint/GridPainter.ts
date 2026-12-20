@@ -9,6 +9,7 @@ import { paintDrawings, type DrawingSource } from './drawings';
 import { isFilled, paintBar, paintFill, type Box } from './fills';
 import { paintFilter, paintIcon, paintNoteMark } from './icons';
 import { onDark, type Palette } from './palette';
+import { paintSparkline } from './sparkline';
 import { alignmentOf, neededWidth, paintText, PADDING, Pen } from './text';
 
 /** Everything that decides what the grid looks like. Sizes and places are in screen pixels. */
@@ -343,6 +344,7 @@ export class GridPainter {
       const x = cell.text || look.h !== 2 ? (look.h === 3 && !cell.text ? box[0] + box[2] - gap - size : box[0] + gap) : box[0] + (box[2] - size) / 2;
       paintIcon(context, extra.icon, extra.step ?? 0, x, box[1] + box[3] - 1 - size - Math.min(scale, (box[3] - size) / 2), size);
     }
+    if (extra?.spark) paintSparkline(context, extra.spark, box, scale, this.colorOf(look, extra));
     if (!cell.text && !(cell.flags & 8)) return;
     paintText(pen, cell, look, { box: look.h === 6 ? clip : box, clip, scale, colorOf: this.colorOf(look, extra), isMirrored: head.rightToLeft });
   }
