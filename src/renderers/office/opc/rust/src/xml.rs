@@ -638,6 +638,13 @@ pub fn decode(bytes: Cow<'_, [u8]>) -> Cow<'_, str> {
         [0xFE, 0xFF, ..] => return Cow::Owned(utf16(&bytes[2..], u16::from_be_bytes)),
         [b'<', 0, ..] => return Cow::Owned(utf16(&bytes, u16::from_le_bytes)),
         [0, b'<', ..] => return Cow::Owned(utf16(&bytes, u16::from_be_bytes)),
+        // The same mark of UTF-8. What counts places in the text must not meet it.
+        [0xEF, 0xBB, 0xBF, ..] => {
+            return decode(match bytes {
+                Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[3..]),
+                Cow::Owned(bytes) => Cow::Owned(bytes[3..].to_vec()),
+            })
+        }
         _ => {}
     }
     let bytes = match bytes {

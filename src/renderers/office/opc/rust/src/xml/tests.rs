@@ -185,6 +185,10 @@ fn decodes_other_encodings() {
     let latin = [&b"<?xml encoding='ISO-8859-1'?>"[..], &[0xE9, 0x80]].concat();
     assert_eq!(decode(Cow::Borrowed(&latin)), "<?xml encoding='ISO-8859-1'?>é€");
     assert_eq!(decode(Cow::Borrowed(b"a\xFF")), "a\u{fffd}");
+    let marked = "\u{feff}<a>é</a>".as_bytes();
+    assert_eq!(decode(Cow::Borrowed(marked)), "<a>é</a>");
+    assert_eq!(decode(Cow::Owned(marked.to_vec())), "<a>é</a>");
+    assert_eq!(decode(Cow::Borrowed(b"\xEF\xBB\xBF")), "");
 }
 
 #[test]
