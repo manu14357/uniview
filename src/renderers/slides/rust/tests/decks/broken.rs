@@ -10,7 +10,7 @@ use crate::builder::*;
 
 const SAMPLE: &[u8] = include_bytes!("../../../../../../demo/public/samples/project-review.pptx");
 
-fn refusal(bytes: Vec<u8>) -> String {
+pub fn refusal(bytes: Vec<u8>) -> String {
     Deck::open(bytes, None).map(|_| ()).unwrap_err()
 }
 
@@ -128,7 +128,7 @@ fn wild_numbers_do_no_harm() {
 }
 
 /// Open and draw everything, within the time a person would wait.
-fn look_at(bytes: Vec<u8>, what: &str) -> bool {
+pub fn look_at(bytes: Vec<u8>, what: &str) -> bool {
     let start = Instant::now();
     let deck = Deck::open(bytes, None);
     if let Ok(deck) = &deck {

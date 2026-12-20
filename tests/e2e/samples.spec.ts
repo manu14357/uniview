@@ -6,6 +6,7 @@ const SAMPLES = [
   'product-brief.pdf',
   'kickoff-notes.docx',
   'project-review.pptx',
+  'site-survey.ppt',
   'site-report.eml',
   'sales-report.xlsx',
   'orders.csv',

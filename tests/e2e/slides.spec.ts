@@ -48,6 +48,24 @@ test('opens a presentation whatever it is called', async ({ page }) => {
   }
 });
 
+test('shows slides of PowerPoint 97 to 2003, whatever the file is called', async ({ page }) => {
+  await page.goto('./?file=site-survey.ppt');
+  await expect(page.locator('.info')).toContainText('PPT', OPENED);
+  await expect(page.locator('.uv-page-text').first()).toContainText('Site survey');
+  await expect.poll(() => colors(page)).toBeGreaterThan(20);
+  await page.locator('.uv-pages').focus();
+  await page.keyboard.press('PageDown');
+  await expect(page.locator('.uv-page-links a').first()).toHaveAttribute('href', 'https://github.com/manu14357/uniview');
+
+  const buffer = readFileSync('demo/public/samples/site-survey.ppt');
+  for (const name of ['download', 'deck.pps', 'deck.pptx', 'deck.xls']) {
+    await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer });
+    await expect(page.locator('.info')).toContainText(/PPT|PPS/, OPENED);
+    await expect(page.locator('.uv-page-text').first()).toContainText('Site survey');
+    await expect(page.locator('.error-text')).toHaveCount(0);
+  }
+});
+
 test('says what is wrong with a damaged file, and opens the next one', async ({ page }) => {
   await page.goto('./');
   const input = page.locator('input[type=file]');
