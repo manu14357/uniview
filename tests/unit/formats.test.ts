@@ -96,7 +96,7 @@ describe('expectedFormat', () => {
 
 describe('unsupportedReason', () => {
   it('explains formats the viewer cannot show', () => {
-    expect(unsupportedReason('deck.ppt')).toMatch(/PowerPoint/i);
+    expect(unsupportedReason('deck.ppt')).toBeNull();
     expect(unsupportedReason('deck.pptx')).toBeNull();
     expect(unsupportedReason('old.doc')).toBeNull();
     expect(unsupportedReason('plan.dwg')).toBeNull();
@@ -114,6 +114,51 @@ function zip(names: string[], comment = '') {
   const end = [0x50, 0x4b, 5, 6, ...Array<number>(12).fill(0), ...short(files.length), 0, 0, ...short(comment.length), ...letters(comment)];
   return new Uint8Array([...files, ...list, ...end]).buffer;
 }
+
+/** A compound file whose list of names takes as many sectors as it needs. */
+function compound(names: string[]) {
+  const sectors = Math.ceil(names.length / 4);
+  const view = new DataView(new ArrayBuffer(512 * (2 + sectors)));
+  view.setUint32(0, 0xd0cf11e0);
+  view.setUint16(30, 9, true);
+  view.setUint32(48, 1, true); // the list starts in sector 1
+  view.setUint32(76, 0, true); // the table of sectors is in sector 0
+  for (let i = 1; i <= sectors; i++) view.setUint32(512 + i * 4, i < sectors ? i + 1 : 0xfffffffe, true);
+  names.forEach((name, i) => {
+    const at = 1024 + i * 128;
+    [...name].forEach((letter, k) => view.setUint16(at + k * 2, letter.charCodeAt(0), true));
+    view.setUint16(at + 64, name.length * 2 + 2, true);
+  });
+  return view.buffer;
+}
+
+describe('files of Office 97 to 2003', () => {
+  const deck = compound(['Root Entry', 'Current User', 'Pictures', 'SummaryInformation', 'a', 'b', 'c', 'd', 'PowerPoint Document']);
+
+  it('are known by the names in them', () => {
+    expect(formatFromBytes(deck)).toBe('ppt');
+    expect(formatFromBytes(compound(['Root Entry', 'Workbook']))).toBe('xls');
+    expect(formatFromBytes(compound(['Root Entry', '1Table', 'WordDocument']))).toBe('doc');
+    expect(detectFormat({ name: 'letter.dot', data: deck.slice(0, 600) })).toBe('doc');
+    expect(detectFormat({ name: 'download', data: deck })).toBe('ppt');
+    expect(detectFormat({ name: 'deck.pps', data: deck })).toBe('pps');
+    expect(detectFormat({ name: 'deck.xls', data: deck })).toBe('ppt');
+    expect(detectFormat({ name: 'deck.pptx', data: deck })).toBe('pptx'); // the engine looks itself
+    expect(detectFormat({ name: '', mime: 'application/vnd.ms-powerpoint', data: raw(0) })).toBe('ppt');
+  });
+
+  it('do not confuse other compound files, or damaged ones', () => {
+    expect(formatFromBytes(compound(['Root Entry', '__properties_version1.0']))).not.toBe('ppt');
+    expect(formatFromBytes(compound(['Root Entry', 'constructor']))).toBeNull();
+    for (let length = 0; length < deck.byteLength; length += 97) expect(() => formatFromBytes(deck.slice(0, length))).not.toThrow();
+    const endless = new DataView(compound(['Root Entry', 'a']));
+    endless.setUint32(512 + 4, 1, true);
+    expect(formatFromBytes(endless.buffer)).toBeNull();
+    const nowhere = new DataView(compound(['Root Entry', 'a']));
+    nowhere.setUint32(48, 0xffffffff, true);
+    expect(formatFromBytes(nowhere.buffer)).toBeNull();
+  });
+});
 
 describe('Office files', () => {
   const deck = zip(['[Content_Types].xml', '_rels/.rels', 'ppt/presentation.xml']);

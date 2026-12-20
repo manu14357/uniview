@@ -22,6 +22,8 @@ pub(crate) struct ImageXObject<'a> {
     pub(crate) stream: Stream<'a>,
     pub(crate) transfer_function: Option<ActiveTransferFunction>,
     pub(crate) warning_sink: WarningSinkFn,
+    /// Whether the resources of the page say what the color space is.
+    has_named_color_space: bool,
 }
 
 impl<'a> ImageXObject<'a> {
@@ -173,6 +175,7 @@ impl<'a> ImageXObject<'a> {
             kind = ImageKind::StencilMask;
         }
 
+        let mut has_named_color_space = false;
         let image_cs = if kind.is_mask() {
             Some(ColorSpace::device_gray())
         } else {
@@ -185,6 +188,7 @@ impl<'a> ImageXObject<'a> {
                 .and_then(|c| ColorSpace::new(c, cache))
                 // Against the spec, some producers name color spaces in image XObjects (#1311).
                 .or_else(|| {
+                    has_named_color_space = true;
                     cs_obj
                         .and_then(|c| c.into_name())
                         .and_then(|n| resolve_cs(&n))
@@ -213,7 +217,13 @@ impl<'a> ImageXObject<'a> {
             interpolate,
             stream: stream.clone(),
             kind,
+            has_named_color_space,
         })
+    }
+
+    pub(crate) fn reuse_key(&self) -> Option<u128> {
+        let varies = self.has_named_color_space || self.transfer_function.is_some();
+        (!varies && self.stream.dict().obj_id().is_some()).then(|| self.cache_key())
     }
 
     fn has_mask(&self) -> bool {

@@ -211,6 +211,17 @@ These Rust crates are compiled into the engine; `cargo tree` in
 | the other helper crates (rustc-hash, siphasher, phf, smallvec, bitflags, bytemuck, memchr, png, flate2, and others) | as above | MIT, Apache-2.0 or Zlib |
 | wasm-bindgen, js-sys | the bridge to the browser | MIT or Apache-2.0 |
 
+## Email and TIFF engines (`src/renderers/email/engine`, `src/renderers/image/engine`)
+
+Written for UniView. These Rust crates are compiled into them:
+
+| Crate | Used by | License |
+| --- | --- | --- |
+| wasm-bindgen, js-sys | both | MIT or Apache-2.0 |
+| aes, cipher, sha1, sha2, md-5, digest and their helpers (hybrid-array, typenum, block-buffer, crypto-common, inout, cpubits, cfg-if) | email, through the reader of Office containers | MIT or Apache-2.0 |
+| miniz_oxide, adler2 | TIFF, zlib | MIT, Apache-2.0 or Zlib (adler2 also 0BSD) |
+| zune-jpeg, zune-core | TIFF, JPEG | MIT, Apache-2.0 or Zlib |
+
 ## JavaScript dependencies
 
 These are installed from npm alongside UniView and loaded on demand.

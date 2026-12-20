@@ -6,17 +6,13 @@ use uniview_cfb::{BinaryKey, Writer};
 /// Where the text starts in the main stream, behind the FIB.
 const TEXT: usize = 1024;
 
-/// The parts of the text in the order of the file.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// Parts of the text, by their place in the list of lengths.
+#[derive(Clone, Copy)]
 pub enum Story {
-    Body,
-    Footnotes,
-    Headers,
-    Macros,
-    Comments,
-    Endnotes,
-    TextBoxes,
-    HeaderTextBoxes,
+    Body = 0,
+    Footnotes = 1,
+    Headers = 2,
+    TextBoxes = 6,
 }
 
 #[derive(Default)]

@@ -431,10 +431,11 @@ fn read_piece(node: Node, base: &Rc<CharStyle>, look: &Look, pieces: &mut Vec<In
 
 /// Counts numbered paragraphs on each level.
 #[derive(Default)]
-struct Counters([Option<(Rc<str>, u32, u32)>; 9]);
+pub struct Counters([Option<(Rc<str>, u32, u32)>; 9]);
 
 impl Counters {
-    fn bullet(&mut self, level: usize, style: &ParaStyle) -> Option<Bullet> {
+    /// What stands in front of the next paragraph. Levels go from 0 to 8.
+    pub fn bullet(&mut self, level: usize, style: &ParaStyle) -> Option<Bullet> {
         // Whatever stands further in starts again after this.
         self.0[level + 1..].fill(None);
         let (scheme, start) = match &style.bullet {

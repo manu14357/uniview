@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use uniview_text::{
-    is_symbol_font, script_of, symbol_to_unicode, Align, Caps, Fonts, Line, LineSpacing, ObjectBox, ParaProps,
+    script_of, Align, Caps, Fonts, Line, LineSpacing, ObjectBox, ParaProps,
     Paragraph as Letters, ParagraphBuilder, Script, StyleId, TabStop, TextStyle,
 };
 
@@ -154,7 +154,10 @@ fn room(spacing: Spacing, line: f32) -> f32 {
 
 fn prepare(paragraph: &Paragraph, body: &TextBody, fonts: &mut Fonts) -> LaidParagraph {
     let style = &*paragraph.style;
-    let tabs = style.tabs.iter().map(|tab| TabStop { position: tab.position, kind: tab.kind, ..TabStop::default() });
+    // Behind a bullet the text begins at the margin, whatever stops come before it.
+    let hangs = paragraph.bullet.is_some() && style.indent < 0.0;
+    let tabs = style.tabs.iter().filter(|tab| !hangs || tab.position > style.left);
+    let tabs = tabs.map(|tab| TabStop { position: tab.position, kind: tab.kind, ..TabStop::default() });
     let props = ParaProps {
         align: match style.align {
             TextAlign::Left => Align::Left,
@@ -201,6 +204,9 @@ fn prepare(paragraph: &Paragraph, body: &TextBody, fonts: &mut Fonts) -> LaidPar
         picture,
     }
 }
+
+/// A font that most computers have and that knows most signs.
+const SIGNS: &str = "Segoe UI Symbol";
 
 struct Writer<'f> {
     builder: ParagraphBuilder<'f>,
@@ -263,7 +269,7 @@ impl Writer<'_> {
 
     /// Give each part of `text` the font that the style has for its script.
     fn by_font(&mut self, text: &str, style: &Rc<CharStyle>) {
-        if text.is_ascii() && !is_symbol_font(&style.latin) {
+        if text.is_ascii() && !is_sign_font(&style.latin) {
             if !text.is_empty() {
                 let id = self.style(style, &style.latin);
                 self.builder.text(text, id);
@@ -292,7 +298,7 @@ impl Writer<'_> {
             Family::Symbol if !style.symbol.is_empty() => &style.symbol,
             _ => &style.latin,
         };
-        if is_symbol_font(name) {
+        if is_sign_font(name) {
             self.symbols(text, style, name);
         } else {
             let id = self.style(style, name);
@@ -302,9 +308,24 @@ impl Writer<'_> {
 
     /// Signs of a font that this computer may not have, as Unicode has them.
     fn symbols(&mut self, text: &str, style: &Rc<CharStyle>, name: &str) {
-        let letters: String = text.chars().map(|c| symbol_to_unicode(name, c).unwrap_or(c)).collect();
-        let id = self.style(style, "Segoe UI Symbol");
+        let letters: String = text.chars().map(|c| sign(name, c)).collect();
+        let id = self.style(style, SIGNS);
         self.builder.text(&letters, id);
+    }
+
+    /// A sign as bullet. The font it was made for may have had a narrower
+    /// one, so it is made smaller where it does not fit in front of the text.
+    fn sign_bullet(&mut self, text: &str, style: &Rc<CharStyle>, name: &str, room: f32) {
+        let letters: String = text.chars().map(|c| sign(name, c)).collect();
+        let fonts = self.builder.fonts();
+        let font = fonts.font(SIGNS, style.bold, style.italic);
+        let width = fonts.text_width(font, style.size * POINT * self.scale, &letters);
+        let mut style = style.clone();
+        let room = room * 0.95;
+        if room > 0.0 && width > room {
+            Rc::make_mut(&mut style).size *= (room / width).max(0.5);
+        }
+        self.symbols(text, &style, name);
     }
 
     /// The bullet, and the way from there to the text. Returns it if it is a picture.
@@ -333,7 +354,9 @@ impl Writer<'_> {
         let picture = match bullet {
             Bullet::Text(text) => {
                 match &para.bullet_font {
-                    Some(font) if is_symbol_font(font) => self.symbols(text, &style, font),
+                    Some(font) if is_sign_font(font) => {
+                        self.sign_bullet(text, &style, font, -para.indent);
+                    }
                     Some(font) if !font.is_empty() => {
                         let id = self.style(&style, font);
                         self.builder.text(text, id);

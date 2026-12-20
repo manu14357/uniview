@@ -1,46 +1,194 @@
-export interface SheetMeta {
+/** What the page and the spreadsheet worker tell each other. */
+
+/** Excel's limits. */
+export const MAX_ROWS = 1_048_576;
+export const MAX_COLS = 16_384;
+
+/** Cells come in blocks of this size. */
+export const TILE_ROWS = 64;
+export const TILE_COLS = 32;
+
+export interface SheetInfo {
   name: string;
   hidden: boolean;
+  /** Colour of the tab. */
+  tab?: string;
 }
 
-export interface SheetMerge {
+export interface CellRange {
   r0: number;
   c0: number;
   r1: number;
   c1: number;
 }
 
-export interface SheetData {
-  rowCount: number;
-  colCount: number;
-  /** Display text per row; `null` for an empty row. */
-  cells: (string[] | null)[];
-  /** Per row, the columns holding numbers or dates (aligned right). */
-  numeric: (number[] | null)[];
-  /** Column widths in pixels at 100 %, 0 for hidden columns. */
-  colWidths: number[];
-  /** Row heights in pixels at 100 %, 0 for hidden rows. */
-  rowHeights: number[];
-  merges: SheetMerge[];
-  links: { r: number; c: number; url: string }[];
-  /** True when the sheet was cut to the display limits. */
-  truncated: boolean;
+/** Column, pixels and part of the column's width; the same for the row. */
+type AnchorCorner = [col: number, x: number, xPart: number, row: number, y: number, yPart: number];
+
+export interface SheetDrawing {
+  anchor: { from?: AnchorCorner; to?: AnchorCorner; at?: [number, number]; size?: [number, number] };
+  /** Number of a picture. */
+  image?: number;
+  /** Something other than a picture. */
+  kind?: 'chart' | 'shape';
+  alt?: string;
+  crop?: [left: number, top: number, right: number, bottom: number];
+  rotation?: number;
+  flip?: [boolean, boolean];
+  opacity?: number;
+  url?: string;
 }
 
-export type SheetRequest =
-  | { type: 'open'; data: ArrayBuffer; format: string }
-  | { type: 'sheet'; index: number };
+/** Everything about a sheet but its cells. Sizes are in pixels at 100 %. */
+export interface SheetHead {
+  /** All rows are read. */
+  complete: boolean;
+  /** Up to the last value. */
+  rows: number;
+  cols: number;
+  /** Up to the last thing to see. */
+  drawnRows: number;
+  drawnCols: number;
+  columnWidth: number;
+  /** First and last column, and their width. */
+  columns: [first: number, last: number, width: number][];
+  gridlines: boolean;
+  headings: boolean;
+  rightToLeft: boolean;
+  frozen: [rows: number, cols: number];
+  /** Buttons of filters: row, column, and 1 when the filter is in use. */
+  filters: [row: number, col: number, active: number][];
+  drawings: SheetDrawing[];
+  chartSheet: boolean;
+}
 
-export type SheetResponse =
-  | { type: 'opened'; sheets: SheetMeta[] }
-  | { type: 'sheet'; index: number; data: SheetData }
-  | { type: 'error'; message: string };
+export interface SheetPage {
+  index: number;
+  head: SheetHead;
+  /** Pairs of a first row and the height of it and those after it. */
+  heights: Uint32Array;
+  /** Four numbers for each merged area. */
+  merges: Uint32Array;
+}
 
-export const DEFAULT_COL_WIDTH = 96;
-export const DEFAULT_ROW_HEIGHT = 22;
-/** Browsers cannot scroll elements taller than roughly 16 million pixels. */
-export const MAX_ROWS = 600_000;
-export const MAX_COLS = 4_096;
+/** A block of cells as the engine writes them; see tiles.ts. */
+export interface TileData {
+  row: number;
+  col: number;
+  /** Rows that were read when it was made; infinite when that was all of them. */
+  read: number;
+  data: Uint8Array;
+}
+
+/** How much of a sheet is in view, in pixels at 100 %. */
+export interface ViewSize {
+  width: number;
+  height: number;
+}
+
+export interface OpenedWorkbook {
+  doc: number;
+  sheets: SheetInfo[];
+  page: SheetPage;
+  tiles: TileData[];
+}
+
+export type LineSpec = [kind: number, color: string | null];
+
+/** Fonts as the painter needs them; `size` is in points. */
+export interface FontLook {
+  font: string;
+  size: number;
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  /** 1 single, 2 double, 3 and 4 the same for accounting. */
+  underline?: number;
+  /** 1 superscript, -1 subscript. */
+  script?: number;
+  /** Without one, the colour follows the theme. */
+  color?: string;
+}
+
+/** How a cell looks. What is usual is left out. */
+export interface CellLook extends FontLook {
+  fill?: string;
+  pattern?: [kind: number, color: string | null, background: string | null];
+  gradient?: { path: boolean; degree: number; inner: [number, number, number, number]; stops: [number, string][] };
+  left?: LineSpec;
+  right?: LineSpec;
+  top?: LineSpec;
+  bottom?: LineSpec;
+  diagonal?: LineSpec;
+  up?: boolean;
+  down?: boolean;
+  /** 1 left, 2 centre, 3 right, 4 fill, 5 justify, 6 centre over empty cells, 7 distributed. */
+  h?: number;
+  /** 0 top, 1 centre, 3 justify, 4 distributed; bottom when it is missing. */
+  v?: number;
+  indent?: number;
+  /** Degrees upwards; 255 for letters below each other. */
+  rotation?: number;
+  reading?: number;
+  wrap?: boolean;
+  shrink?: boolean;
+}
+
+export interface TextRun extends Partial<FontLook> {
+  /** Where it starts in the text. */
+  at: number;
+}
+
+export interface DataBar {
+  from: number;
+  to: number;
+  color: string;
+  gradient: boolean;
+  leftwards: boolean;
+  axis?: number;
+  border?: string;
+}
+
+/** What few cells have. */
+export interface CellExtra {
+  runs?: TextRun[];
+  fill?: string;
+  bar?: DataBar;
+  icon?: string;
+  step?: number;
+}
+
+export interface CellLink {
+  range: CellRange;
+  url?: string;
+  /** A place in the workbook. */
+  place?: string;
+  tip?: string;
+}
+
+export interface CellNote {
+  row: number;
+  col: number;
+  author: string;
+  text: string;
+}
+
+export interface SheetApi {
+  /** Open a workbook with the sheet `wanted`, counted from 0. */
+  open(data: ArrayBuffer, kind: string, wanted: number, view: ViewSize): OpenedWorkbook;
+  close(doc: number): void;
+  sheet(doc: number, index: number, known: number, view: ViewSize): { page: SheetPage; tiles: TileData[]; sheets: SheetInfo[] };
+  /** Read on for a moment; gives the sheet again when all of it is there. */
+  more(doc: number, index: number): { read: number; page?: SheetPage };
+  /** `places` are pairs of the first row and column of a block. */
+  tiles(doc: number, index: number, places: number[], known: number): TileData[];
+  cell(doc: number, index: number, row: number, col: number): string;
+  copy(doc: number, index: number, range: CellRange): string;
+  image(doc: number, number: number): Uint8Array | null;
+  /** Sheet, rows and columns of a place such as `Sheet2!A1`. */
+  place(doc: number, text: string, from: number): number[] | null;
+  [method: string]: (...args: never[]) => unknown;
+}
 
 /** Spreadsheet column name: 0 → A, 25 → Z, 26 → AA. */
 export function columnName(index: number): string {
@@ -52,24 +200,4 @@ export function columnName(index: number): string {
     n = Math.floor((n - 1) / 26);
   }
   return name;
-}
-
-/** Running offsets for a list of sizes: offsets[i] is where item i starts; the last entry is the total. */
-export function prefixSums(sizes: number[]): Float64Array {
-  const out = new Float64Array(sizes.length + 1);
-  for (let i = 0; i < sizes.length; i++) out[i + 1] = out[i] + sizes[i];
-  return out;
-}
-
-/** Index of the item that contains position `x` in a prefix-sum array. */
-export function indexAt(offsets: Float64Array, x: number): number {
-  let lo = 0;
-  let hi = offsets.length - 2;
-  if (hi < 0) return 0;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (offsets[mid] <= x) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
 }

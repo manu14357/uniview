@@ -42,6 +42,8 @@ export type SupportedFormat =
   | 'ppsx'
   | 'pptm'
   | 'potx'
+  | 'ppt'
+  | 'pps'
   | 'xlsx'
   | 'xlsm'
   | 'xlsb'

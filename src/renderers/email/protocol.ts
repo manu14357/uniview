@@ -48,4 +48,6 @@ export type EmailApi = {
   message: (file: number, number: number) => EmailMessage;
   attachment: (file: number, number: number, index: number) => Uint8Array<ArrayBuffer>;
   close: (file: number) => void;
+  /** Turns a document in RTF into HTML. Untrusted, with its pictures in it. */
+  richText: (data: ArrayBuffer) => string;
 };

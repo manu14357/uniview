@@ -115,6 +115,73 @@ fn thin_lines_of_a_pattern_are_visible() {
 }
 
 #[test]
+fn an_image_drawn_again_looks_the_same() {
+    let image = |dict: &str, pixels: &str| {
+        stream(&format!("/Type /XObject /Subtype /Image /BitsPerComponent 8 /Filter /ASCIIHexDecode {dict}"), pixels)
+    };
+    let rgb = "/Width 4 /Height 2 /ColorSpace /DeviceRGB";
+    let pixels = "ff0000 00ff00 0000ff ffffff 000000 ffff00 00ffff ff00ff>";
+    let page = "/Resources << /XObject << /X0 6 0 R >> >>";
+    // Larger than its pixels, and smaller.
+    for place in ["90 0 0 90 5 5 cm", "1.5 0 0 0.6 20 20 cm"] {
+        for (dict, mask) in [
+            (rgb.to_string(), String::new()),
+            // Masks of the same size, of another size, and one that hides nothing.
+            (format!("{rgb} /SMask 7 0 R"), image("/Width 4 /Height 2 /ColorSpace /DeviceGray", "00 40 80 ff ff 80 40 00>")),
+            (format!("{rgb} /SMask 7 0 R"), image("/Width 2 /Height 1 /ColorSpace /DeviceGray", "00 ff>")),
+            (format!("{rgb} /SMask 7 0 R"), image("/Width 1 /Height 1 /ColorSpace /DeviceGray", "ff>")),
+        ] {
+            let file = one_page(&format!("{place} /X0 Do"), page, &[&image(&dict, pixels), &mask]);
+            let document = open(file.clone());
+            let first = draw(&document, 0, 0.0, 0.0, 200, 200);
+            assert!(first.chunks(4).any(|pixel| pixel != [255; 4]), "{place} {dict}");
+            assert_eq!(first, draw(&document, 0, 0.0, 0.0, 200, 200), "{place} {dict}");
+            let part = draw(&document, 0, 10.0, 20.0, 50, 50);
+            assert_eq!(part, draw(&open(file), 0, 10.0, 20.0, 50, 50), "{place} {dict}");
+        }
+    }
+}
+
+#[test]
+fn a_mask_that_hides_nothing_changes_nothing() {
+    let image = |dict: &str, pixels: &str| {
+        stream(&format!("/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /Filter /ASCIIHexDecode {dict}"), pixels)
+    };
+    let drawn = |dict: &str| {
+        let image_stream = image(&format!("/ColorSpace /DeviceRGB {dict}"), "ff0000 0000ff>");
+        let mask = image("/ColorSpace /DeviceGray", "ff ff>");
+        let page = "/Resources << /XObject << /X0 6 0 R >> >>";
+        let file = one_page("80 0 0 80 10 10 cm /X0 Do", page, &[&image_stream, &mask]);
+        draw(&open(file), 0, 0.0, 0.0, 200, 200)
+    };
+    assert_eq!(drawn(""), drawn("/SMask 7 0 R"));
+}
+
+#[test]
+fn a_color_space_that_the_page_names_is_read_for_every_page() {
+    let image = stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /Mine /Filter /ASCIIHexDecode",
+        "00>",
+    );
+    let page = |color: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R /Resources << /XObject << /X0 6 0 R >> \
+             /ColorSpace << /Mine [/Indexed /DeviceRGB 0 <{color}>] >> >> >>"
+        )
+    };
+    let document = open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".into(),
+        page("ff0000"),
+        page("0000ff"),
+        stream("", "100 0 0 100 0 0 cm /X0 Do"),
+        image,
+    ]));
+    assert_eq!(draw(&document, 0, 50.0, 50.0, 1, 1), [255, 0, 0, 255]);
+    assert_eq!(draw(&document, 1, 50.0, 50.0, 1, 1), [0, 0, 255, 255]);
+}
+
+#[test]
 fn passwords() {
     for kind in ["rc4_40", "rc4_128", "aes128", "aes256"] {
         let data = read(&format!("pdfs/custom/password_{kind}.pdf"));

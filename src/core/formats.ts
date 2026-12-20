@@ -43,6 +43,8 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   ppsx: 'slides',
   pptm: 'slides',
   potx: 'slides',
+  ppt: 'slides',
+  pps: 'slides',
   xlsx: 'spreadsheet',
   xlsm: 'spreadsheet',
   xlsb: 'spreadsheet',
@@ -122,6 +124,7 @@ const MIME: Record<string, SupportedFormat> = {
   'application/vnd.ms-powerpoint.presentation.macroenabled.12': 'pptm',
   'application/vnd.ms-powerpoint.slideshow.macroenabled.12': 'ppsx',
   'application/vnd.ms-powerpoint.template.macroenabled.12': 'potx',
+  'application/vnd.ms-powerpoint': 'ppt',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
   'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
@@ -168,8 +171,6 @@ const MIME: Record<string, SupportedFormat> = {
 const UNSUPPORTED: Record<string, string> = {
   heic: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   heif: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
-  ppt: 'Legacy PowerPoint 97-2003 (.ppt) files cannot be displayed yet. Save the file as .pptx.',
-  pps: 'Legacy PowerPoint 97-2003 (.pps) files cannot be displayed yet. Save the file as .ppsx.',
   slddrw: 'SolidWorks drawings (.slddrw) cannot be displayed. Export the drawing as PDF or DWG.',
   idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
 };
@@ -265,7 +266,7 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
 /** Extensions to offer in a file picker's `accept` attribute. */
 export const ACCEPTED_EXTENSIONS: readonly string[] = Object.keys(EXTENSIONS).map((ext) => `.${ext}`);
 
-/** Families whose files are all zip files, and are easily given each other's endings. */
+/** Families whose files look alike from outside, and are easily given each other's endings. */
 const OFFICE = new Set<FormatFamily>(['word', 'spreadsheet', 'slides']);
 
 export interface DetectInput {

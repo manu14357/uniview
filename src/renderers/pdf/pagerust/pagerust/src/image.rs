@@ -1,4 +1,5 @@
 use crate::Renderer;
+use crate::limited_cache::LimitedCache;
 use fearless_simd::{Level, Select, Simd, SimdBase, SimdInto, mask8x32, u8x32, u16x16};
 use kurbo::{Affine, Rect};
 use pagerust_interpret::util::x_y_advances;
@@ -134,15 +135,37 @@ impl Renderer<'_> {
                 );
             }
             pagerust_interpret::Image::Raster(r) => {
-                r.with_rgba(
-                    |image, alpha| {
-                        let (sx, sy) = image.scale_factors();
-                        transform *= Affine::scale_non_uniform(sx as f64, sy as f64);
-                        self.ctx.set_transform(transform);
-                        self.draw_image(image, alpha);
-                    },
-                    Some((target_width, target_height)),
-                );
+                let special = self.in_type3_glyph || self.global.force_image_interpolation;
+                let reusable = r.reuse_key().filter(|_| !special);
+                let key = reusable.map(|image| {
+                    // Nothing is made smaller for a scale of 1 or more.
+                    let full = x.length() >= 1.0 && y.length() >= 1.0;
+                    let scale = if full { (1.0, 1.0) } else { (x.length(), y.length()) };
+                    (image, scale.0.to_bits(), scale.1.to_bits())
+                });
+                self.ctx.set_transform(transform);
+
+                let kept = key.and_then(|key| self.global.picture_cache.borrow().get(&key));
+                if let Some(picture) = kept {
+                    self.draw_picture(&picture);
+                } else {
+                    r.with_rgba(
+                        |image, alpha| {
+                            let (sx, sy) = image.scale_factors();
+                            let decoded = Affine::scale_non_uniform(sx as f64, sy as f64);
+                            let picture = self
+                                .make_picture(image.into(), alpha, transform * decoded)
+                                .placed(decoded);
+                            self.draw_picture(&picture);
+                            if let Some(key) = key {
+                                let bytes = picture.bytes();
+                                let mut kept = self.global.picture_cache.borrow_mut();
+                                kept.insert(key, picture, bytes);
+                            }
+                        },
+                        Some((target_width, target_height)),
+                    );
+                }
             }
         }
 
@@ -151,8 +174,19 @@ impl Renderer<'_> {
     }
 
     fn draw_image(&mut self, image_data: impl Into<RenderImageData>, alpha_data: Option<LumaData>) {
-        let image_data = image_data.into();
-        let cur_transform = *self.ctx.transform();
+        let picture = self.make_picture(image_data.into(), alpha_data, *self.ctx.transform());
+        self.draw_picture(&picture);
+    }
+
+    /// Make the picture to paint for an image that is shown with the given transform:
+    /// no larger than it is shown, and premultiplied.
+    fn make_picture(
+        &self,
+        image_data: RenderImageData,
+        alpha_data: Option<LumaData>,
+        cur_transform: Affine,
+    ) -> Picture {
+        let alpha_data = alpha_data.filter(|alpha| alpha.data.iter().any(|value| *value != 255));
         let mut additional_transform = Affine::IDENTITY;
 
         let (x_scale, y_scale) = {
@@ -168,7 +202,7 @@ impl Renderer<'_> {
                 || a.height != img_height
                 || (a.interpolate || self.global.force_image_interpolation) != interpolate)
         {
-            return self.draw_image_with_alpha_mask(image_data, alpha_data.unwrap());
+            return self.make_masked_picture(image_data, alpha_data.unwrap(), cur_transform);
         }
 
         let mut quality = if interpolate {
@@ -427,22 +461,25 @@ impl Renderer<'_> {
             },
         );
 
-        self.draw_pixmap(
-            Arc::new(pixmap),
+        Picture {
+            pixmap: Arc::new(pixmap),
             quality,
-            cur_transform * additional_transform,
-        );
+            transform: additional_transform,
+            mask: None,
+        }
     }
 
-    fn draw_image_with_alpha_mask(&mut self, image_data: RenderImageData, alpha_data: LumaData) {
-        let img_width = image_data.width();
-        let img_height = image_data.height();
-        let image_transform = *self.ctx.transform();
-        let mask_transform = image_transform
-            * Affine::scale_non_uniform(
-                img_width as f64 / alpha_data.width as f64,
-                img_height as f64 / alpha_data.height as f64,
-            );
+    /// The picture of an image whose mask has another size.
+    fn make_masked_picture(
+        &self,
+        image_data: RenderImageData,
+        alpha_data: LumaData,
+        transform: Affine,
+    ) -> Picture {
+        let mask_to_image = Affine::scale_non_uniform(
+            image_data.width() as f64 / alpha_data.width as f64,
+            image_data.height() as f64 / alpha_data.height as f64,
+        );
         let mask_image = SolidColorImage {
             color: [0; 3],
             width: alpha_data.width,
@@ -450,10 +487,29 @@ impl Renderer<'_> {
             interpolate: alpha_data.interpolate,
         };
 
-        self.ctx.push_layer(None, None, None, None, None);
-        self.ctx.set_transform(image_transform);
-        self.draw_image(image_data, None);
+        // No recursion: the solid image's size and interpolation always match `alpha_data`.
+        let mask = self
+            .make_picture(
+                RenderImageData::Solid(mask_image),
+                Some(alpha_data),
+                transform * mask_to_image,
+            )
+            .placed(mask_to_image);
 
+        Picture {
+            mask: Some(Box::new(mask)),
+            ..self.make_picture(image_data, None, transform)
+        }
+    }
+
+    fn draw_picture(&mut self, picture: &Picture) {
+        let Some(mask) = &picture.mask else {
+            return self.draw_pixmap(picture);
+        };
+
+        let transform = *self.ctx.transform();
+        self.ctx.push_layer(None, None, None, None, None);
+        self.draw_pixmap(picture);
         self.ctx.push_layer(
             None,
             Some(peniko::BlendMode::new(Mix::Normal, Compose::DestIn)),
@@ -461,30 +517,57 @@ impl Renderer<'_> {
             None,
             None,
         );
-        self.ctx.set_transform(mask_transform);
-        // No recursion: the solid image's size and interpolation always match `alpha_data`.
-        self.draw_image(RenderImageData::Solid(mask_image), Some(alpha_data));
+        self.ctx.set_transform(transform);
+        self.draw_pixmap(mask);
         self.ctx.pop_layer();
         self.ctx.pop_layer();
-        self.ctx.set_transform(image_transform);
+        self.ctx.set_transform(transform);
     }
 
-    fn draw_pixmap(&mut self, pixmap: Arc<Pixmap>, quality: ImageQuality, transform: Affine) {
-        let (width, height) = (pixmap.width(), pixmap.height());
+    fn draw_pixmap(&mut self, picture: &Picture) {
+        let (width, height) = (picture.pixmap.width(), picture.pixmap.height());
         let image = Image {
-            image: ImageSource::Pixmap(pixmap),
+            image: ImageSource::Pixmap(picture.pixmap.clone()),
             sampler: ImageSampler {
                 x_extend: peniko::Extend::Pad,
                 y_extend: peniko::Extend::Pad,
-                quality,
+                quality: picture.quality,
                 alpha: 1.0,
             },
         };
 
-        self.ctx.set_transform(transform);
+        self.ctx.set_transform(*self.ctx.transform() * picture.transform);
         self.ctx.set_paint(image);
         self.ctx
             .fill_rect(&Rect::new(0.0, 0.0, width as f64, height as f64));
+    }
+}
+
+/// The pictures that were made, by image and scale.
+pub(crate) type PictureCache = LimitedCache<(u128, u64, u64), Picture>;
+
+/// An image, ready to be painted.
+#[derive(Clone)]
+pub(crate) struct Picture {
+    pixmap: Arc<Pixmap>,
+    quality: ImageQuality,
+    /// From the picture to the space of the image.
+    transform: Affine,
+    /// What to show of it, if that is a picture of another size.
+    mask: Option<Box<Picture>>,
+}
+
+impl Picture {
+    /// The picture in another space, which `transform` leads to.
+    fn placed(mut self, transform: Affine) -> Self {
+        self.transform = transform * self.transform;
+        self.mask = self.mask.map(|mask| Box::new(mask.placed(transform)));
+        self
+    }
+
+    fn bytes(&self) -> usize {
+        let pixels = usize::from(self.pixmap.width()) * usize::from(self.pixmap.height());
+        pixels * 4 + self.mask.as_ref().map_or(0, |mask| mask.bytes())
     }
 }
 

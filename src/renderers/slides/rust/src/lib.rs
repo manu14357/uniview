@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod deck;
+mod ppt;
 mod pptx;
 #[cfg(target_arch = "wasm32")]
 mod web;

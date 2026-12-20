@@ -14,12 +14,14 @@ mod draw;
 mod layout;
 mod numbers;
 mod read;
+mod signs;
 mod warp;
 
 pub use draw::draw_body;
 pub use layout::Laid;
 pub use numbers::number_text;
-pub use read::{read_body, Host, Look, NoHost, TextLevels};
+pub(crate) use signs::{is_sign_font, sign};
+pub use read::{read_body, Counters, Host, Look, NoHost, TextLevels};
 pub use warp::Warp;
 
 /// Font sizes are given in points; everything else is in CSS pixels.

@@ -1,7 +1,7 @@
 use crate::Renderer;
+use crate::limited_cache::LimitedCache;
 use ab_glyph_rasterizer::{Rasterizer, point};
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
-use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use vello_cpu::color::palette::css::BLACK;
 use vello_cpu::color::{AlphaColor, Srgb};
@@ -46,7 +46,7 @@ impl Renderer<'_> {
             subpixel,
         };
 
-        let cached = self.global.glyph_cache.borrow().get(&key).cloned();
+        let cached = self.global.glyph_cache.borrow().get(&key);
         let cached = match cached {
             Some(cached) => cached,
             None => {
@@ -54,11 +54,12 @@ impl Renderer<'_> {
                 let Some(rasterized) = draw(Affine::new([a, b, c, d, offset, 0.0])) else {
                     return false;
                 };
+                let bytes = rasterized.as_ref().map_or(0, CachedGlyph::bytes) + size_of::<GlyphKey>();
                 let rasterized = rasterized.map(Arc::new);
                 self.global
                     .glyph_cache
                     .borrow_mut()
-                    .insert(key, rasterized.clone());
+                    .insert(key, rasterized.clone(), bytes);
                 rasterized
             }
         };
@@ -99,7 +100,7 @@ impl Renderer<'_> {
     }
 }
 
-pub(crate) type GlyphCache = FxHashMap<GlyphKey, Option<Arc<CachedGlyph>>>;
+pub(crate) type GlyphCache = LimitedCache<GlyphKey, Option<Arc<CachedGlyph>>>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GlyphKey {
@@ -116,6 +117,10 @@ pub(crate) struct CachedGlyph {
 }
 
 impl CachedGlyph {
+    fn bytes(&self) -> usize {
+        usize::from(self.pixmap.width()) * usize::from(self.pixmap.height()) * 4
+    }
+
     /// A glyph with one value of coverage for every pixel.
     pub(crate) fn new(x: i32, y: i32, width: u16, height: u16, coverage: &[u8]) -> Self {
         // TODO: Store a single coverage channel once vello supports one-channel images.

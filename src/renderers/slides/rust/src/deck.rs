@@ -6,6 +6,7 @@ use uniview_drawing::Encoded;
 use uniview_opc::{self as opc, Package};
 use uniview_text::Fonts;
 
+use crate::ppt::Ppt;
 use crate::pptx::Pptx;
 
 /// What the page needs to know before the first slide.
@@ -21,7 +22,8 @@ pub struct Info {
 }
 
 pub enum Deck {
-    Pptx(Pptx),
+    Pptx(Box<Pptx>),
+    Ppt(Box<Ppt>),
 }
 
 const OTHER_KIND: &str =
@@ -35,7 +37,7 @@ impl Deck {
         }
         let package = Package::open(bytes)?;
         match package.kind() {
-            Some(opc::Kind::Slides) | None => Pptx::open(package).map(Self::Pptx),
+            Some(opc::Kind::Slides) | None => Ok(Self::Pptx(Box::new(Pptx::open(package)?))),
             Some(_) => Err(OTHER_KIND.into()),
         }
     }
@@ -47,16 +49,18 @@ impl Deck {
                 let open = decrypt_office(&file, password).map_err(|error| error.to_string())?;
                 Self::open(open, None)
             }
+            Kind::PowerPoint => Ok(Self::Ppt(Box::new(Ppt::open(&file, password)?))),
             Kind::RightsManaged => {
                 Err("[unsupported] This file is protected by the rights management of an organisation. Open it in PowerPoint.".into())
             }
-            _ => Err(OTHER_KIND.into()),
+            _ => Err(Ppt::too_old(&file).unwrap_or_else(|| OTHER_KIND.into())),
         }
     }
 
     pub fn info(&self) -> Info {
         match self {
             Self::Pptx(deck) => deck.info(),
+            Self::Ppt(deck) => deck.info(),
         }
     }
 
@@ -65,6 +69,7 @@ impl Deck {
     pub fn slide(&self, index: usize, fonts: &mut Fonts) -> Encoded {
         match self {
             Self::Pptx(deck) => deck.slide(index, fonts).finish(),
+            Self::Ppt(deck) => deck.slide(index, fonts).finish(),
         }
     }
 
@@ -72,12 +77,14 @@ impl Deck {
     pub fn notes(&self, index: usize) -> String {
         match self {
             Self::Pptx(deck) => deck.notes(index),
+            Self::Ppt(deck) => deck.notes(index),
         }
     }
 
     pub fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
         match self {
             Self::Pptx(deck) => deck.picture(number),
+            Self::Ppt(deck) => deck.picture(number),
         }
     }
 }
