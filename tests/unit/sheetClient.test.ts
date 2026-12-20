@@ -9,6 +9,7 @@ import { engineMethods } from '../../src/renderers/sheet/engineMethods';
 import type { SheetApi } from '../../src/renderers/sheet/protocol';
 import { dropSheetRead, SheetFile, startSheetRead, takeSheetRead } from '../../src/renderers/sheet/sheetClient';
 import { readTile } from '../../src/renderers/sheet/tiles';
+import { protectedXls } from './protectedSheet';
 
 const measurer = {
   advances: (_css: string, _bold: boolean, _italic: boolean, texts: string) =>
@@ -113,6 +114,15 @@ describe('spreadsheets in a worker that is replaced', () => {
     expect([looks.length, tile.read, text]).toEqual([2, Infinity, '60000']);
     readTile(tile, looks[0]);
     expect(looks[0]).toHaveLength(known);
+    file.close();
+  });
+
+  it('opens a protected file again without asking for its password', async () => {
+    const data = new Uint8Array(protectedXls('hidden', 'word')).buffer;
+    await expect(SheetFile.open(data, 'xls', 1)).rejects.toMatchObject({ code: 'password' });
+    const file = await SheetFile.open(data, 'xls', 1, 'word');
+    await SheetFile.open(bytes(TRAP), 'csv', 1).catch(() => undefined);
+    expect(await firstCell(file)).toBe('hidden');
     file.close();
   });
 

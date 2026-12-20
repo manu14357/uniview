@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { protectedXls } from '../unit/protectedSheet';
 
 const OPENED = { timeout: 45_000 };
 
@@ -95,4 +96,49 @@ test('shows a web page saved as .xls, without running or loading anything of it'
   await expect(page.locator('.uv-sheet-value')).toHaveText('Bolts');
   expect(await page.evaluate(() => 'ran' in window)).toBe(false);
   expect(elsewhere).toEqual([]);
+});
+
+test('goes on with a workbook whose engine was replaced while nobody used it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const workers: Worker[] = [];
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === 'uniview-sheet') workers.push(this);
+      }
+    };
+    Object.assign(window, { sheetWorkers: workers });
+  });
+  await page.goto('./?file=sales-report.xlsx');
+  const grid = page.getByRole('grid');
+  await expect(grid).toHaveAttribute('aria-rowcount', '481', OPENED);
+  await page.evaluate(() => {
+    const { sheetWorkers } = window as unknown as { sheetWorkers: Worker[] };
+    sheetWorkers.at(-1)!.dispatchEvent(new ErrorEvent('error', { message: 'The engine stopped.' }));
+  });
+  await page.getByRole('tab', { name: 'Products' }).click();
+  await expect(page.getByRole('tab', { name: 'Products' })).toHaveAttribute('aria-selected', 'true');
+  await grid.click(cell(80, 35));
+  await expect(page.locator('.uv-sheet-value')).not.toBeEmpty();
+  await page.getByRole('tab', { name: 'Orders' }).click();
+  await grid.click(cell(80, 55));
+  await expect(page.locator('.uv-sheet-value')).toHaveText('SO-10001');
+  await expect(page.locator('.uv-sheet .uv-error-text')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { sheetWorkers: Worker[] }).sheetWorkers.length)).toBe(2);
+});
+
+test('asks for the password of a protected workbook', async ({ page }) => {
+  await page.goto('./');
+  const file = { name: 'secret.xls', mimeType: '', buffer: protectedXls('for your eyes', 'open sesame') };
+  await page.locator('input[type=file]').setInputFiles(file);
+  const input = page.getByLabel(/password protected/);
+  await input.fill('wrong');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('not correct', OPENED);
+  await input.fill('open sesame');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.uv-sheet-size')).toHaveText('1 rows × 1 columns');
+  await page.getByRole('grid').click(cell(80, 35));
+  await expect(page.locator('.uv-sheet-value')).toHaveText('for your eyes');
 });
