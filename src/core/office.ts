@@ -12,7 +12,14 @@ const PARTS: [prefix: string, format: SupportedFormat][] = [
 const MOST_ENTRIES = 5000;
 
 /** The same for the files of Office 97 to 2003. */
-const STREAMS: Record<string, SupportedFormat> = { 'PowerPoint Document': 'ppt', PP97_DUALSTORAGE: 'ppt', PP40: 'ppt', Workbook: 'xls', Book: 'xls' };
+const STREAMS: Record<string, SupportedFormat> = {
+  'PowerPoint Document': 'ppt',
+  PP97_DUALSTORAGE: 'ppt',
+  PP40: 'ppt',
+  Workbook: 'xls',
+  Book: 'xls',
+  WordDocument: 'doc',
+};
 
 /** The kind of an Office file by what is in it. `null` for any other file, also for a damaged one. */
 export function officeFormat(data: ArrayBuffer): SupportedFormat | null {

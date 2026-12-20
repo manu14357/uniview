@@ -29,7 +29,8 @@ test('reaches the last line of a log longer than an element can be high', async 
       const row = [...el.querySelectorAll('.uv-line')].find((line) => line.getBoundingClientRect().top >= top);
       return Number(row?.querySelector('.uv-line-no')?.textContent);
     });
-  await expect.poll(firstShown).toBeGreaterThan(lines * 0.45);
+  // Not the rows from the end, which are still there for a moment.
+  await expect.poll(async () => Math.abs((await firstShown()) / lines - 0.5)).toBeLessThan(0.05);
   const before = await firstShown();
   await scroller.hover();
   await page.mouse.wheel(0, 100);

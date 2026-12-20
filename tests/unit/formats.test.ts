@@ -98,7 +98,7 @@ describe('unsupportedReason', () => {
   it('explains formats the viewer cannot show', () => {
     expect(unsupportedReason('deck.ppt')).toBeNull();
     expect(unsupportedReason('deck.pptx')).toBeNull();
-    expect(unsupportedReason('old.doc')).toBeTruthy();
+    expect(unsupportedReason('old.doc')).toBeNull();
     expect(unsupportedReason('plan.dwg')).toBeNull();
   });
 });
@@ -138,6 +138,8 @@ describe('files of Office 97 to 2003', () => {
   it('are known by the names in them', () => {
     expect(formatFromBytes(deck)).toBe('ppt');
     expect(formatFromBytes(compound(['Root Entry', 'Workbook']))).toBe('xls');
+    expect(formatFromBytes(compound(['Root Entry', '1Table', 'WordDocument']))).toBe('doc');
+    expect(detectFormat({ name: 'letter.dot', data: deck.slice(0, 600) })).toBe('doc');
     expect(detectFormat({ name: 'download', data: deck })).toBe('ppt');
     expect(detectFormat({ name: 'deck.pps', data: deck })).toBe('pps');
     expect(detectFormat({ name: 'deck.xls', data: deck })).toBe('ppt');

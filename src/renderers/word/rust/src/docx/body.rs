@@ -1,9 +1,11 @@
 //! Reads paragraphs and tables, of the body as of headers, notes and text boxes.
 
 use super::drawing;
-use super::fields::{FieldKind, Fields};
+use crate::fields::{FieldKind, Fields};
 use super::props::{cell_props, leader, para_props, row_props, run_props, table_prop};
+use super::measure::switch;
 use super::vml;
+use crate::document::join_deleted;
 use crate::model::*;
 use crate::props::RunProps;
 use std::rc::Rc;
@@ -206,7 +208,9 @@ impl<'a> ContentReader<'a> {
                     let depth = xml.depth();
                     while let Some(tag) = xml.child(depth) {
                         if tag.name == "ffData" {
-                            self.fields.checkbox(xml);
+                            if let Some(checked) = checkbox(xml) {
+                                self.fields.checked(checked);
+                            }
                         }
                     }
                     self.fields.props(props.clone());
@@ -417,31 +421,26 @@ fn look(tag: &Start) -> Look {
     }
 }
 
-/// A paragraph whose mark was deleted goes on in the next one.
-pub fn join_deleted(blocks: &mut Vec<Block>) {
-    let mut i = 0;
-    while i + 1 < blocks.len() {
-        let joins = matches!(&blocks[i], Block::Paragraph(p) if p.joins_next)
-            && matches!(&blocks[i + 1], Block::Paragraph(_));
-        if joins {
-            if let Block::Paragraph(first) = blocks.remove(i) {
-                if let Block::Paragraph(next) = &mut blocks[i] {
-                    join(first, next);
-                }
-            }
-        } else {
-            i += 1;
+/// Whether the box is checked that `w:ffData` describes.
+fn checkbox(xml: &mut Reader) -> Option<bool> {
+    let mut found = None;
+    let depth = xml.depth();
+    while let Some(tag) = xml.child(depth) {
+        if tag.name != "checkBox" {
+            continue;
         }
+        let (mut default, mut checked) = (false, None);
+        let depth = xml.depth();
+        while let Some(tag) = xml.child(depth) {
+            match tag.name {
+                "default" => default = switch(&tag),
+                "checked" => checked = Some(switch(&tag)),
+                _ => {}
+            }
+        }
+        found = Some(checked.unwrap_or(default));
     }
-}
-
-/// The joined paragraph looks like the second one.
-fn join(first: Rc<Paragraph>, next: &mut Rc<Paragraph>) {
-    if let (Ok(mut first), Some(next)) = (Rc::try_unwrap(first), Rc::get_mut(next)) {
-        first.content.append(&mut next.content);
-        next.content = first.content;
-        next.ends_section |= first.ends_section;
-    }
+    found
 }
 
 fn ruby(xml: &mut Reader) -> Option<Content> {

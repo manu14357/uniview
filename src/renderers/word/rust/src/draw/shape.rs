@@ -18,6 +18,7 @@ impl Canvas<'_> {
     pub(super) fn drawing(&mut self, drawing: &Drawing, rect: Rect) {
         match &drawing.graphic {
             Graphic::Picture(picture) => self.picture(picture, rect),
+            Graphic::Old(shape) => self.old_shape(shape, rect),
             Graphic::Shape(shape) => self.shape(shape, rect),
             Graphic::Group(members) => {
                 let scale = |own: f32, whole: f32| if own > 0.01 { whole / own } else { 1.0 };
@@ -105,7 +106,7 @@ impl Canvas<'_> {
     }
 
     /// Lay out and draw the text of a box.
-    fn text_box(&mut self, text: &TextBox, area: Rect, context: &Context) {
+    pub(super) fn text_box(&mut self, text: &TextBox, area: Rect, context: &Context) {
         if self.depth >= DEEPEST {
             return;
         }

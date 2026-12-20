@@ -1,4 +1,4 @@
-import { PdfFile, preparePdfEngine } from './pdfClient';
+import { openPdf, preparePdfEngine, type PdfOpening } from './pdfClient';
 
 let view: Promise<unknown> | null = null;
 
@@ -18,7 +18,7 @@ export async function preloadPdf(): Promise<void> {
 }
 
 /** Files opened before the viewer was shown, by their bytes. */
-const started = new WeakMap<ArrayBuffer, Promise<PdfFile>>();
+const started = new WeakMap<ArrayBuffer, PdfOpening>();
 
 /**
  * Open a file as soon as its bytes are there: the engine reads while the page
@@ -26,13 +26,13 @@ const started = new WeakMap<ArrayBuffer, Promise<PdfFile>>();
  */
 export function startPdfRead(data: ArrayBuffer): void {
   if (typeof Worker === 'undefined') return;
-  const opening = PdfFile.open(data);
-  opening.catch(() => undefined); // reported by the viewer, if it is still shown
+  const opening = openPdf(data);
+  opening.file.catch(() => undefined); // reported by the viewer, if it is still shown
   started.set(data, opening);
 }
 
 /** The file that {@link startPdfRead} opened for these bytes, once. */
-export function takePdfRead(data: ArrayBuffer): Promise<PdfFile> | undefined {
+export function takePdfRead(data: ArrayBuffer): PdfOpening | undefined {
   const opening = started.get(data);
   started.delete(data);
   return opening;
@@ -40,8 +40,5 @@ export function takePdfRead(data: ArrayBuffer): Promise<PdfFile> | undefined {
 
 /** Close a file that {@link startPdfRead} opened and no viewer took. */
 export function dropPdfRead(data: ArrayBuffer): void {
-  takePdfRead(data)?.then(
-    (file) => file.close(),
-    () => undefined,
-  );
+  takePdfRead(data)?.drop();
 }

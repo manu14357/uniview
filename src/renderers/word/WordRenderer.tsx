@@ -6,7 +6,7 @@ import { PagedView } from '../pages/PagedView';
 import { EngineError } from '../shared/engineHost';
 import { PasswordForm } from '../shared/PasswordForm';
 import { takeWordRead } from './preload';
-import { WordFile, type KnownPages } from './wordClient';
+import { openWord, type KnownPages, type WordFile } from './wordClient';
 
 const NOTHING: KnownPages = { pages: [], complete: true };
 const getNothing = () => NOTHING;
@@ -25,12 +25,10 @@ export default function WordRenderer({ data, format, initialPage, onReady, onFai
 
   useEffect(() => {
     let closed = false;
-    let mine: WordFile | null = null;
-    const opening = (password === null && takeWordRead(data)) || WordFile.open(data, password ?? undefined);
-    opening.then(
+    const opening = (password === null && takeWordRead(data)) || openWord(data, password ?? undefined);
+    opening.file.then(
       (opened) => {
-        if (closed) return opened.close();
-        mine = opened;
+        if (closed) return;
         setPrompt(null);
         setFile(opened);
       },
@@ -50,7 +48,7 @@ export default function WordRenderer({ data, format, initialPage, onReady, onFai
     );
     return () => {
       closed = true;
-      mine?.close();
+      opening.drop();
       setFile(null);
     };
   }, [data, format, password, callbacks]);

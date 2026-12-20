@@ -4,7 +4,7 @@ import type { RendererProps } from '../../core/types';
 import { LoadingPanel } from '../../ui/Panels';
 import { PagedView } from '../pages/PagedView';
 import { EngineError } from '../shared/engineHost';
-import { PdfFile } from './pdfClient';
+import { openPdf, type PdfFile } from './pdfClient';
 import { takePdfRead } from './preload';
 
 const NO_PAGES: never[] = [];
@@ -16,18 +16,16 @@ export default function PdfRenderer({ data, initialPage, onReady, onFail }: Rend
   const callbacks = useLatest({ onReady, onFail });
 
   useEffect(() => {
-    const controller = new AbortController();
-    let mine: PdfFile | null = null;
-    const opening = (password === null && takePdfRead(data)) || PdfFile.open(data, password ?? '');
-    opening.then(
+    let closed = false;
+    const opening = (password === null && takePdfRead(data)) || openPdf(data, password ?? '');
+    opening.file.then(
       (opened) => {
-        if (controller.signal.aborted) return opened.close();
-        mine = opened;
+        if (closed) return;
         setPrompt(null);
         setFile(opened);
       },
       (error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (closed) return;
         if (error instanceof EngineError && error.code === 'password') {
           setPrompt(password === null ? 'ask' : 'wrong');
           return;
@@ -41,8 +39,8 @@ export default function PdfRenderer({ data, initialPage, onReady, onFail }: Rend
       },
     );
     return () => {
-      controller.abort();
-      mine?.close();
+      closed = true;
+      opening.drop();
       setFile(null);
     };
   }, [data, password, callbacks]);

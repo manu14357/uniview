@@ -12,6 +12,12 @@ impl Rgb {
     pub const BLACK: Rgb = Rgb(0, 0, 0);
     pub const WHITE: Rgb = Rgb(255, 255, 255);
 
+    /// `part` of this colour over another.
+    pub fn over(self, back: Rgb, part: f32) -> Rgb {
+        let one = |a: u8, b: u8| (f32::from(a) * part + f32::from(b) * (1.0 - part)).round() as u8;
+        Rgb(one(self.0, back.0), one(self.1, back.1), one(self.2, back.2))
+    }
+
     /// Whether white text is easier to read on it than black.
     pub fn is_dark(self) -> bool {
         u32::from(self.0) * 299 + u32::from(self.1) * 587 + u32::from(self.2) * 114 < 60_000
