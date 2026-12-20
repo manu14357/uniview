@@ -13,10 +13,17 @@
 
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
 mod alloc;
+mod align;
 mod bends;
+mod fonts;
 mod labels;
+/// Angular letters, which the engine for SolidWorks drawings has, too.
+#[allow(dead_code)]
+#[path = "../../src/renderers/cad/solidworks/rust/src/letters.rs"]
+mod letters;
+mod shx;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::Arc;
 
@@ -87,6 +94,10 @@ pub struct Drawing {
     doc: CadDocument,
     /// Some text needs characters the stroke font lacks; see [`labels`].
     needs_labels: bool,
+    /// The shape fonts the app has, by their plain names; see [`fonts`].
+    fonts: BTreeMap<String, fonts::FontFile>,
+    /// Texts are where AutoCAD puts them; see [`align`].
+    is_aligned: bool,
 }
 
 #[wasm_bindgen]
@@ -104,7 +115,35 @@ impl Drawing {
                 .map_err(js_error)?
         };
         let needs_labels = labels::drawing_needs_labels(&doc);
-        Ok(Drawing { doc, needs_labels })
+        Ok(Drawing {
+            doc,
+            needs_labels,
+            fonts: BTreeMap::new(),
+            is_aligned: false,
+        })
+    }
+
+    /// The shape fonts the drawing asks for, in lower case and without `.shx`,
+    /// as a JSON array.
+    pub fn fonts(&self) -> String {
+        let mut json = String::from("[");
+        for (index, name) in fonts::names(&self.doc).iter().enumerate() {
+            if index > 0 {
+                json.push(',');
+            }
+            push_json_string(&mut json, name);
+        }
+        json + "]"
+    }
+
+    /// Use an `.shx` file for the text in this font, before anything is
+    /// compiled. `false` when the file is of another kind.
+    pub fn add_font(&mut self, name: &str, bytes: &[u8]) -> bool {
+        let font = shx::Font::read(bytes);
+        let is_font = font.is_some();
+        self.fonts
+            .extend(font.map(|font| (fonts::plain_name(name), font.into())));
+        is_font
     }
 
     /// Drawing metadata as JSON: file version, units, layout tabs and layers.
@@ -157,6 +196,9 @@ impl Drawing {
 
     /// Compile model space (`"Model"` or an empty name) or a layout tab.
     pub fn compile(&mut self, layout: &str) -> CompiledScene {
+        if !std::mem::replace(&mut self.is_aligned, true) {
+            align::align(&mut self.doc, &self.fonts);
+        }
         let trimmed = layout.trim();
         let space = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("model") {
             DisplaySpace::Model
@@ -176,6 +218,7 @@ impl Drawing {
             // The viewer draws no pictures, only their frames.
             pictures: false,
             max_vertices: Some(MAX_VERTICES),
+            font_files: fonts::files(&self.doc, &self.fonts),
             ..CompileOptions::default()
         };
         let paper = match &options.space {

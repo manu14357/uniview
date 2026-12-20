@@ -3,6 +3,7 @@ import './styles.css';
 export { UniView, default } from './core/UniView';
 export { ACCEPTED_EXTENSIONS, FILE_PICKER_TYPES, detectFormat, formatFamily, isSupportedFormat } from './core/formats';
 export { setCadEngineUrl } from './renderers/cad/cadClient';
+export { setCadFonts, type CadFontSource } from './renderers/cad/cadFonts';
 export { preloadCad } from './renderers/cad/preload';
 export { preloadEmail } from './renderers/email/preload';
 export { preloadImage } from './renderers/image/preload';

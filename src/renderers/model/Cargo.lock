@@ -557,6 +557,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "uniview-slddrw"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "wasm-bindgen",
+ "zune-inflate",
+]
+
+[[package]]
 name = "uniview-solidedge"
 version = "0.1.0"
 dependencies = [

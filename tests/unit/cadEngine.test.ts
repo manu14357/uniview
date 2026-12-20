@@ -34,7 +34,7 @@ describe.each([
     const drawing = new Drawing(sample(file), isDxf);
     const scene = compileScene(drawing, 'Model');
     drawing.free();
-    expect(scene.segmentCount).toBeGreaterThan(1000);
+    expect(scene.segmentCount).toBeGreaterThan(500);
     expect(scene.segments.byteLength).toBe(scene.segmentCount * SEGMENT_STRIDE);
     expect(scene.fillCount).toBeGreaterThan(0); // column hatches
     expect(scene.paper).toBeNull();

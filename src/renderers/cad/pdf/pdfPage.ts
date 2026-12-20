@@ -1,6 +1,7 @@
 import { AsciiWriter } from './asciiWriter';
 import { utf16Hex, type PdfFile } from './pdfFile';
 import type { PdfFonts } from './pdfFonts';
+import type { CadLabel } from '../protocol';
 
 /**
  * Units per point. Coordinates are written as whole numbers of these, which is
@@ -157,14 +158,14 @@ export class PdfPage {
   }
 
   /** Text in the fill colour; `matrix` maps its space, one unit to the font size, to the page. */
-  label(text: string, matrix: Matrix, fonts: PdfFonts): void {
-    const runs = fonts.encode(text);
+  label(label: CadLabel, matrix: Matrix, fonts: PdfFonts): void {
+    const runs = fonts.encode(label);
     if (!runs.length) return;
     this.closePath();
     const shown = runs.map((run) => `/F${run.font} 1 Tf <${run.codes}> Tj`).join(' ');
     // The words themselves, for readers that search, copy or read aloud.
     this.write(
-      `/Span << /ActualText <FEFF${utf16Hex(text)}> >> BDC BT ${matrix.map(real).join(' ')} Tm ${shown} ET EMC`,
+      `/Span << /ActualText <FEFF${utf16Hex(label.t)}> >> BDC BT ${matrix.map(real).join(' ')} Tm ${shown} ET EMC`,
     );
   }
 

@@ -1,5 +1,6 @@
 import { utf16Hex, type PdfFile } from './pdfFile';
-import type { GlyphOutline } from './glyphOutline';
+import type { GlyphOutline, GlyphReader } from './glyphOutline';
+import type { CadLabel } from '../protocol';
 
 /** Codes of one font. Code 0 stays free: some readers take it for "no character". */
 const CODES = 255;
@@ -36,15 +37,16 @@ export class PdfFonts {
   private readonly glyphs: Glyph[] = [];
   private readonly places = new Map<string, number>();
 
-  constructor(private readonly outline: (text: string) => GlyphOutline) {}
+  constructor(private readonly outline: GlyphReader) {}
 
-  encode(text: string): FontRun[] {
+  encode(label: CadLabel): FontRun[] {
     const runs: FontRun[] = [];
-    for (const piece of pieces(text)) {
-      let place = this.places.get(piece);
+    for (const piece of pieces(label.t)) {
+      const key = `${label.b ? 'b' : ''}\0${label.f ?? ''}\0${piece}`;
+      let place = this.places.get(key);
       if (place === undefined) {
-        place = this.glyphs.push({ text: piece, outline: this.outline(piece) }) - 1;
-        this.places.set(piece, place);
+        place = this.glyphs.push({ text: piece, outline: this.outline(piece, label) }) - 1;
+        this.places.set(key, place);
       }
       const font = Math.floor(place / CODES);
       const code = ((place % CODES) + 1).toString(16).padStart(2, '0');

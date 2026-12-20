@@ -58,6 +58,12 @@ The DWG reader and writer include code ported from **ACadSharp**:
 
 `cargo metadata` in `cad-engine/` lists the exact versions.
 
+## Letters of the CAD engine (`cad-engine/fonts/simplex.txt`)
+
+Most letters in this table are the Simplex letters of the Hershey Fonts, which
+were originally created by Dr. A. V. Hershey while working at the U.S. National
+Bureau of Standards.
+
 ## Parasolid reader (`src/renderers/model/parasolid/rust`)
 
 The lists of Parasolid node types and their fields (`src/layouts.txt`) follow
@@ -76,7 +82,7 @@ them:
 | --- | --- | --- |
 | wasm-bindgen, js-sys | every engine | MIT or Apache-2.0 |
 | miniz_oxide, adler2 | zip and zlib in many formats | MIT, Apache-2.0 or Zlib (adler2 also 0BSD) |
-| zune-inflate | Inventor, SolidWorks | MIT, Apache-2.0 or Zlib |
+| zune-inflate | Inventor, SolidWorks (also its drawings) | MIT, Apache-2.0 or Zlib |
 | ruzstd, twox-hash | Inventor, Fusion 360 | MIT |
 | spade, robust | Creo | MIT or Apache-2.0 |
 | lzma-rust2 | JT | Apache-2.0 |

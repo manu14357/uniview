@@ -163,6 +163,21 @@ export class Drawing {
         wasm.__wbg_drawing_free(ptr, 0);
     }
     /**
+     * Use an `.shx` file for the text in this font, before anything is
+     * compiled. `false` when the file is of another kind.
+     * @param {string} name
+     * @param {Uint8Array} bytes
+     * @returns {boolean}
+     */
+    add_font(name, bytes) {
+        const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.drawing_add_font(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret !== 0;
+    }
+    /**
      * Compile model space (`"Model"` or an empty name) or a layout tab.
      * @param {string} layout
      * @returns {CompiledScene}
@@ -172,6 +187,23 @@ export class Drawing {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.drawing_compile(this.__wbg_ptr, ptr0, len0);
         return CompiledScene.__wrap(ret);
+    }
+    /**
+     * The shape fonts the drawing asks for, in lower case and without `.shx`,
+     * as a JSON array.
+     * @returns {string}
+     */
+    fonts() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.drawing_fonts(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * Drawing metadata as JSON: file version, units, layout tabs and layers.

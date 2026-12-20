@@ -1,4 +1,5 @@
-import { LABEL_FONT_FAMILY } from '../labels';
+import type { CadLabel } from '../protocol';
+import { labelFont } from '../labels';
 import { simplifyLine } from './simplify';
 
 /** The shape of a piece of text in thousandths of the font size, y up, from the baseline. */
@@ -8,6 +9,9 @@ export interface GlyphOutline {
   /** Closed lines (x, y, x, y…). Holes turn the other way than outlines. */
   loops: number[][];
 }
+
+/** Gives the shape of a piece of the text of a label. */
+export type GlyphReader = (text: string, label: CadLabel) => GlyphOutline;
 
 /** Font size the shapes are read at: fine enough to look smooth at any zoom. */
 const FONT_PX = 160;
@@ -76,12 +80,12 @@ export function traceAlpha(alpha: Uint8Array, width: number, height: number): nu
  * Read the shape of text out of the browser, which draws it with a font of the
  * computer but gives no access to the font itself.
  */
-export function browserGlyphs(): (text: string) => GlyphOutline {
+export function browserGlyphs(): GlyphReader {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('This browser cannot draw the text of the drawing.');
-  const font = (size: number) => `${size}px ${LABEL_FONT_FAMILY}`;
-  return (text) => {
+  return (text, label) => {
+    const font = (size: number) => labelFont(label, size);
     ctx.font = font(FONT_PX);
     const natural = ctx.measureText(text);
     const size = Math.min(FONT_PX, (FONT_PX * MAX_CANVAS) / Math.max(natural.width + 2 * FONT_PX, 1));

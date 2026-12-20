@@ -39,6 +39,7 @@ describe('extensionOf', () => {
 describe('formatFromName and formatFromMime', () => {
   it('maps extensions, including aliases', () => {
     expect(formatFromName('a.tif')).toBe('tiff');
+    expect(['A3 frame.DWT', 'office.dws'].map(formatFromName)).toEqual(['dwg', 'dwg']);
     expect(formatFromName('a.htm')).toBe('html');
     expect(formatFromName('a.yml')).toBe('yaml');
     expect(formatFromName('a.xyz')).toBeNull();

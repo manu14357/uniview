@@ -1,5 +1,6 @@
 import { createProgram, parseColor, uniforms, type Uniforms } from '../../utils/webgl';
 import { drawLabels, type LabelView } from './labels';
+import { drawPictures } from './pictures';
 import { PATTERN_ROW, PATTERNS_PER_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
 
 export interface CadPalette {
@@ -316,7 +317,7 @@ const MAX_ZOOM = 20000;
  */
 export class CadView {
   readonly canvas: HTMLCanvasElement;
-  /** 2D overlay for text the engine hands over as labels; made when needed. */
+  /** 2D overlay for pictures, and for text the engine hands over as labels; made when needed. */
   private labelCanvas: HTMLCanvasElement | null = null;
   private readonly gl: WebGL2RenderingContext;
   private readonly surface: GlSurface;
@@ -371,7 +372,7 @@ export class CadView {
     scene.layerNames.forEach((name, i) => {
       this.layerVisibility[i] = layerVisible(name) ? 255 : 0;
     });
-    if (scene.labels.length && !this.labelCanvas) {
+    if (scene.labels.length + scene.pictures.length > 0 && !this.labelCanvas) {
       this.labelCanvas = document.createElement('canvas');
       this.labelCanvas.className = 'uv-cad-labels';
       this.labelCanvas.setAttribute('aria-hidden', 'true');
@@ -640,10 +641,11 @@ export class CadView {
     labels.style.height = this.canvas.style.height;
   }
 
-  /** Draw the scene's labels onto a 2D canvas, in the current colours. */
-  private paintLabels(ctx: CanvasRenderingContext2D, view: LabelView) {
+  /** Draw the scene's pictures and labels onto a 2D canvas, in the current colours. */
+  private paintOverlay(ctx: CanvasRenderingContext2D, view: LabelView) {
     const scene = this.scene;
-    if (!scene?.labels.length) return;
+    if (!scene) return;
+    drawPictures(ctx, scene.pictures, view);
     const { background, paper, ink } = this.colors;
     const to255 = (c: number[]) => c.map((v) => v * 255);
     drawLabels(
@@ -753,7 +755,7 @@ export class CadView {
     if (ctx) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-      this.paintLabels(ctx, {
+      this.paintOverlay(ctx, {
         centerX: this.view.centerX,
         centerY: this.view.centerY,
         scale: this.view.scale * this.dpr,
@@ -810,7 +812,7 @@ export class CadView {
         image.data.set(pixels.subarray((h - 1 - y) * row, (h - y) * row), y * row);
       }
       ctx.putImageData(image, 0, 0);
-      this.paintLabels(ctx, { centerX: view.centerX, centerY: view.centerY, scale, width: w, height: h });
+      this.paintOverlay(ctx, { centerX: view.centerX, centerY: view.centerY, scale, width: w, height: h });
       return out;
     } finally {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

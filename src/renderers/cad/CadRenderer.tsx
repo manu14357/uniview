@@ -12,7 +12,7 @@ import { exportDrawing } from './cadExport';
 import { CadView, type ViewState } from './CadView';
 import { LayerPanel } from './LayerPanel';
 import { cadPalette } from './palette';
-import type { CadDrawingInfo, CadScene } from './protocol';
+import type { CadDrawingInfo, CadKind, CadScene } from './protocol';
 
 type Stage = 'reading' | 'building' | 'ready';
 
@@ -53,8 +53,8 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     let cancelled = false;
     // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
     // UniView has usually started that when the file was picked.
-    const isDxf = format === 'dxf';
-    const opening = takeCadRead(data, isDxf) ?? CadDocumentHandle.open(data.slice(0), isDxf);
+    const kind = format as CadKind;
+    const opening = takeCadRead(data, kind) ?? CadDocumentHandle.open(data.slice(0), kind);
     let announce: ReturnType<typeof setTimeout> | undefined;
     let cadView: CadView;
     try {

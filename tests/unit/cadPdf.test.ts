@@ -84,6 +84,7 @@ function makeScene(parts: {
     patterns,
     patternCount: parts.patterns?.length ?? 0,
     labels: parts.labels ?? [],
+    pictures: [],
     layerNames: ['0', 'NOTES'],
     stats: { strokes: 0, fills: 0, skipped: 0, truncated: false },
     compileMs: 0,
@@ -394,10 +395,11 @@ describe('text in the PDF', () => {
       asked.push(text);
       return box(text);
     });
-    expect(fonts.encode('図図面')).toEqual([{ font: 0, codes: '010102' }]);
-    fonts.encode('قياس');
+    const encode = (t: string) => fonts.encode({ t } as CadLabel);
+    expect(encode('図図面')).toEqual([{ font: 0, codes: '010102' }]);
+    encode('قياس');
     expect(asked).toEqual(['図', '面', 'قياس']);
-    expect(fonts.encode('')).toEqual([]);
+    expect(encode('')).toEqual([]);
   });
 });
 

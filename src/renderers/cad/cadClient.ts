@@ -1,16 +1,22 @@
-import type { CadDrawingInfo, CadScene, WorkerRequest, WorkerResponse } from './protocol';
+import { cadFontFiles } from './cadFonts';
+import type { CadDrawingInfo, CadKind, CadScene, WorkerRequest, WorkerResponse } from './protocol';
 
 let wasmUrlOverride: string | null = null;
 
 /**
  * Serve the CAD engine (`cad_engine_bg.wasm`) from your own URL instead of
- * the copy bundled with the package, for example from a CDN.
+ * the copy bundled with the package, for example from a CDN. The engine for
+ * SolidWorks drawings (`slddrw_bg.wasm`) is then expected next to it.
  */
 export function setCadEngineUrl(url: string | null): void {
   wasmUrlOverride = url;
 }
 
-function wasmUrl(): string {
+function wasmUrl(kind: CadKind): string {
+  if (kind === 'slddrw') {
+    if (wasmUrlOverride) return new URL('slddrw_bg.wasm', new URL(wasmUrlOverride, location.href)).href;
+    return new URL('./solidworks/engine/slddrw_bg.wasm', import.meta.url).href;
+  }
   return wasmUrlOverride ?? new URL('./engine/cad_engine_bg.wasm', import.meta.url).href;
 }
 
@@ -65,8 +71,8 @@ async function sceneAnswer(id: number): Promise<CadScene> {
 }
 
 /** Start the worker and load the engine, so that a file only has to be read. */
-export function prepareCadEngine(): void {
-  getWorker().postMessage({ type: 'prepare', wasmUrl: wasmUrl() } satisfies WorkerRequest);
+export function prepareCadEngine(kind: CadKind): void {
+  getWorker().postMessage({ type: 'prepare', kind, wasmUrl: wasmUrl(kind) } satisfies WorkerRequest);
 }
 
 /** A drawing opened in the shared CAD worker. */
@@ -81,8 +87,8 @@ export class CadDocumentHandle {
     readonly firstScene: Promise<CadScene>,
   ) {}
 
-  /** Read a DWG or DXF file. An `ArrayBuffer` is transferred to the worker. */
-  static async open(bytes: ArrayBuffer | Blob, isDxf: boolean): Promise<CadDocumentHandle> {
+  /** Read a drawing. An `ArrayBuffer` is transferred to the worker. */
+  static async open(bytes: ArrayBuffer | Blob, kind: CadKind): Promise<CadDocumentHandle> {
     const target = getWorker();
     const id = nextId++;
     const sceneId = nextId++;
@@ -91,7 +97,7 @@ export class CadDocumentHandle {
     // Whoever awaits it sees a failure; one nobody awaits is no error.
     firstScene.catch(() => undefined);
     target.postMessage(
-      { type: 'open', id, sceneId, bytes, isDxf, wasmUrl: wasmUrl() } satisfies WorkerRequest,
+      { type: 'open', id, sceneId, bytes, kind, wasmUrl: wasmUrl(kind), fonts: cadFontFiles() } satisfies WorkerRequest,
       bytes instanceof Blob ? [] : [bytes],
     );
     try {
@@ -122,7 +128,7 @@ export class CadDocumentHandle {
 
 /** A drawing being read before the viewer that shows it is on the page. */
 export interface CadRead {
-  isDxf: boolean;
+  kind: CadKind;
   opening: Promise<CadDocumentHandle>;
 }
 
@@ -130,11 +136,11 @@ export interface CadRead {
 const started = new WeakMap<ArrayBuffer, CadRead>();
 
 /** Start reading a drawing. Pass the result to {@link keepCadRead} or {@link dropCadRead}. */
-export function startCadRead(bytes: ArrayBuffer | Blob, isDxf: boolean): CadRead | null {
+export function startCadRead(bytes: ArrayBuffer | Blob, kind: CadKind): CadRead | null {
   if (typeof Worker === 'undefined') return null;
-  const opening = CadDocumentHandle.open(bytes, isDxf);
+  const opening = CadDocumentHandle.open(bytes, kind);
   opening.catch(() => undefined); // reported by the viewer, if it is still shown
-  return { isDxf, opening };
+  return { kind, opening };
 }
 
 /** Leave a read for the viewer, which takes it with {@link takeCadRead}. */
@@ -151,11 +157,11 @@ export function dropCadRead(read: CadRead): void {
 }
 
 /** The read that was started for these bytes, once. */
-export function takeCadRead(data: ArrayBuffer, isDxf: boolean): Promise<CadDocumentHandle> | undefined {
+export function takeCadRead(data: ArrayBuffer, kind: CadKind): Promise<CadDocumentHandle> | undefined {
   const read = started.get(data);
   if (!read) return undefined;
   started.delete(data);
-  if (read.isDxf === isDxf) return read.opening;
+  if (read.kind === kind) return read.opening;
   dropCadRead(read);
   return undefined;
 }

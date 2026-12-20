@@ -1,7 +1,7 @@
 import type { CadLabel } from './protocol';
 
 /**
- * Drawing text the CAD engine hands over as labels (see protocol `CadLabel`):
+ * Drawing text the engine for DWG files hands over as labels (see protocol `CadLabel`):
  * Japanese, Chinese, Korean and full-width Latin, which AutoCAD draws with a
  * bigfont. MS Gothic first: it is what Japanese bigfonts look like, and its
  * cells match the engine's layout (half-width Latin, full-width the rest).
@@ -11,7 +11,26 @@ export const LABEL_FONT_FAMILY =
 
 /** Font size the text is measured and drawn at, before scaling. */
 const FONT_PX = 100;
-const FONT = `${FONT_PX}px ${LABEL_FONT_FAMILY}`;
+/** Ends a list of fonts that starts with the one a drawing names, by what that is like. */
+const SIMILAR: [RegExp, string][] = [
+  [/century gothic|futura|avant/i, '"Century Gothic", "URW Gothic", Questrial, Futura, Arial, sans-serif'],
+  [/times|roman|serif|garamond|georgia|cambria|book/i, '"Times New Roman", Tinos, "Liberation Serif", serif'],
+  [/courier|mono|consol/i, '"Courier New", Cousine, "Liberation Mono", monospace'],
+  [/script|scrp/i, '"Segoe Script", "Brush Script MT", cursive'],
+  [/./, `Arial, Arimo, "Liberation Sans", ${LABEL_FONT_FAMILY}`],
+];
+
+/** The CSS fonts to write a label with. */
+export function labelFamily(label: CadLabel): string {
+  if (!label.f) return LABEL_FONT_FAMILY;
+  const name = label.f.replace(/["\\\n\r\f]/g, '');
+  return `"${name}", ${SIMILAR.find(([like]) => like.test(name))?.[1] ?? 'sans-serif'}`;
+}
+
+/** The CSS font of a label at a size in pixels. */
+export function labelFont(label: CadLabel, size: number): string {
+  return `${label.b ? 'bold ' : ''}${size}px ${labelFamily(label)}`;
+}
 /** Ideographs fill about this much of the em; the text height is their height. */
 const INK = 0.88;
 
@@ -38,7 +57,8 @@ function measure(label: CadLabel): number {
         typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
     }
     if (measureContext) {
-      measureContext.font = FONT;
+      const font = labelFont(label, FONT_PX);
+      if (measureContext.font !== font) measureContext.font = font;
       width = measureContext.measureText(label.t).width;
     } else {
       width = cellWidth(label.t);
@@ -55,8 +75,8 @@ function measure(label: CadLabel): number {
  */
 export function labelMatrix(label: CadLabel): [number, number, number, number, number, number] {
   const width = Math.max(measure(label), 1e-6);
-  let kx = (label.h * label.w) / FONT_PX;
-  let ky = label.h / (INK * FONT_PX);
+  let kx = ((label.em ?? label.h) * label.w) / FONT_PX;
+  let ky = label.em ? label.em / FONT_PX : label.h / (INK * FONT_PX);
   let anchorX = label.x;
   let anchorY = label.y;
   let shiftX = 0;
@@ -147,9 +167,9 @@ export function drawLabels(
   if (!labels.length) return;
   const { centerX, centerY, scale, width, height } = view;
   ctx.save();
-  ctx.font = FONT;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
+  let current = '';
   for (const label of labels) {
     if (!visible(label.l)) continue;
     const pixels = label.h * scale;
@@ -160,6 +180,8 @@ export function drawLabels(
     // Rough reach of the text from its start, for culling.
     const reach = (Math.hypot(a, b) * measure(label) + label.h * 2) * scale;
     if (sx < -reach || sy < -reach || sx > width + reach || sy > height + reach) continue;
+    const font = labelFont(label, FONT_PX);
+    if (font !== current) ctx.font = current = font;
     ctx.setTransform(a * scale, -b * scale, c * scale, -d * scale, sx, sy);
     ctx.fillStyle = `rgba(${labelRgb(label, ink, surface).join(',')},${label.op ?? 1})`;
     ctx.fillText(label.t, 0, 0);
@@ -216,8 +238,9 @@ export function labelsToSvg(
   for (const label of labels) {
     if (!visible(label.l)) continue;
     const [a, b, c, d, e, f] = labelMatrix(label);
+    const look = `${label.f ? ` font-family="${escapeXml(labelFamily(label))}"` : ''}${label.b ? ' font-weight="bold"' : ''}`;
     parts.push(
-      `<text transform="matrix(${[a, b, c, d, e, f].map(fmt).join(' ')})" fill="${hex(labelRgb(label, [0, 0, 0], [255, 255, 255]))}"${label.op < 1 ? ` fill-opacity="${fmt(label.op)}"` : ''}>${escapeXml(label.t)}</text>`,
+      `<text transform="matrix(${[a, b, c, d, e, f].map(fmt).join(' ')})"${look} fill="${hex(labelRgb(label, [0, 0, 0], [255, 255, 255]))}"${label.op < 1 ? ` fill-opacity="${fmt(label.op)}"` : ''}>${escapeXml(label.t)}</text>`,
     );
   }
   if (!parts.length) return '';

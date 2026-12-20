@@ -1,0 +1,189 @@
+//! Files made here from the parts of the format that are read.
+
+use super::*;
+use crate::outlines::{each_edge, heads, Edge};
+use crate::sample::{drawing, LAYERS, SHEET, VERSION};
+use crate::testing::{block_file, compound, Bytes};
+
+const NEWER: u32 = 16000;
+/// The middle of the sheet, where the scene has its origin.
+const MIDDLE: [f64; 2] = [SHEET[0] / 2.0, SHEET[1] / 2.0];
+
+fn open(file: &[u8]) -> SolidWorksDrawing {
+    SolidWorksDrawing::read(file).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn error(streams: &[(&str, &[u8])]) -> &'static str {
+    SolidWorksDrawing::read(&block_file(streams)).err().expect("an error")
+}
+
+/// Whether a line of the scene goes through a place on the sheet.
+fn passes(scene: &SheetScene, [x, y]: [f64; 2]) -> bool {
+    let near = |p: [f32; 2]| (f64::from(p[0]) + MIDDLE[0] - x).hypot(f64::from(p[1]) + MIDDLE[1] - y) < 0.01;
+    scene.segments.iter().any(|segment| near(segment.start) || near(segment.end))
+}
+
+#[test]
+fn reads_sheets_layers_and_version() {
+    let info = open(&drawing(VERSION)).info();
+    assert!(info.starts_with(r#"{"version":"SolidWorks 2018","units":4,"#), "{info}");
+    assert!(info.contains(r#""layouts":["Plate","Section"]"#), "{info}");
+    for (name, off) in LAYERS.into_iter().zip([false, false, false, true]).chain([(NO_LAYER, false)]) {
+        assert!(info.contains(&format!(r##"{{"name":"{name}","color":"#000000","off":{off},"frozen":false}}"##)), "{info}");
+    }
+    assert!(open(&drawing(NEWER)).info().contains("SolidWorks 2023"));
+}
+
+#[test]
+fn draws_each_sheet_with_its_views() {
+    for version in [VERSION, NEWER] {
+        let file = open(&drawing(version));
+        let plate = file.compile("Plate");
+        assert_eq!((plate.origin(), plate.bounds()), (vec![210.0, 148.5], vec![-210.0, -148.5, 210.0, 148.5]));
+        assert_eq!((plate.skipped, plate.pictures.len()), (0, 1));
+        // The frame, a hole from above, an edge from the front and one of the isometric view.
+        for place in [[10.0, 10.0], [125.0 + 65.0 + 4.5, 225.0], [45.0, 107.0], [313.0 + 115.0 / 2f64.sqrt(), 190.0 - 45.0 / 6f64.sqrt()]] {
+            assert!(passes(&plate, place), "nothing at {place:?}");
+        }
+        let section = file.compile("Section");
+        assert!(passes(&section, [50.0, 189.0]) && !passes(&plate, [50.0, 189.0]));
+        assert!(section.labels.contains("SECTION A-A") && !plate.labels.contains("SECTION"));
+        // A sheet that is not there is the first one.
+        assert_eq!(file.compile("Other").segments.len(), plate.segments.len());
+    }
+}
+
+#[test]
+fn keeps_pens_dashes_and_curves() {
+    let plate = open(&drawing(VERSION)).compile("Plate");
+    // Edges have the pen of their kind and no layer, what is written has its own.
+    let edges: Vec<&Segment> = plate.segments.iter().filter(|segment| segment.layer == LAYERS.len() as u16).collect();
+    let hidden: Vec<_> = edges.iter().filter(|segment| segment.pattern > 0).collect();
+    assert!(edges.iter().any(|segment| segment.weight == 35 && segment.pattern == 0));
+    assert_eq!((hidden.len(), hidden[0].weight), (9, 18));
+    // Both columns have the place and the length of each pattern.
+    assert_eq!(plate.pattern_offsets.len(), 4);
+    assert!(plate.pattern_elements.contains(&-0.25));
+    // Dashes go on over the points of a line, and every chord of a circle bends the same way.
+    assert!(hidden[0].dash[1] > 0.0);
+    let round: Vec<i16> = edges.iter().map(|segment| segment.bend).filter(|bend| *bend != 0).collect();
+    assert!(round.len() > 48 * 6);
+    let construction = plate.segments.iter().filter(|segment| segment.layer == 3).count();
+    assert_eq!(construction, 4);
+    // Black follows the background, colours do not.
+    assert!(plate.segments.iter().all(|segment| (segment.rgba == [0, 0, 0, 255]) == (segment.flags == 1)));
+    // Nine lengths and a diameter with their arrows.
+    assert_eq!(plate.fills.len() % 3, 0);
+    assert_eq!(plate.fills.len() / 3, 2 * 6 + 1);
+}
+
+#[test]
+fn writes_texts_at_their_base_line() {
+    let plate = open(&drawing(VERSION)).compile("Plate");
+    let label = plate.labels.split('{').find(|label| label.contains("PLATE WITH RECESS")).unwrap();
+    // 18 from the left of the title block and 7 high; the box starts below the base line.
+    assert!(label.contains(r#""f":"Arial","em":9.333"#), "{label}");
+    assert!(label.contains(r#""x":38,"#), "{label}");
+    let up = plate.labels.split('{').find(|label| label.contains(r#""t":"90""#)).unwrap();
+    assert!(up.contains(r#""ay":[-1,"#), "{up}");
+}
+
+#[test]
+fn symbols_come_from_the_file_or_from_here() {
+    let [old, new] = [VERSION, NEWER].map(|version| open(&drawing(version)).compile("Plate"));
+    assert_eq!((old.skipped, new.skipped), (0, 0));
+    // The sign for a diameter: its stroke starts here.
+    let stroke = [158.0 + 0.34 * 3.5, 229.3 + 0.1 * 3.5];
+    assert!(passes(&old, stroke) && passes(&new, stroke));
+}
+
+#[test]
+fn takes_out_pictures() {
+    let mut plate = open(&drawing(VERSION)).compile("Plate");
+    let boxes = plate.picture_boxes();
+    let wanted = [232.0 - 210.0, 37.5 - 148.5, 243.0 - 210.0, 48.5 - 148.5];
+    assert!(boxes.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-3), "{boxes:?}");
+    let picture = plate.picture(0);
+    assert_eq!((pictures::size(&picture), picture.len()), (Some([48, 48]), 54 + 48 * 48 * 3));
+    assert!(plate.picture(0).is_empty() && plate.picture(7).is_empty());
+}
+
+#[test]
+fn sorts_the_edges_of_a_view() {
+    let file = drawing(NEWER);
+    let outlines = Container::open(&file).unwrap().stream("Contents", "VBLists").unwrap().into_owned();
+    let heads = heads(&outlines, NEWER, 4);
+    assert_eq!(heads.len(), 4);
+    let mut hatches = 0;
+    each_edge(&outlines, heads[3], NEWER, |kind, line| {
+        hatches += usize::from(kind == Edge::SectionHatch);
+        assert!(line.is_straight && line.points().count() == 2);
+    });
+    assert!(hatches > 20, "{hatches}");
+    // Data that stops early has the views before that.
+    assert_eq!(crate::outlines::heads(&outlines[..outlines.len() / 2], NEWER, 4).len(), 3);
+}
+
+#[test]
+fn shows_previews_of_files_without_drawing_data() {
+    // The size of a PNG is in its first chunk.
+    let png = |width: u32| [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &width.to_be_bytes(), &100u32.to_be_bytes()].concat();
+    let (first, second) = (png(200), png(300));
+    let mark: (&str, &[u8]) = ("_MO_VERSION_5000/Stamp", &[0]);
+    let file = open(&block_file(&[mark, ("DrawingViews/1", &[0]), ("Images/Sheet_0", &first), ("Images/Sheet_1", &second)]));
+    assert!(file.info().contains(r#""layouts":["Preview","Preview 2"]"#));
+    let mut scene = file.compile("Preview 2");
+    assert_eq!(scene.picture(0), second);
+    assert!((scene.half[0] - 300.0 * 25.4 / 96.0 / 2.0).abs() < 1e-9);
+
+    // Older files are compound files with one bitmap, which has no file header.
+    let bitmap = Bytes::default().u32s(&[0, 40, 8, 4]).u16(1).u16(24).zeros(24).zeros(8 * 4 * 3);
+    let file = open(&compound(&[("ModelStamps", "Contents", &[0]), ("Preview", "", &bitmap.0)]));
+    assert!(file.info().contains(r#"{"version":"SolidWorks","#));
+    assert!(file.compile("").picture(0).starts_with(b"BM"));
+}
+
+#[test]
+fn says_why_a_file_is_not_shown() {
+    assert_eq!(SolidWorksDrawing::read(b"not a file").err(), Some(NOT_A_DRAWING));
+    assert_eq!(error(&[("Other", b"x")]), NOT_A_DRAWING);
+    assert_eq!(error(&[("ModelStamps", b"x"), ("Config-0-Partition", b"x")]), A_MODEL);
+    assert_eq!(error(&[("ModelStamps", b"x"), ("DrawingViews/1", b"x")]), NOTHING_SAVED);
+    assert_eq!(error(&[("ModelStamps", b"x"), ("DrawingViews/1", b"x"), ("Contents/DisplayLists", &[0; 99])]), NOTHING_SAVED);
+}
+
+#[test]
+fn survives_damaged_files() {
+    let draw = |file: &[u8]| {
+        if let Ok(drawing) = SolidWorksDrawing::read(file) {
+            drawing.info();
+            for sheet in ["Plate", "Section"] {
+                drawing.compile(sheet).picture_boxes();
+            }
+        }
+    };
+    for version in [VERSION, NEWER] {
+        let file = drawing(version);
+        (0..file.len()).step_by(997).for_each(|end| draw(&file[..end]));
+        // Numbers that are far too large, and places that are wrong.
+        for value in [0x00, 0x7f, 0xff] {
+            for at in (0..file.len()).step_by(1499) {
+                let mut broken = file.clone();
+                let end = (at + 4).min(file.len());
+                broken[at..end].fill(value);
+                draw(&broken);
+            }
+        }
+    }
+}
+
+/// The sample of the demo. To write it again, run this with `WRITE_SAMPLE=1`.
+#[test]
+fn the_demo_has_this_drawing() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../../demo/public/samples/plate.slddrw");
+    let file = drawing(VERSION);
+    if std::env::var_os("WRITE_SAMPLE").is_some() {
+        std::fs::write(path, &file).unwrap();
+    }
+    assert!(std::fs::read(path).unwrap() == file, "demo/public/samples/plate.slddrw is not the one written here");
+}
