@@ -51,6 +51,25 @@ describe('spreadsheet engine', () => {
     api.close(opened.doc);
   });
 
+  it('opens old and other kinds of files, whatever their names are', () => {
+    const files = {
+      'a web page': '<table><tr><td>first<td>second</table>',
+      'XML of Excel 2003':
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet Name="A"><Table><Row><Cell><Data Type="String">first</Data></Cell></Row></Table></Worksheet></Workbook>',
+      'OpenDocument in one piece':
+        '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:body><office:spreadsheet><table:table table:name="A"><table:table-row><table:table-cell office:value-type="string"><text:p>first</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document>',
+      'a text': 'first,second',
+      // The beginning of a sheet, a text in the first cell, the end.
+      'Excel 2': '\u0009\0\u0004\0\u0002\0\u0010\0\u0004\0\u000d\0\0\0\0\0\0\0\0\u0005first\u000a\0\0\0',
+    };
+    for (const [kind, content] of Object.entries(files)) {
+      const { doc } = api.open(text(content), 'xls', 0, VIEW);
+      readAll(doc, 0);
+      expect(api.cell(doc, 0, 0, 0), kind).toBe('first');
+      api.close(doc);
+    }
+  });
+
   it('does not send the same looks twice', () => {
     const { doc, tiles } = api.open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
     readAll(doc, 0);

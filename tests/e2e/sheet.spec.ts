@@ -75,3 +75,24 @@ test('says why a file cannot be shown, and opens the next one', async ({ page })
   await open(page, 'good.csv', 'a;b\n1;2\n');
   await expect(page.locator('.uv-sheet-size')).toHaveText('2 rows × 2 columns');
 });
+
+test('shows a web page saved as .xls, without running or loading anything of it', async ({ page }) => {
+  await page.goto('./');
+  const elsewhere: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('elsewhere.example')) elsewhere.push(request.url());
+  });
+  await open(
+    page,
+    'export.xls',
+    `<html><head><link rel="stylesheet" href="https://elsewhere.example/a.css"><script src="https://elsewhere.example/a.js"></script>
+    <script>window.ran = true</script><style>td { background: url(https://elsewhere.example/b.png) }</style></head>
+    <body onload="window.ran = true"><table><tr><th>Name<th>Count</tr><tr><td>Bolts<img src="https://elsewhere.example/c.png" onerror="window.ran = true"><td>1,200</tr>
+    </table><iframe src="https://elsewhere.example/d.html"></iframe></body></html>`,
+  );
+  await expect(page.locator('.uv-sheet-size')).toHaveText('2 rows × 2 columns');
+  await page.getByRole('grid').click(cell(80, 55));
+  await expect(page.locator('.uv-sheet-value')).toHaveText('Bolts');
+  expect(await page.evaluate(() => 'ran' in window)).toBe(false);
+  expect(elsewhere).toEqual([]);
+});

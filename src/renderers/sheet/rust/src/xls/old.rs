@@ -1,7 +1,7 @@
 //! Files of Excel 2 to 4: one sheet that is the whole file, without a
 //! container around it. Excel 3 and 4 write their cells as Excel 5 does, so
 //! only fonts and formats are read here; the records of Excel 2 are first
-//! rewritten as those of Excel 3.
+//! rewritten as those of Excel 3. Some programs mix both in a file.
 
 use std::collections::HashMap;
 
@@ -36,9 +36,7 @@ pub fn open(mut stream: Vec<u8>) -> Result<(Book, Box<dyn Source>), String> {
     if own_records(&stream, start).any(|r| r.id == FILE_PASS) {
         return Err(refused::PASSWORD.into());
     }
-    if first.id == 0x0009 {
-        stream = as_excel_3(&stream);
-    }
+    stream = as_excel_3(&stream);
     let mut book = Book { sheets: vec![SheetInfo { name: "Sheet1".into(), ..SheetInfo::default() }], ..Book::default() };
     let encoding = globals(&stream, &mut book);
     let place = Place { at: 0, is_chart: kind == 0x20, filter: None };
@@ -139,13 +137,13 @@ struct Rewrite {
 }
 
 fn as_excel_3(stream: &[u8]) -> Vec<u8> {
-    let count = |id: u16| records(stream, 0).filter(|r| r.id == id).count();
+    let count = |ids: &[u16]| records(stream, 0).filter(|r| ids.contains(&r.id)).count();
     let mut to = Rewrite {
         out: Vec::with_capacity(stream.len() * 2),
         looks: HashMap::new(),
-        formats: u16::try_from(count(0x43)).unwrap_or(u16::MAX),
+        formats: u16::try_from(count(&[0x43, 0x243, 0x443])).unwrap_or(u16::MAX),
         long_xf: None,
-        has_formats: count(0x1E) > 0,
+        has_formats: count(&[0x1E, 0x41E]) > 0,
     };
     for r in records(stream, 0) {
         to.record(r.id, r.data);
@@ -341,6 +339,21 @@ mod tests {
             let look = book.styles.look(0, std::iter::empty());
             assert!(look.font.italic && look.is_visible());
         }
+    }
+
+    #[test]
+    fn cells_of_excel_2_in_a_file_of_excel_3() {
+        let data = stream(&[
+            (0x209, vec![0, 3, 0x10, 0, 0, 0]),
+            (0x1E, b"\x07General".to_vec()),
+            (0x1E, b"\x040.00".to_vec()),
+            (0x243, vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            (0x03, cell(0, 0, &[&[0, 0, 0], &2f64.to_le_bytes()])),
+            (0x04, cell(0, 1, &[&[0, 0, 0], b"\x02hi"])),
+            (0x0A, vec![]),
+        ]);
+        let (book, sheet) = read(data);
+        assert_eq!([show(&book, &sheet, 0, 0), show(&book, &sheet, 0, 1)], ["2.00", "hi"]);
     }
 
     #[test]
