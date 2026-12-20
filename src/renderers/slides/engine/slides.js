@@ -117,6 +117,34 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         }, arguments); },
+        __wbg_getDate_a52123c8affc9072: function(arg0) {
+            const ret = arg0.getDate();
+            return ret;
+        },
+        __wbg_getDay_50a9ee1e4d17dc24: function(arg0) {
+            const ret = arg0.getDay();
+            return ret;
+        },
+        __wbg_getFullYear_d5d1f7de344fdc5b: function(arg0) {
+            const ret = arg0.getFullYear();
+            return ret;
+        },
+        __wbg_getHours_c974d920209733e8: function(arg0) {
+            const ret = arg0.getHours();
+            return ret;
+        },
+        __wbg_getMinutes_e2e8ae846b37b328: function(arg0) {
+            const ret = arg0.getMinutes();
+            return ret;
+        },
+        __wbg_getMonth_de70091920053153: function(arg0) {
+            const ret = arg0.getMonth();
+            return ret;
+        },
+        __wbg_getSeconds_2782a558f414ec05: function(arg0) {
+            const ret = arg0.getSeconds();
+            return ret;
+        },
         __wbg_lineMetrics_8cf66e53fa391ec1: function(arg0, arg1, arg2, arg3, arg4, arg5) {
             const ret = arg1.lineMetrics(getStringFromWasm0(arg2, arg3), arg4 !== 0, arg5 !== 0);
             const ptr1 = passArrayF32ToWasm0(ret, wasm.__wbindgen_malloc);
@@ -126,6 +154,10 @@ function __wbg_get_imports() {
         },
         __wbg_new_02d162bc6cf02f60: function() {
             const ret = new Object();
+            return ret;
+        },
+        __wbg_new_0_2722fcdb71a888a6: function() {
+            const ret = new Date();
             return ret;
         },
         __wbg_new_0def5ada1168ba49: function() { return handleError(function (arg0, arg1) {

@@ -7,7 +7,7 @@
 <h1 align="center">UniView</h1>
 <p align="center">
   <strong>Preview CAD models and documents in any React app.</strong><br/>
-  3D CAD, DWG, PDF, Word, Excel, images and email in one component. Runs in the browser; nothing is uploaded.
+  3D CAD, DWG, PDF, Word, Excel, PowerPoint, images and email in one component. Runs in the browser; nothing is uploaded.
 </p>
 
 <p align="center">
@@ -293,6 +293,7 @@ setFile(await handle.getFile());
 | 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
 | PDF | PDF | PDF.js, with selectable text and links |
 | Word | DOCX, DOCM, DOTX, DOTM | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
+| Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |
 | Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
 | Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
 | Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
@@ -316,11 +317,11 @@ file's first bytes. Pass `format` to override it.
 | `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Colour theme |
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
-| `initialPage` | `number` | `1` | First page to show, for PDF, Word and multi-page TIFF |
+| `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
 | `onError` | `(error: ViewerError) => void` | | It could not be loaded |
-| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, TIFF) or sheet changed; 1-based |
+| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, PowerPoint, TIFF) or sheet changed; 1-based |
 | `onZoomChange` | `(zoom: number) => void` | | The zoom changed; 1 is 100 % |
 | `className`, `style` | | | Applied to the root element |
 
@@ -358,7 +359,7 @@ interface ViewerError {
 |---|---|
 | `detectFormat({ name, mime?, data, explicit? })` | The format UniView would pick, or `null` |
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
-| `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
+| `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'slides'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
 | `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
@@ -486,7 +487,7 @@ test models by NIST, in the public domain.
 ```
 src/
   core/        UniView component, format detection, loading, types
-  renderers/   model (3D, one folder per format), cad, pdf, word, sheet, image, email, text
+  renderers/   model (3D, one folder per format), cad, pdf, word, slides, sheet, image, email, text
   ui/          toolbar, panels, icons
   utils/       sanitising, text decoding, downloads
 cad-engine/    Rust bridge to caddyrust, built to WebAssembly
