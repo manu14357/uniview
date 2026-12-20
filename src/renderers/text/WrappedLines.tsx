@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useElementSize } from '../../core/hooks';
 import { FONT_SIZE, LINE_HEIGHT, RowContent, type RowsProps } from './Row';
 import type { TextRows } from './rows';
@@ -37,10 +37,12 @@ interface BlockProps extends RowsProps {
   /** Height to keep free until the block is laid out. */
   guess: number;
   watch: Watch;
+  /** Called when the block may have got another height. */
+  onLayout: () => void;
 }
 
 /** Some rows, laid out only while they are near the view. */
-const RowBlock = memo(function RowBlock({ block, guess, watch, activeRow, ...row }: BlockProps) {
+const RowBlock = memo(function RowBlock({ block, guess, watch, onLayout, activeRow, ...row }: BlockProps) {
   const ref = useRef<HTMLDivElement>(null);
   // The first block is there from the start: waiting for the observer would show an empty page.
   const [near, setNear] = useState(block.first === 0);
@@ -56,9 +58,7 @@ const RowBlock = memo(function RowBlock({ block, guess, watch, activeRow, ...row
     [watch],
   );
   const shown = near || activeRow >= 0;
-  useEffect(() => {
-    if (activeRow >= 0) ref.current?.querySelector(`[data-row="${activeRow}"]`)?.scrollIntoView({ block: 'center' });
-  }, [activeRow]);
+  useLayoutEffect(onLayout, [shown, height, guess, onLayout]);
   const rows = [];
   for (let i = block.first; shown && i < block.end; i++) {
     rows.push(
@@ -103,6 +103,24 @@ export const WrappedLines = memo(function WrappedLines({ text, zoom, pattern, ac
     [scrollRef],
   );
 
+  // Blocks near a match are laid out after the view came to it, and are seldom as high as was
+  // guessed. So the view stays at the match until the reader moves it.
+  const atMatch = useRef(false);
+  const showMatch = useCallback(() => {
+    const view = scrollRef.current;
+    const mark = view?.querySelector('.uv-mark-active');
+    if (!view || !mark || !atMatch.current) return;
+    const { top, height } = mark.getBoundingClientRect();
+    view.scrollTop += top + height / 2 - view.getBoundingClientRect().top - view.clientHeight / 2;
+  }, [scrollRef]);
+  useLayoutEffect(() => {
+    atMatch.current = activeRow >= 0;
+    showMatch();
+  }, [activeRow, pattern, text, showMatch]);
+  const leaveMatch = () => {
+    atMatch.current = false;
+  };
+
   const lineHeight = LINE_HEIGHT * zoom;
   const letters = Math.max(10, size.width / (FONT_SIZE * zoom * LETTER) - gutter - 4);
   const guesses = useMemo(
@@ -120,6 +138,10 @@ export const WrappedLines = memo(function WrappedLines({ text, zoom, pattern, ac
       ref={scrollRef}
       className="uv-text-scroll uv-text-wrap"
       tabIndex={0}
+      onWheel={leaveMatch}
+      onTouchMove={leaveMatch}
+      onPointerDown={leaveMatch}
+      onKeyDown={leaveMatch}
       style={{ fontSize: FONT_SIZE * zoom, lineHeight: `${lineHeight}px` }}
     >
       {blocks.map((block, i) => (
@@ -128,6 +150,7 @@ export const WrappedLines = memo(function WrappedLines({ text, zoom, pattern, ac
           block={block}
           guess={guesses[i]}
           watch={watch}
+          onLayout={showMatch}
           text={text}
           zoom={zoom}
           pattern={pattern}

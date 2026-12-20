@@ -50,6 +50,30 @@ test('shows and finds the end of a very long line', async ({ page }) => {
   await expect(page.locator('.uv-wline', { hasText: 'second line' }).locator('.uv-line-no')).toHaveText('2');
 });
 
+test('stays at a match while the text around it is laid out', async ({ page }) => {
+  await open(page, 'bundle.txt', `${'lorem ipsum '.repeat(50_000)}THE END\n${'dolor sit '.repeat(50_000)}`);
+  // Safari does not keep the place when text above the view gets another height, and
+  // no text is as high as was guessed when its letters have another width.
+  await page.addStyleTag({ content: '.uv-text-scroll { overflow-anchor: none; font-family: Arial, sans-serif !important; }' });
+  await find(page).fill('the end');
+  const mark = page.locator('.uv-mark-active');
+  await expect(mark).toBeInViewport();
+  // Two more frames: the blocks near the match are there by then.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+  await expect(mark).toBeInViewport({ timeout: 1 });
+  // The reader goes on from there.
+  await page.locator('.uv-text-scroll').hover();
+  await page.mouse.wheel(0, -3000);
+  await expect(mark).not.toBeInViewport();
+});
+
+test('finds a match at the end of a line that is higher than the window', async ({ page }) => {
+  await open(page, 'line.txt', `first\n${'lorem ipsum '.repeat(820)}THE END\nlast`);
+  await page.setViewportSize({ width: 900, height: 500 });
+  await find(page).fill('the end');
+  await expect(page.locator('.uv-mark-active')).toBeInViewport();
+});
+
 test('keeps only the wrapped lines near the view in the page', async ({ page }) => {
   const line = 'A line that is long enough to take more than one row of the window when it is wrapped. '.repeat(4);
   await open(page, 'notes.txt', Array.from({ length: 60_000 }, (_, i) => `${i + 1}: ${line}`).join('\n'));
