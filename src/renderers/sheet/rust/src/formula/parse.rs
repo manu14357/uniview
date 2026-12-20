@@ -1,6 +1,6 @@
 //! Reads the text of a formula, such as `AND($B2>5,MOD(ROW(),2)=0)`.
 
-use super::{error_code, At, Expr, Op, Val};
+use super::{error_code, At, Expr, Op, TableRef, Val};
 use crate::grid::{MAX_COLS, MAX_ROWS};
 
 /// Brackets within brackets; Excel allows 64.
@@ -118,6 +118,7 @@ impl<'a> Parser<'a> {
                 Some(Expr::Value(Val::Error(code)))
             }
             b'0'..=b'9' | b'.' => self.number().or_else(|| self.reference()),
+            b'[' => self.table(""),
             b'\'' => {
                 let sheet = self.quoted('\'')?;
                 self.on_sheet(sheet)
@@ -239,6 +240,67 @@ impl<'a> Parser<'a> {
         (!name.is_empty() && !self.rest().starts_with(['(', '[', '!'])).then(|| Expr::Name(Some(sheet), name.into()))
     }
 
+    /// What stands in brackets behind the name of a table: `[Price]`, `[@Price]`,
+    /// `[#All]` or `[[#Headers],[#Data],[Price]:[Tax]]`.
+    fn table(&mut self, table: &str) -> Option<Expr> {
+        let mut found = TableRef { table: table.into(), ..TableRef::default() };
+        self.at += 1;
+        found.this_row = self.eat("@");
+        let many = self.eat("[");
+        while many || !self.eat("]") {
+            let (name, is_rows) = self.table_item()?;
+            if is_rows {
+                match name.to_ascii_lowercase().as_str() {
+                    "#all" => (found.headers, found.data, found.totals) = (true, true, true),
+                    "#headers" => found.headers = true,
+                    "#data" => found.data = true,
+                    "#totals" => found.totals = true,
+                    "#this row" => found.this_row = true,
+                    _ => return None,
+                }
+            } else {
+                let last = if many && self.eat(":") {
+                    self.eat("[").then_some(())?;
+                    self.table_item()?.0
+                } else {
+                    name.clone()
+                };
+                if found.columns.replace((name, last)).is_some() {
+                    return None;
+                }
+            }
+            if !many || self.eat("]") {
+                break;
+            }
+            if !(self.eat(",") && self.eat("[")) {
+                return None;
+            }
+        }
+        // Without any rows named, it is those between header and totals.
+        found.data |= !found.headers && !found.totals && !found.this_row;
+        Some(Expr::Table(found))
+    }
+
+    /// A name up to its closing bracket, and whether it stands for rows, as
+    /// `#Totals` does. `'` is written before signs that mean something.
+    fn table_item(&mut self) -> Option<(String, bool)> {
+        let is_rows = self.rest().starts_with('#');
+        let mut name = String::new();
+        let mut signs = self.rest().char_indices();
+        while let Some((at, sign)) = signs.next() {
+            match sign {
+                ']' => {
+                    self.at += at + 1;
+                    return (!name.is_empty()).then_some((name, is_rows));
+                }
+                '[' => return None,
+                '\'' => name.push(signs.next()?.1),
+                _ => name.push(sign),
+            }
+        }
+        None
+    }
+
     fn plain_word(&mut self) -> &'a str {
         let rest = self.rest();
         let end = rest.find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '.' | '\\' | '?')).unwrap_or(rest.len());
@@ -250,8 +312,11 @@ impl<'a> Parser<'a> {
     fn word(&mut self) -> Option<Expr> {
         let word = self.plain_word();
         let name = word.to_ascii_uppercase();
-        if name.is_empty() || self.rest().starts_with('[') {
+        if name.is_empty() {
             return None;
+        }
+        if self.rest().starts_with('[') {
+            return self.table(word);
         }
         if self.rest().starts_with('!') {
             return self.on_sheet(word.into());

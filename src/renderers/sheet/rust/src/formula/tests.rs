@@ -151,7 +151,7 @@ fn logic() {
 
 #[test]
 fn what_is_not_known_is_refused() {
-    for bad in ["[1]Sheet2!A1", "'[1]Two'!A1", "Sheet2!", "'Two", "1+", "(1", "A1:", "\"open", "SUM(1", "{1,2}", "Table1[x]", ""] {
+    for bad in ["[1]Sheet2!A1", "'[1]Two'!A1", "Sheet2!", "'Two", "1+", "(1", "A1:", "\"open", "SUM(1", "{1,2}", ""] {
         assert_eq!(parse(bad, 0, 0), None, "{bad}");
     }
     assert_eq!(parse(&"(".repeat(10_000), 0, 0), None);

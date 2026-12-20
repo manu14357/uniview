@@ -10,6 +10,7 @@ use crate::grid::Range;
 use crate::sheet::{RowReader, Sheet, SheetInfo, Visibility};
 use crate::strings::SharedStrings;
 use crate::style::Styles;
+use crate::table::Table;
 
 #[derive(Default)]
 pub struct Book {
@@ -59,6 +60,11 @@ pub type Opened = (Sheet, Option<Box<dyn RowReader>>);
 /// The file behind a workbook. Sheets are read when they are asked for.
 pub trait Source {
     fn sheet(&mut self, index: usize, book: &mut Book) -> Opened;
+
+    /// All tables and the number of their sheet, which formulas may refer to.
+    fn tables(&self) -> Vec<(usize, Table)> {
+        Vec::new()
+    }
 
     /// The display list of a drawing in a box of `size`, in pixels at 100 %.
     fn draw(&self, _drawing: &Drawing, _size: (f32, f32), _book: &Book, _fonts: &mut Fonts) -> List {

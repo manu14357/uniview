@@ -120,7 +120,8 @@ impl Document {
     /// The conditional formats are there: find what the names in them stand for.
     fn resolve_names(&mut self, index: usize) {
         let Some(loaded) = self.sheets[index].as_mut().filter(|loaded| !loaded.sheet.conditionals.is_empty()) else { return };
-        let mut names = Names::new(&self.book, index);
+        let tables = || self.source.tables();
+        let mut names = Names::new(&self.book, index, &tables);
         for rule in loaded.sheet.conditionals.iter_mut().flat_map(|c| &mut c.rules) {
             rule.test.resolve(&mut names);
         }

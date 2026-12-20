@@ -211,3 +211,27 @@ fn conditional_formats_look_at_names_and_other_sheets() {
         assert!(block.json.contains("#00ff00"), "{formula}");
     }
 }
+
+/// The parts of two sheets with one more name.
+fn with_name(sheets: [String; 2], name: &str, place: &str) -> Vec<(String, String)> {
+    let mut parts = parts(&sheets);
+    let workbook = parts.iter_mut().find(|(name, _)| name == "xl/workbook.xml").unwrap();
+    workbook.1 = workbook.1.replace("<definedNames>", &format!("<definedNames><definedName name='{name}'>{place}</definedName>"));
+    parts
+}
+
+#[test]
+fn conditional_formats_look_at_parts_of_tables() {
+    let cells = "<sheetData><row r='1'><c r='A1'><v>25</v></c></row></sheetData>\
+        <conditionalFormatting sqref='A1'><cfRule type='dataBar' priority='1'><dataBar minLength='0' maxLength='100'><cfvo type='num' val='0'/><cfvo type='formula' val='Income'/><color rgb='FF638EC6'/></dataBar></cfRule></conditionalFormatting>";
+    let other = "<sheetData><row r='3'><c r='B3'><v>60</v></c></row><row r='4'><c r='B4'><v>40</v></c></row><row r='5'><c r='B5'><v>1000</v></c></row></sheetData>";
+    let mut parts = with_name([cells.into(), other.into()], "Income", "SUM(tblIncome[The&#10;amount])");
+    parts.extend([
+        ("xl/worksheets/_rels/sheet1.xml.rels".into(), "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='t' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/table' Target='../tables/table1.xml'/></Relationships>".into()),
+        ("xl/tables/table1.xml".into(), "<table name='x' displayName='tblIncome' ref='A2:B5' totalsRowCount='1'><tableColumns><tableColumn name='Item'/><tableColumn name='The_x000a_amount'/></tableColumns></table>".into()),
+    ]);
+    let mut open = Open::new(pack(&parts), "xlsx").unwrap();
+    open.read(0);
+    let json = open.tile(0, area(0, 0, 63, 31)).json;
+    assert!(json.contains("\"from\":0,\"to\":0.25"), "{json}");
+}

@@ -24,6 +24,7 @@ use crate::drawing::Drawing;
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
 use crate::strings::{excel_escapes, SharedStrings};
+use crate::table::Table;
 
 use comments::People;
 use rows::Rows;
@@ -148,6 +149,20 @@ impl Source for Xlsx {
 
     fn draw(&self, drawing: &Drawing, size: (f32, f32), book: &Book, fonts: &mut Fonts) -> List {
         self.art.draw(&self.parts, drawing, size, book.date1904, fonts)
+    }
+
+    fn tables(&self) -> Vec<(usize, Table)> {
+        let mut found = Vec::new();
+        for (index, part) in self.sheets.iter().enumerate() {
+            let mut sheet = Sheet::default();
+            for rel in self.parts.rels(part).iter().filter(|rel| rel.kind == "table") {
+                if let Some(text) = rel.part().and_then(|part| self.parts.xml(part)) {
+                    tables::read(&text, &mut sheet);
+                }
+            }
+            found.extend(sheet.tables.into_iter().map(|table| (index, table)));
+        }
+        found
     }
 
     fn asks(&self, drawing: &Drawing, _book: &Book) -> Vec<String> {
