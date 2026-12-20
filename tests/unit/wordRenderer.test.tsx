@@ -5,57 +5,64 @@ import { ControlsContext, createControlsStore } from '../../src/core/controls';
 import type { EngineRequest, EngineResponse } from '../../src/renderers/shared/engineProtocol';
 import { dropWordRead, startWordRead, takeWordRead } from '../../src/renderers/word/preload';
 import { warmUpFile } from '../../src/renderers/word/warmUp';
-import { WordFile } from '../../src/renderers/word/wordClient';
+import { openWord, WordFile } from '../../src/renderers/word/wordClient';
 import WordRenderer from '../../src/renderers/word/WordRenderer';
 
-/** What the only byte of a test file says. */
+/** What the first byte of a test file says; the second one tells files apart. */
 const PROTECTED = 1;
 const DAMAGED = 2;
 /** Its pages come one after the other, and the first changes when all are there. */
 const LONG = 3;
+const ENDLESS = 4;
 
 let opened: number[] = [];
 let closed: number[] = [];
 let drawn: number[] = [];
 let trapNext: string | null = null;
+const workers: FakeWorker[] = [];
 
-/** Display lists without a command: the header only. */
-const emptyList = () => ({ words: Uint32Array.of(0x55564c01, 8, 8, 8, 0, 8, 0, 0), text: '' });
+/** Display lists without a command: the header only, and the name of the file as their text. */
+const emptyList = (name: number) => ({ words: Uint32Array.of(0x55564c01, 8, 8, 8, 0, 8, 0, 0), text: `${name}` });
 
 /** A worker that answers like the engine. */
 class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
   onerror = null;
-  private readonly files = new Map<number, { kind: number; pages: number }>();
-  terminate() {}
+  private readonly files = new Map<number, { kind: number; name: number; pages: number }>();
+  terminated = false;
+  constructor() {
+    workers.push(this);
+  }
+  terminate() {
+    this.terminated = true;
+  }
   postMessage(request: EngineRequest) {
     if (request.type !== 'call') return;
     const answer = (response: object) =>
       setTimeout(() => this.onmessage?.({ data: { id: request.id, ...response } as never }));
     const refuse = (code: string | undefined, message: string, fatal = false) =>
       answer({ type: 'error', code, message, fatal });
-    const [first, second] = request.args as unknown[];
+    const [id, second, password] = request.args as [number, ArrayBuffer | number, string?];
     if (trapNext === request.method) {
       trapNext = null;
       return refuse(undefined, 'unreachable', true);
     }
     if (request.method === 'open') {
-      const [kind] = new Uint8Array(first as ArrayBuffer);
+      const [kind, name = 0] = new Uint8Array(second as ArrayBuffer);
       if (kind === DAMAGED) return refuse('damaged', 'This file is damaged.');
-      if (kind === PROTECTED && second !== 'right') return refuse('password', 'This file is protected.');
-      const id = opened.length + 1;
+      if (kind === PROTECTED && password !== 'right') return refuse('password', 'This file is protected.');
+      if (kind === ENDLESS) return;
       opened.push(id);
-      this.files.set(id, { kind, pages: 1 });
+      this.files.set(id, { kind, name, pages: 1 });
       const pages = { first: 0, sizes: Float32Array.of(600, 800, 0), complete: kind !== LONG };
-      return answer({ type: 'result', value: { id, title: 'A title', author: '', savedPages: 9, pages } });
+      return answer({ type: 'result', value: { title: 'A title', author: '', savedPages: 9, pages } });
     }
-    const file = this.files.get(first as number);
-    if (!file) return refuse('closed', 'This document was closed.');
     if (request.method === 'close') {
-      closed.push(first as number);
-      this.files.delete(first as number);
+      if (this.files.delete(id)) closed.push(id);
       return answer({ type: 'result' });
     }
+    const file = this.files.get(id);
+    if (!file) return refuse('closed', 'This document was closed.');
     if (request.method === 'layout') {
       file.pages++;
       const complete = file.pages === 4;
@@ -64,14 +71,14 @@ class FakeWorker {
       return answer({ type: 'result', value: { first: complete ? 0 : file.pages - 1, sizes, complete } });
     }
     drawn.push(second as number);
-    return answer({ type: 'result', value: emptyList() });
+    return answer({ type: 'result', value: emptyList(file.name) });
   }
 }
 
 const settle = async () => {
   for (let i = 0; i < 16; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 };
-const file = (kind = 0) => new Uint8Array([kind]).buffer;
+const file = (kind = 0, name = 0) => new Uint8Array([kind, name]).buffer;
 
 function show(data: ArrayBuffer) {
   const [onReady, onFail, store] = [vi.fn(), vi.fn(), createControlsStore()];
@@ -196,13 +203,66 @@ describe('Word viewer', () => {
     const [taken, dropped] = [file(), file()];
     startWordRead(taken);
     startWordRead(dropped);
-    const document = await takeWordRead(taken);
+    const document = await takeWordRead(taken)?.file;
     expect(document).toBeInstanceOf(WordFile);
     expect(takeWordRead(taken)).toBeUndefined();
     dropWordRead(dropped);
     await settle();
     expect(closed).toHaveLength(1);
     document!.close();
+  });
+});
+
+describe('Word files next to each other', () => {
+  const { signal } = new AbortController();
+  /** The fake engine tells which file a page is of in the text of its list, which holds no runs. */
+  const nameOf = (document: WordFile) =>
+    (document as unknown as { call: (method: string, args: number[], options: object) => Promise<{ text: string }> })
+      .call('draw', [0], { signal })
+      .then((list) => Number(list.text));
+
+  it('never shows another file after the engine was replaced while this one was idle', async () => {
+    const idle = await WordFile.open(file(0, 1));
+    trapNext = 'open';
+    await expect(WordFile.open(file(DAMAGED))).rejects.toThrow('damaged');
+    const other = await WordFile.open(file(0, 2));
+    expect(await nameOf(idle)).toBe(1);
+    expect(await nameOf(other)).toBe(2);
+    idle.close();
+    expect(await nameOf(other)).toBe(2);
+    other.close();
+    await settle();
+    expect(closed).toHaveLength(2);
+  });
+
+  it('opens a file although another one stopped the engine meanwhile', async () => {
+    trapNext = 'open';
+    const [bad, good] = [WordFile.open(file(DAMAGED)), WordFile.open(file(0, 5))];
+    await expect(bad).rejects.toThrow('damaged');
+    expect(await nameOf(await good)).toBe(5);
+    (await good).close();
+  });
+
+  it('gives up a file that stops the engine every time', async () => {
+    trapNext = 'open';
+    const opening = WordFile.open(file());
+    const trapAgain = vi.waitFor(() => expect(trapNext).toBeNull()).then(() => (trapNext = 'open'));
+    await trapAgain;
+    await expect(opening).rejects.toThrow();
+  });
+
+  it('does not let a file that never opens hold up the next ones once it is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const opening = openWord(file(ENDLESS));
+      opening.file.catch(() => undefined);
+      const busy = workers[workers.length - 1];
+      opening.drop();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(busy.terminated).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

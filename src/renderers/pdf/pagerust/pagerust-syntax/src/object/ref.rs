@@ -2,6 +2,7 @@ use crate::object::ObjectIdentifier;
 use crate::object::ObjectLike;
 use crate::reader::Reader;
 use crate::reader::{Readable, ReaderContext, ReaderExt, Skippable};
+use crate::trivia::{is_regular_character, is_white_space_character};
 use core::fmt::{Debug, Display, Formatter};
 
 /// A reference to an object.
@@ -43,39 +44,44 @@ impl From<ObjectIdentifier> for ObjRef {
 
 impl Skippable for ObjRef {
     fn skip(r: &mut Reader<'_>, _: bool) -> Option<()> {
-        r.skip::<u32>(false)?;
-        r.skip_white_spaces();
-        skip_generation(r)?;
-        r.forward_tag(b"R")?;
-
-        Some(())
+        read_ref(r).map(|_| ())
     }
-}
-
-/// Lenient: damaged files have references without the last space, `4 0R`.
-fn skip_generation(r: &mut Reader<'_>) -> Option<()> {
-    if r.skip::<i32>(false).is_none() {
-        r.forward_while_1(|b| b.is_ascii_digit())?;
-    }
-    r.skip_white_spaces();
-
-    Some(())
 }
 
 impl Readable<'_> for ObjRef {
     fn read(r: &mut Reader<'_>, _: &ReaderContext<'_>) -> Option<Self> {
-        let obj_ref = r.read_without_context::<u32>()?;
-        r.skip_white_spaces();
-        let gen_num = r.read_without_context::<i32>().or_else(|| {
-            let start = r.offset();
-            r.forward_while_1(|b| b.is_ascii_digit())?;
-            core::str::from_utf8(r.range(start..r.offset())?).ok()?.parse().ok()
-        })?;
-        r.skip_white_spaces();
-        r.forward_tag(b"R")?;
-
-        Some(Self::new(obj_ref, gen_num))
+        read_ref(r)
     }
+}
+
+/// Most numbers are no reference, and every number is tried as one first, so
+/// this gives up as early as it can.
+fn read_ref(r: &mut Reader<'_>) -> Option<ObjRef> {
+    r.forward_if(|b| b == b'+');
+    let obj_number = read_digits(r)?.try_into().ok()?;
+    if !r.peek_byte().is_some_and(is_white_space_character) {
+        return None;
+    }
+    r.skip_white_spaces();
+    let gen_number = read_digits(r)?.try_into().ok()?;
+    // Lenient: damaged files have references without the last space, `4 0R`.
+    r.skip_white_spaces();
+    r.forward_tag(b"R")?;
+    if r.peek_byte().is_some_and(is_regular_character) {
+        return None;
+    }
+
+    Some(ObjRef::new(obj_number, gen_number))
+}
+
+fn read_digits(r: &mut Reader<'_>) -> Option<u64> {
+    let mut value = None;
+    while let Some(digit @ b'0'..=b'9') = r.peek_byte() {
+        let before = value.unwrap_or(0u64);
+        value = Some(before.checked_mul(10)?.checked_add(u64::from(digit - b'0'))?);
+        r.forward();
+    }
+    value
 }
 
 /// Either an object or a reference to one.
@@ -199,6 +205,16 @@ mod tests {
                 .read_without_context::<ObjRef>()
                 .unwrap(),
             ObjRef::new(256, 0)
+        );
+    }
+
+    #[test]
+    fn ref_without_the_last_space() {
+        assert_eq!(
+            Reader::new("4 0R".as_bytes())
+                .read_without_context::<ObjRef>()
+                .unwrap(),
+            ObjRef::new(4, 0)
         );
     }
 

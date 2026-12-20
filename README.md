@@ -7,7 +7,7 @@
 <h1 align="center">UniView</h1>
 <p align="center">
   <strong>Preview CAD models and documents in any React app.</strong><br/>
-  3D CAD, DWG, PDF, Word, Excel, images and email in one component. Runs in the browser; nothing is uploaded.
+  3D CAD, DWG, PDF, Word, Excel, PowerPoint, images and email in one component. Runs in the browser; nothing is uploaded.
 </p>
 
 <p align="center">
@@ -69,8 +69,11 @@ plugin or conversion server.
   Layers, model space and paper layouts, linetypes and lineweights, and export
   to vector PDF, SVG or PNG. Japanese, Chinese, Korean and full-width text is
   shown with the system's fonts.
-- **Documents.** PDF with selectable text and links, Word, Excel and other
-  spreadsheets, email, images, HTML and text.
+- **Documents.** PDF, Word and PowerPoint with selectable text and links, Excel
+  and other spreadsheets with their colours, fonts and number formats, email,
+  images, HTML and text. The older DOC, XLS and PPT files open too. PDF,
+  Word and PowerPoint files with a password open once it is typed in. UniView
+  reads them all with its own Rust engines, compiled to WebAssembly.
 - **Big files stay smooth.** PDF pages, spreadsheet cells and text lines are
   virtualised; parsing runs in workers.
 - **Private and safe.** Files never leave the browser. HTML and email bodies
@@ -179,7 +182,7 @@ export function PrivateReport({ token }: { token: string }) {
   theme="auto" // 'light' (default), 'dark', or 'auto' to follow the system
   toolbar // show the toolbar (default true)
   allowDownload={false} // hide the download button
-  initialPage={3} // open a PDF, Word file or multi-page TIFF at page 3
+  initialPage={3} // open a PDF, Word file, presentation or TIFF at page 3
   onLoad={(info) => console.log(`${info.fileName}: ${info.pageCount} pages in ${info.loadTimeMs} ms`)}
   onError={(error) => console.error(error.code, error.message)}
 />
@@ -291,13 +294,14 @@ setFile(await handle.getFile());
 |---|---|---|
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
 | 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
-| PDF | PDF | PDF.js, with selectable text and links |
-| Word | DOCX, DOCM, DOTX, DOTM | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
-| Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
+| PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
+| Word | DOCX, DOCM, DOTX, DOTM, DOC, DOT | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
+| Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |
+| Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | UniView's own Rust engine (→ WebAssembly) |
 | Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
 | Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
 | Web | HTML, HTM | sandboxed iframe |
-| Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in |
+| Text | TXT, LOG, MD, JSON, XML, YAML, INI, CONFIG, DAT, RTF | built in; UniView's own Rust engine (→ WebAssembly) for RTF |
 
 Creo and NX both use `.prt`, and Creo and Solid Edge both use `.asm`; UniView
 tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open
@@ -316,11 +320,11 @@ file's first bytes. Pass `format` to override it.
 | `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Colour theme |
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
-| `initialPage` | `number` | `1` | First page to show, for PDF, Word and multi-page TIFF |
+| `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
 | `onError` | `(error: ViewerError) => void` | | It could not be loaded |
-| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, TIFF) or sheet changed; 1-based |
+| `onPageChange` | `(page: number) => void` | | The visible page (PDF, Word, PowerPoint, TIFF) or sheet changed; 1-based |
 | `onZoomChange` | `(zoom: number) => void` | | The zoom changed; 1 is 100 % |
 | `className`, `style` | | | Applied to the root element |
 
@@ -358,7 +362,7 @@ interface ViewerError {
 |---|---|
 | `detectFormat({ name, mime?, data, explicit? })` | The format UniView would pick, or `null` |
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
-| `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
+| `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'slides'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
 | `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
@@ -391,6 +395,7 @@ its format is opened:
 - Each 3D engine is 0.2 to 0.8 MB (0.06 to 0.3 MB compressed), STEP and
   Parasolid included.
 - The DWG and DXF engine is 7 MB, about 2.3 MB compressed.
+- The PDF engine is 4.7 MB, about 2 MB compressed.
 
 Serve `.wasm` files compressed (gzip or Brotli) and with a long cache lifetime.
 
@@ -486,7 +491,7 @@ test models by NIST, in the public domain.
 ```
 src/
   core/        UniView component, format detection, loading, types
-  renderers/   model (3D, one folder per format), cad, pdf, word, sheet, image, email, text
+  renderers/   model (3D, one folder per format), cad, pdf, word, slides, sheet, image, email, text
   ui/          toolbar, panels, icons
   utils/       sanitising, text decoding, downloads
 cad-engine/    Rust bridge to caddyrust, built to WebAssembly

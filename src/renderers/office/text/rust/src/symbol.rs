@@ -16,6 +16,7 @@ pub fn symbol_to_unicode(family: &str, c: char) -> Option<char> {
     let table = match kind(family)? {
         Kind::Symbol => SYMBOL,
         Kind::Wingdings => WINGDINGS,
+        Kind::Dingbats => DINGBATS,
         Kind::Other(pairs) => return pairs.iter().find(|(from, _)| *from == code).map_or(Some('•'), |(_, to)| Some(*to)),
     };
     table.chars().nth(code as usize - 0x20).filter(|c| *c != MISSING)
@@ -27,6 +28,7 @@ const MISSING: char = '\u{fffd}';
 enum Kind {
     Symbol,
     Wingdings,
+    Dingbats,
     /// Only the signs that documents use as bullets and boxes.
     Other(&'static [(u32, char)]),
 }
@@ -38,6 +40,9 @@ fn kind(family: &str) -> Option<Kind> {
         Kind::Symbol
     } else if is("Wingdings") {
         Kind::Wingdings
+    } else if is("Monotype Sorts") || is("ZapfDingbats") || is("Zapf Dingbats") || is("ITC Zapf Dingbats") {
+        // The font of bullets before Wingdings came.
+        Kind::Dingbats
     } else if is("Wingdings 2") {
         Kind::Other(WINGDINGS_2)
     } else if is("Wingdings 3") {
@@ -88,13 +93,23 @@ const WINGDINGS: &str = concat!(
     "→↑↓↖↗↙↘⬅➔⬆⬇⬉⬈⬋⬊⇦⇨⇧⇩⬄⇳⬁⬀⬃⬂▫▫✗✔☒☑⊞",
 );
 
+const DINGBATS: &str = concat!(
+    " ✁✂✃✄☎✆✇✈✉☛☞✌✍✎✏✐✑✒✓✔✕✖✗✘✙✚✛✜✝✞✟",
+    "✠✡✢✣✤✥✦✧★✩✪✫✬✭✮✯✰✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿",
+    "❀❁❂❃❄❅❆❇❈❉❊❋●❍■❏❐❑❒▲▼◆❖◗❘❙❚❛❜❝❞�",
+    "��������������������������������",
+    "�❡❢❣❤❥❦❧♣♦♥♠①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿",
+    "➀➁➂➃➄➅➆➇➈➉➊➋➌➍➎➏➐➑➒➓➔→↔↕➘➙➚➛➜➝➞➟",
+    "➠➡➢➣➤➥➦➧➨➩➪➫➬➭➮➯�➱➲➳➴➵➶➷➸➹➺➻➼➽➾�",
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_table_is_complete() {
-        for table in [SYMBOL, WINGDINGS] {
+        for table in [SYMBOL, WINGDINGS, DINGBATS] {
             assert_eq!(table.chars().count(), 224);
         }
     }
@@ -105,6 +120,8 @@ mod tests {
             ("Symbol", '\u{f0b7}', '•'), ("Symbol", 'a', 'α'), ("symbol", '\u{f0de}', '⇒'),
             ("Wingdings", '\u{f0a7}', '▪'), ("Wingdings", '\u{f0d8}', '➢'), ("Wingdings", '\u{f0fc}', '✔'),
             ("Wingdings", '\u{f0e0}', '→'), ("Wingdings", '\u{f0a8}', '◻'), ("Wingdings", '\u{f0fe}', '☑'),
+            ("Monotype Sorts", '\u{f06c}', '●'), ("Monotype Sorts", 'n', '■'), ("ZapfDingbats", '4', '✔'),
+            ("monotype sorts", '\u{b6}', '❶'), ("Monotype Sorts", '\u{d4}', '➔'), ("Monotype Sorts", '\u{a1}', '❡'),
             ("Wingdings 2", '\u{f052}', '☑'), ("Wingdings 3", '\u{f07d}', '▸'), ("Webdings", '\u{f034}', '▶'),
         ];
         for (family, code, sign) in all {
@@ -112,5 +129,6 @@ mod tests {
         }
         assert_eq!(symbol_to_unicode("Arial", 'a'), None);
         assert_eq!(symbol_to_unicode("Wingdings", '漢'), None);
+        assert_eq!(symbol_to_unicode("Monotype Sorts", '\u{2022}'), None);
     }
 }

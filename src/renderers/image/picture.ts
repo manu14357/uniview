@@ -44,11 +44,25 @@ function isHeic(data: ArrayBuffer): boolean {
   return /^.{4}ftyp(hei[cfmsx]|hev[cmsx]|mif1|msf1)/s.test(name);
 }
 
-/** Let the browser read a picture. Scripts and links to other files in an SVG do not work this way. */
-export async function openPicture(data: ArrayBuffer, format: SupportedFormat): Promise<Picture> {
-  const isVector = format === 'svg';
-  const url = URL.createObjectURL(new Blob([data], { type: MIME[format] ?? '' }));
-  const close = () => URL.revokeObjectURL(url);
+/** The beginning of an SVG file as text. Some programs write it as UTF-16. */
+function svgText(data: ArrayBuffer): string {
+  const bytes = new Uint8Array(data);
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+  return new TextDecoder(encoding).decode(bytes.subarray(0, 65536));
+}
+
+/**
+ * An SVG cut out of a web page often lacks the line that says it is one, which
+ * browsers insist on in a file. Null when that is not what is missing.
+ */
+export function withNamespace(svg: string): string | null {
+  const root = /<svg(?=[\s>/])[^>]*>/i.exec(svg)?.[0];
+  if (!root || /\sxmlns\s*=/.test(root)) return null;
+  return svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+}
+
+async function load(data: BlobPart, type: string): Promise<{ url: string; image: HTMLImageElement }> {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const image = new Image();
   try {
     await new Promise((resolve, reject) => {
@@ -56,12 +70,33 @@ export async function openPicture(data: ArrayBuffer, format: SupportedFormat): P
       image.onerror = reject;
       image.src = url;
     });
-  } catch {
-    close();
+    return { url, image };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+/** Let the browser read a picture. Scripts and links to other files in an SVG do not work this way. */
+export async function openPicture(data: ArrayBuffer, format: SupportedFormat): Promise<Picture> {
+  const isVector = format === 'svg';
+  const type = MIME[format] ?? '';
+  const opened = await load(data, type).catch((error: unknown) => {
+    const repaired = isVector && withNamespace(new TextDecoder().decode(data));
+    if (repaired) return load(repaired, type);
+    throw error;
+  }).catch(() => {
     if (!data.byteLength) throw new Error('This file is empty.');
     if (isHeic(data)) throw new Error('This is a HEIC photo, which this browser cannot show. Save it as JPEG.');
     throw new Error(`This ${format.toUpperCase()} image is damaged, or of a kind this browser cannot show.`);
-  }
-  const size = isVector ? viewBoxSize(new TextDecoder().decode(new Uint8Array(data, 0, Math.min(data.byteLength, 65536)))) : null;
-  return { url, close, isVector, width: size?.width || image.naturalWidth || 300, height: size?.height || image.naturalHeight || 150 };
+  });
+  const { url, image } = opened;
+  const size = isVector ? viewBoxSize(svgText(data)) : null;
+  return {
+    url,
+    close: () => URL.revokeObjectURL(url),
+    isVector,
+    width: size?.width || image.naturalWidth || 300,
+    height: size?.height || image.naturalHeight || 150,
+  };
 }

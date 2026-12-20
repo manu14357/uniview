@@ -36,7 +36,8 @@ function pixel(pixels: Uint8ClampedArray, width: number, x: number, y: number) {
 
 describe('PDF engine', () => {
   it('opens a document with its pages, title and links', () => {
-    const { id, pages } = pdfMethods.open(brief(), '');
+    const id = 7;
+    const { pages } = pdfMethods.open(id, brief(), '');
     expect(pages).toHaveLength(8);
     expect(pages[0].width).toBeCloseTo((595.28 * 96) / 72, 0);
     const links = pages.flatMap((_, page) => pdfMethods.links(id, page));
@@ -44,11 +45,12 @@ describe('PDF engine', () => {
     const text = pdfMethods.text(id, 0).runs.map((run) => run.text).join('');
     expect(text.length).toBeGreaterThan(100);
     pdfMethods.close(id);
-    expect(() => pdfMethods.text(id, 0)).toThrow('closed');
+    expect(() => pdfMethods.text(id, 0)).toThrow(/^\[closed\]/);
   });
 
   it('draws the asked part at the asked scale on white', () => {
-    const { id } = pdfMethods.open(onePage('1 0 0 rg 75 0 75 150 re f'), '');
+    const id = 1;
+    pdfMethods.open(id, onePage('1 0 0 rg 75 0 75 150 re f'), '');
     const whole = pdfMethods.draw(id, 0, { scale: 1, left: 0, top: 0 }, 400, 200);
     expect(whole).toHaveLength(400 * 200 * 4);
     expect(pixel(whole, 400, 50, 100)).toEqual([255, 255, 255, 255]);
@@ -60,7 +62,8 @@ describe('PDF engine', () => {
   });
 
   it('places text in CSS pixels and takes ligatures apart', () => {
-    const { id } = pdfMethods.open(onePage('BT /F1 12 Tf 30 75 Td (of\\001ce) Tj 0 -20 Td (end) Tj ET'), '');
+    const id = 1;
+    pdfMethods.open(id, onePage('BT /F1 12 Tf 30 75 Td (of\\001ce) Tj 0 -20 Td (end) Tj ET'), '');
     const { runs } = pdfMethods.text(id, 0);
     expect(runs.map((run) => run.text)).toEqual(['office\n', 'end\n']);
     expect(runs[0].x).toBeCloseTo(40, 1);
@@ -72,7 +75,7 @@ describe('PDF engine', () => {
   it('refuses what it cannot open with a code', () => {
     const refusal = (data: ArrayBuffer) => {
       try {
-        pdfMethods.open(data, '');
+        pdfMethods.open(1, data, '');
       } catch (error) {
         return String(error);
       }

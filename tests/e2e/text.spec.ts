@@ -1,0 +1,137 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { expect, test, type Page } from '@playwright/test';
+
+const OPENED = { timeout: 45_000 };
+
+async function open(page: Page, name: string, content: string | Buffer) {
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
+  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+}
+
+const find = (page: Page) => page.getByRole('searchbox', { name: 'Find in text' });
+
+test('reaches the last line of a log longer than an element can be high', async ({ page }) => {
+  const lines = 1_500_000;
+  await open(page, 'long.log', Array.from({ length: lines }, (_, i) => `entry ${i + 1}`).join('\n'));
+  const scroller = page.locator('.uv-text-scroll');
+  await expect(page.getByText('entry 1', { exact: true })).toBeVisible();
+
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.getByText(`entry ${lines}`, { exact: true })).toBeInViewport();
+
+  // A turn of the wheel moves by lines, not by pages.
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+  const firstShown = () =>
+    scroller.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const row = [...el.querySelectorAll('.uv-line')].find((line) => line.getBoundingClientRect().top >= top);
+      return Number(row?.querySelector('.uv-line-no')?.textContent);
+    });
+  // Not the rows from the end, which are still there for a moment.
+  await expect.poll(async () => Math.abs((await firstShown()) / lines - 0.5)).toBeLessThan(0.05);
+  const before = await firstShown();
+  await scroller.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(firstShown).toBe(before + 5);
+
+  await find(page).fill('entry 1234567');
+  await expect(page.locator('.uv-mark-active')).toBeInViewport();
+  await expect(page.locator('.uv-mark-active')).toHaveText('entry 1234567');
+});
+
+test('shows and finds the end of a very long line', async ({ page }) => {
+  await open(page, 'bundle.txt', `${'lorem ipsum '.repeat(50_000)}THE END\nsecond line`);
+  await find(page).fill('the end');
+  await expect(page.locator('.uv-mark-active')).toBeInViewport();
+  await find(page).fill('second line');
+  await expect(page.locator('.uv-mark-active')).toBeInViewport();
+  await expect(page.locator('.uv-wline', { hasText: 'second line' }).locator('.uv-line-no')).toHaveText('2');
+});
+
+test('keeps only the wrapped lines near the view in the page', async ({ page }) => {
+  const line = 'A line that is long enough to take more than one row of the window when it is wrapped. '.repeat(4);
+  await open(page, 'notes.txt', Array.from({ length: 60_000 }, (_, i) => `${i + 1}: ${line}`).join('\n'));
+  await expect(page.getByText('1: A line').first()).toBeVisible();
+  expect(await page.locator('.uv-wline').count()).toBeLessThan(1500);
+  const scroller = page.locator('.uv-text-scroll');
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+  await expect
+    .poll(() =>
+      scroller.evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return [...el.querySelectorAll('.uv-wline')].some((row) => {
+          const box = row.getBoundingClientRect();
+          return box.bottom > top && box.top < bottom;
+        });
+      }),
+    )
+    .toBe(true);
+  expect(await page.locator('.uv-wline').count()).toBeLessThan(1500);
+  await find(page).fill('59999:');
+  await expect(page.locator('.uv-mark-active')).toBeInViewport();
+});
+
+test('shows a rich text document with its formats, and as plain text to search', async ({ page }) => {
+  await open(
+    page,
+    'letter.rtf',
+    '{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 Arial;}}\\f0 Dear {\\b reader}\\par caf\\\'e9 \\u8364?\\par' +
+      '\\trowd\\cellx2000\\cellx4000\\intbl Part\\cell Qty\\cell\\row\\pard Bye\\par}',
+  );
+  const frame = page.frameLocator('iframe');
+  await expect(frame.getByText('reader')).toHaveCSS('font-weight', '700');
+  await expect(frame.locator('td')).toHaveText(['Part', 'Qty']);
+  await page.getByRole('button', { name: 'Show as plain text' }).click();
+  await expect(page.locator('.uv-text')).toContainText('café €');
+  await find(page).fill('QTY');
+  await expect(page.locator('.uv-mark-active')).toHaveText('Qty');
+  await page.getByRole('button', { name: 'Show formatted document' }).click();
+  await expect(frame.getByText('reader')).toBeVisible();
+});
+
+test('shows a page in an old encoding', async ({ page }) => {
+  const title = Buffer.from([0x95, 0x94, 0x95, 0x69]);
+  await open(page, 'old.html', Buffer.concat([Buffer.from('<meta charset=shift_jis><h1>'), title, Buffer.from('</h1>')]));
+  await expect(page.frameLocator('iframe').locator('h1')).toHaveText('部品');
+});
+
+test('a hostile page reaches nobody until asked', async ({ page }) => {
+  // Requests that the policy stops are announced as well, so a real server counts.
+  const reached: string[] = [];
+  let connections = 0;
+  const server = createServer((request, response) => {
+    reached.push(request.url ?? '');
+    response.end();
+  });
+  server.on('connection', () => connections++);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await open(
+      page,
+      'hostile.html',
+      `<link rel=preconnect href="${at}"><link rel=prefetch href="${at}/p"><link rel=stylesheet href="${at}/s.css">
+<html><body onload="parent.document.title='owned'"><script src="${at}/x.js"></script><script>top.document.title='owned'</script>
+<style>@import "${at}/i.css"; p{background:url(${at}/bg.png)}</style><img src="${at}/a.png" srcset="${at}/b.png 2x">
+<iframe src="${at}/f"></iframe><object data="${at}/o"></object><embed src="${at}/e"><video src="${at}/v" poster="${at}/poster"></video>
+<svg><image href="${at}/svg.png"/></svg><a href="${at}/ping" ping="${at}/ping">link</a>
+<form action="${at}/form"><button>Send</button></form><p>Read me</p></body></html>`,
+    );
+    const frame = page.frameLocator('iframe');
+    await expect(frame.getByText('Read me')).toBeVisible();
+    await frame.getByRole('button', { name: 'Send' }).click();
+    await page.waitForTimeout(500);
+    expect({ reached, connections }).toEqual({ reached: [], connections: 0 });
+    expect(await page.title()).not.toBe('owned');
+
+    await page.getByRole('button', { name: 'Load them' }).click();
+    await expect.poll(() => reached).toContain('/a.png');
+    expect(reached).not.toContain('/x.js');
+    expect(reached).not.toContain('/f');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

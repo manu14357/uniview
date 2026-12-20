@@ -396,7 +396,7 @@ function Welcome({ onOpen, onBrowse }: { onOpen: (sample: Sample) => void; onBro
         <p className="eyebrow">React component · MIT</p>
         <h1>Open CAD models and documents in the browser.</h1>
         <p className="lead">
-          UniView shows 3D CAD parts and assemblies, DWG drawings, PDF, Word, Excel, images and email with one component. The file is read on this page: no plugin, no server, nothing uploaded.
+          UniView shows 3D CAD parts and assemblies, DWG drawings, PDF, Word, Excel, PowerPoint, images and email with one component. The file is read on this page: no plugin, no server, nothing uploaded.
         </p>
         <div className="welcome-actions">
           <button className="primary" onClick={onBrowse}>

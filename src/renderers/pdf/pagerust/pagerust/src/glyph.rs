@@ -1,5 +1,5 @@
 use crate::{Renderer, convert_fill_rule};
-use kurbo::{Affine, BezPath, Rect, Shape};
+use kurbo::{Affine, BezPath, PathEl, Rect, Shape};
 use pagerust_interpret::font::{Glyph, GlyphRun, OutlineGlyph};
 use pagerust_interpret::pagerust_cmap::WritingMode;
 use pagerust_interpret::{DrawMode, DrawProps, FillRule, Paint, StrokeProps};
@@ -323,14 +323,16 @@ impl Renderer<'_> {
         let key = (id, ppem.to_bits());
 
         if let Some(path) = self.global.outline_cache.borrow().get(&key) {
-            return path.clone();
+            return path;
         }
 
         let path = path().map(Rc::new);
+        let elements = path.as_ref().map_or(0, |path| path.elements().len());
+        let bytes = (elements + 1) * size_of::<PathEl>();
         self.global
             .outline_cache
             .borrow_mut()
-            .insert(key, path.clone());
+            .insert(key, path.clone(), bytes);
         path
     }
 }

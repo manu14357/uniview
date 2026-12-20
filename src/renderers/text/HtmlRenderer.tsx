@@ -4,7 +4,7 @@ import { useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { CodeIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
-import { decodeText } from '../../utils/text';
+import { decodeText } from '../../utils/encoding';
 import { hasRemoteContent, SafeFrame } from './SafeFrame';
 import { useTextViewer } from './TextView';
 
@@ -24,8 +24,10 @@ export default function HtmlRenderer({ data, fileName, onReady }: RendererProps)
 
   const ready = useLatest(onReady);
   useEffect(() => {
-    const title = /<title[^>]*>([^<]*)<\/title>/i.exec(text)?.[1]?.trim();
-    ready.current({ pageCount: 1, title: title || undefined, version: encoding });
+    const title = /<title[^<>]*>[^<]*<\/title>/i.exec(text)?.[0] ?? '';
+    // The parser knows what `&amp;` and its like stand for.
+    const { title: words } = new DOMParser().parseFromString(title, 'text/html');
+    ready.current({ pageCount: 1, title: words || undefined, version: encoding });
   }, [text, encoding, ready]);
 
   if (source) return viewer.element;

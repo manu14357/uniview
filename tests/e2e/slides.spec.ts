@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import JSZip from 'jszip';
 
 const OPENED = { timeout: 45_000 };
 const DECK = 'demo/public/samples/project-review.pptx';
@@ -46,6 +47,74 @@ test('opens a presentation whatever it is called', async ({ page }) => {
     await expect(page.getByRole('group', { name: 'Slide 1', exact: true })).toBeVisible();
     await expect(page.locator('.error-text')).toHaveCount(0);
   }
+});
+
+test('shows slides of PowerPoint 97 to 2003, whatever the file is called', async ({ page }) => {
+  await page.goto('./?file=site-survey.ppt');
+  await expect(page.locator('.info')).toContainText('PPT', OPENED);
+  await expect(page.locator('.uv-page-text').first()).toContainText('Site survey');
+  await expect.poll(() => colors(page)).toBeGreaterThan(20);
+  await page.locator('.uv-pages').focus();
+  await page.keyboard.press('PageDown');
+  await expect(page.locator('.uv-page-links a').first()).toHaveAttribute('href', 'https://github.com/manu14357/uniview');
+
+  const buffer = readFileSync('demo/public/samples/site-survey.ppt');
+  for (const name of ['download', 'deck.pps', 'deck.pptx', 'deck.xls']) {
+    await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer });
+    await expect(page.locator('.info')).toContainText(/PPT|PPS/, OPENED);
+    await expect(page.locator('.uv-page-text').first()).toContainText('Site survey');
+    await expect(page.locator('.error-text')).toHaveCount(0);
+  }
+});
+
+/** A TIFF picture of one colour, without compression. */
+function tiff(width: number, height: number, color: [number, number, number]) {
+  const tags = [
+    [256, 3, 1, width],
+    [257, 3, 1, height],
+    [258, 3, 1, 8],
+    [259, 3, 1, 1],
+    [262, 3, 1, 2],
+    [273, 4, 1, 8],
+    [277, 3, 1, 3],
+    [278, 3, 1, height],
+    [279, 4, 1, width * height * 3],
+  ];
+  const pixels = Buffer.alloc(width * height * 3, Buffer.from(color));
+  const head = Buffer.from([0x49, 0x49, 42, 0, 0, 0, 0, 0]);
+  head.writeUInt32LE(8 + pixels.length, 4);
+  const list = Buffer.alloc(2 + tags.length * 12 + 4);
+  list.writeUInt16LE(tags.length, 0);
+  tags.forEach(([tag, type, count, value], i) => {
+    list.writeUInt16LE(tag, 2 + i * 12);
+    list.writeUInt16LE(type, 4 + i * 12);
+    list.writeUInt32LE(count, 6 + i * 12);
+    list.writeUInt32LE(value, 10 + i * 12);
+  });
+  return Buffer.concat([head, pixels, list]);
+}
+
+test('shows TIFF pictures, which browsers do not know', async ({ page }) => {
+  const deck = await JSZip.loadAsync(readFileSync(DECK));
+  deck.file('ppt/media/image3.png', tiff(40, 30, [255, 0, 254]));
+  await page.goto('./');
+  const buffer = await deck.generateAsync({ type: 'nodebuffer' });
+  await page.locator('input[type=file]').setInputFiles({ name: 'scan.pptx', mimeType: '', buffer });
+  await expect(page.getByRole('group', { name: 'Slide 1', exact: true })).toBeVisible(OPENED);
+  const number = page.getByRole('group', { name: 'Slide navigation' }).getByRole('textbox');
+  await number.fill('5');
+  await number.press('Enter');
+  const slide = page.getByRole('group', { name: 'Slide 5', exact: true }).locator('canvas');
+  await expect
+    .poll(() =>
+      slide.evaluate((canvas: HTMLCanvasElement) => {
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] === 255 && !data[i + 1] && data[i + 2] === 254) count++;
+        return count;
+      }),
+    )
+    .toBeGreaterThan(1000);
 });
 
 test('says what is wrong with a damaged file, and opens the next one', async ({ page }) => {
