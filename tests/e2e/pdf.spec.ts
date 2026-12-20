@@ -117,6 +117,43 @@ test('says what is wrong with a file, and opens the next one', async ({ page }) 
   await expect(page.locator('.error-text')).toHaveCount(0);
 });
 
+test('says that nothing is left of a file instead of showing blank pages', async ({ page }) => {
+  const lost = '<< /Filter /FlateDecode /Length 23 >>\nstream\nthis is no deflate data\nendstream';
+  const file = pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>',
+    lost,
+  ]);
+  await open(page, 'lost.pdf', file);
+  await expect(page.locator('.error-text')).toContainText('damaged', OPENED);
+});
+
+test('draws a page of a roll that is longer than any canvas', async ({ page }) => {
+  const content = '1 0 0 rg 0 0 10 14400 re f';
+  const roll = pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 14400] /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ]);
+  await open(page, 'roll.pdf', roll);
+  await expect(page.locator('.info')).toBeVisible(OPENED);
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(page.locator('canvas.uv-page-part')).toHaveCount(1, OPENED);
+  expect(await colour(page, 1, 0.5, 0.5)).toEqual([255, 0, 0, 255]);
+  await expect(page.locator('.uv-page-failed')).toHaveCount(0);
+});
+
+test('reaches the last of thousands of pages at a high zoom', async ({ page }) => {
+  await open(page, 'long.pdf', numbered(8000));
+  await expect(page.locator('.info')).toContainText(/8.?000/, OPENED);
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('textbox', { name: 'Current page' }).fill('8000');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.uv-page[data-page-number="8000"]')).toContainText('This is page 8000', OPENED);
+});
+
 test('draws the part on screen sharply when zoomed in far', async ({ page }) => {
   await open(page, 'numbered.pdf', numbered(1));
   await expect(page.locator('.uv-page')).toContainText('This is page 1', OPENED);

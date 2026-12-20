@@ -108,7 +108,11 @@ impl Decryptor {
         let version = dict.get::<u8>(V).ok_or(InvalidEncryption)?;
         let revision = dict.get::<u8>(R).ok_or(InvalidEncryption)?;
         let encrypt_metadata = dict.get::<bool>(ENCRYPT_META_DATA).unwrap_or(true);
-        let length_in_bytes = |default: u16| dict.get::<u16>(LENGTH).unwrap_or(default) / 8;
+        // At most 128 bits. Some programs write more, or the length in bytes.
+        let length_in_bytes = |default: u16| match dict.get::<u16>(LENGTH).unwrap_or(default) {
+            bytes @ 5..40 => bytes.min(16),
+            bits => (bits / 8).min(16),
+        };
 
         let (key_length, filters) = match version {
             1 => (5, CryptFilters::rc4()),
