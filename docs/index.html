@@ -438,9 +438,9 @@
 
 preloadModel();          <span class="m">// the 3D viewer only</span>
 preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// and the SolidWorks engine</span>
-preloadPdf();            <span class="m">// the PDF engine; preloadWord(), preloadSheet(), preloadCad() ... do the same</span>
-preloadWord();</code></pre>
-        <p class="after">Both return a promise and are safe to call more than once. They do nothing during server rendering.</p>
+preloadPdf();            <span class="m">// the PDF engine; preloadSheet(), preloadSlides(), preloadCad() do the same</span>
+preloadWord();           <span class="m">// Word, with the fonts documents use most</span></code></pre>
+        <p class="after">They return a promise, are safe to call more than once, and do nothing during server rendering.</p>
       </div>
 
       <div class="doc">
