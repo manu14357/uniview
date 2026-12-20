@@ -6,7 +6,7 @@ import { PagedView } from '../pages/PagedView';
 import { EngineError } from '../shared/engineHost';
 import { PasswordForm } from '../shared/PasswordForm';
 import { takeSlidesRead } from './preload';
-import { SlidesFile } from './slidesClient';
+import { openSlides, type SlidesFile } from './slidesClient';
 
 const NO_SLIDES: never[] = [];
 
@@ -17,18 +17,16 @@ export default function SlidesRenderer({ data, format, initialPage, onReady, onF
   const callbacks = useLatest({ format, onReady, onFail });
 
   useEffect(() => {
-    const controller = new AbortController();
-    let mine: SlidesFile | null = null;
-    const opening = (password === null && takeSlidesRead(data)) || SlidesFile.open(data, password ?? undefined);
-    opening.then(
+    let closed = false;
+    const opening = (password === null && takeSlidesRead(data)) || openSlides(data, password ?? undefined);
+    opening.file.then(
       (opened) => {
-        if (controller.signal.aborted) return opened.close();
-        mine = opened;
+        if (closed) return;
         setPrompt(null);
         setFile(opened);
       },
       (error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (closed) return;
         if (error instanceof EngineError && error.code === 'password') {
           setPrompt(password === null ? 'ask' : 'wrong');
           return;
@@ -42,8 +40,8 @@ export default function SlidesRenderer({ data, format, initialPage, onReady, onF
       },
     );
     return () => {
-      controller.abort();
-      mine?.close();
+      closed = true;
+      opening.drop();
       setFile(null);
     };
   }, [data, password, callbacks]);
