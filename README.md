@@ -291,7 +291,7 @@ setFile(await handle.getFile());
 |---|---|---|
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
 | 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
-| PDF | PDF | PDF.js, with selectable text and links |
+| PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Word | DOCX, DOCM, DOTX, DOTM | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
 | Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
@@ -391,6 +391,7 @@ its format is opened:
 - Each 3D engine is 0.2 to 0.8 MB (0.06 to 0.3 MB compressed), STEP and
   Parasolid included.
 - The DWG and DXF engine is 7 MB, about 2.3 MB compressed.
+- The PDF engine is 4.7 MB, about 2 MB compressed.
 
 Serve `.wasm` files compressed (gzip or Brotli) and with a long cache lifetime.
 
