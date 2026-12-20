@@ -10,7 +10,7 @@ with positions, their links and their metadata.
 - **Reads only.** It does not write or change PDF files, and it never runs the
   scripts in them.
 
-It is the PDF engine of [UniView](https://github.com/manu14357/uniview).
+It is the PDF engine of UniView. `../rust` connects it to the viewer.
 
 ## Crates
 

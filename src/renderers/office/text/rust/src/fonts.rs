@@ -75,6 +75,14 @@ const MAX_FONTS: usize = 4096;
 /// Measured words kept per font.
 const MAX_TEXTS: usize = 20_000;
 
+impl Font {
+    /// Its widths come from the built-in table: what the browser draws may be
+    /// another font, and then has to be fitted to them.
+    pub fn is_built_in(&self) -> bool {
+        self.face.is_some()
+    }
+}
+
 pub struct Fonts {
     measurer: Box<dyn Measurer>,
     fonts: Vec<Font>,
@@ -117,6 +125,7 @@ impl Fonts {
     }
 
     fn create(&mut self, family: &str, bold: bool, italic: bool) -> Font {
+        let family = without_script(family);
         let lower = family.to_lowercase();
         let known = known(&lower, u8::from(bold) | u8::from(italic) << 1);
         let css = css_family(family, &lower);
@@ -289,6 +298,16 @@ const SERIF: &str = "\"Times New Roman\", \"Liberation Serif\", Times, serif";
 const MONO: &str = "\"Courier New\", \"Liberation Mono\", monospace";
 
 /// The document's font, then fonts with the same widths, then a similar one.
+/// Windows 95 had a font for every script, such as `Arial CYR`. Since then they
+/// are names for the same font.
+fn without_script(family: &str) -> &str {
+    let Some((name, script)) = family.rsplit_once(' ') else { return family };
+    let is_script = ["CYR", "CE", "Greek", "Tur", "Baltic", "(Arabic)", "(Hebrew)", "(Vietnamese)"]
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(script));
+    if is_script && !name.trim().is_empty() { name.trim_end() } else { family }
+}
+
 fn css_family(family: &str, lower: &str) -> String {
     let stand_ins = match lower {
         "calibri" | "calibri light" => "Carlito, \"Segoe UI\", Helvetica, sans-serif",
@@ -418,5 +437,17 @@ mod tests {
         let font = fonts.font("Odd", false, false);
         assert!(fonts.text_width(font, 10.0, "ab").is_finite());
         assert!(fonts.get(font).line.height().is_finite());
+    }
+
+    #[test]
+    fn names_of_old_script_fonts_mean_the_font_itself() {
+        let mut fonts = Fonts::new(Box::new(FixedWidths));
+        for (old, name) in [("Arial CYR", "Arial"), ("Times New Roman Greek", "Times New Roman"), ("Courier New (Hebrew)", "Courier New")] {
+            let id = fonts.font(old, false, false);
+            assert_eq!(&*fonts.get(id).family, name);
+            assert!(fonts.get(id).is_built_in());
+        }
+        let id = fonts.font("CE", false, false);
+        assert_eq!(&*fonts.get(id).family, "CE");
     }
 }

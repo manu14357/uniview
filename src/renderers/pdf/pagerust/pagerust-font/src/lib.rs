@@ -29,7 +29,6 @@ use kurbo::{BezPath, Vec2};
 use outline::{OutlineFont, OutlineSource};
 use pagerust_cmap::{BfString, CMap, CMapName, CharacterCollection};
 use pagerust_syntax::object::Name;
-use pagerust_syntax::object::dict::keys::SUBTYPE;
 use pagerust_syntax::object::dict::keys::*;
 use pagerust_syntax::object::{Dict, Stream};
 use program::FontProgram;
@@ -38,12 +37,12 @@ use skrifa::ScalerFont;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Debug;
-use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
 
 mod cid;
 mod generated;
+mod missing;
 mod outline;
 mod program;
 mod standard_font;
@@ -53,6 +52,7 @@ mod type3;
 mod util;
 
 pub use kurbo;
+pub use missing::{Language, MissingGlyph, MissingStyle};
 pub use outline::OutlineFontData;
 pub use pagerust_cmap;
 pub use pagerust_syntax;
@@ -189,13 +189,12 @@ impl<'a> Font<'a> {
     }
 
     fn new(dict: &Dict<'a>, loader: &FontLoader<'_>) -> Option<Self> {
-        let f_type = match dict.get::<Name<'_>>(SUBTYPE)?.deref() {
-            TYPE1 | MM_TYPE1 => FontType::Type1(Rc::new(Type1Font::new(dict, loader)?)),
+        let f_type = match subtype(dict) {
             // PDFBOX-5463: PDF viewers seem to accept OpenType as well.
             TRUE_TYPE | OPEN_TYPE => FontType::TrueType(Rc::new(TrueTypeFont::new(dict, loader)?)),
             TYPE0 => FontType::Type0(Rc::new(Type0Font::new(dict, loader)?)),
             TYPE3 => FontType::Type3(Rc::new(Type3Font::new(dict, loader.cmap_resolver)?)),
-            _ => return None,
+            _ => FontType::Type1(Rc::new(Type1Font::new(dict, loader)?)),
         };
 
         Some(Self(f_type))
@@ -206,6 +205,27 @@ impl<'a> Font<'a> {
 
         Some(Self(FontType::Type1(Rc::new(font))))
     }
+}
+
+/// The kind of a font. If the file does not name one that exists, it is the one
+/// that the other entries belong to.
+fn subtype(dict: &Dict<'_>) -> &'static [u8] {
+    const KINDS: [&[u8]; 6] = [TYPE1, MM_TYPE1, TRUE_TYPE, OPEN_TYPE, TYPE0, TYPE3];
+
+    let name = dict.get::<Name<'_>>(SUBTYPE);
+    let known = KINDS.into_iter().find(|kind| name.as_deref() == Some(*kind));
+    known.unwrap_or_else(|| {
+        let embedded = dict.get::<Dict<'_>>(FONT_DESC).unwrap_or_default();
+        if dict.contains_key(DESCENDANT_FONTS) {
+            TYPE0
+        } else if dict.contains_key(CHAR_PROCS) {
+            TYPE3
+        } else if embedded.contains_key(FONT_FILE2) {
+            TRUE_TYPE
+        } else {
+            TYPE1
+        }
+    })
 }
 
 /// A glyph of a [`Font`].
@@ -257,6 +277,23 @@ impl OutlineGlyph {
     /// Returns the Unicode code point for this glyph, if available.
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
+    }
+
+    /// Whether the font is not in the file, and the substitute doesn't have the glyph.
+    pub fn is_missing(&self) -> bool {
+        self.hidden
+    }
+
+    /// Return what the glyph shows if its font is not in the file, and the
+    /// substitute doesn't have it. Its outline is empty then.
+    pub fn missing(&self) -> Option<MissingGlyph> {
+        let text = self.hidden.then(|| self.as_unicode()).flatten()?;
+
+        Some(MissingGlyph {
+            text: missing::visible_text(text)?,
+            advance: self.font.horizontal_width(self.char_code),
+            style: self.font.missing_style(),
+        })
     }
 
     /// Return the raw font bytes and metadata, if available.

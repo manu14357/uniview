@@ -8,6 +8,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use pagerust_ccitt::{DecodeSettings, Decoder, EncodingMode};
 
+/// An A0 sheet that was scanned with 600 dpi.
+const MAX_PIXELS: usize = 600_000_000;
+
+/// How much to make before there is data for it: a file can claim any height.
+const PREPARED: usize = 1 << 26;
+
 pub(crate) fn decode(
     data: &[u8],
     params: &Dict<'_>,
@@ -23,6 +29,9 @@ pub(crate) fn decode(
         params.get::<u32>(ROWS).unwrap_or(0)
     };
     let output_len = (columns as usize).checked_mul(rows as usize)?;
+    if output_len > MAX_PIXELS || columns as usize > MAX_PIXELS {
+        return None;
+    }
 
     let settings = DecodeSettings {
         columns,
@@ -93,7 +102,7 @@ pub(crate) fn decode(
 
         let stride = (columns as usize).div_ceil(8);
         let mut decoder = BitPackDecoder {
-            output: vec![white; stride.checked_mul(rows as usize)?],
+            output: vec![white; stride.checked_mul(rows as usize)?.min(PREPARED)],
             columns,
             stride,
             white,
@@ -140,7 +149,7 @@ pub(crate) fn decode(
         }
 
         let mut decoder = Luma8Decoder {
-            output: vec![white; output_len],
+            output: vec![white; output_len.min(PREPARED)],
             columns,
             white,
             decoded_rows: 0,

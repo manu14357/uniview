@@ -1,5 +1,6 @@
 use crate::CharCode;
 use crate::cid::Type0Font;
+use crate::missing::MissingStyle;
 use crate::program::FontProgram;
 use crate::standard_font::StandardFont;
 use crate::true_type::TrueTypeFont;
@@ -48,12 +49,34 @@ impl OutlineFont {
         }
     }
 
-    // Standard fonts have an empty `.notdef`, but their substitutes might not.
+    // The fonts of the file have an empty `.notdef`, or none, but their substitutes might not.
     pub(crate) fn hides_notdef(&self) -> bool {
         match self {
             Self::Type1(t) => t.is_standard(),
             Self::TrueType(t) => t.is_standard(),
-            Self::Type0(_) => false,
+            Self::Type0(t) => t.is_substitute(),
+        }
+    }
+
+    pub(crate) fn missing_style(&self) -> MissingStyle {
+        match self {
+            Self::Type1(t) => t.standard_font(),
+            Self::TrueType(t) => t.standard_font(),
+            Self::Type0(t) => return t.missing_style(),
+        }
+        .map_or_else(MissingStyle::default, |font| MissingStyle {
+            is_bold: font.is_bold(),
+            is_italic: font.is_italic(),
+            is_serif: font.is_serif(),
+            is_monospace: font.is_monospace(),
+            language: None,
+        })
+    }
+
+    pub(crate) fn horizontal_width(&self, char_code: CharCode) -> Option<f32> {
+        match self {
+            Self::Type0(t) => t.explicit_width(char_code),
+            _ => self.glyph_advance_width(char_code).filter(|width| *width > 0.0),
         }
     }
 

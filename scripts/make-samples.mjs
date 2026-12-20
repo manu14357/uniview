@@ -8,6 +8,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { sampleDeck, warmUpDeck } from './sample-deck.mjs';
 import { gearsGlb } from './sample-gears.mjs';
 
 const out = join(import.meta.dirname, '..', 'demo', 'public', 'samples');
@@ -273,6 +274,27 @@ async function docx() {
   write('kickoff-notes.docx', await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
 
+// ---------- Presentation (.pptx) ----------
+
+async function presentation() {
+  // A control panel at dusk: a soft sky, and rows of lamps.
+  const photo = png(570, 380, (x, y) => {
+    const lamp = Math.hypot((x % 57) - 28, (y % 54) - 27);
+    const lit = y > 108 && y < 324 && lamp < 9;
+    const on = (Math.floor(x / 57) * 7 + Math.floor(y / 54) * 3) % 5 > 0;
+    if (lit) return on ? [52, 211, 153, 255] : [248, 113, 113, 255];
+    const shade = y > 90 && y < 342 ? 0.45 : 1;
+    return [30 + x * 0.12, 58 + y * 0.1, 138 + (380 - y) * 0.2].map((c) => Math.round(c * shade)).concat(255);
+  });
+  write('project-review.pptx', await sampleDeck(photo));
+  // Not a sample: the slides engine draws this one before the first file comes.
+  const warmUp = (await warmUpDeck()).toString('base64');
+  writeFileSync(
+    join(import.meta.dirname, '../src/renderers/slides/warmUpDeck.ts'),
+    `/** A small .pptx file in base64, made by scripts/make-samples.mjs. */\nexport const WARM_UP_DECK =\n  '${warmUp}';\n`,
+  );
+}
+
 // ---------- Images ----------
 
 function png(width, height, pixel) {
@@ -475,6 +497,7 @@ write('gears.glb', gearsGlb());
 spreadsheet();
 pdf();
 await docx();
+await presentation();
 images();
 email();
 texts();

@@ -50,6 +50,21 @@ describe('untrusted HTML frame', () => {
     expect(wrapUntrustedHtml('<p>fragment</p>', false)).toMatch(/^<!DOCTYPE html><html><head>.*<p>fragment<\/p>$/);
   });
 
+  // Browsers connect to the address of a frame before the policy stops it.
+  it('leaves no frames, however they are written', () => {
+    for (const allowRemote of [false, true]) {
+      const html = wrapUntrustedHtml(
+        '<iframe src="https://t.example/1"></iframe><IFRAME\nsrc="https://t.example/2"></IFRAME><iframe/src="https://t.example/3"></iframe>' +
+          '<ifr<script></script>ame src="https://t.example/4"></iframe><iframe srcdoc="&lt;iframe src=x&gt;"></iframe>' +
+          '<frame src="https://t.example/5"><p>text after it</p>',
+        allowRemote,
+      );
+      const page = new DOMParser().parseFromString(html, 'text/html');
+      expect(page.querySelectorAll('iframe, frame')).toHaveLength(0);
+      expect(page.querySelector('p')?.textContent).toBe('text after it');
+    }
+  });
+
   // The policy counts only in the head, so nothing of the page may come before it.
   it('puts the policy before everything else, whatever the page looks like', () => {
     for (const trick of [

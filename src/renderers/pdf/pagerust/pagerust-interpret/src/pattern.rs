@@ -153,9 +153,12 @@ pub struct TilingPattern<'a> {
 }
 
 impl<'a> TilingPattern<'a> {
-    /// Interpret the contents of the pattern into the given device.
+    /// Interpret the contents of the pattern into the given device. Returns
+    /// `None` when there is nothing to interpret, or no time left for it.
     pub fn interpret(&self, device: &mut impl Device<'a>, initial_transform: Affine) -> Option<()> {
-        if self.nesting_depth > crate::context::MAX_NESTED_INTERPRETATION_DEPTH {
+        if self.nesting_depth > crate::context::MAX_NESTED_INTERPRETATION_DEPTH
+            || (self.settings.should_stop)()
+        {
             return None;
         }
 

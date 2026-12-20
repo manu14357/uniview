@@ -963,29 +963,6 @@
   background: rgb(37 99 235 / 0.12);
 }
 
-/* ---------- Word ---------- */
-
-.uv-docx-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  outline: none;
-}
-
-.uv-docx-body .uv-docx-wrapper {
-  padding: 24px;
-  background: transparent;
-}
-
-.uv-docx-body .uv-docx-wrapper > section.uv-docx {
-  margin-bottom: 24px;
-  box-shadow: var(--uv-page-shadow);
-}
-
-.uv-docx-body a {
-  color: #1d4ed8;
-}
-
 /* ---------- Spreadsheet ---------- */
 
 .uv-sheet {
@@ -1130,15 +1107,26 @@
   cursor: grabbing;
 }
 
-.uv-image-img {
+.uv-image-sheet {
   position: absolute;
   top: 0;
   left: 0;
-  max-width: none;
+}
+
+.uv-image-scaled {
   will-change: transform;
 }
 
-.uv-pixelated {
+.uv-image-sheet > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+}
+
+.uv-pixelated > * {
   image-rendering: pixelated;
 }
 
@@ -1151,6 +1139,11 @@
   background: color-mix(in srgb, var(--uv-surface) 85%, transparent);
   font-size: 12px;
   pointer-events: none;
+}
+
+.uv-image-problem {
+  right: auto;
+  left: 10px;
 }
 
 /* ---------- Text ---------- */

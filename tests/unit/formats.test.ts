@@ -76,6 +76,7 @@ describe('detectFormat', () => {
 
   it('prefers the explicit format, then the extension, then MIME, then bytes', () => {
     expect(detectFormat({ name: 'x.docx', data, explicit: 'txt' })).toBe('txt');
+    expect(['a.docm', 'a.dotx', 'a.dotm'].map((name) => detectFormat({ name, data }))).toEqual(['docm', 'dotx', 'dotm']);
     expect(detectFormat({ name: 'x.csv', mime: 'application/vnd.ms-excel', data })).toBe('csv');
     expect(detectFormat({ name: 'download', mime: 'image/png', data })).toBe('png');
     expect(detectFormat({ name: 'download', mime: 'application/octet-stream', data })).toBe('pdf');
@@ -95,9 +96,55 @@ describe('expectedFormat', () => {
 
 describe('unsupportedReason', () => {
   it('explains formats the viewer cannot show', () => {
-    expect(unsupportedReason('deck.pptx')).toMatch(/PowerPoint/i);
+    expect(unsupportedReason('deck.ppt')).toMatch(/PowerPoint/i);
+    expect(unsupportedReason('deck.pptx')).toBeNull();
     expect(unsupportedReason('old.doc')).toBeTruthy();
     expect(unsupportedReason('plan.dwg')).toBeNull();
+  });
+});
+
+/** A zip with empty files of these names. */
+function zip(names: string[], comment = '') {
+  const letters = (text: string) => [...new TextEncoder().encode(text)];
+  const short = (n: number) => [n & 255, n >> 8];
+  const entry = (name: string) => [...short(name.length), 0, 0];
+  const local = names.map((name) => [0x50, 0x4b, 3, 4, ...Array<number>(22).fill(0), ...entry(name), ...letters(name)]);
+  const central = names.map((name) => [0x50, 0x4b, 1, 2, ...Array<number>(24).fill(0), ...entry(name), ...Array<number>(14).fill(0), ...letters(name)]);
+  const [files, list] = [local.flat(), central.flat()];
+  const end = [0x50, 0x4b, 5, 6, ...Array<number>(12).fill(0), ...short(files.length), 0, 0, ...short(comment.length), ...letters(comment)];
+  return new Uint8Array([...files, ...list, ...end]).buffer;
+}
+
+describe('Office files', () => {
+  const deck = zip(['[Content_Types].xml', '_rels/.rels', 'ppt/presentation.xml']);
+
+  it('are known by their main part when the name says nothing', () => {
+    expect(formatFromBytes(deck)).toBe('pptx');
+    expect(detectFormat({ name: 'download', data: deck })).toBe('pptx');
+    expect(detectFormat({ name: 'deck.zip', data: deck, mime: 'application/zip' })).toBe('pptx');
+    expect(formatFromBytes(zip(['word/document.xml']))).toBe('docx');
+    expect(formatFromBytes(zip(['xl/workbook.xml']))).toBe('xlsx');
+    expect(formatFromBytes(zip(['xl/workbook.bin']))).toBe('xlsb');
+    expect(formatFromBytes(zip(['PPT\\presentation.xml'], 'a comment behind the list'))).toBe('pptx');
+  });
+
+  it('open with the ending of another kind of document', () => {
+    expect(detectFormat({ name: 'deck.docx', data: deck })).toBe('pptx');
+    expect(detectFormat({ name: 'deck.pptx', data: zip(['word/document.xml']) })).toBe('docx');
+    // Within a family the ending knows more than the content.
+    expect(detectFormat({ name: 'deck.ppsx', data: deck })).toBe('ppsx');
+    expect(detectFormat({ name: 'deck.potm', data: deck })).toBe('potx');
+  });
+
+  it('do not confuse other zips, or damaged ones', () => {
+    expect(formatFromBytes(zip(['photos/1.jpg']))).toBeNull();
+    expect(formatFromBytes(zip([]))).toBeNull();
+    expect(formatFromBytes(deck.slice(0, 60))).toBeNull();
+    expect(detectFormat({ name: 'deck.pptx', data: deck.slice(0, 60) })).toBe('pptx');
+    const wrong = new Uint8Array(deck.slice(0));
+    wrong.fill(255, wrong.length - 6, wrong.length - 2); // the list is said to be somewhere else
+    expect(formatFromBytes(wrong.buffer)).toBeNull();
+    expect(formatFromBytes(raw(0x50, 0x4b, 3, 4))).toBeNull();
   });
 });
 
@@ -111,6 +158,7 @@ describe('families', () => {
     expect(formatFamily('dwg')).toBe('cad');
     expect(formatFamily('xlsb')).toBe('spreadsheet');
     expect(formatFamily('msg')).toBe('email');
+    expect(formatFamily('ppsx')).toBe('slides');
   });
 });
 

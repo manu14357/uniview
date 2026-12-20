@@ -5,7 +5,7 @@ use uniview_opc::{Node, Package, Relationships};
 use crate::color::Color;
 use crate::geometry::{point, Matrix, Path, Point, Rect};
 use crate::list::{List, Rule};
-use crate::media::{Media, PictureKind};
+use crate::media::{Media, PictureKind, PictureSource};
 use crate::outline::EMU;
 use crate::paint::{GradientStop, Paint, PictureEffect};
 use crate::theme::{percent, Colors};
@@ -21,6 +21,12 @@ pub struct PartLinks<'a> {
     pub package: &'a Package,
     pub rels: &'a Relationships,
     pub media: &'a Media,
+}
+
+impl<'a> From<&PartLinks<'a>> for PictureSource<'a> {
+    fn from(links: &PartLinks<'a>) -> Self {
+        Self { media: links.media, package: Some(links.package) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,9 +77,8 @@ pub struct PictureFill {
     pub spread: Spread,
     pub opacity: f32,
     pub effects: Vec<PictureEffect>,
-    /// Name of the part, if it is made of drawing commands, which the page
-    /// cannot show as a picture.
-    pub metafile: Option<String>,
+    /// It is made of drawing commands, which the page cannot show as a picture.
+    pub metafile: bool,
 }
 
 impl From<Color> for Fill {
@@ -282,14 +287,13 @@ impl PictureFill {
             _ => Spread::Stretch(sides(node.at("stretch/fillRect"))),
         };
         let (effects, opacity) = blip_effects(blip, colors);
-        let is_metafile = matches!(info.kind, PictureKind::Emf | PictureKind::Wmf);
         Some(Self {
             picture: links.media.part(name),
             part,
             spread,
             opacity,
             effects,
-            metafile: is_metafile.then(|| name.to_string()),
+            metafile: matches!(info.kind, PictureKind::Emf | PictureKind::Wmf),
         })
     }
 

@@ -543,6 +543,9 @@ pub struct PlacedRun {
     pub raise: f32,
     pub h_scale: f32,
     pub tag: u32,
+    /// The characters do not stand where the font puts them: the line is
+    /// justified or the letters are spaced.
+    pub spread: bool,
     /// Where the run starts in the text given to the builder, in bytes.
     pub source: u32,
     text: Range<u32>,
@@ -637,8 +640,19 @@ impl Paragraph {
         &self.text
     }
 
+    /// What [`Line::end`] is for the last line.
+    pub fn len(&self) -> usize {
+        self.pieces.len()
+    }
+
+    /// Nothing but the paragraph mark.
     pub fn is_empty(&self) -> bool {
         self.pieces.len() == 1
+    }
+
+    /// Where in the text given to the builder a line starts or ends, in bytes.
+    pub fn position(&self, at: usize) -> usize {
+        self.pieces.get(at).map_or(self.text.len(), |piece| piece.start as usize)
     }
 
     /// The line that starts at `at` (0, or `end` of the line before) in an
@@ -963,7 +977,7 @@ impl Paragraph {
     fn emit(&self, line: &Line, group: &Group, x: f32, width: f32, advances: &[f32], out: &mut Placed) {
         let first = group.pieces.start;
         let piece = &self.pieces[first];
-        let TextStyle { font, size, raise, h_scale, tag, .. } = self.styles[usize::from(piece.style)].style;
+        let TextStyle { font, size, raise, h_scale, tag, spacing, .. } = self.styles[usize::from(piece.style)].style;
         let (text, clusters) = out.here();
         let mut run = PlacedRun {
             kind: RunKind::Text,
@@ -976,6 +990,7 @@ impl Paragraph {
             raise,
             h_scale,
             tag,
+            spread: spacing != 0.0,
             source: piece.start,
             text,
             clusters,
@@ -993,6 +1008,7 @@ impl Paragraph {
                     if self.pieces[i].kind == Kind::SoftHyphen {
                         continue;
                     }
+                    run.spread |= *advance != self.pieces[i].advance;
                     let text = self.piece_text(i);
                     out.clusters.push(Cluster { len: text.encode_utf16().count() as u16, advance: *advance });
                     out.text.push_str(text);
@@ -1030,6 +1046,7 @@ impl Paragraph {
             raise: style.raise,
             h_scale: style.h_scale,
             tag: style.tag,
+            spread: false,
             source: piece.start,
             text,
             clusters,
@@ -1090,7 +1107,8 @@ fn emit_leader(leader: Leader, tab: &PlacedRun, out: &mut Placed) {
     out.clusters.extend(std::iter::repeat_n(Cluster { len: 1, advance: step }, count));
     (text.end, clusters.end) = (out.text.len() as u32, out.clusters.len() as u32);
     let width = step * count as f32;
-    out.runs.push(PlacedRun { kind: RunKind::Leader, x: first, width, rtl: false, text, clusters, ..tab.clone() });
+    let run = PlacedRun { kind: RunKind::Leader, x: first, width, rtl: false, spread: true, text, clusters, ..tab.clone() };
+    out.runs.push(run);
 }
 
 /// Neighbouring pieces that are drawn as one run.
