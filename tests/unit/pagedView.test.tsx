@@ -514,7 +514,7 @@ describe('page layout', () => {
       vi.stubGlobal('devicePixelRatio', dpr);
       const asked: object[] = [];
       const source: PagedSource = {
-        draw: async (index, canvas, { scale }) => void (asked[index] = { width: canvas.width, height: canvas.height, scale }),
+        draw: async (index, canvas, { scale }) => void (asked[index] ??= { width: canvas.width, height: canvas.height, scale }),
       };
       const { unmount } = render(<PagedView source={source} pages={pages} label="Test" />);
       await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
