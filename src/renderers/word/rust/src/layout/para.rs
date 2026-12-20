@@ -71,9 +71,9 @@ pub struct Para {
     pub marks: Vec<(usize, Mark)>,
     pub before: f32,
     pub after: f32,
+    /// The space before, and the one after, was left to the program.
+    pub auto_space: (bool, bool),
     /// The spaces are the ones of web pages, which do not add up.
-    pub auto_before: bool,
-    pub auto_after: bool,
     pub contextual: bool,
     pub style: Option<Rc<str>>,
     pub keep_next: bool,
@@ -220,7 +220,8 @@ impl ParaMaker<'_> {
             kinsoku: para.kinsoku.unwrap_or(true),
             whole_words: para.whole_words.unwrap_or(true),
             hanging_punctuation: para.hanging_punctuation.unwrap_or(true),
-            shrink_spaces: 0.0,
+            // Since Word 2013 a word may still go on a justified line if its spaces can make room.
+            shrink_spaces: if para.align == Some(props::Align::Justify) && document.settings.compatibility >= 15 { 0.25 } else { 0.0 },
             justify_breaks: document.settings.justify_breaks,
             vertical: context.vertical,
         };
@@ -260,8 +261,7 @@ impl ParaMaker<'_> {
             marks: made.marks,
             before: space(on(para.space_before_auto), para.space_before),
             after: space(on(para.space_after_auto), para.space_after),
-            auto_before: on(para.space_before_auto),
-            auto_after: on(para.space_after_auto),
+            auto_space: (on(para.space_before_auto), on(para.space_after_auto)),
             contextual: on(para.contextual_spacing),
             style: p.style.clone().or_else(|| document.styles.paragraph.clone()),
             keep_next: on(para.keep_next),
@@ -481,9 +481,13 @@ impl Runs<'_> {
         }
         match &inline.content {
             Content::Text(text) => self.text(text, &props, link),
-            Content::Tab | Content::PlacedTab(..) => {
+            Content::Tab => {
                 let style = self.style(&props, FontSlot::Latin, link);
                 self.builder.tab(style);
+            }
+            Content::PlacedTab(kind, leader) => {
+                let style = self.style(&props, FontSlot::Latin, link);
+                self.builder.placed_tab(*kind, *leader, style);
             }
             Content::Break(kind) => {
                 let style = self.style(&props, FontSlot::Latin, link);

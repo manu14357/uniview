@@ -38,8 +38,6 @@ pub struct Label {
     /// Part of the label's width that stands before the position of the number.
     pub align: Align,
     pub suffix: Suffix,
-    /// Where the text starts after the label, when the level says so.
-    pub tab: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,7 +61,7 @@ pub enum Content {
     Text(Rc<str>),
     Tab,
     /// A tab to a place of the page, whatever the tab stops are.
-    PlacedTab(Align, uniview_text::Leader),
+    PlacedTab(uniview_text::TabKind, uniview_text::Leader),
     Break(Break),
     /// A character of a symbol font.
     Symbol(Rc<str>, char),
@@ -161,7 +159,6 @@ pub struct Drawing {
     /// Room that effects and outlines need around it.
     pub extent: Edges<f32>,
     pub graphic: Graphic,
-    pub alt: Option<Rc<str>>,
     pub link: u32,
 }
 
@@ -296,9 +293,6 @@ pub struct Anchor {
     pub behind: bool,
     /// Higher ones are in front.
     pub order: i64,
-    /// Inside a table cell its position counts from the cell.
-    pub in_cell: bool,
-    pub overlap: bool,
 }
 
 #[derive(Debug, Default)]

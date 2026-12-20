@@ -78,8 +78,6 @@ impl Placed {
             },
             behind: order < 0,
             order,
-            in_cell: true,
-            overlap: true,
             drawing,
             polygon: Vec::new(),
         }))
@@ -181,7 +179,6 @@ impl Vml {
             shape.fill = None;
             shape.line = shape.line.filter(|_| attr("stroked").is_some_and(|s| s == "t"));
         }
-        let alt = attr("alt").filter(|alt| !alt.trim().is_empty()).map(Rc::from);
         let link = attr("href").map_or(0, |address| content.links.add(Link::Address(address.into())));
 
         let (mut wrap, mut side) = (Wrap::None, WrapSide::Both);
@@ -269,7 +266,7 @@ impl Vml {
             style.0.push(("margin-left".into(), format!("{x}pt")));
             style.0.push(("margin-top".into(), format!("{y}pt")));
         }
-        let drawing = Drawing { width, height, graphic, alt, link, ..Drawing::default() };
+        let drawing = Drawing { width, height, graphic, link, ..Drawing::default() };
         Some(Placed { drawing, style, wrap, side })
     }
 

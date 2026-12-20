@@ -2,7 +2,7 @@
 //! a column of a page as well as a cell, a header or a note.
 
 use super::floats::{free_parts, Float, Frames};
-use super::item::{DrawingRef, Item, LayerMark, Layers, TextLine};
+use super::item::{Item, LayerMark, Layers, TextLine};
 use super::para::{Context, Mark, Para, BREAK_CLEAR, BREAK_COLUMN, BREAK_LINE, BREAK_PAGE};
 use super::table::TableCursor;
 use super::Layouter;
@@ -128,7 +128,8 @@ pub struct Filled {
 /// What counts of a paragraph for the one after it.
 struct Before {
     after: f32,
-    auto: bool,
+    /// Left to the program, which leaves it out at the end of a cell.
+    auto_after: bool,
     contextual: bool,
     style: Option<Rc<str>>,
     keep_next: bool,
@@ -224,7 +225,7 @@ impl<'a> Filling<'a> {
     pub fn keep_with_next(&mut self, keep: bool) {
         self.before = Some(Before {
             after: 0.0,
-            auto: false,
+            auto_after: false,
             contextual: false,
             style: None,
             keep_next: keep,
@@ -265,7 +266,8 @@ impl Layouter {
         self.depth -= 1;
         let mut y = f.y;
         if let Some(before) = &f.before {
-            y += if stop == Stop::Full { 0.0 } else { before.after };
+            let drops = stop == Stop::Full || stop == Stop::End && before.auto_after && !f.region.is_page;
+            y += if drops { 0.0 } else { before.after };
         }
         Filled { next, stop, y, layers: f.layers, notes: f.notes, any: f.any }
     }
@@ -349,9 +351,11 @@ impl Layouter {
         let cell_notes = f.notes.len();
         let (mut rows, mut y_next) = (Vec::<Row>::new(), y);
         let mut at = cursor.at;
+        // A paragraph that is only the mark of a section break never starts a page of its own.
+        let only_mark = para.ends_section && para.text.text().is_empty();
         let full = loop {
             let Some(row) = self.row(para, at, y_next, f) else { break false };
-            let must = rows.is_empty() && !f.can_wait();
+            let must = rows.is_empty() && (only_mark || !f.can_wait());
             let bottom = row.top + row.height;
             let fits = bottom <= f.limit() + EPSILON && self.notes_fit(para, at, row.end, bottom, must, f);
             if !fits && !must {
@@ -418,15 +422,15 @@ impl Layouter {
     fn space_between(&self, para: &Para, f: &Filling<'_>) -> f32 {
         let Some(before) = &f.before else {
             // At the top of a page that follows a full one, the space is left out.
-            return if f.region.goes_on && !f.any && f.region.is_page { 0.0 } else { para.before };
+            let goes_on = f.region.goes_on && !f.any && f.region.is_page;
+            let starts = !f.any && (!f.region.is_page || self.pages.is_empty());
+            return if goes_on || starts && para.auto_space.0 { 0.0 } else { para.before };
         };
         let same_style = before.style == para.style;
         let after = if before.contextual && same_style { 0.0 } else { before.after };
         let space = if para.contextual && same_style { 0.0 } else { para.before };
-        if (before.auto || para.auto_before) && !self.document.settings.no_html_spacing {
-            return after.max(space);
-        }
-        after + space
+        // As on web pages, the larger one counts, unless the file asks for the way of Word 97.
+        if self.document.settings.no_html_spacing { after + space } else { after.max(space) }
     }
 
     /// How many of the lines that fit stay on this page.
@@ -584,7 +588,7 @@ impl Layouter {
             let rect = frames.anchor(anchor);
             let id = Rc::as_ptr(anchor) as usize;
             let float = Float::of_anchor(anchor, id, rect);
-            let item = Item::Drawing { drawing: Rc::new(DrawingRef::Anchor(anchor.clone())), rect };
+            let item = Item::Drawing { anchor: anchor.clone(), rect };
             if anchor.behind {
                 f.layers.behind.push((anchor.order, item));
             } else {
@@ -681,7 +685,7 @@ impl Layouter {
         f.y = bottom;
         f.before = Some(Before {
             after: if is_end { para.after } else { 0.0 },
-            auto: para.auto_after,
+            auto_after: para.auto_space.1,
             contextual: para.contextual,
             style: para.style.clone(),
             keep_next: para.keep_next && is_end,

@@ -151,6 +151,15 @@ fn spaces_may_shrink() {
 }
 
 #[test]
+fn spaces_shrink_only_when_that_changes_less_than_growing() {
+    let props = || ParaProps { align: Align::Justify, shrink_spaces: 0.5, ..ParaProps::default() };
+    // Without "b" the spaces of the first line grow by 1 each, with it they shrink by more.
+    assert_eq!(texts(&paragraph(props(), "aaaa aaaa aa b cc"), 62.0)[0], "aaaa aaaa aa ");
+    // Without "bbbb" they would grow by 12.
+    assert_eq!(texts(&paragraph(props(), "aaaa aaaa aa bbbb cc"), 79.0)[0], "aaaa aaaa aa bbbb ");
+}
+
+#[test]
 fn tabs() {
     let stop = |position, kind| TabStop { position, kind, leader: Leader::None };
     let tabs = vec![stop(40.0, TabKind::Start), stop(100.0, TabKind::End), stop(150.0, TabKind::Center)];
@@ -160,6 +169,28 @@ fn tabs() {
     p.place(&line, 500.0, &mut placed);
     let x: Vec<f32> = placed.runs.iter().filter(|r| r.kind == RunKind::Text).map(|r| r.x).collect();
     assert_eq!(x, [0.0, 40.0, 90.0, 145.0, 180.0]);
+}
+
+#[test]
+fn placed_tabs_lead_to_the_middle_and_the_end() {
+    let mut fonts = fonts();
+    let tabs = vec![TabStop { position: 12.0, ..TabStop::default() }];
+    let mut builder = ParagraphBuilder::new(&mut fonts, ParaProps { tabs, ..ParaProps::default() });
+    let style = style(&mut builder);
+    for (text, tab) in [("a", Some(TabKind::Center)), ("bb", Some(TabKind::End)), ("cc", None)] {
+        builder.text(text, style);
+        if let Some(kind) = tab {
+            builder.placed_tab(kind, Leader::None, style);
+        }
+    }
+    let p = builder.finish(style);
+    for width in [100.0, 200.0] {
+        let line = p.line(0, width).unwrap();
+        let mut placed = Placed::default();
+        p.place(&line, width, &mut placed);
+        let x: Vec<f32> = placed.runs.iter().filter(|r| r.kind == RunKind::Text).map(|r| r.x).collect();
+        assert_eq!(x, [0.0, width / 2.0 - 5.0, width - 10.0]);
+    }
 }
 
 #[test]

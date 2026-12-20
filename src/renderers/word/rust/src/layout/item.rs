@@ -2,7 +2,7 @@
 //! corner of the page.
 
 use super::para::Para;
-use crate::model::Drawing;
+use crate::model::Anchor;
 use crate::props::{Border, Rgb};
 use std::rc::Rc;
 use uniview_drawing::{Matrix, Point, Rect};
@@ -15,24 +15,9 @@ pub enum Item {
     Border { from: Point, to: Point, border: Border },
     /// Text that is not part of the document, such as the number of a line.
     Label { text: String, font: FontId, size: f32, x: f32, baseline: f32, width: f32 },
-    Drawing { drawing: Rc<DrawingRef>, rect: Rect },
+    Drawing { anchor: Rc<Anchor>, rect: Rect },
     /// Content with a transform of its own, such as text from bottom to top.
     Group { matrix: Matrix, clip: Option<Rect>, items: Vec<Item> },
-}
-
-/// A drawing in an anchor, which keeps both alive.
-pub enum DrawingRef {
-    Own(Rc<Drawing>),
-    Anchor(Rc<crate::model::Anchor>),
-}
-
-impl DrawingRef {
-    pub fn get(&self) -> &Drawing {
-        match self {
-            DrawingRef::Own(drawing) => drawing,
-            DrawingRef::Anchor(anchor) => &anchor.drawing,
-        }
-    }
 }
 
 /// One line of a paragraph, or its part beside a picture.
