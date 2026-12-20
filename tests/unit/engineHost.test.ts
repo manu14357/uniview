@@ -130,6 +130,12 @@ describe('engine host', () => {
     await expect(host.call('trap', [])).rejects.toThrow('does not allow WebAssembly');
   });
 
+  it('names the security rule that keeps the engine from starting', async () => {
+    const refused = "WebAssembly.instantiateStreaming(): Refused to compile or instantiate WebAssembly module because 'unsafe-eval' is not an allowed source of script";
+    const { host } = fakeWorkers({ load: () => Promise.reject(new Error(refused)), methods: { ok: () => 1 } as never });
+    await expect(host.call('ok', [])).rejects.toThrow(/script-src needs 'wasm-unsafe-eval'/);
+  });
+
   it('tries to load the engine again after a failure', async () => {
     let online = false;
     const { host } = fakeWorkers({

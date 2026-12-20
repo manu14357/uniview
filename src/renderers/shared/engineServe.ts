@@ -59,6 +59,9 @@ export function serveEngine<Api extends EngineApi>(
     try {
       await load(wasmUrl);
     } catch (error) {
+      if (/unsafe-eval|Content.Security.Policy|\bCSP\b/i.test(describe(error).message)) {
+        throw new Error("The security rules of this site (Content-Security-Policy) do not allow WebAssembly: script-src needs 'wasm-unsafe-eval'.");
+      }
       throw new Error(`A part of the viewer could not be loaded. Check the connection, then open the file again. (${describe(error).message})`);
     }
   };
