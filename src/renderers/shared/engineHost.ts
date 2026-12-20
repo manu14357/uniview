@@ -1,6 +1,9 @@
 import type { EngineApi, EngineRequest, EngineResponse } from './engineProtocol';
 
-/** An engine refused a file. `code` is the engine's own, such as `password`. */
+/**
+ * An engine refused a file. `code` is the engine's own, such as `password`, or
+ * `stopped` for the call that stopped the engine itself.
+ */
 export class EngineError extends Error {
   constructor(
     message: string,
@@ -135,7 +138,8 @@ export class EngineHost<Api extends EngineApi> {
         entry?.resolve(message.value);
         return;
       }
-      const { fatal, code } = message;
+      const { fatal } = message;
+      const code = fatal ? 'stopped' : message.code;
       entry?.reject(new EngineError(fatal ? STOPPED : message.message, code, fatal, { cause: message.message }));
       if (fatal) this.restart('The engine stopped and was restarted.');
     };

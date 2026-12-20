@@ -1,9 +1,12 @@
 //! A workbook: what its sheets have in common, and the file they come from.
 
-use std::borrow::Cow;
+use uniview_drawing::media::PictureFile;
+use uniview_drawing::List;
+use uniview_text::Fonts;
 
-use crate::grid::{column_name, Range};
-use crate::parts::Parts;
+use crate::chart_cells::Answers;
+use crate::drawing::Drawing;
+use crate::grid::Range;
 use crate::sheet::{RowReader, Sheet, SheetInfo, Visibility};
 use crate::strings::SharedStrings;
 use crate::style::Styles;
@@ -26,7 +29,7 @@ impl Book {
     pub fn name_place(&mut self, name: String, sheet: usize, r: Range) {
         let Some(info) = self.sheets.get(sheet) else { return };
         let quoted = info.name.replace('\'', "''");
-        let place = format!("'{quoted}'!{}{}:{}{}", column_name(r.c0), r.r0 + 1, column_name(r.c1), r.r1 + 1);
+        let place = format!("'{quoted}'!{}", r.a1());
         self.names.push((name, place));
     }
 
@@ -47,13 +50,22 @@ pub type Opened = (Sheet, Option<Box<dyn RowReader>>);
 pub trait Source {
     fn sheet(&mut self, index: usize, book: &mut Book) -> Opened;
 
-    /// The bytes of a picture by the number that drawings refer to it with.
-    fn image(&self, _number: u32) -> Option<Cow<'_, [u8]>> {
-        None
+    /// The display list of a drawing in a box of `size`, in pixels at 100 %.
+    fn draw(&self, _drawing: &Drawing, _size: (f32, f32), _book: &Book, _fonts: &mut Fonts) -> List {
+        List::new()
     }
 
-    /// The archive that charts and shapes are read from.
-    fn parts(&self) -> Option<&Parts> {
+    /// References to cells whose values a drawing needs and its file does not
+    /// repeat, such as `Sheet1!$A$1:$A$9`.
+    fn asks(&self, _drawing: &Drawing, _book: &Book) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The answers to all of them.
+    fn tell(&self, _drawing: &Drawing, _answers: &Answers) {}
+
+    /// A picture by the number that display lists have for it.
+    fn picture(&self, _number: u32) -> Option<PictureFile<'_>> {
         None
     }
 }
@@ -61,13 +73,22 @@ pub trait Source {
 /// Why a file was refused, with the code that the viewer knows in front.
 pub mod refused {
     pub const EMPTY: &str = "[empty] This file is empty.";
-    pub const PASSWORD: &str =
-        "[password] This file is protected with a password. Open it in Excel, remove the password and save it again.";
+    pub const PASSWORD: &str = "[password] This file is protected with a password.";
+    pub const WRONG_PASSWORD: &str = "[password] The password is not correct.";
+    pub const OLD_PASSWORD: &str =
+        "[unsupported] This file has a password of an old kind that only Excel itself can open. Save it without the password in Excel, and open it again.";
+    pub const ODS_PASSWORD: &str =
+        "[unsupported] This OpenDocument file has a password, which only LibreOffice can open. Save it without the password in LibreOffice, and open it again.";
     pub const RIGHTS: &str =
-        "[password] This file can only be opened by the people its owner has chosen, in Excel.";
+        "[unsupported] This file can only be opened by the people its owner has chosen, in Excel.";
     pub const DAMAGED: &str = "[damaged] This file is damaged or incomplete. Try to get a fresh copy of it.";
     pub const NO_SHEETS: &str = "[damaged] This workbook has no sheets. It may be damaged.";
     pub const NOT_A_SHEET: &str = "[unsupported] This is not a spreadsheet. Its name may have the wrong ending.";
+
+    /// Why a file stays closed with `password`, or without one.
+    pub fn password(password: Option<&str>) -> &'static str {
+        if password.is_some() { WRONG_PASSWORD } else { PASSWORD }
+    }
 }
 
 #[cfg(test)]

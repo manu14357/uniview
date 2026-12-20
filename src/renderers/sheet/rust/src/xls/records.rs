@@ -56,9 +56,9 @@ pub fn whole<'a>(stream: &'a [u8], first: &Record<'a>) -> Cow<'a, [u8]> {
     }
 }
 
-/// Decrypt the stream of a protected file in place, if it opens without a
-/// password, as files do that Excel protects with one it knows itself.
-pub fn decrypt(stream: &mut [u8], biff8: bool) -> Result<(), Error> {
+/// Decrypt the stream of a protected file in place. Files that Excel protects
+/// with a password it knows itself open without one.
+pub fn decrypt(stream: &mut [u8], biff8: bool, password: Option<&str>) -> Result<(), Error> {
     let Some(pass) = records(stream, 0).take_while(|r| r.id != EOF).find(|r| r.id == FILE_PASS) else { return Ok(()) };
     let (info, start) = (pass.data.to_vec(), pass.end);
     enum Key {
@@ -66,9 +66,9 @@ pub fn decrypt(stream: &mut [u8], biff8: bool) -> Result<(), Error> {
         Xor(XorKey),
     }
     let key = match (biff8, u16_at(&info, 0)) {
-        (true, 1) => Key::Stream(BinaryKey::open(info.get(2..).unwrap_or(&[]), None)?),
-        (true, _) => Key::Xor(XorKey::open(u16_at(&info, 2), u16_at(&info, 4), None)?),
-        (false, key) => Key::Xor(XorKey::open(key, u16_at(&info, 2), None)?),
+        (true, 1) => Key::Stream(BinaryKey::open(info.get(2..).unwrap_or(&[]), password)?),
+        (true, _) => Key::Xor(XorKey::open(u16_at(&info, 2), u16_at(&info, 4), password)?),
+        (false, key) => Key::Xor(XorKey::open(key, u16_at(&info, 2), password)?),
     };
     let mut at = start;
     while let Some(Record { id, end, .. }) = record(stream, at) {

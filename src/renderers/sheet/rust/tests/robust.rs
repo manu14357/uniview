@@ -3,7 +3,7 @@
 mod common;
 use std::time::{Duration, Instant};
 
-use common::{area, pack, parts, Open};
+use common::{area, pack, parts, with_drawings, Open};
 use uniview_opc::testing::Random;
 
 const RICH: &str = "<sheetViews><sheetView showGridLines='0' rightToLeft='1'><pane xSplit='1' ySplit='2' state='frozen'/></sheetView></sheetViews>\
@@ -33,6 +33,7 @@ fn look_at(data: Vec<u8>, kind: &str) -> bool {
         }
         open.document.copy(sheet, area(0, 0, 100, 20));
         open.document.cell(sheet, 0, 1);
+        open.drawn(sheet);
     }
     assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
     true
@@ -68,6 +69,25 @@ fn bytes_of_the_parts_changed_or_cut() {
         opened += usize::from(look_at(pack(&damaged), "xlsx"));
     }
     assert!(opened > 3000, "only {opened} of 4000 were opened");
+}
+
+#[test]
+fn damaged_drawings_and_charts() {
+    let parts = with_drawings("<sheetData><row r='2'><c r='B2'><v>3</v></c></row></sheetData>");
+    assert!(look_at(pack(&parts), "xlsx"));
+    let last = parts.len() - 5;
+    let mut random = Random(0xC4A7);
+    for round in 0..2000 {
+        let mut damaged = parts.clone();
+        let text = &mut damaged[last + round % 5].1;
+        *text = String::from_utf8_lossy(&random.damaged(text.as_bytes())).into_owned();
+        look_at(pack(&damaged), "xlsx");
+    }
+    for missing in last..parts.len() {
+        let mut parts = parts.clone();
+        parts.remove(missing);
+        assert!(look_at(pack(&parts), "xlsx"));
+    }
 }
 
 /// Numbers of the file exchanged for the worst ones there are.

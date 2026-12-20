@@ -11,12 +11,16 @@ pub mod tables;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
-
+use uniview_drawing::media::PictureFile;
+use uniview_drawing::List;
 use uniview_opc::xml::Reader;
+use uniview_text::Fonts;
 
+use crate::art::Art;
 use crate::book::{refused, Book, Opened, Source};
+use crate::chart_cells::Answers;
 use crate::color::Colors;
+use crate::drawing::Drawing;
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
 use crate::strings::SharedStrings;
@@ -25,11 +29,10 @@ use comments::People;
 use rows::Rows;
 
 pub struct Xlsx {
-    pub parts: Parts,
+    parts: Parts,
     /// The part of each sheet.
     sheets: Vec<String>,
-    /// Parts with pictures, by the number drawings use.
-    images: Vec<String>,
+    art: Art,
     people: People,
 }
 
@@ -101,12 +104,13 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
         let part = rels.first(kind).and_then(|r| r.part()).unwrap_or(usual);
         part.to_string()
     };
-    let theme = parts.tree(&of("theme", "xl/theme/theme1.xml"));
+    let theme_part = of("theme", "xl/theme/theme1.xml");
+    let theme = parts.tree(&theme_part);
     let colors = Colors { theme: styles::theme_colors(theme.as_ref()), ..Colors::default() };
     book.styles = styles::read(&parts.xml(&of("styles", "xl/styles.xml")).unwrap_or_default(), colors);
     book.shared = SharedStrings::new(parts.feed(&of("sharedStrings", "xl/sharedStrings.xml")));
     let people = People::read(&parts, &rels);
-    Ok((book, Box::new(Xlsx { parts, sheets, images: Vec::new(), people })))
+    Ok((book, Box::new(Xlsx { parts, sheets, art: Art::new(theme_part), people })))
 }
 
 impl Source for Xlsx {
@@ -127,7 +131,7 @@ impl Source for Xlsx {
                         comments::read(&text, &mut sheet);
                     }
                 }
-                "drawing" => drawing::read(&self.parts, target, &mut self.images, &mut sheet.drawings),
+                "drawing" => drawing::read(&self.parts, target, &mut sheet.drawings),
                 _ => {}
             }
         }
@@ -141,11 +145,19 @@ impl Source for Xlsx {
         (sheet, rows.map(|rows| Box::new(rows) as _))
     }
 
-    fn image(&self, number: u32) -> Option<Cow<'_, [u8]>> {
-        self.parts.read(self.images.get(number as usize)?)
+    fn draw(&self, drawing: &Drawing, size: (f32, f32), book: &Book, fonts: &mut Fonts) -> List {
+        self.art.draw(&self.parts, drawing, size, book.date1904, fonts)
     }
 
-    fn parts(&self) -> Option<&Parts> {
-        Some(&self.parts)
+    fn asks(&self, drawing: &Drawing, _book: &Book) -> Vec<String> {
+        self.art.asks(&self.parts, drawing)
+    }
+
+    fn tell(&self, drawing: &Drawing, answers: &Answers) {
+        self.art.tell(&self.parts, drawing, answers);
+    }
+
+    fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
+        self.art.picture(&self.parts, number)
     }
 }

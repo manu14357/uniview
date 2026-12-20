@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use js_sys::{Object, Reflect, Uint32Array, Uint8Array};
 use uniview_text::{BrowserFonts, Fonts, JsMeasurer};
 use wasm_bindgen::prelude::*;
 
@@ -9,29 +10,35 @@ use crate::document::Document;
 use crate::grid::Range;
 use crate::open::open;
 
+fn object(fields: &[(&str, JsValue)]) -> JsValue {
+    let object = Object::new();
+    for (name, value) in fields {
+        // Setting a field of a plain object cannot fail.
+        let _ = Reflect::set(&object, &(*name).into(), value);
+    }
+    object.into()
+}
+
 #[wasm_bindgen]
 pub struct Engine {
     fonts: Fonts,
     documents: HashMap<u32, Document>,
-    next: u32,
 }
 
 #[wasm_bindgen]
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new(measurer: JsMeasurer) -> Engine {
-        Engine { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), documents: HashMap::new(), next: 1 }
+        Engine { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), documents: HashMap::new() }
     }
 
-    /// Open a file. `now` is the time as a serial number. Gives the number of
-    /// the document, which must be closed one day.
-    pub fn open(&mut self, data: Vec<u8>, kind: &str, now: f64) -> Result<u32, String> {
-        let (book, source) = open(data, kind)?;
+    /// Open a file as the document with the number `doc`, which must be closed
+    /// one day. `now` is the time as a serial number.
+    pub fn open(&mut self, doc: u32, data: Vec<u8>, kind: &str, password: Option<String>, now: f64) -> Result<(), String> {
+        let (book, source) = open(data, kind, password.as_deref())?;
         let document = Document::new(book, source, now, &mut self.fonts);
-        let id = self.next;
-        self.next += 1;
-        self.documents.insert(id, document);
-        Ok(id)
+        self.documents.insert(doc, document);
+        Ok(())
     }
 
     pub fn close(&mut self, doc: u32) {
@@ -92,9 +99,24 @@ impl Engine {
         self.documents.get_mut(&doc).map_or(String::new(), |d| d.copy(sheet as usize, Range { r0, c0, r1, c1 }))
     }
 
-    /// The file of a picture.
-    pub fn image(&self, doc: u32, number: u32) -> Option<Vec<u8>> {
-        self.documents.get(&doc)?.image(number).map(|bytes| bytes.into_owned())
+    /// The display list of a drawing of a sheet in a box of this size, in
+    /// pixels at 100 %: `{ words, text }`.
+    pub fn drawing(&mut self, doc: u32, sheet: u32, number: u32, width: f32, height: f32) -> JsValue {
+        let drawn = self.documents.get_mut(&doc).map(|d| d.draw(sheet as usize, number as usize, (width, height), &mut self.fonts));
+        let list = drawn.unwrap_or_default().finish();
+        object(&[("words", Uint32Array::from(&list.words[..]).into()), ("text", list.text.into())])
+    }
+
+    /// A picture that a display list names: `{ type, bytes, width, height }`,
+    /// or `null` if it cannot be shown.
+    pub fn picture(&self, doc: u32, number: u32) -> JsValue {
+        let Some(file) = self.documents.get(&doc).and_then(|document| document.picture(number)) else { return JsValue::NULL };
+        object(&[
+            ("type", file.mime.into()),
+            ("bytes", Uint8Array::from(&file.bytes[..]).into()),
+            ("width", file.width.into()),
+            ("height", file.height.into()),
+        ])
     }
 
     /// Sheet, rows and columns that a link within the workbook leads to.

@@ -294,6 +294,11 @@ impl Styles {
         self.formats.len() as u32 - 1
     }
 
+    /// The code that the file itself gives to a format number.
+    pub fn code(&self, id: u32) -> Option<&str> {
+        self.formats.get(*self.format_ids.get(&id)? as usize).map(|format| &*format.code)
+    }
+
     pub fn xf(&self, at: u32) -> Xf {
         self.xfs.get(at as usize).or(self.xfs.first()).copied().unwrap_or_default()
     }
