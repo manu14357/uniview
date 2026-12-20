@@ -9,15 +9,6 @@ use std::rc::Rc;
 /// The fonts that the theme names.
 pub type ThemeFonts = HashMap<ThemeFont, Rc<str>>;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StyleKind {
-    #[default]
-    Paragraph,
-    Character,
-    Table,
-    List,
-}
-
 /// Parts of a table that a style may treat differently, weakest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TablePart {
@@ -59,7 +50,6 @@ impl PartProps {
 
 #[derive(Clone, Debug, Default)]
 pub struct Style {
-    pub kind: StyleKind,
     pub name: Rc<str>,
     pub based_on: Option<Rc<str>>,
     /// What the style says itself.

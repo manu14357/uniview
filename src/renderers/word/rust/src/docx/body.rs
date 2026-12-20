@@ -5,7 +5,7 @@ use super::fields::{FieldKind, Fields};
 use super::props::{cell_props, leader, para_props, row_props, run_props, table_prop};
 use super::vml;
 use crate::model::*;
-use crate::props::{Align, RunProps};
+use crate::props::RunProps;
 use std::rc::Rc;
 use uniview_opc::xml::{Event, Ns, Reader, Start};
 use uniview_opc::Relationships;
@@ -254,9 +254,9 @@ impl<'a> ContentReader<'a> {
             (Ns::Word, "pgNum") => Content::Field(Field::Page(None)),
             (Ns::Word, "ptab") => {
                 let align = match tag.attr("alignment").as_deref() {
-                    Some("center") => Align::Center,
-                    Some("right") => Align::End,
-                    _ => Align::Start,
+                    Some("center") => uniview_text::TabKind::Center,
+                    Some("right") => uniview_text::TabKind::End,
+                    _ => uniview_text::TabKind::Start,
                 };
                 Content::PlacedTab(align, leader(tag.attr("leader").as_deref()))
             }

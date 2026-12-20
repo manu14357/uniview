@@ -135,14 +135,12 @@ impl Counters {
         if found.format == NumberFormat::None && !found.text.contains('%') && found.text.trim().is_empty() {
             text.clear();
         }
-        let tab = found.tabs.iter().find(|tab| tab.kind != crate::props::TabKind::Clear).map(|tab| tab.position);
         Some(Label {
             text,
             props: found.run.clone(),
             picture: found.picture.clone(),
             align: found.align,
             suffix: found.suffix,
-            tab,
         })
     }
 }

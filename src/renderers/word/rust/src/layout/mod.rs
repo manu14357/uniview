@@ -19,7 +19,7 @@ use cascade::Cascade;
 use grid::{Grid, TableStyles};
 use item::{Item, Layers};
 use para::{Context, Mark, NoteNumbers, Para, ParaMaker};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use uniview_text::Fonts;
 
@@ -187,31 +187,38 @@ impl Layouter {
 
     /// For measuring how close the layout is to that of the program that saved the file.
     pub fn saved_breaks(&self) -> Vec<SavedBreak> {
-        /// Counts the lines in `items`, and how many there were at each break.
-        fn look(items: &[Item], lines: &mut usize, found: &mut Vec<usize>) {
+        /// Top and bottom of a line, and what tells it from all others.
+        type Seen = (f32, f32, (*const para::Para, usize));
+        fn look(items: &[Item], down: f32, lines: &mut Vec<Seen>, found: &mut Vec<f32>) {
             for item in items {
                 match item {
-                    Item::Group { items, .. } => look(items, lines, found),
+                    Item::Group { matrix, items, .. } => look(items, down + matrix.f, lines, found),
                     Item::Text(text) => {
                         let para = &text.para;
                         let (from, to) = (para.text.position(text.line.start), para.text.position(text.line.end));
                         let last = text.line.end >= para.text.len();
-                        for (at, mark) in &para.marks {
-                            if matches!(mark, Mark::SavedPage) && *at >= from && (*at < to || last) {
-                                found.push(*lines);
-                            }
-                        }
-                        *lines += 1;
+                        let top = down + text.y;
+                        let here = |at: usize| at >= from && (at < to || last);
+                        found.extend(para.marks.iter().filter(|(at, mark)| matches!(mark, Mark::SavedPage) && here(*at)).map(|_| top));
+                        lines.push((top, top + text.line.height, (Rc::as_ptr(para), text.line.start)));
                     }
                     _ => {}
                 }
             }
         }
         let mut breaks = Vec::new();
+        let mut earlier = HashSet::new();
         for (page, laid_out) in self.pages.iter().enumerate() {
-            let (mut lines, mut found) = (0, Vec::new());
-            look(&laid_out.body.main, &mut lines, &mut found);
-            breaks.extend(found.into_iter().map(|above| SavedBreak { page, above, below: lines - above }));
+            let (mut lines, mut found) = (Vec::new(), Vec::new());
+            look(&laid_out.body.main, 0.0, &mut lines, &mut found);
+            // Every cell of a split row has its own mark, and the header rows
+            // that a table repeats stand above it.
+            lines.retain(|(_, _, line)| !earlier.contains(line));
+            breaks.extend(found.into_iter().map(|top| {
+                let above = lines.iter().filter(|(_, bottom, _)| *bottom <= top + 0.5).count();
+                SavedBreak { page, above, below: lines.len() - above }
+            }));
+            earlier.extend(lines.into_iter().map(|(_, _, line)| line));
         }
         breaks
     }

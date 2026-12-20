@@ -265,13 +265,15 @@ fn run(xml: &mut Reader, out: &mut Row) {
     }
 }
 
-/// The equation in one line, for reading aloud and searching.
+/// The equation in one line.
+#[cfg(test)]
 pub fn plain(row: &[Term]) -> String {
     let mut out = String::new();
     write(row, &mut out);
     out
 }
 
+#[cfg(test)]
 fn write(row: &[Term], out: &mut String) {
     let group = |row: &[Term], out: &mut String| {
         let simple = matches!(row, [Term::Text { text, .. }] if text.chars().count() == 1);
