@@ -13,6 +13,29 @@ export interface Polyline {
   stretch: number;
 }
 
+/** A picture is at most this many times longer than wide: that of a single line has no other height. */
+const FLATTEST = 100;
+
+/**
+ * The part of the drawing plane to export: left, bottom, right and top. A
+ * drawing of one point or one straight line gets some room around it.
+ */
+export function exportArea(scene: CadScene): [number, number, number, number] {
+  const [minX, minY, maxX, maxY] = scene.paper ?? scene.bounds;
+  if (![minX, minY, maxX, maxY].every(Number.isFinite)) return [0, 0, 1, 1];
+  const longest = Math.max(maxX - minX, maxY - minY);
+  // Less than this is lost in the rounding of coordinates of this size.
+  const visible = Math.max(Math.abs(minX), Math.abs(minY), Math.abs(maxX), Math.abs(maxY)) * 1e-6;
+  const least = longest > visible ? longest / FLATTEST : Math.max(visible, 1);
+  const side = (from: number, to: number): [number, number] => {
+    const room = Math.max(0, least - (to - from)) / 2;
+    return [from - room, to + room];
+  };
+  const [left, right] = side(minX, maxX);
+  const [bottom, top] = side(minY, maxY);
+  return [left, bottom, right, top];
+}
+
 function hex(r: number, g: number, b: number): string {
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
@@ -62,6 +85,11 @@ export function scenePolylines(scene: CadScene, visible: (layerIndex: number) =>
     const x1 = f32[f + 2];
     const y1 = f32[f + 3];
     const bend = i16[(byte + 34) >> 1];
+    // Damaged files have coordinates that are no numbers.
+    if (!Number.isFinite(x0 + y0 + x1 + y1)) {
+      current = null;
+      continue;
+    }
     const points = current ? current.points : null;
     if (
       points &&
@@ -136,7 +164,7 @@ export function sceneFills(scene: CadScene, visible: (layerIndex: number) => boo
       const f = ((v + k) * VERTEX_STRIDE) >> 2;
       points.push(f32[f], f32[f + 1]);
     }
-    out.push({ points, color, alpha: u8[byte + 11] });
+    if (points.every(Number.isFinite)) out.push({ points, color, alpha: u8[byte + 11] });
   }
   return out;
 }
@@ -159,7 +187,8 @@ export function scenePoints(scene: CadScene, visible: (layerIndex: number) => bo
     const byte = p * VERTEX_STRIDE;
     if (!visible(u16[(byte + 12) >> 1])) continue;
     const color = printColor(u8[byte + 8], u8[byte + 9], u8[byte + 10], u8[byte + 14]);
-    out.push({ x: f32[byte >> 2], y: f32[(byte >> 2) + 1], color, alpha: u8[byte + 11] });
+    const [x, y] = [f32[byte >> 2], f32[(byte >> 2) + 1]];
+    if (Number.isFinite(x + y)) out.push({ x, y, color, alpha: u8[byte + 11] });
   }
   return out;
 }

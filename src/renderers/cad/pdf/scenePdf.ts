@@ -1,6 +1,6 @@
 import { labelMatrix, labelRgb } from '../labels';
 import type { CadScene } from '../protocol';
-import { dashArray, sceneFills, scenePolylines, scenePoints, type Polyline } from '../sceneShapes';
+import { dashArray, exportArea, sceneFills, scenePolylines, scenePoints, type Polyline } from '../sceneShapes';
 import { browserGlyphs, type GlyphOutline } from './glyphOutline';
 import { PdfFile } from './pdfFile';
 import { PdfFonts } from './pdfFonts';
@@ -43,9 +43,9 @@ export async function sceneToPdf(
   visible: (layerIndex: number) => boolean,
   { picture, glyphs }: Options,
 ): Promise<Blob> {
-  const [minX, minY, maxX, maxY] = scene.paper ?? scene.bounds;
-  const width = Math.max(maxX - minX, 1e-6);
-  const height = Math.max(maxY - minY, 1e-6);
+  const [minX, minY, maxX, maxY] = exportArea(scene);
+  const width = maxX - minX;
+  const height = maxY - minY;
   const landscape = width >= height;
   const [pageWidth, pageHeight] = landscape ? [LONG_SIDE, SHORT_SIDE] : [SHORT_SIDE, LONG_SIDE];
   /** Page units for a unit of the drawing. */
