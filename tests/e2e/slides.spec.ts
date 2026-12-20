@@ -141,3 +141,69 @@ test('survives files picked faster than they open', async ({ page }) => {
   await expect(page.locator('.uv-page-text').first()).toContainText('Controls upgrade');
   expect(errors).toEqual([]);
 });
+
+/** A deck whose slides are one picture each, all of different colours. */
+async function colorful(slides: number): Promise<Buffer> {
+  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const spaces = `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${office}"`;
+  const relations = (all: [string, string][]) =>
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${all
+      .map(([type, target], i) => `<Relationship Id="rId${i + 1}" Type="${office}/${type}" Target="${target}"/>`)
+      .join('')}</Relationships>`;
+  const zip = new JSZip();
+  const numbers = Array.from({ length: slides }, (_, i) => i + 1);
+  zip.file('_rels/.rels', relations([['officeDocument', 'ppt/presentation.xml']]));
+  zip.file('ppt/_rels/presentation.xml.rels', relations(numbers.map((n) => ['slide', `slides/slide${n}.xml`])));
+  const ids = numbers.map((n) => `<p:sldId id="${255 + n}" r:id="rId${n}"/>`).join('');
+  zip.file('ppt/presentation.xml', `<p:presentation ${spaces}><p:sldIdLst>${ids}</p:sldIdLst><p:sldSz cx="9144000" cy="5143500"/></p:presentation>`);
+  for (const n of numbers) {
+    const place = '<a:xfrm><a:off x="0" y="0"/><a:ext cx="9144000" cy="5143500"/></a:xfrm>';
+    const picture = `<p:pic><p:nvPicPr/><p:blipFill><a:blip r:embed="rId1"/><a:stretch/></p:blipFill><p:spPr>${place}</p:spPr></p:pic>`;
+    zip.file(`ppt/slides/slide${n}.xml`, `<p:sld ${spaces}><p:cSld><p:spTree>${picture}</p:spTree></p:cSld></p:sld>`);
+    zip.file(`ppt/slides/_rels/slide${n}.xml.rels`, relations([['image', `../media/${n}.svg`]]));
+    const fill = `rgb(${n * 10},${250 - n * 10},100)`;
+    zip.file(`ppt/media/${n}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50"><rect width="90" height="50" fill="${fill}"/></svg>`);
+  }
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+test('shows the right pictures after the engine was replaced while nobody turned a slide', async ({ page }) => {
+  // Keeps the workers, to stop one as a crash would.
+  await page.addInitScript(() => {
+    const workers: Worker[] = [];
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (String(url).includes('slides')) workers.push(this);
+      }
+    };
+    Object.assign(window, { slidesWorkers: workers });
+  });
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles({ name: 'colors.pptx', mimeType: '', buffer: await colorful(20) });
+  /** The colour in the middle of a slide. */
+  const middle = (slide: number) =>
+    page
+      .getByRole('group', { name: `Slide ${slide}`, exact: true })
+      .locator('canvas')
+      .evaluate((canvas: HTMLCanvasElement) =>
+        [...canvas.getContext('2d')!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data].slice(0, 3),
+      )
+      .catch(() => null);
+  const shows = (slide: number) => expect.poll(() => middle(slide), OPENED).toEqual([slide * 10, 250 - slide * 10, 100]);
+  await shows(1);
+  const view = page.locator('.uv-pages');
+  await view.press('PageDown');
+  await shows(2);
+  const workers = await page.evaluate(() => {
+    const { slidesWorkers } = window as unknown as { slidesWorkers: Worker[] };
+    slidesWorkers[slidesWorkers.length - 1].dispatchEvent(new ErrorEvent('error', { message: 'stopped' }));
+    return slidesWorkers.length;
+  });
+  await view.press('End');
+  await shows(20);
+  await view.press('Home');
+  await shows(1);
+  expect(await page.evaluate(() => (window as unknown as { slidesWorkers: Worker[] }).slidesWorkers.length)).toBe(workers + 1);
+});
