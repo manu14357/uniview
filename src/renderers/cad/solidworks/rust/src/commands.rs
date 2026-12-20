@@ -1,0 +1,244 @@
+//! The drawing commands of a sheet or a view, one after the other.
+//!
+//! Every list starts with the number of its commands, and every command with
+//! its size in the memory of SolidWorks (which is of no use here) and its kind.
+
+use crate::bytes::Reader;
+
+pub type Point = [f64; 3];
+
+/// SolidWorks 2022. Since then a symbol comes with its own strokes.
+pub const WITH_SYMBOL_STROKES: u32 = 15000;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Arc {
+    pub start: Point,
+    pub end: Point,
+    pub centre: Point,
+    pub normal: Point,
+}
+
+/// A part of an ellipse, from its start in the way from the long to the short axis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ellipse {
+    pub start: Point,
+    pub end: Point,
+    pub centre: Point,
+    /// The directions of the long and the short axis, and half their lengths.
+    pub axes: [Point; 2],
+    pub radii: [f64; 2],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Font {
+    /// Height in metres; below zero when the size is in points.
+    pub height: f64,
+    pub points: u32,
+    pub angle: f64,
+    pub flags: u32,
+    pub name: String,
+    pub width: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    pub rgb: [u8; 3],
+    pub weight: u16,
+    pub thickness: f32,
+    pub layer: i32,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    Style(Style),
+    Font(Font),
+    Dot(Point),
+    Line(Point, Point),
+    Arc(Arc),
+    Ellipse(Ellipse),
+    Lines(Vec<Point>),
+    Polygon { filled: bool, points: Vec<Point> },
+    /// The lines up to `EndFill` go around a filled area.
+    BeginFill,
+    NextLoop,
+    EndFill,
+    /// The widths are the ways from letter to letter in metres.
+    Text { at: Point, text: String, widths: Option<Vec<f32>> },
+    Symbol { at: Point, angle: f64, height: f64, library: String, name: String, strokes: List },
+    /// Nothing to see.
+    Other,
+}
+
+/// The place of a list of commands.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct List {
+    at: usize,
+    count: usize,
+    version: u32,
+}
+
+impl List {
+    /// The list at the place of the reader, which then is after it.
+    pub fn read(reader: &mut Reader, version: u32) -> Option<Self> {
+        let count = match reader.u16()? {
+            u16::MAX => reader.u32()? as usize,
+            short => short.into(),
+        };
+        Self::of(count, reader, version)
+    }
+
+    fn of(count: usize, reader: &mut Reader, version: u32) -> Option<Self> {
+        let list = Self { at: reader.at, count, version };
+        for _ in 0..count {
+            command(reader, version)?;
+        }
+        Some(list)
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    /// The commands, from the data the list was read from.
+    pub fn commands<'a>(&self, data: &'a [u8]) -> impl Iterator<Item = Command> + 'a {
+        let (mut reader, version) = (Reader::new(data, self.at), self.version);
+        (0..self.count).map_while(move |_| command(&mut reader, version))
+    }
+}
+
+fn f32_of(reader: &mut Reader) -> Option<f32> {
+    reader.take(4)?.first_chunk().map(|b| f32::from_le_bytes(*b))
+}
+
+pub fn f64_of(reader: &mut Reader) -> Option<f64> {
+    reader.take(8)?.first_chunk().map(|b| f64::from_le_bytes(*b))
+}
+
+pub fn point(reader: &mut Reader) -> Option<Point> {
+    Some([f64_of(reader)?, f64_of(reader)?, f64_of(reader)?])
+}
+
+/// A count of things that take at least `size` bytes each.
+fn count(reader: &mut Reader, size: usize) -> Option<usize> {
+    let count = reader.u32()? as usize;
+    (count <= reader.data.len().saturating_sub(reader.at) / size).then_some(count)
+}
+
+fn points(reader: &mut Reader) -> Option<Vec<Point>> {
+    (0..count(reader, 24)?).map(|_| point(reader)).collect()
+}
+
+fn texts(reader: &mut Reader) -> Option<()> {
+    (0..count(reader, 4)?).try_for_each(|_| reader.raw_text().map(|_| ()))
+}
+
+fn arc(reader: &mut Reader) -> Option<Arc> {
+    Some(Arc { start: point(reader)?, end: point(reader)?, centre: point(reader)?, normal: point(reader)? })
+}
+
+fn command(reader: &mut Reader, version: u32) -> Option<Command> {
+    reader.skip(4)?;
+    Some(match reader.u32()? {
+        1 => {
+            let at = point(reader)?;
+            reader.skip(8)?;
+            Command::Dot(at)
+        }
+        2 | 101 => {
+            let arc = arc(reader)?;
+            reader.skip(4)?;
+            Command::Arc(arc)
+        }
+        3 => Command::Ellipse(Ellipse {
+            start: point(reader)?,
+            end: point(reader)?,
+            centre: point(reader)?,
+            axes: [point(reader)?, point(reader)?],
+            radii: [f64_of(reader)?, f64_of(reader)?],
+        }),
+        4 => {
+            let line = Command::Line(point(reader)?, point(reader)?);
+            reader.skip(1)?;
+            line
+        }
+        5 => {
+            let lines = Command::Lines(points(reader)?);
+            reader.skip(4)?;
+            lines
+        }
+        6 => Command::Polygon { filled: reader.u32()? != 0, points: points(reader)? },
+        9 => skipped(reader, 34)?,
+        10 => {
+            let (height, points, angle) = (f64_of(reader)?, reader.u32()?, f64_of(reader)?);
+            reader.skip(8)?;
+            let font = Font { height, points, angle, flags: reader.u32()?, name: reader.text()?, width: f64_of(reader)? };
+            reader.skip(8)?;
+            Command::Font(font)
+        }
+        12 => {
+            let [r, g, b, _] = *reader.take(4)?.first_chunk()?;
+            let (weight, thickness, layer) = (reader.u16()?, f32_of(reader)?, reader.u32()? as i32);
+            reader.skip(4)?;
+            Command::Style(Style { rgb: [r, g, b], weight, thickness, layer, line: reader.text()? })
+        }
+        16 => Command::BeginFill,
+        17 => Command::EndFill,
+        18 => {
+            let at = point(reader)?;
+            reader.skip(16)?;
+            let text = reader.text()?;
+            let widths = match reader.u16()? {
+                0 => None,
+                1 => Some((0..count(reader, 4)?).map(|_| f32_of(reader)).collect::<Option<_>>()?),
+                _ => return None,
+            };
+            reader.skip(12)?;
+            Command::Text { at, text, widths }
+        }
+        19 => {
+            let at = point(reader)?;
+            reader.skip(4)?;
+            let (angle, height) = (f64_of(reader)?, f64_of(reader)?);
+            let (library, name) = (reader.text()?, reader.text()?);
+            let strokes = match version {
+                0..WITH_SYMBOL_STROKES => List::default(),
+                _ => List::of(count(reader, 8)?, reader, version)?,
+            };
+            Command::Symbol { at, angle, height, library, name, strokes }
+        }
+        20 | 21 => Command::NextLoop,
+        23 => {
+            reader.skip(12)?;
+            reader.raw_text()?;
+            reader.skip(8)?;
+            if version >= WITH_SYMBOL_STROKES {
+                reader.raw_text()?;
+            }
+            Command::Other
+        }
+        24 | 116 => skipped(reader, 36)?,
+        25 | 26 => skipped(reader, 4)?,
+        29 => {
+            reader.skip(8)?;
+            for _ in 0..count(reader, 4)? {
+                reader.skip(4)?;
+                let numbers = count(reader, 4)?;
+                reader.skip(numbers * 4)?;
+                points(reader)?;
+                texts(reader)?;
+                reader.skip(4)?;
+                texts(reader)?;
+                (0..3).try_for_each(|_| reader.raw_text().map(|_| ()))?;
+            }
+            reader.raw_text()?;
+            Command::Other
+        }
+        30 => skipped(reader, 28)?,
+        _ => return None,
+    })
+}
+
+fn skipped(reader: &mut Reader, length: usize) -> Option<Command> {
+    reader.skip(length).map(|_| Command::Other)
+}

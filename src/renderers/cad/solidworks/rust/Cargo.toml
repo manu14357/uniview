@@ -1,0 +1,16 @@
+[package]
+name = "uniview-slddrw"
+version = "0.1.0"
+edition = "2021"
+description = "Opens SolidWorks drawings for UniView's CAD viewer"
+license = "MIT"
+publish = false
+workspace = "../../../model"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys = "=0.3.98"
+wasm-bindgen = "=0.2.121"
+zune-inflate = { version = "0.2.54", default-features = false }
