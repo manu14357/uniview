@@ -165,7 +165,7 @@ fn background(part: &Part, look: &Look) -> Option<Fill> {
 fn paint_background(list: &mut List, fill: &Fill, page: Rect, look: &Look) {
     match fill {
         Fill::Solid(color) => list.fill_rect(page, *color),
-        Fill::Picture(picture) => draw_picture(list, picture, &Path::rect(page), page, look),
+        Fill::Picture(picture) => draw_picture(list, picture, &Path::rect(page), page, &look.links),
         fill => fill.draw(list, &Path::rect(page), page, Rule::NonZero),
     }
 }

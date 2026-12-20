@@ -45,6 +45,7 @@ export const SAMPLES: Sample[] = [
   { file: 'floor-plan.dxf', title: 'Floor plan', detail: 'DXF · same drawing', group: '2D CAD', logo: 'autocad' },
   { file: 'product-brief.pdf', title: 'Product brief', detail: 'PDF · 8 pages, links', group: 'Documents' },
   { file: 'kickoff-notes.docx', title: 'Kickoff notes', detail: 'Word · table, headings', group: 'Documents' },
+  { file: 'project-review.pptx', title: 'Project review', detail: 'PowerPoint · 5 slides, charts', group: 'Documents' },
   { file: 'site-report.eml', title: 'Site report', detail: 'Email · inline image, attachment', group: 'Documents' },
   { file: 'sales-report.xlsx', title: 'Sales report', detail: 'Excel · 3 sheets, 480 rows', group: 'Spreadsheets & data' },
   { file: 'orders.csv', title: 'Orders', detail: 'CSV · 480 rows', group: 'Spreadsheets & data' },
