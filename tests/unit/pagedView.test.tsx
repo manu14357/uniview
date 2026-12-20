@@ -517,7 +517,7 @@ describe('page layout', () => {
         draw: async (index, canvas, { scale }) => void (asked[index] = { width: canvas.width, height: canvas.height, scale }),
       };
       const { unmount } = render(<PagedView source={source} pages={pages} label="Test" />);
-      await settle();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
       expect(asked[0]).toEqual(firstPicture(pages, 0, { width, height, dpr }));
       unmount();
     }
