@@ -263,22 +263,6 @@ into them; `cargo tree` in `src/renderers` lists them all:
 | unicode-bidi, unicode-segmentation | Word, Excel and PowerPoint: laying out text | MIT or Apache-2.0 |
 | zune-jpeg, zune-core | TIFF, JPEG | MIT, Apache-2.0 or Zlib |
 
-## JavaScript dependencies
-
-These are installed from npm alongside UniView and loaded on demand.
-
-| Package | Used for | License |
-| --- | --- | --- |
-| pdfjs-dist (Mozilla PDF.js) | PDF rendering | Apache-2.0 |
-| docx-preview | Word documents | Apache-2.0 |
-| xlsx (SheetJS Community Edition) | Spreadsheets | Apache-2.0 |
-| @kenjiuno/msgreader | Outlook `.msg` email | Apache-2.0 |
-| postal-mime | `.eml` email | MIT-0 |
-| jspdf | Vector PDF export of drawings | MIT |
-| utif | TIFF images | MIT |
-
-Their license texts ship with the packages in `node_modules`.
-
 ## Format logos
 
 The format logos in the demo and on the documentation site come from

@@ -72,8 +72,8 @@ plugin or conversion server.
 - **Documents.** PDF, Word and PowerPoint with selectable text and links, Excel
   and other spreadsheets with their colours, fonts and number formats, email,
   images, HTML and text. The older DOC, XLS and PPT files open too. PDF,
-  Word and PowerPoint files with a password open once it is typed in. UniView
-  reads them all with its own Rust engines, compiled to WebAssembly.
+  Word, Excel and PowerPoint files with a password open once it is typed in.
+  UniView reads them all with its own Rust engines, compiled to WebAssembly.
 - **Big files stay smooth.** PDF pages, spreadsheet cells and text lines are
   virtualised; parsing runs in workers.
 - **Private and safe.** Files never leave the browser. HTML and email bodies
@@ -90,11 +90,7 @@ npm install univiewer
 
 That is all you need. The engines ship prebuilt as WebAssembly, so there
 is no Rust toolchain or other build tool to install. React 18 or later is a
-peer dependency.
-
-SheetJS, which reads spreadsheets, is installed from its own CDN
-(`cdn.sheetjs.com`) rather than the npm registry, as SheetJS publishes there.
-Networks that allow only the npm registry need to allow that host too.
+peer dependency; UniView installs no other package.
 
 ## Usage
 
@@ -281,9 +277,9 @@ folder, its parts are looked for beside it first, so one grant of a whole
 project or drive serves every assembly in it:
 
 ```ts
-import { setFileHandle } from 'univiewer';
+import { FILE_PICKER_TYPES, setFileHandle } from 'univiewer';
 
-const [handle] = await window.showOpenFilePicker();
+const [handle] = await window.showOpenFilePicker({ types: FILE_PICKER_TYPES });
 setFileHandle(handle);
 setFile(await handle.getFile());
 ```
@@ -364,6 +360,7 @@ interface ViewerError {
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
 | `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'slides'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
+| `FILE_PICKER_TYPES` | The same for `showOpenFilePicker({ types: FILE_PICKER_TYPES })`. Chrome takes no extension with `_` there, so Parasolid files (`.x_t`) are found under "All files" |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
 | `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
 | `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
@@ -396,7 +393,9 @@ its format is opened:
 - Each 3D engine is 0.2 to 0.8 MB (0.06 to 0.3 MB compressed), STEP and
   Parasolid included.
 - The DWG and DXF engine is 7 MB, about 2.3 MB compressed.
-- The PDF engine is 4.7 MB, about 2 MB compressed.
+- The PDF engine is 4.9 MB, about 2 MB compressed.
+- The Word, Excel and PowerPoint engines are 1.6 to 2.3 MB each (0.6 to 0.9 MB
+  compressed); email and TIFF are under 0.5 MB each.
 
 Serve `.wasm` files compressed (gzip or Brotli) and with a long cache lifetime.
 
