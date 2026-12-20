@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { goesOn, rowLabel, type TextRows } from './rows';
+import { goesOn, matchesIn, rowLabel, type TextRows } from './rows';
 
 export interface RowsProps {
   text: TextRows;
@@ -14,16 +14,16 @@ export interface RowsProps {
 export const LINE_HEIGHT = 20;
 export const FONT_SIZE = 13;
 
-function highlight(row: string, pattern: RegExp, active: boolean): ReactNode {
+function highlight(text: TextRows, number: number, pattern: RegExp, active: boolean): ReactNode {
+  const row = text.rows[number];
   const parts: ReactNode[] = [];
   let from = 0;
-  for (const match of row.matchAll(pattern)) {
-    const at = match.index;
+  for (const [at, end] of matchesIn(text, number, pattern)) {
     if (at > from) parts.push(row.slice(from, at));
-    from = at + match[0].length;
+    from = end;
     parts.push(
       <mark key={at} className={active ? 'uv-mark uv-mark-active' : 'uv-mark'}>
-        {match[0]}
+        {row.slice(at, end)}
       </mark>,
     );
   }
@@ -39,7 +39,7 @@ export function RowContent({ text, row, pattern, active, gutter }: Omit<RowsProp
         {rowLabel(text, row)}
       </span>
       <span className="uv-line-text">
-        {pattern ? highlight(text.rows[row], pattern, active) : text.rows[row]}
+        {pattern ? highlight(text, row, pattern, active) : text.rows[row]}
         {!goesOn(text, row) && '\n'}
       </span>
     </>
