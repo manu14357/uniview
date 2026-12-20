@@ -81,7 +81,6 @@ export interface ViewSize {
 }
 
 export interface OpenedWorkbook {
-  doc: number;
   sheets: SheetInfo[];
   page: SheetPage;
   tiles: TileData[];
@@ -168,8 +167,11 @@ export interface CellNote {
 }
 
 export interface SheetApi {
-  /** Open a workbook with the sheet `wanted`, counted from 0. */
-  open(data: ArrayBuffer, kind: string, wanted: number, view: ViewSize): OpenedWorkbook;
+  /**
+   * Open a workbook with the sheet `wanted`, counted from 0. The page gives it
+   * the number `doc`; calls for a number that is not open are refused as `closed`.
+   */
+  open(doc: number, data: ArrayBuffer, kind: string, wanted: number, view: ViewSize, password?: string): OpenedWorkbook;
   close(doc: number): void;
   sheet(doc: number, index: number, known: number, view: ViewSize): { page: SheetPage; tiles: TileData[]; sheets: SheetInfo[] };
   /** Read on for a moment; gives the sheet again when all of it is there. */

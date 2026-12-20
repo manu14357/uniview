@@ -3,16 +3,18 @@ import { usePublishControls } from '../../core/controls';
 import { useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { ErrorPanel, LoadingPanel } from '../../ui/Panels';
+import { EngineError } from '../shared/engineHost';
+import { PasswordForm } from '../shared/PasswordForm';
 import { copyText } from './clipboard';
 import { GridView } from './GridView';
 import type { CellLook, CellRange, SheetHead, SheetInfo, SheetPage, TileData } from './protocol';
 import { addressOf, type Selection } from './selection';
-import { closeSheet, sheetEngine, takeSheetRead } from './sheetClient';
+import { type SheetFile, takeSheetRead, windowSize } from './sheetClient';
 
 const clampZoom = (zoom: number) => Math.min(4, Math.max(0.25, zoom));
 
 interface Book {
-  doc: number;
+  file: SheetFile;
   sheets: SheetInfo[];
   /** The looks of cells, which all sheets share. */
   looks: CellLook[];
@@ -28,6 +30,8 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
   const [active, setActive] = useState(0);
   const [head, setHead] = useState<SheetHead | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
+  const [password, setPassword] = useState<string>();
+  const [prompt, setPrompt] = useState<'ask' | 'wrong' | null>(null);
   const [zoom, setZoom] = useState(1);
   const [address, setAddress] = useState('');
   const [value, setValue] = useState('');
@@ -37,7 +41,7 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
   const show = useCallback((page: SheetPage, tiles: TileData[]) => {
     const book = bookRef.current!;
     const turn = ++current.current.turn;
-    current.current.index = page.index;
+    current.current.index = book.file.index = page.index;
     setActive(page.index);
     setHead(page.head);
     setSheetError(null);
@@ -45,7 +49,7 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
     if (page.head.complete) return;
     const readOn = async () => {
       for (;;) {
-        const more = await sheetEngine.call('more', [book.doc, page.index], { priority: -1 });
+        const more = await book.file.call('more', () => [page.index], { priority: -1 });
         if (current.current.turn !== turn || bookRef.current !== book) return;
         viewRef.current?.grow(more.read, more.page);
         if (!more.page) continue;
@@ -64,8 +68,7 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
         const turn = ++current.current.turn;
         setActive(index);
         try {
-          const view = { width: window.innerWidth, height: window.innerHeight };
-          const opened = await sheetEngine.call('sheet', [book.doc, index, book.looks.length, view], { priority: 1 });
+          const opened = await book.file.call('sheet', () => [index, book.looks.length, windowSize()], { priority: 1 });
           if (current.current.turn !== turn || bookRef.current !== book) return;
           setSheets(opened.sheets);
           show(opened.page, opened.tiles);
@@ -88,25 +91,25 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
     }
     const { index, turn } = current.current;
     const { r0, c0 } = selection.active;
-    const cell = sheetEngine.call('cell', [book.doc, index, r0, c0], { priority: 2 });
+    const cell = book.file.call('cell', () => [index, r0, c0], { priority: 2 });
     cell.then((text) => current.current.turn === turn && setValue(text)).catch(() => setValue(''));
   }, []);
 
   useEffect(() => {
     let isGone = false;
     const index = () => current.current.index;
-    const doc = () => bookRef.current!.doc;
+    const file = () => bookRef.current!.file;
     const view = new GridView(hostRef.current!, {
-      tiles: (places, known) => sheetEngine.call('tiles', [doc(), index(), places, known], { priority: 1 }),
-      drawings: (wanted) => sheetEngine.call('drawings', [doc(), index(), wanted]),
-      picture: (number) => sheetEngine.call('picture', [doc(), number]),
-      cell: (row, col) => sheetEngine.call('cell', [doc(), index(), row, col]),
+      tiles: (places, known) => file().call('tiles', () => [index(), places, known], { priority: 1 }),
+      drawings: (wanted) => file().call('drawings', () => [index(), wanted]),
+      picture: (number) => file().call('picture', () => [number]),
+      cell: (row, col) => file().call('cell', () => [index(), row, col]),
       onSelect,
-      onCopy: (range) => void copyText(sheetEngine.call('copy', [doc(), index(), range], { priority: 2 })),
+      onCopy: (range) => void copyText(file().call('copy', () => [index(), range], { priority: 2 })),
       onLink: ({ url, place }) => {
         if (url) window.open(url, '_blank', 'noopener,noreferrer');
         else if (place) {
-          void sheetEngine.call('place', [doc(), place, index()]).then((found) => {
+          void file().call('place', () => [place, index()]).then((found) => {
             if (found?.length) void goToSheet(found[0], { r0: found[1], c0: found[2], r1: found[3], c1: found[4] });
           });
         }
@@ -114,17 +117,28 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
       onZoom: (factor) => setZoom((z) => clampZoom(z * factor)),
     });
     viewRef.current = view;
-    const reading = takeSheetRead(data, format, initialPage);
-    reading.then(
-      (opened) => {
+    const opening = takeSheetRead(data, format, initialPage, password);
+    opening.file.then(
+      (file) => {
         if (isGone) return;
-        bookRef.current = { doc: opened.doc, sheets: opened.sheets, looks: [] };
+        const { opened } = file;
+        const book: Book = { file, sheets: opened.sheets, looks: [] };
+        bookRef.current = book;
+        file.onReopen = () => {
+          book.looks = [];
+          view.renew(book.looks);
+        };
+        setPrompt(null);
         setSheets(opened.sheets);
         show(opened.page, opened.tiles);
         callbacks.current.onReady({ pageCount: opened.sheets.length, pages: opened.sheets.map((s) => s.name) });
       },
       (error: Error) => {
         if (isGone) return;
+        if (error instanceof EngineError && error.code === 'password') {
+          setPrompt(password === undefined ? 'ask' : 'wrong');
+          return;
+        }
         callbacks.current.onFail({
           code: 'PARSE_FAILED',
           message: error.message || 'This spreadsheet could not be read.',
@@ -138,11 +152,11 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
       view.destroy();
       viewRef.current = null;
       bookRef.current = null;
-      reading.then((opened) => closeSheet(opened.doc)).catch(() => undefined);
+      opening.drop();
     };
     // initialPage only applies to the first sheet shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, format, callbacks, goToSheet, onSelect, show]);
+  }, [data, format, password, callbacks, goToSheet, onSelect, show]);
 
   useEffect(() => viewRef.current?.setZoom(zoom), [zoom]);
   useEffect(() => viewRef.current?.refreshTheme(), [theme]);
@@ -179,7 +193,11 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
       </div>
       <div className="uv-sheet-main">
         <div className="uv-sheet-host" ref={hostRef} />
-        {!sheets && <LoadingPanel label="Reading spreadsheet…" />}
+        {prompt ? (
+          <PasswordForm title="This spreadsheet is password protected" wrong={prompt === 'wrong'} onSubmit={setPassword} />
+        ) : (
+          !sheets && <LoadingPanel label="Reading spreadsheet…" />
+        )}
         {sheetError && <ErrorPanel error={{ code: 'PARSE_FAILED', message: sheetError }} />}
       </div>
       {sheets && sheets.length > 1 && <SheetTabs sheets={sheets} active={active} onPick={(index) => void goToSheet(index)} />}

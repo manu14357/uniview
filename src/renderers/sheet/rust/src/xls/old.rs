@@ -3,6 +3,7 @@
 //! only fonts and formats are read here; the records of Excel 2 are first
 //! rewritten as those of Excel 3. Some programs mix both in a file.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::book::{refused, Book, Source};
@@ -13,6 +14,7 @@ use crate::style::{Align, Border, Fill, Font, Horizontal, Line, Styles, Vertical
 
 use super::art::Art;
 use super::records::{is_beginning, record, records, FILE_PASS};
+use super::references::References;
 use super::rows::own_records;
 use super::text::Encoding;
 use super::{palette, Place, Xls};
@@ -24,24 +26,31 @@ pub fn is_stream(data: &[u8]) -> bool {
     first.is_some_and(|r| matches!(u16_at(r.data, 2), 5 | 0x10 | 0x20 | 0x40 | 0x100) && record(data, r.end).is_some())
 }
 
-pub fn open(mut stream: Vec<u8>) -> Result<(Book, Box<dyn Source>), String> {
+pub fn open(mut stream: Vec<u8>, password: Option<&str>) -> Result<(Book, Box<dyn Source>), String> {
     let first = record(&stream, 0).ok_or(refused::DAMAGED)?;
     let kind = u16_at(first.data, 2);
     if first.id == 0x0809 {
-        return super::open_stream(stream);
+        return super::open_stream(stream, password);
     }
     if kind == 0x100 {
         return Err("[unsupported] Workspaces of Excel 4 cannot be shown. Save it as .xlsx and open that file.".into());
     }
     let start = first.end;
     if own_records(&stream, start).any(|r| r.id == FILE_PASS) {
-        return Err(refused::PASSWORD.into());
+        return Err(refused::OLD_PASSWORD.into());
     }
     stream = as_excel_3(&stream);
     let mut book = Book { sheets: vec![SheetInfo { name: "Sheet1".into(), ..SheetInfo::default() }], ..Book::default() };
     let encoding = globals(&stream, &mut book);
     let place = Place { at: 0, is_chart: kind == 0x20, filter: None };
-    let source = Xls { stream: stream.into(), sheets: vec![place], encoding, art: Art::new(&[]) };
+    let source = Xls {
+        stream: stream.into(),
+        sheets: vec![place],
+        encoding,
+        references: References::default(),
+        art: Art::new(&[]),
+        charts: RefCell::default(),
+    };
     Ok((book, Box::new(source)))
 }
 
@@ -254,7 +263,7 @@ mod tests {
 
     fn read(data: Vec<u8>) -> (Book, Sheet) {
         assert!(is_stream(&data));
-        let (mut book, mut source) = crate::open::open(data, "xls").unwrap_or_else(|e| panic!("{e}"));
+        let (mut book, mut source) = crate::open::open(data, "xls", None).unwrap_or_else(|e| panic!("{e}"));
         let (mut sheet, reader) = source.sheet(0, &mut book);
         let mut reader = reader.unwrap();
         while !reader.read(&mut sheet, &mut book) {}
@@ -359,9 +368,9 @@ mod tests {
 
     #[test]
     fn what_is_refused() {
-        let error = |data: Vec<u8>| crate::open::open(data, "xls").map(|_| ()).unwrap_err();
+        let error = |data: Vec<u8>| crate::open::open(data, "xls", None).map(|_| ()).unwrap_err();
         assert!(error(stream(&[(0x409, vec![0, 0, 0, 1, 0, 0]), (0x0A, vec![])])).starts_with("[unsupported]"));
-        assert!(error(stream(&[(0x09, vec![2, 0, 0x10, 0]), (0x2F, vec![1, 2, 3, 4])])).starts_with("[password]"));
+        assert!(error(stream(&[(0x09, vec![2, 0, 0x10, 0]), (0x2F, vec![1, 2, 3, 4])])).starts_with("[unsupported] This file has a password"));
         assert!(!is_stream(b"a,b\n1,2\n"));
     }
 
@@ -372,7 +381,7 @@ mod tests {
             let file = excel_2(list);
             for _ in 0..2000 {
                 let damaged = random.damaged(&file);
-                let Ok((mut book, mut source)) = open(damaged) else { continue };
+                let Ok((mut book, mut source)) = open(damaged, None) else { continue };
                 if let (mut sheet, Some(mut reader)) = source.sheet(0, &mut book) {
                     while !reader.read(&mut sheet, &mut book) {}
                 }

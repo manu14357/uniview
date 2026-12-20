@@ -2,14 +2,17 @@
 
 use std::rc::Rc;
 
+use uniview_drawing::chart::draw_chart;
 use uniview_drawing::data::Data;
 use uniview_drawing::escher::{self, draw, Found, Host, Palette, PictureStore, Props, Shape};
 use uniview_drawing::media::{PictureFile, PictureSource};
 use uniview_drawing::text::{CharStyle, Inline, ParaStyle, Paragraph, Strike, TextAlign, TextBody, Underline};
-use uniview_drawing::{Color, Fill, List, Media, Rect};
+use uniview_drawing::{Color, ColorMap, Colors, Fill, List, Look, Media, NoHost, PartLinks, Rect, TextLevels, Theme};
+use uniview_opc::{Package, Relationships, Tree};
 use uniview_text::Fonts;
 
 use super::drawing::{link, OldShape, ShapeText};
+use crate::art::{CellFormats, TEXT_SIZE};
 use crate::grid::NO_XF;
 use crate::style::{Font, Styles};
 
@@ -17,6 +20,8 @@ use crate::style::{Font, Styles};
 pub struct Art {
     store: PictureStore,
     media: Media,
+    /// Charts look for their parts in one; those of old files have none.
+    package: Option<Package>,
 }
 
 impl Art {
@@ -24,7 +29,7 @@ impl Art {
     /// defaults of the shapes: Office wrote there what its next shape would get.
     pub fn new(group: &[u8]) -> Art {
         let content = escher::Record::at(Data(group), 0).map_or(Data(&[]), |record| record.data);
-        Art { store: PictureStore::read(content), media: Media::default() }
+        Art { store: PictureStore::read(content), media: Media::default(), package: Package::open(no_parts()).ok() }
     }
 
     pub fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
@@ -39,6 +44,47 @@ impl Art {
         draw(&mut list, fonts, &drawing.shapes, &host, PictureSource { media: &self.media, package: None });
         list
     }
+
+    /// The display list of a chart that is written as a `chartSpace`.
+    pub fn chart(&self, chart: &str, size: (f32, f32), date1904: bool, fonts: &mut Fonts) -> List {
+        let mut list = List::new();
+        let chart = Tree::parse(chart);
+        let (Some(package), Some(root)) = (&self.package, chart.root()) else { return list };
+        let (theme, map, rels) = (Theme::default(), ColorMap::default(), Relationships::default());
+        let links = PartLinks { package, rels: &rels, media: &self.media };
+        let look = Look {
+            colors: Colors { theme: &theme, map: &map, placeholder: None },
+            links,
+            theme_links: links,
+            host: &NoHost,
+        };
+        let levels = TextLevels::plain("Arial", TEXT_SIZE, Color::BLACK);
+        draw_chart(&mut list, root, look, (fonts, &CellFormats { date1904 }), &levels, size, true);
+        list
+    }
+}
+
+/// A package with nothing in it but an empty part.
+fn no_parts() -> Vec<u8> {
+    let mut zip = vec![0; 100];
+    let written: [(usize, &[u8]); 11] = [
+        // The part, then the list of parts, then the end that says where the list is.
+        (0, b"PK\x03\x04"),
+        (26, &[1]),
+        (30, b"x"),
+        (31, b"PK\x01\x02"),
+        (59, &[1]),
+        (77, b"x"),
+        (78, b"PK\x05\x06"),
+        (86, &[1]),
+        (88, &[1]),
+        (90, &[47]),
+        (94, &[31]),
+    ];
+    for (at, bytes) in written {
+        zip[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+    zip
 }
 
 /// Excel writes next to the text where it is in its shape; others write it as

@@ -2,10 +2,12 @@
 
 pub mod conditional;
 mod art;
+mod chart;
 pub mod drawing;
 mod links;
 pub mod old;
 mod records;
+mod references;
 pub mod rows;
 pub mod styles;
 pub mod text;
@@ -13,6 +15,8 @@ pub mod text;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use uniview_cfb::{CompoundFile, Error};
@@ -22,14 +26,16 @@ use uniview_text::Fonts;
 
 use crate::book::{refused, Book, Opened, Source};
 use crate::bytes::{u16_at, u32_at, Bytes};
+use crate::chart_cells::{filled, missing, Answers};
 use crate::color::PALETTE;
-use crate::drawing::{Content, Drawing};
+use crate::drawing::{Anchor, Content, Drawing};
 use crate::grid::{Range, Strings};
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
 use crate::strings::SharedStrings;
 
 use records::{is_beginning, pieces, record, records, whole, EOF};
+use references::References;
 use rows::{own_records, Rows};
 use text::{Encoding, Pieces};
 
@@ -48,26 +54,36 @@ struct Xls {
     stream: Rc<[u8]>,
     sheets: Vec<Place>,
     encoding: Encoding,
+    references: References,
     art: art::Art,
+    /// Charts as newer files write them, by the place where they begin.
+    charts: RefCell<HashMap<usize, String>>,
 }
 
 /// Open the workbook in a compound file. `name` is its stream, `Workbook` or `Book`.
-pub fn open<D: AsRef<[u8]>>(file: &CompoundFile<D>, name: &str) -> Result<(Book, Box<dyn Source>), String> {
+pub fn open<D: AsRef<[u8]>>(file: &CompoundFile<D>, name: &str, password: Option<&str>) -> Result<(Book, Box<dyn Source>), String> {
     let stream = file.read(name).map_err(|_| refused::DAMAGED)?.into_owned();
-    open_stream(stream)
+    open_stream(stream, password)
 }
 
-pub fn open_stream(mut stream: Vec<u8>) -> Result<(Book, Box<dyn Source>), String> {
+pub fn open_stream(mut stream: Vec<u8>, password: Option<&str>) -> Result<(Book, Box<dyn Source>), String> {
     let first = record(&stream, 0).filter(|r| is_beginning(r.id)).ok_or(refused::DAMAGED)?;
     let biff8 = u16_at(first.data, 0) >= 0x0600;
-    records::decrypt(&mut stream, biff8).map_err(|error| match error {
-        Error::Password(_) => refused::PASSWORD.to_string(),
+    records::decrypt(&mut stream, biff8, password).map_err(|error| match error {
+        Error::Password(_) => refused::password(password).to_string(),
         error => error.to_string(),
     })?;
     let mut globals = Globals::new(Encoding { biff8, code_page: 1252 });
     let book = globals.read(&stream)?;
     let art = art::Art::new(&globals.group);
-    let source = Xls { stream: stream.into(), sheets: globals.places, encoding: globals.encoding, art };
+    let source = Xls {
+        stream: stream.into(),
+        sheets: globals.places,
+        encoding: globals.encoding,
+        references: globals.references,
+        art,
+        charts: RefCell::default(),
+    };
     Ok((book, Box::new(source)))
 }
 
@@ -77,8 +93,7 @@ struct Globals {
     places: Vec<Place>,
     /// The drawing data that all sheets share.
     group: Vec<u8>,
-    /// First sheet of each place that formulas can refer to.
-    references: Vec<u16>,
+    references: References,
     /// Names and filters, until all sheets are known.
     names: Vec<(String, Vec<u8>)>,
     filters: Vec<(usize, Vec<u8>)>,
@@ -86,7 +101,7 @@ struct Globals {
 
 impl Globals {
     fn new(encoding: Encoding) -> Globals {
-        Globals { encoding, places: Vec::new(), group: Vec::new(), references: Vec::new(), names: Vec::new(), filters: Vec::new() }
+        Globals { encoding, places: Vec::new(), group: Vec::new(), references: References { sheets: Vec::new(), biff8: encoding.biff8 }, names: Vec::new(), filters: Vec::new() }
     }
 
     fn read(&mut self, stream: &[u8]) -> Result<Book, String> {
@@ -165,7 +180,7 @@ impl Globals {
                     b.u16()?;
                     Some(first)
                 };
-                self.references.extend((0..count).map_while(first));
+                self.references.sheets.extend((0..count).map_while(first));
             }
             0x18 | 0x218 => self.name(b)?,
             _ => {}
@@ -225,40 +240,14 @@ impl Globals {
         Some(())
     }
 
-    /// The sheet and range of a formula that is nothing but a reference.
-    fn place(&self, formula: &[u8]) -> Option<(usize, Range)> {
-        let biff8 = self.encoding.biff8;
-        let mut b = Bytes(formula);
-        let is_area = match b.u8()? & 0x1F {
-            0x1A => false,
-            0x1B => true,
-            _ => return None,
-        };
-        let sheet = if biff8 {
-            *self.references.get(usize::from(b.u16()?))?
-        } else {
-            b.take(10)?;
-            let first = b.u16()?;
-            b.u16()?;
-            first
-        };
-        let row_bits = if biff8 { 0xFFFF } else { 0x3FFF };
-        let r0 = u32::from(b.u16()? & row_bits);
-        let r1 = if is_area { u32::from(b.u16()? & row_bits) } else { r0 };
-        let mut col = || Some(if biff8 { u32::from(b.u16()? & 0xFF) } else { u32::from(b.u8()?) });
-        let c0 = col()?;
-        let c1 = if is_area { col()? } else { c0 };
-        Some((sheet.into(), Range { r0, c0, r1, c1 }.checked()?))
-    }
-
     fn name_places(&mut self, book: &mut Book) {
         for (name, formula) in &self.names {
-            if let Some((sheet, range)) = self.place(formula) {
+            if let Some((sheet, range)) = self.references.place(formula) {
                 book.name_place(name.clone(), sheet, range);
             }
         }
         for (sheet, formula) in std::mem::take(&mut self.filters) {
-            let range = self.place(&formula).map(|(_, range)| range);
+            let range = self.references.place(&formula).map(|(_, range)| range);
             if let Some(place) = self.places.get_mut(sheet) {
                 place.filter = range;
             }
@@ -290,7 +279,11 @@ impl Source for Xls {
         let mut sheet = Sheet::default();
         let Some(place) = self.sheets.get(index) else { return (sheet, None) };
         if place.is_chart {
-            return (Sheet { is_chart: true, ..sheet }, None);
+            let (width, height) = chart::size(&self.stream, place.at).unwrap_or((900.0, 600.0));
+            let content = Content::OldChart(place.at);
+            let anchor = Anchor::Fixed(0.0, 0.0, width, height);
+            let drawings = vec![Drawing { anchor, content, alt: String::new(), link: None }];
+            return (Sheet { is_chart: true, drawings, ..sheet }, None);
         }
         let mut rows = Rows::new(self.stream.clone(), place, self.encoding);
         rows.start(&mut sheet, book);
@@ -300,7 +293,31 @@ impl Source for Xls {
     fn draw(&self, drawing: &Drawing, size: (f32, f32), book: &Book, fonts: &mut Fonts) -> List {
         match &drawing.content {
             Content::Old(shape) => self.art.draw(shape, size, &book.styles, fonts),
+            Content::OldChart(at) => {
+                let charts = self.charts.borrow();
+                charts.get(at).map_or_else(List::new, |chart| self.art.chart(chart, size, book.date1904, fonts))
+            }
             _ => List::new(),
+        }
+    }
+
+    fn asks(&self, drawing: &Drawing, book: &Book) -> Vec<String> {
+        let Content::OldChart(at) = drawing.content else { return Vec::new() };
+        let mut charts = self.charts.borrow_mut();
+        if charts.contains_key(&at) {
+            return Vec::new();
+        }
+        let cells = |formula: &[u8]| self.references.write(formula, book);
+        let chart = chart::chart_space(&self.stream, at, self.encoding, &book.styles, &cells).unwrap_or_default();
+        let missing = missing(&chart);
+        charts.insert(at, chart);
+        missing
+    }
+
+    fn tell(&self, drawing: &Drawing, answers: &Answers) {
+        let Content::OldChart(at) = drawing.content else { return };
+        if let Some(chart) = self.charts.borrow_mut().get_mut(&at) {
+            *chart = filled(chart, answers);
         }
     }
 

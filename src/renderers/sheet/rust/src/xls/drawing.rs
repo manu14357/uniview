@@ -44,7 +44,7 @@ pub struct Object {
     pub chart: Option<usize>,
 }
 
-pub const CHART: u16 = 5;
+const CHART: u16 = 5;
 const DROPDOWN: u16 = 0x14;
 const NOTE: u16 = 0x19;
 
@@ -102,6 +102,13 @@ pub fn read(data: &[u8], objects: Vec<Object>, drawings: &mut Vec<Drawing>) {
         }
         if drawings.len() >= MOST {
             return;
+        }
+        // A chart without its part of the file is drawn as an empty frame.
+        let chart = known.get(&number_of(&shape)).filter(|object| object.kind == CHART).and_then(|object| object.chart);
+        if let Some(at) = chart {
+            let alt = props.text(0x381).unwrap_or_default();
+            drawings.push(Drawing { anchor, content: Content::OldChart(at), alt, link: None });
+            continue;
         }
         let records = written(GROUP, &group, &[written(SHAPE, &shape, &[]), written(record.kind, &record, record.data.0)].concat());
         drawings.push(Drawing {

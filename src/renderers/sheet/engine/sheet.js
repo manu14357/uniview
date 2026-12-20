@@ -145,23 +145,25 @@ export class Engine {
         return this;
     }
     /**
-     * Open a file. `now` is the time as a serial number. Gives the number of
-     * the document, which must be closed one day.
+     * Open a file as the document with the number `doc`, which must be closed
+     * one day. `now` is the time as a serial number.
+     * @param {number} doc
      * @param {Uint8Array} data
      * @param {string} kind
+     * @param {string | null | undefined} password
      * @param {number} now
-     * @returns {number}
      */
-    open(data, kind, now) {
+    open(doc, data, kind, password, now) {
         const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(kind, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len1 = WASM_VECTOR_LEN;
-        const ret = wasm.engine_open(this.__wbg_ptr, ptr0, len0, ptr1, len1, now);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
+        var ptr2 = isLikeNone(password) ? 0 : passStringToWasm0(password, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len2 = WASM_VECTOR_LEN;
+        const ret = wasm.engine_open(this.__wbg_ptr, doc, ptr0, len0, ptr1, len1, ptr2, len2, now);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
         }
-        return ret[0] >>> 0;
     }
     /**
      * A picture that a display list names: `{ type, bytes, width, height }`,
@@ -382,6 +384,10 @@ function handleError(f, args) {
         const idx = addToExternrefTable0(e);
         wasm.__wbindgen_exn_store(idx);
     }
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray32ToWasm0(arg, malloc) {

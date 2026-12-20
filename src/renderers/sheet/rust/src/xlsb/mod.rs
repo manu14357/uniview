@@ -173,7 +173,7 @@ impl Source for Xlsb {
         self.art.draw(&self.parts, drawing, size, book.date1904, fonts)
     }
 
-    fn asks(&self, drawing: &Drawing) -> Vec<String> {
+    fn asks(&self, drawing: &Drawing, _book: &Book) -> Vec<String> {
         self.art.asks(&self.parts, drawing)
     }
 

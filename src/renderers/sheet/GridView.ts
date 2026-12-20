@@ -155,6 +155,16 @@ export class GridView {
     this.invalidate();
   }
 
+  /** Looks and pictures that are known mean nothing any more: ask for all that is in view again. */
+  renew(looks: CellLook[]): void {
+    const { read } = this.tiles;
+    this.looks = looks;
+    this.tiles = new TileStore();
+    this.tiles.read = read;
+    this.drawings.renew();
+    this.invalidate();
+  }
+
   setZoom(zoom: number): void {
     if (zoom === this.zoom) return;
     const anchor = this.anchor();

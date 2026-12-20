@@ -302,7 +302,7 @@ impl Document {
     pub fn draw(&mut self, index: usize, number: usize, size: (f32, f32), fonts: &mut Fonts) -> List {
         let drawing = self.loaded(index).and_then(|loaded| loaded.sheet.drawings.get(number)).cloned();
         let Some(drawing) = drawing else { return List::new() };
-        let asked = self.source.asks(&drawing);
+        let asked = self.source.asks(&drawing, &self.book);
         if !asked.is_empty() {
             let answers = asked.into_iter().map(|cells| (cells.clone(), self.values(&cells, index, fonts))).collect();
             self.source.tell(&drawing, &answers);

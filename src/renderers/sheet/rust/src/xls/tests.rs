@@ -7,7 +7,7 @@ pub fn stream(records: &[(u16, Vec<u8>)]) -> Vec<u8> {
     records.iter().flat_map(each).collect()
 }
 
-fn words(list: &[u16]) -> Vec<u8> {
+pub fn words(list: &[u16]) -> Vec<u8> {
     list.iter().flat_map(|n| n.to_le_bytes()).collect()
 }
 
@@ -30,7 +30,7 @@ fn workbook(globals: &[(u16, Vec<u8>)], sheets: &[&[(u16, Vec<u8>)]]) -> Vec<u8>
 }
 
 fn read(file: Vec<u8>) -> (Book, Sheet) {
-    let (mut book, mut source) = open_stream(file).unwrap_or_else(|e| panic!("{e}"));
+    let (mut book, mut source) = open_stream(file, None).unwrap_or_else(|e| panic!("{e}"));
     let (mut sheet, reader) = source.sheet(0, &mut book);
     if let Some(mut reader) = reader {
         while !reader.read(&mut sheet, &mut book) {}
@@ -101,7 +101,7 @@ fn how_a_sheet_is_seen_is_known_before_its_rows() {
             (0xE5, words(&[2, 0, 1, 0, 1, 5, 5, 5, 5])),
         ]],
     );
-    let (mut book, mut source) = open_stream(file).unwrap();
+    let (mut book, mut source) = open_stream(file, None).unwrap();
     let (sheet, _) = source.sheet(0, &mut book);
     assert_eq!((sheet.view.frozen, sheet.view.gridlines, sheet.view.right_to_left), ((3, 2), false, true));
     assert_eq!(sheet.merges, [Range { r0: 0, c0: 0, r1: 1, c1: 1 }]);
@@ -189,11 +189,118 @@ fn damaged_streams_do_no_harm() {
     assert_eq!(read(file.clone()).1.conditionals[0].rules.len(), 1);
     let mut random = uniview_opc::testing::Random(0xB1FF);
     for _ in 0..20_000 {
-        if let Ok((mut book, mut source)) = open_stream(random.damaged(&file)) {
+        if let Ok((mut book, mut source)) = open_stream(random.damaged(&file), None) {
             let (mut sheet, reader) = source.sheet(0, &mut book);
             if let Some(mut reader) = reader {
                 while !reader.read(&mut sheet, &mut book) {}
             }
         }
+    }
+}
+
+/// What the page gets for every drawing of a sheet.
+fn drawn(file: Vec<u8>, sheet: usize) -> Vec<Vec<String>> {
+    let (book, source) = open_stream(file, None).unwrap();
+    let mut fonts = Fonts::new(Box::new(uniview_text::FixedWidths));
+    let mut document = crate::document::Document::new(book, source, 0.0, &mut fonts);
+    document.head(sheet, &mut fonts);
+    while !document.more(sheet, &mut fonts) {}
+    let count = document.head(sheet, &mut fonts).matches("\"anchor\"").count();
+    (0..count).map(|n| uniview_drawing::list::describe(&document.draw(sheet, n, (300.0, 200.0), &mut fonts).finish())).collect()
+}
+
+fn says(list: &[String], text: &str) -> bool {
+    list.iter().any(|line| line.contains(text))
+}
+
+/// The record in front of a shape: its kind and number.
+fn object(kind: u16, id: u16) -> (u16, Vec<u8>) {
+    (0x5D, words(&[0x15, 18, kind, id, 0, 0, 0, 0, 0, 0, 0]))
+}
+
+#[test]
+fn shapes_with_text_that_goes_on_in_other_records() {
+    use super::drawing::tests::{page, shape};
+    let data = page(&[shape(5, 1, &[(0x181, 0x0000_FF00)]), shape(6, 1, &[])]);
+    let (first, second) = data.split_at(data.len() / 2);
+    let letters = |text: &str| (0x3C, [&[0][..], text.as_bytes()].concat());
+    let sheet = [
+        (0xEC, first.to_vec()),
+        object(2, 1),
+        (0x1B6, words(&[1 << 1 | 1 << 4, 0, 0, 0, 0, 5, 16, 0, 0])),
+        letters("Hel"),
+        letters("lo"),
+        (0x3C, words(&[0, 0, 0, 0, 5, 0, 0, 0])),
+        (0x3C, second.to_vec()), // the drawing again
+        object(2, 2),
+    ];
+    let lists = drawn(workbook(&[], &[&sheet]), 0);
+    assert_eq!(lists.len(), 2);
+    assert!(says(&lists[0], "text \"Hello\"") && says(&lists[0], "00ff00"), "{:?}", lists[0]);
+    assert!(!says(&lists[1], "text") && says(&lists[1], "ffffff"), "{:?}", lists[1]);
+}
+
+#[test]
+fn charts_show_the_cells_of_their_sheet() {
+    use super::chart::tests::{bars, chart};
+    use super::drawing::tests::{page, shape};
+    let numbers = |row: u16| (0x203, cell(row, 1, &(f64::from(row) * 6.0).to_le_bytes()));
+    let mut sheet = vec![(0x204, cell(1, 0, &[4, 0, 0, b'W', b'e', b's', b't'])), numbers(1), numbers(2), numbers(3)];
+    sheet.push((0xEC, page(&[shape(5, 201, &[])])));
+    sheet.push(object(5, 1));
+    sheet.extend(chart(bars(), vec![]));
+    let sources = (0x17, words(&[1, 0, 0, 0]));
+    let lists = drawn(workbook(&[sources], &[&sheet]), 0);
+    assert_eq!(lists.len(), 1);
+    for text in ["Both", "Upwards", "First", "A & B", "West", "20"] {
+        assert!(says(&lists[0], &format!("{text:?}")), "{text} in {:?}", lists[0]);
+    }
+    assert!(says(&lists[0], "0000ff"), "the colour of the first series: {:?}", lists[0]);
+}
+
+#[test]
+fn damaged_files_with_drawings() {
+    use super::chart::tests::{bars, chart};
+    use super::drawing::tests::{page, shape};
+    let mut sheet = vec![(0x203, cell(1, 1, &2f64.to_le_bytes())), (0xEC, page(&[shape(5, 201, &[]), shape(6, 2, &[])]))];
+    sheet.push(object(5, 1));
+    sheet.extend(chart(bars(), vec![]));
+    sheet.push(object(2, 2));
+    sheet.push((0x1B6, words(&[0x12, 0, 0, 0, 0, 2, 16, 0, 0])));
+    sheet.push((0x3C, vec![0, b'h', b'i']));
+    let file = workbook(&[(0x17, words(&[1, 0, 0, 0]))], &[&sheet]);
+    assert_eq!(drawn(file.clone(), 0).len(), 2);
+    let mut random = uniview_opc::testing::Random(0xD00D);
+    for _ in 0..600 {
+        let damaged = random.damaged(&file);
+        if open_stream(damaged.clone(), None).is_ok() {
+            drawn(damaged, 0);
+        }
+    }
+}
+
+/// What a file says about its protection with RC4 and the password "secret".
+const HEADER: [u8; 52] = [
+    1, 0, 1, 0, 1, 8, 15, 22, 29, 36, 43, 50, 57, 64, 71, 78, 85, 92, 99, 106, 233, 55, 177, 150, 119, 164, 83, 149, 117, 20, 25,
+    201, 17, 246, 236, 204, 129, 162, 222, 250, 176, 102, 141, 68, 4, 204, 211, 29, 51, 142, 180, 1,
+];
+
+#[test]
+fn protected_files_open_with_their_password() {
+    let plain = workbook(&[(0x2F, [&[1, 0][..], &HEADER].concat())], &[&[(0x204, cell(0, 0, &[3, 0, 0, b'y', b'e', b's']))]]);
+    let mut file = plain.clone();
+    // The cipher is its own inverse; the first record says that the file is protected.
+    records::decrypt(&mut file, true, Some("secret")).unwrap();
+    assert_ne!(file, plain);
+    let open = |password| open_stream(file.clone(), password).map(|(mut book, mut source)| {
+        let (mut sheet, reader) = source.sheet(0, &mut book);
+        let mut reader = reader.unwrap();
+        while !reader.read(&mut sheet, &mut book) {}
+        text(&sheet, 0, 0).to_string()
+    });
+    assert_eq!(open(Some("secret")).as_deref(), Ok("yes"));
+    assert_eq!(open(None), Err("[password] This file is protected with a password.".into()));
+    for wrong in ["", "Secret", "secret ", "sécret"] {
+        assert_eq!(open(Some(wrong)), Err("[password] The password is not correct.".into()), "{wrong:?}");
     }
 }

@@ -40,10 +40,10 @@ export class Engine {
     more(doc: number, sheet: number): boolean;
     constructor(measurer: any);
     /**
-     * Open a file. `now` is the time as a serial number. Gives the number of
-     * the document, which must be closed one day.
+     * Open a file as the document with the number `doc`, which must be closed
+     * one day. `now` is the time as a serial number.
      */
-    open(data: Uint8Array, kind: string, now: number): number;
+    open(doc: number, data: Uint8Array, kind: string, password: string | null | undefined, now: number): void;
     /**
      * A picture that a display list names: `{ type, bytes, width, height }`,
      * or `null` if it cannot be shown.
@@ -83,7 +83,7 @@ export interface InitOutput {
     readonly engine_merges: (a: number, b: number, c: number) => [number, number];
     readonly engine_more: (a: number, b: number, c: number) => number;
     readonly engine_new: (a: any) => number;
-    readonly engine_open: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly engine_open: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly engine_picture: (a: number, b: number, c: number) => any;
     readonly engine_place: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_read_rows: (a: number, b: number, c: number) => number;

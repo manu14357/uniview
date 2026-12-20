@@ -23,25 +23,22 @@ fn object(fields: &[(&str, JsValue)]) -> JsValue {
 pub struct Engine {
     fonts: Fonts,
     documents: HashMap<u32, Document>,
-    next: u32,
 }
 
 #[wasm_bindgen]
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new(measurer: JsMeasurer) -> Engine {
-        Engine { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), documents: HashMap::new(), next: 1 }
+        Engine { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), documents: HashMap::new() }
     }
 
-    /// Open a file. `now` is the time as a serial number. Gives the number of
-    /// the document, which must be closed one day.
-    pub fn open(&mut self, data: Vec<u8>, kind: &str, now: f64) -> Result<u32, String> {
-        let (book, source) = open(data, kind)?;
+    /// Open a file as the document with the number `doc`, which must be closed
+    /// one day. `now` is the time as a serial number.
+    pub fn open(&mut self, doc: u32, data: Vec<u8>, kind: &str, password: Option<String>, now: f64) -> Result<(), String> {
+        let (book, source) = open(data, kind, password.as_deref())?;
         let document = Document::new(book, source, now, &mut self.fonts);
-        let id = self.next;
-        self.next += 1;
-        self.documents.insert(id, document);
-        Ok(id)
+        self.documents.insert(doc, document);
+        Ok(())
     }
 
     pub fn close(&mut self, doc: u32) {

@@ -358,6 +358,10 @@ impl RowReader for Rows {
             };
             self.at = r.end;
             if is_beginning(r.id) {
+                // A chart stands behind the record of its shape.
+                if let Some(object) = self.objects.last_mut().filter(|_| self.inner == 0) {
+                    object.chart.get_or_insert(r.at);
+                }
                 self.inner += 1;
             } else if r.id == EOF {
                 if self.inner == 0 {

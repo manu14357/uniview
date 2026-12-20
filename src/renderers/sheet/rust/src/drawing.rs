@@ -43,6 +43,8 @@ pub enum Content {
     Shapes { part: Rc<str>, node: u32 },
     /// A shape of an `.xls` file.
     Old(Rc<OldShape>),
+    /// A chart of an `.xls` file: where it begins in the stream.
+    OldChart(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -28,6 +28,13 @@ beforeAll(() => {
   api = engineMethods(() => engine);
 });
 
+/** Open a file with a number of its own, as the page does. */
+let next = 1;
+function open(...args: Parameters<SheetApi['open']> extends [number, ...infer Rest] ? Rest : never): OpenedWorkbook & { doc: number } {
+  const doc = next++;
+  return { doc, ...api.open(doc, ...args) };
+}
+
 function readAll(doc: number, sheet: number) {
   for (;;) {
     const { read, page } = api.more(doc, sheet);
@@ -39,7 +46,7 @@ const cellOf = (tile: Tile, row: number, col: number) => tile.rows.get(row)?.fin
 
 describe('spreadsheet engine', () => {
   it('gives the sheets and the first cells in one answer', () => {
-    const opened: OpenedWorkbook = api.open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
+    const opened = open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
     expect(opened.sheets.map((sheet) => sheet.name)).toEqual(['Orders', 'Summary', 'Products']);
     const looks: CellLook[] = [];
     const tile = readTile(opened.tiles[0], looks);
@@ -63,7 +70,7 @@ describe('spreadsheet engine', () => {
       'Excel 2': '\u0009\0\u0004\0\u0002\0\u0010\0\u0004\0\u000d\0\0\0\0\0\0\0\0\u0005first\u000a\0\0\0',
     };
     for (const [kind, content] of Object.entries(files)) {
-      const { doc } = api.open(text(content), 'xls', 0, VIEW);
+      const { doc } = open(text(content), 'xls', 0, VIEW);
       readAll(doc, 0);
       expect(api.cell(doc, 0, 0, 0), kind).toBe('first');
       api.close(doc);
@@ -72,7 +79,7 @@ describe('spreadsheet engine', () => {
 
   it('gives merged cells of a web page one look, and its columns their width in pixels', () => {
     const page = '<table border=1><tr><td rowspan=2 bgcolor=yellow>both<td>x<tr><td>y</table>';
-    const { doc, tiles, page: first } = api.open(text(page), 'xls', 0, VIEW);
+    const { doc, tiles, page: first } = open(text(page), 'xls', 0, VIEW);
     const last = readAll(doc, 0);
     const looks: CellLook[] = [];
     readTile(tiles[0], looks);
@@ -85,7 +92,7 @@ describe('spreadsheet engine', () => {
   });
 
   it('does not send the same looks twice', () => {
-    const { doc, tiles } = api.open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
+    const { doc, tiles } = open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
     readAll(doc, 0);
     const known = looksAfter(tiles[tiles.length - 1]);
     const looks: CellLook[] = new Array<CellLook>(known).fill({ font: 'known', size: 1 });
@@ -95,37 +102,45 @@ describe('spreadsheet engine', () => {
   });
 
   it('opens the sheet that is asked for, and the first one when there is no such', () => {
-    const second = api.open(sample('sales-report.xlsx'), 'xlsx', 1, VIEW);
+    const second = open(sample('sales-report.xlsx'), 'xlsx', 1, VIEW);
     expect(second.page.index).toBe(1);
-    const none = api.open(sample('sales-report.xlsx'), 'xlsx', 40, VIEW);
+    const none = open(sample('sales-report.xlsx'), 'xlsx', 40, VIEW);
     expect(none.page.index).toBe(0);
     api.close(second.doc);
     api.close(none.doc);
   });
 
   it('copies numbers as they are shown', () => {
-    const { doc } = api.open(text('a,b\r\n1,"x ""y"""\r\n'), 'csv', 0, VIEW);
+    const { doc } = open(text('a,b\r\n1,"x ""y"""\r\n'), 'csv', 0, VIEW);
     readAll(doc, 0);
     expect(api.copy(doc, 0, { r0: 0, c0: 0, r1: 9, c1: 9 })).toBe('a\tb\r\n1\t"x ""y"""');
     api.close(doc);
   });
 
   it('refuses what is not a spreadsheet, and goes on', () => {
-    expect(() => api.open(new ArrayBuffer(0), 'xlsx', 0, VIEW)).toThrow(/^\[empty\]/);
-    expect(() => api.open(sample('pattern.png'), 'xlsx', 0, VIEW)).toThrow(/^\[unsupported\]/);
-    expect(() => api.open(sample('kickoff-notes.docx'), 'xlsx', 0, VIEW)).toThrow(/^\[(unsupported|damaged)\]/);
-    const { doc } = api.open(warmUpFile(), 'xlsx', 0, VIEW);
+    expect(() => open(new ArrayBuffer(0), 'xlsx', 0, VIEW)).toThrow(/^\[empty\]/);
+    expect(() => open(sample('pattern.png'), 'xlsx', 0, VIEW)).toThrow(/^\[unsupported\]/);
+    expect(() => open(sample('kickoff-notes.docx'), 'xlsx', 0, VIEW)).toThrow(/^\[(unsupported|damaged)\]/);
+    const { doc } = open(warmUpFile(), 'xlsx', 0, VIEW);
     api.close(doc);
   });
 
-  it('answers for closed documents and missing sheets without failing', () => {
-    const { doc } = api.open(text('1'), 'csv', 0, VIEW);
+  it('answers for missing sheets, and refuses closed documents', () => {
+    const { doc } = open(text('1'), 'csv', 0, VIEW);
     expect(api.cell(doc, 7, 0, 0)).toBe('');
     expect(api.tiles(doc, 7, [0, 0], 0)[0].data).toHaveLength(0);
     api.close(doc);
-    expect(api.cell(doc, 0, 0, 0)).toBe('');
-    expect(api.picture(doc, 0)).toBeNull();
-    expect(api.place(doc, 'A1', 0)).toEqual([]);
+    const calls = [
+      () => api.cell(doc, 0, 0, 0),
+      () => api.copy(doc, 0, { r0: 0, c0: 0, r1: 0, c1: 0 }),
+      () => api.tiles(doc, 0, [0, 0], 0),
+      () => api.sheet(doc, 0, 0, VIEW),
+      () => api.more(doc, 0),
+      () => api.drawings(doc, 0, [0, 10, 10]),
+      () => api.picture(doc, 0),
+      () => api.place(doc, 'A1', 0),
+    ];
+    for (const call of calls) expect(call).toThrow(/^\[closed\]/);
     api.close(doc);
   });
 });

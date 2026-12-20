@@ -20,7 +20,7 @@ interface Known {
 export class DrawingStore implements DrawingSource {
   list: SheetDrawing[] = [];
   sizes: [number, number][] = [];
-  readonly pictures: PictureStore;
+  pictures: PictureStore;
   private known = new Map<number, Known>();
   private wanted: number[] = [];
   private seen = new Set<DisplayList>();
@@ -31,6 +31,15 @@ export class DrawingStore implements DrawingSource {
     private readonly onChange: () => void,
   ) {
     this.pictures = new PictureStore((number) => engine.picture(number));
+  }
+
+  /** Another engine answers now, which has other numbers for the pictures. */
+  renew(): void {
+    this.pictures.close();
+    this.pictures = new PictureStore((number) => this.engine.picture(number));
+    this.known = new Map();
+    this.wanted = [];
+    this.seen.clear();
   }
 
   /** Another sheet is shown. */

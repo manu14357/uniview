@@ -20,7 +20,7 @@ use crate::numfmt::Format;
 use crate::parts::Parts;
 
 /// Points that the text of a shape has when the file says nothing.
-const TEXT_SIZE: f32 = 11.0;
+pub const TEXT_SIZE: f32 = 11.0;
 
 /// A part of the package, and what it refers to.
 struct Part {
@@ -39,8 +39,8 @@ pub struct Art {
 }
 
 /// The formats of cells, for the numbers in a chart.
-struct CellFormats {
-    date1904: bool,
+pub struct CellFormats {
+    pub date1904: bool,
 }
 
 impl NumberFormat for CellFormats {
@@ -73,7 +73,7 @@ impl Art {
                 let is_fixed = !matches!(drawing.anchor, Anchor::Between(..));
                 self.shapes(&mut list, anchor, look, rect, is_fixed, date1904, fonts);
             }
-            Content::Old(_) => {}
+            Content::Old(_) | Content::OldChart(_) => {}
         }
         list
     }

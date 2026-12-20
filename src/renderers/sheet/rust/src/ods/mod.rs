@@ -62,7 +62,7 @@ pub fn is_flat(text: &[u8]) -> bool {
 pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
     let protected = parts.xml("META-INF/manifest.xml").is_some_and(|text| text.contains("encryption-data"));
     if protected {
-        return Err(refused::PASSWORD.into());
+        return Err(refused::ODS_PASSWORD.into());
     }
     let text = parts.xml("content.xml").ok_or(refused::DAMAGED)?.into_owned();
     let styles = parts.xml("styles.xml").unwrap_or_default().into_owned();

@@ -30,7 +30,7 @@ fn table(inside: &str) -> String {
 }
 
 fn read(data: Vec<u8>, index: usize) -> Result<(Book, Sheet), String> {
-    let (mut book, mut source) = crate::open::open(data, "ods")?;
+    let (mut book, mut source) = crate::open::open(data, "ods", None)?;
     let (mut sheet, reader) = source.sheet(index, &mut book);
     if let Some(mut reader) = reader {
         while !reader.read(&mut sheet, &mut book) {}
@@ -152,7 +152,7 @@ fn days_counted_from_1904_and_files_in_one_piece() {
 fn what_is_refused() {
     let error = |files: &[(&str, &str)]| read(zip(files), 0).map(|_| ()).unwrap_err();
     let secret = [("content.xml", "x"), ("META-INF/manifest.xml", "<m><manifest:encryption-data/></m>")];
-    assert!(error(&secret).starts_with("[password]"));
+    assert!(error(&secret).starts_with("[unsupported] This OpenDocument file has a password"));
     assert!(error(&[("content.xml", "<office:document-content><office:body><office:text/></office:body></office:document-content>")]).starts_with("[unsupported]"));
     assert!(error(&[("content.xml", &content("", "", ""))]).starts_with("[damaged]"));
 }

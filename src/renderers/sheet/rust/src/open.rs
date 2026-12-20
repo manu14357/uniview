@@ -10,8 +10,9 @@ use crate::{html, ods, text, xls, xlsx, xml2003};
 type Workbook = (Book, Box<dyn Source>);
 
 /// Read the list of sheets and what they have in common. `kind` is the format
-/// the viewer expects, such as `xlsx` or `tsv`.
-pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
+/// the viewer expects, such as `xlsx` or `tsv`. Refuses a protected file with
+/// the code `password` unless the right one is given.
+pub fn open(data: Vec<u8>, kind: &str, password: Option<&str>) -> Result<Workbook, String> {
     if data.is_empty() {
         return Err(refused::EMPTY.into());
     }
@@ -20,10 +21,10 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
         return if ods::is_document(&parts) { ods::open(parts) } else { xlsx::open(parts) };
     }
     if is_compound_file(&data) {
-        return compound(data);
+        return compound(data, password);
     }
     if xls::old::is_stream(&data) {
-        return xls::old::open(data);
+        return xls::old::open(data, password);
     }
     if let Some(program) = other_program(&data) {
         return Err(format!("[unsupported] This is {program}. Open it in Excel or LibreOffice and save it as .xlsx."));
@@ -45,18 +46,18 @@ pub fn open(data: Vec<u8>, kind: &str) -> Result<Workbook, String> {
 }
 
 /// The container of old workbooks and of protected new ones.
-fn compound(data: Vec<u8>) -> Result<Workbook, String> {
+fn compound(data: Vec<u8>, password: Option<&str>) -> Result<Workbook, String> {
     let file = CompoundFile::open(data).map_err(|_| refused::DAMAGED)?;
     match Kind::of(&file) {
         // Excel protects some workbooks with a password that it knows itself.
-        Kind::Protected => match decrypt_office(&file, None) {
+        Kind::Protected => match decrypt_office(&file, password) {
             Ok(inside) => xlsx::open(Parts::open(inside).ok_or(refused::DAMAGED)?),
-            Err(Error::Password(_)) => Err(refused::PASSWORD.into()),
+            Err(Error::Password(_)) => Err(refused::password(password).into()),
             Err(error) => Err(error.to_string()),
         },
         Kind::RightsManaged => Err(refused::RIGHTS.into()),
-        Kind::Excel => xls::open(&file, "Workbook"),
-        Kind::ExcelOld => xls::open(&file, "Book"),
+        Kind::Excel => xls::open(&file, "Workbook", password),
+        Kind::ExcelOld => xls::open(&file, "Book", password),
         _ => Err(refused::NOT_A_SHEET.into()),
     }
 }
@@ -106,7 +107,7 @@ mod tests {
     use super::*;
 
     fn error(data: &[u8], kind: &str) -> String {
-        open(data.to_vec(), kind).map(|_| ()).unwrap_err()
+        open(data.to_vec(), kind, None).map(|_| ()).unwrap_err()
     }
 
     #[test]
@@ -134,16 +135,16 @@ mod tests {
             let message = error(data, "xls");
             assert!(message.starts_with("[unsupported]") && message.contains(name), "{message}");
         }
-        assert!(open(b"ID;Price\n1;2\n".to_vec(), "csv").is_ok());
-        assert!(open(b"TABLE,0,1\n".to_vec(), "csv").is_ok());
+        assert!(open(b"ID;Price\n1;2\n".to_vec(), "csv", None).is_ok());
+        assert!(open(b"TABLE,0,1\n".to_vec(), "csv", None).is_ok());
     }
 
     #[test]
     fn text_by_any_name() {
         for kind in ["csv", "xls", "xlsx"] {
-            assert!(open(b"a,b\n1,2\n".to_vec(), kind).is_ok());
+            assert!(open(b"a,b\n1,2\n".to_vec(), kind, None).is_ok());
         }
         let wide: Vec<u8> = "a;b\r\n1;2\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        assert!(open(wide, "csv").is_ok());
+        assert!(open(wide, "csv", None).is_ok());
     }
 }
