@@ -142,6 +142,22 @@ export interface DataBar {
   border?: string;
 }
 
+/** A small chart in a cell. Heights go from 0 at the bottom to 1. */
+export interface Sparkline {
+  /** A line, or columns. */
+  line: boolean;
+  /** Colours are null for that of the text. */
+  color: string | null;
+  /** Of the line, in points. */
+  weight?: number;
+  /** Where columns begin, and the axis is. */
+  zero: number;
+  points: (number | null)[];
+  axis?: string | null;
+  /** Points with a colour of their own. */
+  marks?: [point: number, color: string | null][];
+}
+
 /** What few cells have. */
 export interface CellExtra {
   runs?: TextRun[];
@@ -149,6 +165,7 @@ export interface CellExtra {
   bar?: DataBar;
   icon?: string;
   step?: number;
+  spark?: Sparkline;
 }
 
 export interface CellLink {

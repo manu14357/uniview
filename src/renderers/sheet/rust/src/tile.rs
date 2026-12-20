@@ -15,6 +15,7 @@ use crate::layout::{wrap, Face, Span, Unit, PADDING};
 use crate::looks::{Key, Looks};
 use crate::numfmt::{self, Format, Shown};
 use crate::sheet::Sheet;
+use crate::sparkline::{Spark, Sparks};
 use crate::style::{write_font, Horizontal, Vertical, STACKED};
 use crate::table::TableStyle;
 
@@ -38,6 +39,7 @@ pub struct Maker<'a> {
     pub sheet: &'a Sheet,
     /// Other sheets, by their number, that conditional formats look at.
     pub others: Vec<(u32, &'a Sheet)>,
+    pub sparks: Option<&'a Sparks>,
     pub table_styles: &'a [Option<TableStyle>],
     pub looks: &'a mut Looks,
     pub fonts: &'a mut Fonts,
@@ -331,7 +333,8 @@ impl Maker<'_> {
         // Empty cells can have a look, too: that of their column, table or condition.
         let mut columns = sheet.columns.iter().filter(|c| c.xf != NO_XF && c.first <= area.c1 && c.last >= area.c0);
         let alike = sheet.merges_look_alike && !merged.is_empty();
-        let dense = alike || !tables.is_empty() || !active.is_empty() || columns.any(|c| self.shows(c.xf));
+        let sparks = self.sparks.is_some_and(|all| all.keys().any(|(row, col)| area.contains(*row, *col)));
+        let dense = alike || sparks || !tables.is_empty() || !active.is_empty() || columns.any(|c| self.shows(c.xf));
         let steps = Counter::new(STEPS);
         let others = std::mem::take(&mut self.others);
         let context = Context { active: &active, steps: &steps, tables: &tables, others: &others };
@@ -434,7 +437,8 @@ impl Maker<'_> {
             self.looks.look(key.clone(), table, &book.styles, self.fonts)
         };
         let known = *self.looks.get(look);
-        if value == Value::Blank && !known.visible && merge.is_none() && outcome.is_empty() {
+        let spark = self.sparks.and_then(|all| all.get(&(row, col))).filter(|_| !covered);
+        if value == Value::Blank && !known.visible && merge.is_none() && outcome.is_empty() && spark.is_none() {
             return;
         }
         let (mut text, kind) = shown(book, sheet, value, &book.styles.formats[known.format as usize]);
@@ -483,7 +487,7 @@ impl Maker<'_> {
                 self.runs(tile, &clean, &runs);
             }
         }
-        self.decorate(tile, &outcome);
+        self.decorate(tile, &outcome, spark);
     }
 
     /// A number that is wider than its cell loses digits after the point, or is not shown.
@@ -554,8 +558,8 @@ impl Maker<'_> {
         });
     }
 
-    fn decorate(&self, tile: &mut Tile, outcome: &Outcome) {
-        if outcome.fill.is_none() && outcome.bar.is_none() && outcome.icon.is_none() {
+    fn decorate(&self, tile: &mut Tile, outcome: &Outcome, spark: Option<&Spark>) {
+        if outcome.fill.is_none() && outcome.bar.is_none() && outcome.icon.is_none() && spark.is_none() {
             return;
         }
         let at = tile.len() - 1;
@@ -578,6 +582,9 @@ impl Maker<'_> {
             }
             if let Some((set, icon)) = &outcome.icon {
                 j.key("icon").text(set).key("step").number(f64::from(*icon));
+            }
+            if let Some(spark) = spark {
+                j.key("spark").object(|j| spark.write(j));
             }
         });
     }

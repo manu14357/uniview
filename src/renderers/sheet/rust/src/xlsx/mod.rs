@@ -5,6 +5,7 @@ pub mod conditional;
 pub mod drawing;
 pub mod elements;
 pub mod rows;
+pub mod sparklines;
 pub mod styles;
 pub mod tables;
 

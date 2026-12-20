@@ -206,3 +206,35 @@ fn absurd_sizes_and_areas() {
         assert!(look_at(pack(&parts(&[sheet])), "xlsx"), "sheet {n}");
     }
 }
+
+#[test]
+fn sparklines_of_absurd_places() {
+    let line = |place: &str, cell: &str| format!("<x14:sparkline><xm:f>{place}</xm:f><xm:sqref>{cell}</xm:sqref></x14:sparkline>");
+    let all = "S0!A1:XFD1048576";
+    let odd = [("A1:XFC1048575", "A1"), (all, "A1:XFD1048576"), ("A:A", "XFD1048576"), ("Gone!A1", "B1"), ("#REF!", "B2"), ("Loop", "B3"), ("S1!1:1048576", "B4"), ("A1", "ZZZZ9"), ("", "B5"), ("B6", "B6")];
+    let lines: String = odd.iter().map(|(place, cell)| line(place, cell)).collect();
+    let many: String = (0..3000).map(|i| line(all, &format!("C{}", i + 1))).collect();
+    let group = |looks: &str| format!("<x14:sparklineGroup {looks}><x14:sparklines>{lines}{many}</x14:sparklines></x14:sparklineGroup>");
+    let groups = [
+        "lineWeight='NaN'",
+        "type='column' minAxisType='custom' manualMin='NaN' maxAxisType='custom' manualMax='1e999'",
+        "type='stacked' minAxisType='custom' manualMin='5' maxAxisType='custom' manualMax='-5' rightToLeft='1'",
+        "type='odd' lineWeight='-1' high='1' low='1'",
+    ];
+    let groups: String = groups.into_iter().map(group).collect();
+    let cells = "<row r='1'><c r='A1'><v>NaN</v></c><c r='B1'><v>1e308</v></c><c r='C1'><v>-1e308</v></c></row><row r='1048576'><c r='XFD1048576'><v>1</v></c></row>";
+    let end = format!("<extLst><ext><x14:sparklineGroups xmlns:x14='a' xmlns:xm='b'>{groups}</x14:sparklineGroups></ext></extLst>");
+    let mut parts = parts(&[format!("<sheetData>{cells}</sheetData><mergeCells><mergeCell ref='A1:XFD1048576'/></mergeCells>{end}"), "<sheetData/>".into()]);
+    for (_, text) in &mut parts {
+        *text = text.replace("<definedNames>", "<definedNames><definedName name='Loop'>Loop</definedName>");
+    }
+    assert!(look_at(pack(&parts), "xlsx"));
+    let sheet = parts[0].1.clone();
+    let start = sheet.find("<extLst>").unwrap();
+    let mut random = Random(0x5A5A);
+    for _ in 0..200 {
+        let end = start + random.below(2000);
+        parts[0].1 = String::from_utf8_lossy(&random.damaged(sheet[..end].as_bytes())).into_owned();
+        look_at(pack(&parts), "xlsx");
+    }
+}

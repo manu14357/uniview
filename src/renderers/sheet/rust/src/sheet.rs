@@ -6,6 +6,7 @@ use crate::conditional::Conditional;
 use crate::csv::Csv;
 use crate::drawing::Drawing;
 use crate::grid::{Grid, Range, Strings, NO_XF};
+use crate::sparkline::Group;
 use crate::table::Table;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -119,6 +120,7 @@ pub struct Sheet {
     pub tables: Vec<Table>,
     pub conditionals: Vec<Conditional>,
     pub drawings: Vec<Drawing>,
+    pub sparklines: Vec<Group>,
     /// Rows the file says it has; a guess until all are read.
     pub claimed_rows: u32,
     /// The sheet is nothing but a chart.
