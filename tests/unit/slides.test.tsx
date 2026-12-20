@@ -8,13 +8,15 @@ import { dropSlidesRead, startSlidesRead, takeSlidesRead } from '../../src/rende
 import { SlidesFile } from '../../src/renderers/slides/slidesClient';
 import SlidesRenderer from '../../src/renderers/slides/SlidesRenderer';
 
-/** A worker that answers like the engine, for files whose only byte says what they are. */
+/** A worker that answers like the engine, for files whose first byte says what they are, and the second who they are. */
 const PROTECTED = 1;
 const DAMAGED = 2;
+const ENDLESS = 3;
 let opened: number[] = [];
 let closed: number[] = [];
 let asked: string[] = [];
 let trapNext = false;
+const workers: FakeWorker[] = [];
 
 /** An empty display list. */
 const EMPTY = { words: new Uint32Array([0x5556_4c01, 4, 4, 0]), text: '' };
@@ -22,41 +24,46 @@ const EMPTY = { words: new Uint32Array([0x5556_4c01, 4, 4, 0]), text: '' };
 class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
   onerror = null;
-  private readonly documents = new Set<number>();
-  terminate() {}
+  private readonly documents = new Map<number, number>();
+  terminated = false;
+  constructor() {
+    workers.push(this);
+  }
+  terminate() {
+    this.terminated = true;
+  }
   postMessage(request: EngineRequest) {
     if (request.type !== 'call') return;
     const answer = (response: object) => setTimeout(() => this.onmessage?.({ data: { id: request.id, ...response } as never }));
     const refuse = (code: string | undefined, message: string, fatal = false) => answer({ type: 'error', code, message, fatal });
-    const [first, second] = request.args as [ArrayBuffer | number, string];
+    const [id, data, password] = request.args as [number, ArrayBuffer, string];
     asked.push(request.method);
     if (trapNext && request.method !== 'close') {
       trapNext = false;
       return refuse(undefined, 'unreachable', true);
     }
     if (request.method === 'open') {
-      const [kind] = new Uint8Array(first as ArrayBuffer);
+      const [kind, name = 0] = new Uint8Array(data);
+      if (kind === ENDLESS) return;
       if (kind === DAMAGED) return refuse('damaged', 'This presentation is damaged.');
-      if (kind === PROTECTED && second !== 'right') return refuse('password', 'This file is protected.');
-      const id = opened.length + 1;
+      if (kind === PROTECTED && password !== 'right') return refuse('password', 'This file is protected.');
       opened.push(id);
-      this.documents.add(id);
-      return answer({ type: 'result', value: { id, slides: 3, width: 960, height: 540, title: 'A title', author: 'A. Uthor' } });
+      this.documents.set(id, name);
+      return answer({ type: 'result', value: { slides: 3, width: 960, height: 540, title: 'A title', author: 'A. Uthor' } });
     }
     if (request.method === 'close') {
-      closed.push(first as number);
-      this.documents.delete(first as number);
+      if (this.documents.delete(id)) closed.push(id);
       return answer({ type: 'result' });
     }
-    if (!this.documents.has(first as number)) return refuse(undefined, 'The presentation was closed.');
-    return answer({ type: 'result', value: request.method === 'slide' ? EMPTY : request.method === 'notes' ? 'Say hello.' : null });
+    if (!this.documents.has(id)) return refuse('closed', 'The presentation was closed.');
+    return answer({ type: 'result', value: request.method === 'slide' ? EMPTY : request.method === 'notes' ? `Notes of file ${this.documents.get(id)}.` : null });
   }
 }
 
 const settle = async () => {
   for (let i = 0; i < 12; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 };
-const file = (kind = 0) => new Uint8Array([kind]).buffer;
+const file = (kind = 0, name = 0) => new Uint8Array([kind, name]).buffer;
 
 function show(data: ArrayBuffer, strict = false) {
   const onReady = vi.fn();
@@ -152,7 +159,7 @@ describe('slides viewer', () => {
     strict.unmount();
     await settle();
     expect(opened.length).toBeGreaterThanOrEqual(3);
-    expect([...closed].sort()).toEqual(opened);
+    expect([...closed].sort((a, b) => a - b)).toEqual(opened);
   });
 });
 
@@ -162,7 +169,7 @@ describe('slides client', () => {
     const { signal } = new AbortController();
     await Promise.all([deck.text(1, signal), deck.links(1, signal), deck.text(1, signal)]);
     expect(asked.filter((method) => method === 'slide')).toHaveLength(1);
-    expect(await deck.notes(0)).toBe('Say hello.');
+    expect(await deck.notes(0)).toBe('Notes of file 0.');
     deck.close();
     deck.close();
     await settle();
@@ -182,12 +189,48 @@ describe('slides client', () => {
     startSlidesRead(data);
     const taken = takeSlidesRead(data);
     expect(takeSlidesRead(data)).toBeUndefined();
-    (await taken)!.close();
+    (await taken!.file).close();
     startSlidesRead(data);
     dropSlidesRead(data);
     await settle();
-    expect([...closed].sort()).toEqual(opened);
+    expect([...closed].sort((a, b) => a - b)).toEqual(opened);
     startSlidesRead(file(DAMAGED)); // nobody takes it: no unhandled error
     await settle();
+  });
+});
+
+describe('presentations next to each other', () => {
+  it('never shows another file after the engine was replaced while this one was idle', async () => {
+    const idle = await SlidesFile.open(file(0, 1));
+    trapNext = true;
+    await expect(SlidesFile.open(file(DAMAGED))).rejects.toThrow('damaged');
+    const other = await SlidesFile.open(file(0, 2));
+    expect(await idle.notes(0)).toBe('Notes of file 1.');
+    expect(await other.notes(0)).toBe('Notes of file 2.');
+    idle.close();
+    expect(await other.notes(0)).toBe('Notes of file 2.');
+    other.close();
+  });
+
+  it('opens a file although another one stopped the engine meanwhile', async () => {
+    trapNext = true;
+    const [bad, good] = [SlidesFile.open(file(DAMAGED)), SlidesFile.open(file(0, 5))];
+    await expect(bad).rejects.toThrow('damaged');
+    expect(await (await good).notes(0)).toBe('Notes of file 5.');
+    (await good).close();
+  });
+
+  it('does not let a file that never opens hold up the next ones once it is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const data = file(ENDLESS);
+      startSlidesRead(data);
+      const busy = workers[workers.length - 1];
+      dropSlidesRead(data);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(busy.terminated).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
