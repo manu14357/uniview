@@ -69,8 +69,11 @@ plugin or conversion server.
   Layers, model space and paper layouts, linetypes and lineweights, and export
   to vector PDF, SVG or PNG. Japanese, Chinese, Korean and full-width text is
   shown with the system's fonts.
-- **Documents.** PDF with selectable text and links, Word, Excel and other
-  spreadsheets, email, images, HTML and text.
+- **Documents.** PDF, Word and PowerPoint with selectable text and links, Excel
+  and other spreadsheets with their colours, fonts and number formats, email,
+  images, HTML and text. The older DOC, XLS and PPT files open too. PDF,
+  Word and PowerPoint files with a password open once it is typed in. UniView
+  reads them all with its own Rust engines, compiled to WebAssembly.
 - **Big files stay smooth.** PDF pages, spreadsheet cells and text lines are
   virtualised; parsing runs in workers.
 - **Private and safe.** Files never leave the browser. HTML and email bodies
@@ -179,7 +182,7 @@ export function PrivateReport({ token }: { token: string }) {
   theme="auto" // 'light' (default), 'dark', or 'auto' to follow the system
   toolbar // show the toolbar (default true)
   allowDownload={false} // hide the download button
-  initialPage={3} // open a PDF, Word file or multi-page TIFF at page 3
+  initialPage={3} // open a PDF, Word file, presentation or TIFF at page 3
   onLoad={(info) => console.log(`${info.fileName}: ${info.pageCount} pages in ${info.loadTimeMs} ms`)}
   onError={(error) => console.error(error.code, error.message)}
 />
@@ -292,9 +295,9 @@ setFile(await handle.getFile());
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
 | 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
 | PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
-| Word | DOCX, DOCM, DOTX, DOTM | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
+| Word | DOCX, DOCM, DOTX, DOTM, DOC, DOT | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |
-| Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | SheetJS |
+| Spreadsheets | XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV | UniView's own Rust engine (→ WebAssembly) |
 | Images | PNG, JPG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF | the browser; UniView's own Rust engine (→ WebAssembly) for TIFF |
 | Email | EML, MSG, MBOX, EMLX, MHT, winmail.dat | UniView's own Rust engine (→ WebAssembly) |
 | Web | HTML, HTM | sandboxed iframe |

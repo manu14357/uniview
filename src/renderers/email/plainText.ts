@@ -6,6 +6,7 @@ export type TextPiece =
 
 // The mail address starts where its letters do: trying each letter of a long run takes forever.
 const LINK = /\bhttps?:\/\/[^\s<>"'`{}|\\^[\]]+|\bwww\.[^\s<>"'`{}|\\^[\]]+\.[^\s<>"'`{}|\\^[\]]+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+const PUNCTUATION = ".,;:!?'*_";
 /** Longer texts are shown as they are: every link and quote costs the page an element. */
 const MAX_LENGTH = 400_000;
 
@@ -14,7 +15,9 @@ function withLinks(text: string): TextPiece[] {
   let from = 0;
   for (const match of text.matchAll(LINK)) {
     // A full stop or bracket behind an address belongs to the sentence.
-    let link = match[0].replace(/[.,;:!?'*_]+$/, '');
+    let end = match[0].length;
+    while (PUNCTUATION.includes(match[0][end - 1])) end--;
+    let link = match[0].slice(0, end);
     if (link.endsWith(')') && !link.includes('(')) link = link.slice(0, -1);
     if (match.index > from) pieces.push({ kind: 'text', text: text.slice(from, match.index) });
     const href = /^https?:/i.test(link) ? link : /^www\./i.test(link) ? `https://${link}` : `mailto:${link}`;

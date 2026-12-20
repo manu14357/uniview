@@ -4,13 +4,16 @@ import { useElementSize, useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { LoadingPanel } from '../../ui/Panels';
 import { EngineError } from '../shared/engineHost';
-import { closeImage, takeImageRead, type OpenImage } from './preload';
+import { takeImageRead, type OpenImage } from './preload';
 import { TiffPage } from './TiffPage';
 import { visibleArea, type View } from './viewArea';
 
 const MARGIN = 24;
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
+
+/** A huge picture is fitted at less than the zoom one can reach by hand. */
+const clampZoom = (zoom: number, fitted: number) => Math.min(MAX_ZOOM, Math.max(Math.min(MIN_ZOOM, fitted), zoom));
 
 /** The size at which an image is shown at 100 %; faxes have pixels that are not square. */
 function shownSize({ picture, tiff }: OpenImage, page: number) {
@@ -19,7 +22,7 @@ function shownSize({ picture, tiff }: OpenImage, page: number) {
   return aspect < 1 ? { width, height: height / aspect } : { width: width * aspect, height };
 }
 
-export default function ImageRenderer({ data, format, initialPage, onReady, onFail }: RendererProps) {
+export default function ImageRenderer({ data, fileName, format, initialPage, onReady, onFail }: RendererProps) {
   const [hostRef, size] = useElementSize<HTMLDivElement>();
   const [image, setImage] = useState<OpenImage | null>(null);
   const [page, setPage] = useState(1);
@@ -35,11 +38,10 @@ export default function ImageRenderer({ data, format, initialPage, onReady, onFa
 
   useEffect(() => {
     let closed = false;
-    let opened: OpenImage | undefined;
-    takeImageRead(data, format).then(
+    const opening = takeImageRead(data, format);
+    opening.image.then(
       (result) => {
-        if (closed) return closeImage(result);
-        opened = result;
+        if (closed) return;
         const info = result.tiff?.info;
         const pageCount = info?.pages.length ?? 1;
         setImage(result);
@@ -58,22 +60,22 @@ export default function ImageRenderer({ data, format, initialPage, onReady, onFa
     );
     return () => {
       closed = true;
-      if (opened) closeImage(opened);
+      opening.drop();
     };
   }, [data, format, callbacks, firstPage]);
 
   const pageCount = image?.tiff?.info.pages.length ?? 1;
   const natural = image && shownSize(image, shown.page);
   const turned = natural && rotation % 180 !== 0 ? { width: natural.height, height: natural.width } : natural;
-  const fitZoom = turned
-    ? Math.min(1, (size.width - MARGIN * 2) / turned.width, (size.height - MARGIN * 2) / turned.height)
-    : 1;
-  const current = fit ? { zoom: Math.max(MIN_ZOOM, fitZoom), x: 0, y: 0 } : view;
+  // In a window smaller than the margins, the picture still has a size.
+  const room = (length: number) => Math.max(1, length - MARGIN * 2);
+  const fitZoom = turned ? Math.min(1, room(size.width) / turned.width, room(size.height) / turned.height) : 1;
+  const current = fit ? { zoom: fitZoom, x: 0, y: 0 } : view;
 
   const zoomAt = useCallback(
     (factor: number, px = size.width / 2, py = size.height / 2) => {
-      const base = fit ? { zoom: Math.max(MIN_ZOOM, fitZoom), x: 0, y: 0 } : view;
-      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, base.zoom * factor));
+      const base = fit ? { zoom: fitZoom, x: 0, y: 0 } : view;
+      const zoom = clampZoom(base.zoom * factor, fitZoom);
       const k = zoom / base.zoom;
       // Keep the point under (px, py) in place.
       const dx = px - size.width / 2;
@@ -155,7 +157,7 @@ export default function ImageRenderer({ data, format, initialPage, onReady, onFa
       onPointerCancel={endDrag}
       onDoubleClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
-        if (fit) zoomAt(2 / Math.max(MIN_ZOOM, fitZoom), event.clientX - rect.left, event.clientY - rect.top);
+        if (fit) zoomAt(2 / fitZoom, event.clientX - rect.left, event.clientY - rect.top);
         else setFit(true);
       }}
     >
@@ -168,7 +170,7 @@ export default function ImageRenderer({ data, format, initialPage, onReady, onFa
             transform: `translate(${size.width / 2 + current.x}px, ${size.height / 2 + current.y}px) translate(-50%, -50%) rotate(${rotation}deg) scale(${current.zoom / ownZoom})`,
           }}
         >
-          {picture && <img src={picture.url} alt="" draggable={false} />}
+          {picture && <img src={picture.url} alt={fileName} draggable={false} />}
           {tiff && pixels && (
             <TiffPage
               file={tiff}

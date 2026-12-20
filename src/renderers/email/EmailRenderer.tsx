@@ -75,14 +75,10 @@ export default function EmailRenderer({ data, format, fileName, theme, initialPa
 
   useEffect(() => {
     let closed = false;
-    let opened: EmailFile | undefined;
-    takeEmailRead(data).then(
+    const opening = takeEmailRead(data);
+    opening.file.then(
       (result) => {
-        opened = result;
-        if (closed) {
-          result.close();
-          return;
-        }
+        if (closed) return;
         const { first, count } = result;
         setFile(result);
         setPage(Math.min(count, Math.max(1, firstPage.current)));
@@ -106,7 +102,7 @@ export default function EmailRenderer({ data, format, fileName, theme, initialPa
     );
     return () => {
       closed = true;
-      opened?.close();
+      opening.drop();
     };
   }, [data, format, callbacks, firstPage]);
 
@@ -127,17 +123,19 @@ export default function EmailRenderer({ data, format, fileName, theme, initialPa
     };
   }, [file, page]);
 
+  const shown = useLatest(message);
   const withAttachment = useCallback(
     (index: number, use: (blob: Blob, name: string) => void) => {
       const found = message?.attachments[index];
       if (!file || !found) return;
       setProblem('');
+      // The reader may be at another message by the time it is there.
       file.attachment(page - 1, index).then(
-        (bytes) => use(new Blob([bytes], { type: found.mime }), found.name),
-        (cause: unknown) => setProblem(explain(cause)),
+        (bytes) => shown.current === message && use(new Blob([bytes], { type: found.mime }), found.name),
+        (cause: unknown) => shown.current === message && setProblem(explain(cause)),
       );
     },
-    [file, message, page],
+    [file, message, page, shown],
   );
 
   const count = file?.count ?? 1;

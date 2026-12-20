@@ -59,19 +59,16 @@ function PlainWords({ data, format, onFail, toggle }: RendererProps & { toggle: 
   const [text, setText] = useState<string | null>(null);
   const fail = useLatest(onFail);
   useEffect(() => {
-    let current = true;
-    // The worker gets a copy: the bytes are still needed, for saving the file.
-    readRichText(data.slice(0)).then(
-      (html) => current && setText(pageText(html)),
+    const leaving = new AbortController();
+    readRichText(data, leaving.signal).then(
+      (html) => !leaving.signal.aborted && setText(pageText(html)),
       (cause: unknown) => {
-        if (!current) return;
+        if (leaving.signal.aborted) return;
         const message = cause instanceof Error ? cause.message : 'This document could not be read.';
         fail.current({ code: 'PARSE_FAILED', message, format, cause });
       },
     );
-    return () => {
-      current = false;
-    };
+    return () => leaving.abort();
   }, [data, format, fail]);
   const viewer = useTextViewer(text ?? '', { defaultWrap: true, extraTools: toggle });
   usePublishControls(viewer.controls);

@@ -1,3 +1,4 @@
+import { nameFromUrl } from './loadSource';
 import { MODEL_FORMATS } from '../renderers/model/formats';
 import { officeFormat } from './office';
 import type { FileSource, FormatFamily, SupportedFormat } from './types';
@@ -180,38 +181,55 @@ export function formatFamily(format: SupportedFormat): FormatFamily {
 }
 
 export function isSupportedFormat(value: string): value is SupportedFormat {
-  return value in FAMILY;
+  return Object.hasOwn(FAMILY, value);
+}
+
+/** Look up what a file says of itself, which can be any word, also `constructor`. */
+function find<T>(table: Record<string, T>, key: string): T | null {
+  return Object.hasOwn(table, key) ? table[key] : null;
+}
+
+/** A format by any of its names, such as `tif` for `tiff`. */
+export function formatNamed(name: string): SupportedFormat | null {
+  return find(EXTENSIONS, name.toLowerCase().replace(/^\./, ''));
 }
 
 /** Lower-case extension of a file name or URL path, without the dot. */
 export function extensionOf(name: string): string {
-  const path = name.split(/[?#]/)[0];
+  // "#" and "?" end the path of a URL, but files are called "Part #3.step" as well.
+  const whole = endingOf(name);
+  return find(EXTENSIONS, whole) || find(UNSUPPORTED, whole) ? whole : endingOf(name.split(/[?#]/)[0]);
+}
+
+function endingOf(path: string): string {
   // Creo adds a version number: `cover.prt.12`.
-  const base = path.slice(path.lastIndexOf('/') + 1).replace(/(\.(?:prt|asm))\.\d+$/i, '$1');
+  const base = path.slice(path.lastIndexOf('/') + 1).trimEnd().replace(/(\.(?:prt|asm))\.\d+$/i, '$1');
   const dot = base.lastIndexOf('.');
   return dot > 0 || (dot === 0 && base.length > 1) ? base.slice(dot + 1).toLowerCase() : '';
 }
 
 export function formatFromName(name: string): SupportedFormat | null {
-  return EXTENSIONS[extensionOf(name)] ?? null;
+  return find(EXTENSIONS, extensionOf(name));
 }
 
 export function formatFromMime(mime: string | null | undefined): SupportedFormat | null {
   if (!mime) return null;
-  return MIME[mime.split(';')[0].trim().toLowerCase()] ?? null;
+  return find(MIME, mime.split(/[;,]/)[0].trim().toLowerCase());
 }
 
 /** The format a source most likely has, judged before any of it is read. */
 export function expectedFormat(source: FileSource, fileName?: string): SupportedFormat | null {
   if (fileName !== undefined) return formatFromName(fileName);
-  if (typeof source === 'string') return formatFromName(source);
+  if (typeof source === 'string') {
+    return /^data:/i.test(source) ? formatFromMime(source.slice(5, 200)) : formatFromName(nameFromUrl(source));
+  }
   if (!(source instanceof Blob)) return source instanceof ArrayBuffer ? formatFromBytes(source) : null;
   return (source instanceof File ? formatFromName(source.name) : null) ?? formatFromMime(source.type);
 }
 
 /** Reason a known but unrenderable format is refused, or `null`. */
 export function unsupportedReason(name: string): string | null {
-  return UNSUPPORTED[extensionOf(name)] ?? null;
+  return find(UNSUPPORTED, extensionOf(name));
 }
 
 function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean {
@@ -222,11 +240,8 @@ function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean
 /** Outlook's `winmail.dat`. */
 const TNEF = [0x78, 0x9f, 0x3e, 0x22];
 
-/**
- * Detect a format from the first bytes of a file. Used when the name and MIME
- * type are missing or generic.
- */
-export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
+/** A format whose first bytes leave no doubt about it. */
+function formatFromSignature(data: ArrayBuffer): SupportedFormat | null {
   const bytes = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
   const ascii = String.fromCharCode(...bytes.subarray(0, 64));
   if (ascii.startsWith('%PDF-')) return 'pdf';
@@ -246,8 +261,18 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   if (startsWith(bytes, [0, 0, 1, 0]) && bytes[4] > 0 && bytes[5] === 0 && bytes[9] === 0) return 'ico';
   if (ascii.startsWith('{\\rtf')) return 'rtf';
   if (startsWith(bytes, TNEF)) return 'msg';
-  const office = officeFormat(data);
-  if (office) return office;
+  return officeFormat(data);
+}
+
+/**
+ * Detect a format from the first bytes of a file. Used when the name and MIME
+ * type are missing or generic.
+ */
+export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
+  const certain = formatFromSignature(data);
+  if (certain) return certain;
+  const bytes = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
+  const ascii = String.fromCharCode(...bytes.subarray(0, 64));
   for (const model of MODEL_FORMATS) {
     const found = model.detect?.(bytes, ascii);
     if (found) return found;
@@ -260,14 +285,12 @@ export function formatFromBytes(data: ArrayBuffer): SupportedFormat | null {
   if (/^(Return-Path|Received|From|MIME-Version|Message-ID|Date|Subject):/im.test(text.slice(0, 200))) {
     return 'eml';
   }
+  if (/^From \S.*\d{4}\r?\n[\w-]+:/.test(text)) return 'eml'; // a mailbox
   return null;
 }
 
 /** Extensions to offer in a file picker's `accept` attribute. */
 export const ACCEPTED_EXTENSIONS: readonly string[] = Object.keys(EXTENSIONS).map((ext) => `.${ext}`);
-
-/** Families whose files look alike from outside, and are easily given each other's endings. */
-const OFFICE = new Set<FormatFamily>(['word', 'spreadsheet', 'slides']);
 
 export interface DetectInput {
   name: string;
@@ -280,14 +303,18 @@ export interface DetectInput {
  * Pick the format for a loaded file. Order: explicit prop, extension, MIME
  * type, then content sniffing. The extension wins over the MIME type because
  * browsers report generic or wrong types for CAD and CSV files (Windows labels
- * `.csv` as `application/vnd.ms-excel`).
+ * `.csv` as `application/vnd.ms-excel`). A file whose first bytes are surely
+ * those of another kind, such as a photo called `scan.pdf`, is what they say.
  */
 export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
   if (explicit) return explicit;
-  if (startsWith(new Uint8Array(data), TNEF)) return 'msg'; // named .dat, like many a text file
+  const certain = formatFromSignature(data);
+  const reason = unsupportedReason(name);
+  if (reason) return certain; // often a photo that a program saved as another kind than its name says
   const named = formatFromName(name) ?? formatFromMime(mime);
-  if (!named) return formatFromBytes(data);
-  // A document with the ending of another kind of document.
-  const office = OFFICE.has(formatFamily(named)) || named === 'rtf' ? officeFormat(data) : null;
-  return office && formatFamily(office) !== formatFamily(named) ? office : named;
+  if (!named) return certain ?? formatFromBytes(data);
+  const family = formatFamily(named);
+  // Parts and drawings are told apart by their engines.
+  if (!certain || family === 'cad' || family === 'model') return named;
+  return formatFamily(certain) === family ? named : certain;
 }

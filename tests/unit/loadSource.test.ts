@@ -8,6 +8,12 @@ describe('nameFromUrl', () => {
     expect(nameFromUrl('https://example.com/a/b/Floor%20Plan.dwg?v=2')).toBe('Floor Plan.dwg');
     expect(nameFromUrl('/samples/report.pdf')).toBe('report.pdf');
     expect(nameFromUrl('https://example.com/')).toBe('document');
+    expect(nameFromUrl('https://example.com/100%.pdf')).toBe('100%.pdf');
+  });
+
+  it('does not take content or a number for a name', () => {
+    expect(nameFromUrl('data:image/png;base64,iVBO/Rw0.pdf')).toBe('document');
+    expect(nameFromUrl('blob:https://example.com/53ad00e6-aa6c')).toBe('document');
   });
 });
 
@@ -49,6 +55,22 @@ describe('loadSource', () => {
     expect(loaded.name).toBe('real.csv');
     expect(loaded.mime).toBe('text/csv');
     expect(loaded.data.byteLength).toBe(3);
+  });
+
+  it('explains in plain words why a download failed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Load failed'))));
+    const refused = await loadSource('https://example.com/x.pdf', { signal: signal() }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(FetchError);
+    expect(refused).toMatchObject({ message: expect.stringContaining('could not be downloaded'), cause: new TypeError('Load failed') });
+
+    const broken = () => new ReadableStream({ pull: (c) => c.error(new TypeError('network error')) });
+    for (const length of ['10', '9000000']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(broken(), { headers: { 'content-length': length } })));
+      const reading = loadSource('https://example.com/x.pdf', { signal: signal(), onProgress: () => undefined });
+      const cut = await reading.catch((e: unknown) => e);
+      expect(cut).toBeInstanceOf(FetchError);
+      expect(cut).toMatchObject({ message: expect.stringContaining('broke off') });
+    }
   });
 
   it('reports HTTP errors', async () => {

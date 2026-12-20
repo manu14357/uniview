@@ -8,8 +8,8 @@ use crate::formula::{error_text, NUM};
 use crate::grid::{Cell, Range, RowFormat, Value, NO_XF};
 use crate::sheet::{Columns, Comment, Filter, RowReader, Sheet};
 
-use super::drawing::{self, Object};
-use super::records::{is_beginning, record, records, whole, Record, EOF};
+use super::drawing::{self, Object, ShapeText};
+use super::records::{is_beginning, pieces, record, records, whole, Record, EOF};
 use super::styles::cf_color;
 use super::text::{runs_of, Encoding};
 use super::{conditional, links, Place};
@@ -28,8 +28,6 @@ pub struct Rows {
     frozen: bool,
     drawing: Vec<u8>,
     objects: Vec<Object>,
-    /// Texts of shapes, by the number of the object.
-    texts: Vec<(u16, String)>,
     notes: Vec<(u16, Comment)>,
     /// The range with filter buttons, and the columns that are filtered.
     filter: Option<Range>,
@@ -50,7 +48,6 @@ impl Rows {
             frozen: false,
             drawing: Vec::new(),
             objects: Vec::new(),
-            texts: Vec::new(),
             notes: Vec::new(),
             filter: place.filter,
             filtered: Vec::new(),
@@ -173,12 +170,16 @@ impl Rows {
                 group.rules.extend(rule);
             }
             0xEC => self.drawing.extend(whole(&self.stream, r).iter()),
-            0x5D => self.objects.push(Object { kind: u16_at(data, 4), id: u16_at(data, 6) }),
+            0x5D => {
+                self.objects.push(Object { kind: u16_at(data, 4), id: u16_at(data, 6), ..Object::default() });
+                // The drawing may go on behind it without a record of its own.
+                let more = pieces(&self.stream, r).split_off(1);
+                self.drawing.extend(more.concat());
+            }
             0x1B6 => {
-                let length = usize::from(u16_at(data, 10));
-                let text = record(&self.stream, r.end).filter(|_| length > 0)?;
-                let text = self.encoding.characters(&mut Bytes(text.data), length)?;
-                self.texts.push((self.objects.last()?.id, text));
+                let (text, more) = shape_text(data, pieces(&self.stream, r).split_off(1), self.encoding);
+                self.drawing.extend(more.concat());
+                self.objects.last_mut()?.text = text.map(Rc::new);
             }
             0x1C => self.note(b, sheet)?,
             _ => {}
@@ -248,7 +249,8 @@ impl Rows {
 
     fn finish(&mut self, sheet: &mut Sheet) {
         for (id, mut note) in self.notes.drain(..) {
-            let Some((_, text)) = self.texts.iter().find(|(of, _)| *of == id) else { continue };
+            let Some(text) = self.objects.iter().find(|of| of.id == id).and_then(|of| of.text.as_ref()) else { continue };
+            let text = &text.text;
             // Excel writes the author into the text as well.
             let without = text.strip_prefix(&note.author).and_then(|text| text.strip_prefix(':'));
             note.text = without.filter(|_| !note.author.is_empty()).unwrap_or(text).trim_start().to_string();
@@ -257,9 +259,47 @@ impl Rows {
         if let Some(range) = self.filter.take() {
             sheet.filters.push(Filter { range, active: std::mem::take(&mut self.filtered), hidden: Vec::new() });
         }
-        drawing::read(&self.drawing, &self.objects, &mut sheet.drawings);
+        drawing::read(&self.drawing, std::mem::take(&mut self.objects), &mut sheet.drawings);
         sheet.conditionals.retain(|group| !group.rules.is_empty());
     }
+}
+
+/// The text of a shape from its record `TxO` and those that continue it, and
+/// the ones among these that belong to the drawing again.
+fn shape_text<'a>(data: &[u8], mut more: Vec<&'a [u8]>, encoding: Encoding) -> (Option<ShapeText>, Vec<&'a [u8]>) {
+    let (mut left, mut sizes) = (usize::from(u16_at(data, 10)), usize::from(u16_at(data, 12)));
+    if left == 0 {
+        return (None, more);
+    }
+    let (mut text, mut used) = (String::new(), 0);
+    for piece in &more {
+        if left == 0 {
+            break;
+        }
+        let width = if encoding.biff8 && piece.first().is_some_and(|flags| flags & 1 != 0) { 2 } else { 1 };
+        let count = (piece.len().saturating_sub(usize::from(encoding.biff8)) / width).min(left);
+        let Some(part) = encoding.characters(&mut Bytes(piece), count) else { break };
+        text += &part;
+        left -= count;
+        used += 1;
+    }
+    let mut fonts = Vec::new();
+    for piece in more.iter().skip(used) {
+        if sizes == 0 {
+            break;
+        }
+        let mut b = Bytes(piece);
+        while let (Some(at), Some(font), Some(_)) = (b.u16(), b.u16(), b.u32()) {
+            fonts.push((at, font));
+        }
+        sizes = sizes.saturating_sub(piece.len());
+        used += 1;
+    }
+    fonts.pop(); // the last one only says where the text ends
+    let flags = u16_at(data, 0);
+    let (across, down) = ((flags >> 1 & 7) as u8, (flags >> 4 & 7) as u8);
+    let runs = runs_of(&text, &fonts);
+    (Some(ShapeText { text, across, down, turned: u16_at(data, 2), runs }), more.split_off(used.min(more.len())))
 }
 
 /// What Excel shows for a number that is none.
@@ -318,6 +358,10 @@ impl RowReader for Rows {
             };
             self.at = r.end;
             if is_beginning(r.id) {
+                // A chart stands behind the record of its shape.
+                if let Some(object) = self.objects.last_mut().filter(|_| self.inner == 0) {
+                    object.chart.get_or_insert(r.at);
+                }
                 self.inner += 1;
             } else if r.id == EOF {
                 if self.inner == 0 {

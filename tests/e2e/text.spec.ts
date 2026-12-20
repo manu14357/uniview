@@ -29,7 +29,8 @@ test('reaches the last line of a log longer than an element can be high', async 
       const row = [...el.querySelectorAll('.uv-line')].find((line) => line.getBoundingClientRect().top >= top);
       return Number(row?.querySelector('.uv-line-no')?.textContent);
     });
-  await expect.poll(firstShown).toBeGreaterThan(lines * 0.45);
+  // Not the rows from the end, which are still there for a moment.
+  await expect.poll(async () => Math.abs((await firstShown()) / lines - 0.5)).toBeLessThan(0.05);
   const before = await firstShown();
   await scroller.hover();
   await page.mouse.wheel(0, 100);
@@ -98,6 +99,25 @@ test('shows a page in an old encoding', async ({ page }) => {
   const title = Buffer.from([0x95, 0x94, 0x95, 0x69]);
   await open(page, 'old.html', Buffer.concat([Buffer.from('<meta charset=shift_jis><h1>'), title, Buffer.from('</h1>')]));
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('部品');
+});
+
+test('links go to a place in the page, or to a new tab, but not to the site around the viewer', async ({ page, context }) => {
+  await open(
+    page,
+    'links.html',
+    '<a href="#end">Contents</a> <a href="/secret" target="_top">Relative</a> <a href="about:blank" target="_self">Outside</a>' +
+      '<div style="height:4000px"></div><p id="end">The end</p>',
+  );
+  const frame = page.frameLocator('iframe');
+  const address = page.url();
+  await frame.getByText('Relative').click();
+  await frame.getByText('Contents').click();
+  await expect(frame.getByText('The end')).toBeInViewport();
+  expect(context.pages().map((tab) => tab.url()).filter((url) => url !== 'about:blank')).toEqual([address]);
+  const opened = context.waitForEvent('page');
+  await frame.getByText('Outside').click();
+  await opened;
+  await expect(frame.getByText('The end')).toBeAttached();
 });
 
 test('a hostile page reaches nobody until asked', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { axesOf, type Axes } from './axis';
 import { contains, Merges } from './merges';
+import { DrawingStore, type DrawingEngine } from './drawingStore';
 import { drawingBox } from './paint/drawings';
 import { GridPainter, headSizes, panesOf, type Scene } from './paint/GridPainter';
 import { readPalette } from './paint/palette';
@@ -18,10 +19,9 @@ import { extendTo, moveSelection, selectCell, selectColumns, selectRange, select
 import { readTile, TileStore } from './tiles';
 
 /** What the grid needs from outside. */
-export interface GridSource {
+export interface GridSource extends DrawingEngine {
   /** Cells of blocks, given as pairs of first row and column; `known` looks are not sent again. */
   tiles(places: number[], known: number): Promise<TileData[]>;
-  image(number: number): Promise<ImageBitmap | null>;
   cell(row: number, col: number): Promise<string>;
   onSelect(selection: Selection | null): void;
   onCopy(range: CellRange): void;
@@ -58,7 +58,7 @@ export class GridView {
   private merges = new Merges(new Uint32Array());
   private tiles = new TileStore();
   private looks: CellLook[] = [];
-  private images = new Map<number, ImageBitmap | null>();
+  private readonly drawings: DrawingStore;
   private palette;
   private selection: Selection | null = null;
   private zoom = 1;
@@ -98,6 +98,7 @@ export class GridView {
     host.append(element, tip);
     this.painter = new GridPainter(canvas.getContext('2d', { alpha: false })!);
     this.palette = readPalette(element);
+    this.drawings = new DrawingStore(source, () => this.invalidate());
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(element);
     this.listen();
@@ -110,7 +111,7 @@ export class GridView {
     clearTimeout(this.settling);
     this.observer.disconnect();
     window.removeEventListener('resize', this.measure);
-    for (const image of this.images.values()) image?.close();
+    this.drawings.close();
     // Give the memory back at once.
     this.canvas.width = this.canvas.height = 0;
     this.element.remove();
@@ -127,10 +128,10 @@ export class GridView {
     this.page = page;
     this.selection = null;
     this.merges = new Merges(page.merges);
-    for (const image of this.images.values()) image?.close();
-    this.images = new Map();
     this.element.dir = page.head.rightToLeft ? 'rtl' : 'ltr';
-    this.reach = this.ends(page);
+    const { sizes, ...reach } = this.ends(page);
+    this.reach = reach;
+    this.drawings.show(page.head.drawings, sizes);
     this.add(tiles);
     this.across.position = this.down.position = 0;
     this.layOut();
@@ -146,10 +147,21 @@ export class GridView {
       this.page = page;
       this.merges = new Merges(page.merges);
       const ends = this.ends(page);
+      this.drawings.grow(page.head.drawings, ends.sizes);
       this.reach = { rows: ends.rows, cols: Math.max(ends.cols, this.reach.cols) };
       this.layOut();
       this.restore(anchor);
     }
+    this.invalidate();
+  }
+
+  /** Looks and pictures that are known mean nothing any more: ask for all that is in view again. */
+  renew(looks: CellLook[]): void {
+    const { read } = this.tiles;
+    this.looks = looks;
+    this.tiles = new TileStore();
+    this.tiles.read = read;
+    this.drawings.renew();
     this.invalidate();
   }
 
@@ -181,15 +193,16 @@ export class GridView {
   }
 
   /** Rows and columns worth scrolling to. */
-  private ends({ head, heights }: SheetPage): { rows: number; cols: number } {
+  private ends({ head, heights }: SheetPage): { rows: number; cols: number; sizes: [number, number][] } {
     let [rows, cols] = [head.drawnRows, head.drawnCols];
     const axes = axesOf({ head, heights } as SheetPage, 1);
-    for (const drawing of head.drawings) {
+    const sizes = head.drawings.map((drawing): [number, number] => {
       const [x, y, width, height] = drawingBox(drawing, axes, 1);
       rows = Math.max(rows, axes.rows.at(y + height) + 1);
       cols = Math.max(cols, axes.cols.at(x + width) + 1);
-    }
-    return { rows: Math.min(MAX_ROWS, rows + SPARE.rows), cols: Math.min(MAX_COLS, cols + SPARE.cols) };
+      return [width, height];
+    });
+    return { rows: Math.min(MAX_ROWS, rows + SPARE.rows), cols: Math.min(MAX_COLS, cols + SPARE.cols), sizes };
   }
 
   // ---------- Sizes and scrolling ----------
@@ -321,7 +334,7 @@ export class GridView {
       looks: this.looks,
       palette: this.palette,
       selection: this.selection,
-      drawings: { list: page!.head.drawings, image: (number) => this.image(number) },
+      drawings: this.drawings,
     };
   }
 
@@ -332,6 +345,7 @@ export class GridView {
     const scene = this.scene();
     this.painter.paint(scene);
     this.load(scene);
+    this.drawings.load(scene.scale);
   };
 
   /** Ask for the blocks that are in view or near it. */
@@ -367,19 +381,6 @@ export class GridView {
       },
       () => tiles.forget(wanted),
     );
-  }
-
-  private image(number: number): ImageBitmap | null {
-    const known = this.images.get(number);
-    if (known !== undefined) return known;
-    const { images } = this;
-    images.set(number, null);
-    void this.source.image(number).then((image) => {
-      if (images !== this.images || this.isGone) return image?.close();
-      images.set(number, image);
-      this.invalidate();
-    });
-    return null;
   }
 
   // ---------- Selection ----------

@@ -222,9 +222,15 @@ impl Walker {
             return Body::default(); // needs scripts, and the plain HTML is there too
         }
         let mut bytes = bytes;
-        while let Some(file) = find_uuencoded(&bytes, 0).filter(|_| self.attachments.len() < MAX_PARTS) {
+        let (mut between, mut from) = (Vec::new(), 0);
+        while let Some(file) = find_uuencoded(&bytes, from).filter(|_| self.attachments.len() < MAX_PARTS) {
             self.attachments.push(Attachment::new(&file.name, "", file.data));
-            bytes.drain(file.start..file.end);
+            between.extend_from_slice(&bytes[from..file.start]);
+            from = file.end;
+        }
+        if from > 0 {
+            between.extend_from_slice(&bytes[from..]);
+            bytes = between;
         }
         let mut text = charset::decode(&bytes, content_type.get("charset"));
         if mime != "text/plain" {

@@ -23,7 +23,7 @@ const SHEETS: &str = "<Worksheet ss:Name=\"One &amp; two\"><Table ss:DefaultRowH
     <Worksheet ss:Name=\"Two\"><Table/><WorksheetOptions><Visible>SheetHidden</Visible></WorksheetOptions></Worksheet>";
 
 fn read(data: Vec<u8>) -> Result<(Book, Sheet), String> {
-    let (mut book, mut source) = crate::open::open(data, "xls")?;
+    let (mut book, mut source) = crate::open::open(data, "xls", None)?;
     let (mut sheet, reader) = source.sheet(0, &mut book);
     if let Some(mut reader) = reader {
         while !reader.read(&mut sheet, &mut book) {}

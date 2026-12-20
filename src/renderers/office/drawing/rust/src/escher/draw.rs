@@ -15,7 +15,7 @@ use crate::list::{List, Rule};
 use crate::media::PictureSource;
 use crate::paint::PictureEffect;
 use crate::shape::{draw_picture, text_place, Group, Looks, Placing};
-use crate::text::{draw_body, Anchor, CharStyle, Direction, TextAlign, TextBody, Warp};
+use crate::text::{body_bounds, draw_body, Anchor, CharStyle, Direction, TextAlign, TextBody, Warp};
 
 /// What the program that wrote the shapes says about them.
 pub trait Host<'a>: Palette {
@@ -109,7 +109,8 @@ impl<'a> Painter<'_, 'a> {
             // A shadow falls from the text if there is nothing else.
             let shadow = only_text && !looks.effects.is_empty();
             if shadow {
-                list.layer(matrix.apply_rect(rect).grown(8.0), 1.0, &looks.effects.list);
+                let covered = matrix.apply_rect(body_bounds(&body, self.fonts, rect));
+                list.layer(covered.grown(8.0), 1.0, &looks.effects.list);
             }
             list.scope(|list| {
                 list.transform(matrix);

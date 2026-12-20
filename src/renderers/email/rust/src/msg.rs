@@ -1,11 +1,12 @@
 //! Outlook messages saved as `.msg`: a compound file with a stream for every
 //! long property and a table of the short ones.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use uniview_cfb::{CompoundFile, EntryKind, Kind, Writer, ROOT};
 
-use crate::mapi::{self, tag, Bag, Value};
+use crate::mapi::{self, named, tag, Bag, Value};
 use crate::message::{Attachment, Content, Detail, Message, MAX_PARTS};
 
 type File = Rc<CompoundFile<Vec<u8>>>;
@@ -48,7 +49,7 @@ fn starts_with(name: &str, start: &str) -> bool {
 
 /// Read the properties in a storage, except the data of an attachment. The
 /// table starts behind a header whose size depends on the kind of storage.
-fn read_bag(file: &File, storage: u32, header: usize, names: &[(u16, u32)]) -> Bag {
+fn read_bag(file: &File, storage: u32, header: usize, names: &HashMap<u16, u32>) -> Bag {
     let mut values = Vec::new();
     if let Some(table) = file.child(storage, PROPERTIES) {
         let table = file.read_entry(table);
@@ -60,28 +61,35 @@ fn read_bag(file: &File, storage: u32, header: usize, names: &[(u16, u32)]) -> B
             values.extend(Value::fixed(kind, bytes).map(|value| (tag, value)));
         }
     }
+    let mut left = file.data().len();
     for (id, entry) in file.children(storage).filter(|(_, entry)| entry.kind == EntryKind::Stream) {
         // __substg1.0_ and the number and type of the property.
         let Some(number) = entry.name.get(12..20).and_then(|digits| u32::from_str_radix(digits, 16).ok()) else { continue };
         let (tag, kind) = ((number >> 16) as u16, number as u16);
         if entry.name.len() == 20 && tag != tag::ATTACH_DATA {
-            values.extend(Value::variable(kind, file.read_entry(id).into_owned()).map(|value| (tag, value)));
+            values.extend(Value::variable(kind, read_within(file, id, &mut left)).map(|value| (tag, value)));
         }
     }
-    let named = names.iter().filter_map(|&(tag, number)| {
-        Some((number, values.iter().find(|(key, _)| *key == tag)?.1.clone()))
-    });
+    let named = values.iter().filter_map(|(tag, value)| Some((*names.get(tag)?, value.clone())));
     Bag { named: named.collect(), values, code_page: None }
 }
 
-/// Which tags the named properties have in this file: tag and number.
-fn read_names(file: &File) -> Vec<(u16, u32)> {
-    let Ok(table) = file.read(&format!("{NAMES}/__substg1.0_00030102")) else { return Vec::new() };
+/// Read a stream, and take its size off what is `left`. All streams together
+/// are no larger than the file, unless it was made to fill the memory.
+fn read_within(file: &File, id: u32, left: &mut usize) -> Vec<u8> {
+    let data = file.read_range(id, 0, *left).into_owned();
+    *left -= data.len();
+    data
+}
+
+/// The numbers of the named properties that are used here, by their tags in this file.
+fn read_names(file: &File) -> HashMap<u16, u32> {
+    let Ok(table) = file.read(&format!("{NAMES}/__substg1.0_00030102")) else { return HashMap::new() };
     let entries = table.as_chunks::<8>().0.iter().filter_map(|entry| {
         let number = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]);
         let (kind, index) = (entry[4], u16::from_le_bytes([entry[6], entry[7]]));
         // The others are named by a text.
-        (kind & 1 == 0).then_some((0x8000u16.checked_add(index)?, number))
+        (kind & 1 == 0 && named::ALL.contains(&number)).then_some((0x8000u16.checked_add(index)?, number))
     });
     entries.collect()
 }
@@ -95,7 +103,7 @@ fn read_attachment(file: &File, storage: u32, properties: &Bag) -> Option<Attach
     }
     let object = file.child(storage, "__substg1.0_3701000D")?;
     if file.child(object, PROPERTIES).is_some() {
-        let mut inside = read_bag(file, object, 24, &[]);
+        let mut inside = read_bag(file, object, 24, &HashMap::new());
         inside.code_page = properties.code_page;
         attachment = Attachment::new("", "", Embedded { file: file.clone(), storage: object, message: true });
         mapi::describe_attachment(properties, &mut attachment);
@@ -185,24 +193,27 @@ impl Embedded {
 
 impl Content for Embedded {
     fn size(&self) -> usize {
-        self.streams(self.storage).iter().filter_map(|(_, id)| self.file.entry(*id)).map(|entry| entry.size as usize).sum()
+        let whole = self.file.data().len() as u64;
+        let sizes = self.streams(self.storage).into_iter().filter_map(|(_, id)| Some(self.file.entry(id)?.size));
+        sizes.fold(0u64, u64::saturating_add).min(whole) as usize
     }
 
     fn read(&self) -> Vec<u8> {
         let mut writer = Writer::new();
+        let mut left = self.file.data().len();
         if self.message {
             writer = writer.class_id(MESSAGE_CLASS_ID);
             // The names of the properties are only kept once, at the top.
             if let Some(names) = self.file.child(ROOT, NAMES) {
                 for (path, id) in self.streams(names) {
-                    writer = writer.stream(&format!("{NAMES}/{path}"), &self.file.read_entry(id));
+                    writer = writer.stream(&format!("{NAMES}/{path}"), &read_within(&self.file, id, &mut left));
                 }
             }
         } else if let Some(entry) = self.file.entry(self.storage) {
             writer = writer.class_id(entry.class_id);
         }
         for (path, id) in self.streams(self.storage) {
-            let data = self.file.read_entry(id);
+            let data = read_within(&self.file, id, &mut left);
             if self.message && path.eq_ignore_ascii_case(PROPERTIES) {
                 // The header of a message on its own is eight bytes longer.
                 let (header, table) = data.split_at(data.len().min(24));

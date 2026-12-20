@@ -239,6 +239,11 @@ fn encoded_word(text: &[u8]) -> Option<(String, Vec<u8>, usize)> {
     // A language may follow the name: utf-8*en.
     let charset = String::from_utf8_lossy(&rest[..first]);
     let charset = charset.split('*').next().unwrap_or("").to_owned();
+    // Not a character set at all: the text stays as it is. This comes before
+    // the word is read, which may go on to the end of a very long field.
+    if charset.contains(' ') && decode_label(b"", &charset).is_none() {
+        return None;
+    }
     let encoding = rest.get(first + 1)?.to_ascii_lowercase();
     if charset.is_empty() || rest.get(first + 2) != Some(&b'?') || !matches!(encoding, b'b' | b'q') {
         return None;
@@ -261,10 +266,6 @@ fn encoded_word(text: &[u8]) -> Option<(String, Vec<u8>, usize)> {
         None => (content, 0),
     };
     let bytes = if encoding == b'b' { decode_base64(content) } else { decode_quoted_printable(content, true) };
-    // Not a character set at all: leave the text as it is.
-    if bytes.iter().any(|b| *b >= 0x80) && charset.contains(' ') && decode_label(b"", &charset).is_none() {
-        return None;
-    }
     Some((charset, bytes, 2 + first + 3 + content.len() + closed))
 }
 

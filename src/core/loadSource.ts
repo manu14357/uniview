@@ -10,20 +10,27 @@ export class FetchError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'FetchError';
   }
 }
 
 /** File name from the last path segment of a URL, decoded. */
 export function nameFromUrl(url: string): string {
+  let last: string;
   try {
-    const path = new URL(url, 'http://local/').pathname;
-    const last = path.slice(path.lastIndexOf('/') + 1);
-    return decodeURIComponent(last) || 'document';
+    const { protocol, pathname } = new URL(url, 'http://local/');
+    if (protocol === 'data:' || protocol === 'blob:') return 'document'; // what follows is content, or a number
+    last = pathname.slice(pathname.lastIndexOf('/') + 1);
   } catch {
     return 'document';
+  }
+  try {
+    return decodeURIComponent(last) || 'document';
+  } catch {
+    return last; // a "%" that is only a letter
   }
 }
 
@@ -44,6 +51,23 @@ export function nameFromDisposition(header: string | null): string | null {
 
 /** Below this size a download is read in one piece, without progress. */
 const SMALL_DOWNLOAD = 4 * 1024 * 1024;
+
+/** Fetch and read a file, with errors that a person understands: each browser has its own words. */
+async function download(url: string, onProgress: ((fraction: number) => void) | undefined, signal: AbortSignal) {
+  const explain = (message: string) => (cause: unknown) => {
+    throw signal.aborted ? cause : new FetchError(message, undefined, { cause });
+  };
+  const response = await fetch(url, { signal }).catch(
+    explain('The file could not be downloaded. Check its address and the connection. Its server may also not allow this page to read it.'),
+  );
+  if (!response.ok) {
+    throw new FetchError(`Could not download the file (HTTP ${response.status}).`, response.status);
+  }
+  const data = await readWithProgress(response, onProgress, signal).catch(
+    explain('The download of the file broke off. Check the connection, then open the file again.'),
+  );
+  return { response, data };
+}
 
 async function readWithProgress(
   response: Response,
@@ -83,11 +107,7 @@ export async function loadSource(
 ): Promise<LoadedSource> {
   const { fileName, signal, onProgress } = options;
   if (typeof source === 'string') {
-    const response = await fetch(source, { signal });
-    if (!response.ok) {
-      throw new FetchError(`Could not download the file (HTTP ${response.status}).`, response.status);
-    }
-    const data = await readWithProgress(response, onProgress, signal);
+    const { response, data } = await download(source, onProgress, signal);
     const name =
       fileName ?? nameFromDisposition(response.headers.get('content-disposition')) ?? nameFromUrl(source);
     return { data, name, mime: response.headers.get('content-type') };

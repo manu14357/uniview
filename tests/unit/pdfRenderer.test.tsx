@@ -8,9 +8,10 @@ import PdfRenderer from '../../src/renderers/pdf/PdfRenderer';
 import { dropPdfRead, startPdfRead, takePdfRead } from '../../src/renderers/pdf/preload';
 import type { EngineRequest, EngineResponse } from '../../src/renderers/shared/engineProtocol';
 
-/** A worker that answers like the engine, for files whose only byte says what they are. */
+/** A worker that answers like the engine, for files whose first byte says what they are, and the second who they are. */
 const PROTECTED = 1;
 const DAMAGED = 2;
+const ENDLESS = 3;
 let opened: number[] = [];
 let closed: number[] = [];
 const workers: FakeWorker[] = [];
@@ -19,36 +20,38 @@ let trapNext = false;
 class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
   onerror = null;
-  private readonly documents = new Set<number>();
+  private readonly documents = new Map<number, number>();
+  terminated = false;
   constructor() {
     workers.push(this);
   }
-  terminate() {}
+  terminate() {
+    this.terminated = true;
+  }
   postMessage(request: EngineRequest) {
     if (request.type !== 'call') return;
     const answer = (response: object) => setTimeout(() => this.onmessage?.({ data: { id: request.id, ...response } as never }));
     const refuse = (code: string | undefined, message: string, fatal = false) => answer({ type: 'error', code, message, fatal });
-    const [first, second] = request.args as [ArrayBuffer | number, string];
+    const [id, data, password] = request.args as [number, ArrayBuffer, string];
     if (trapNext && request.method !== 'close') {
       trapNext = false;
       return refuse(undefined, 'unreachable', true);
     }
     if (request.method === 'open') {
-      const [kind] = new Uint8Array(first as ArrayBuffer);
+      const [kind, name = 0] = new Uint8Array(data);
+      if (kind === ENDLESS) return;
       if (kind === DAMAGED) return refuse('damaged', 'This PDF is damaged.');
-      if (kind === PROTECTED && second !== 'right') return refuse('password', 'This PDF is password protected.');
-      const id = opened.length + 1;
+      if (kind === PROTECTED && password !== 'right') return refuse('password', 'This PDF is password protected.');
       opened.push(id);
-      this.documents.add(id);
-      return answer({ type: 'result', value: { id, pages: [{ width: 600, height: 800 }], title: 'A title', author: 'A. Uthor' } });
+      this.documents.set(id, name);
+      return answer({ type: 'result', value: { pages: [{ width: 600, height: 800 }], title: 'A title', author: 'A. Uthor' } });
     }
-    if (!this.documents.has(first as number)) return refuse(undefined, 'The document was closed.');
     if (request.method === 'close') {
-      closed.push(first as number);
-      this.documents.delete(first as number);
+      if (this.documents.delete(id)) closed.push(id);
       return answer({ type: 'result' });
     }
-    const value = request.method === 'draw' ? new Uint8ClampedArray(4) : request.method === 'text' ? { runs: [] } : [];
+    if (!this.documents.has(id)) return refuse('closed', 'The document was closed.');
+    const value = request.method === 'draw' ? new Uint8ClampedArray(4) : request.method === 'text' ? { runs: [this.documents.get(id)] } : [];
     return answer({ type: 'result', value });
   }
 }
@@ -56,7 +59,7 @@ class FakeWorker {
 const settle = async () => {
   for (let i = 0; i < 12; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 };
-const file = (kind = 0) => new Uint8Array([kind]).buffer;
+const file = (kind = 0, name = 0) => new Uint8Array([kind, name]).buffer;
 
 function show(data: ArrayBuffer, strict = false) {
   const onReady = vi.fn();
@@ -168,10 +171,48 @@ describe('PDF viewer', () => {
     const before = workers.length;
     trapNext = true;
     const { signal } = new AbortController();
-    expect(await pdf.text(0, signal)).toEqual({ runs: [] });
+    expect(await pdf.text(0, signal)).toEqual({ runs: [0] });
     expect(workers.length).toBe(before + 1);
     pdf.close();
     expect(container.querySelector('.uv-page')).not.toBeNull();
+  });
+});
+
+describe('PDF files next to each other', () => {
+  const { signal } = new AbortController();
+
+  it('never shows another file after the engine was replaced while this one was idle', async () => {
+    const idle = await PdfFile.open(file(0, 1));
+    trapNext = true;
+    await expect(PdfFile.open(file(DAMAGED))).rejects.toThrow('damaged');
+    const other = await PdfFile.open(file(0, 2));
+    expect(await idle.text(0, signal)).toEqual({ runs: [1] });
+    expect(await other.text(0, signal)).toEqual({ runs: [2] });
+    idle.close();
+    expect(await other.text(0, signal)).toEqual({ runs: [2] });
+    other.close();
+  });
+
+  it('opens a file although another one stopped the engine meanwhile', async () => {
+    trapNext = true;
+    const [bad, good] = [PdfFile.open(file(DAMAGED)), PdfFile.open(file(0, 5))];
+    await expect(bad).rejects.toThrow('damaged');
+    expect(await (await good).text(0, signal)).toEqual({ runs: [5] });
+    (await good).close();
+  });
+
+  it('does not let a file that never opens hold up the next ones once it is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const data = file(ENDLESS);
+      startPdfRead(data);
+      const busy = workers[workers.length - 1];
+      dropPdfRead(data);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(busy.terminated).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

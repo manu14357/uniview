@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ControlsContext, createControlsStore } from '../../src/core/controls';
-import { covers, drawScale, MAX_WHOLE_PIXELS, partToDraw, unrotated } from '../../src/renderers/pages/layout';
+import { covers, drawScale, MAX_SIDE, MAX_WHOLE_PIXELS, partToDraw, unrotated } from '../../src/renderers/pages/layout';
 import { PagedView } from '../../src/renderers/pages/PagedView';
 import { PageQueue, Work } from '../../src/renderers/pages/pageQueue';
 import type { DrawArea, PagedSource, PageSize } from '../../src/renderers/pages/types';
@@ -391,6 +391,64 @@ describe('paged view', () => {
     });
   });
 
+  it('says that a document is there although the view is hidden', async () => {
+    viewport = { width: 0, height: 0 };
+    const { source, drawings } = fakeSource();
+    const onShown = vi.fn();
+    show(source, a4(3), { onShown });
+    await flush();
+    expect(drawings).toHaveLength(0);
+    expect(onShown).toHaveBeenCalledTimes(1);
+    viewport = { width: WIDTH, height: HEIGHT };
+    act(() => resized.forEach((callback) => callback()));
+    await flush();
+    await finish(...drawings);
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays as it is while a host hides the view', async () => {
+    const { source, drawings } = fakeSource();
+    const { store, scrollTo, shown } = show(source, a4(9));
+    await flush();
+    await scrollTo(3000);
+    await finish(...drawings);
+    const [zoom, pages, drawn] = [store.get().zoom, shown(), drawings.length];
+    const resize = (width: number, height: number) => {
+      viewport = { width, height };
+      act(() => resized.forEach((callback) => callback()));
+    };
+    resize(0, 0);
+    expect(store.get().zoom).toBe(zoom);
+    resize(WIDTH, HEIGHT);
+    await flush();
+    expect(shown()).toEqual(pages);
+    expect(drawings).toHaveLength(drawn);
+  });
+
+  it('fits a page that is larger than the smallest zoom shows', async () => {
+    const { source } = fakeSource();
+    const { store, container } = show(source, [{ width: 40_000, height: 30_000 }]);
+    await flush();
+    const page = container.querySelector<HTMLElement>('.uv-page')!;
+    expect(parseFloat(page.style.width)).toBeLessThanOrEqual(WIDTH - 48);
+    act(() => store.get().zoomIn!());
+    act(() => store.get().zoomOut!());
+    act(() => store.get().zoomOut!());
+    expect(store.get().zoom).toBeCloseTo((WIDTH - 48) / 40_000, 4);
+  });
+
+  it('zooms thousands of pages only as far as the browser can scroll', async () => {
+    const { source } = fakeSource();
+    const { store, scroller, scrollTo, shown } = show(source, a4(8000));
+    await flush();
+    for (let i = 0; i < 20; i++) act(() => store.get().zoomIn!());
+    const content = scroller.querySelector<HTMLElement>('.uv-pages-content')!;
+    expect(parseFloat(content.style.height)).toBeLessThan(17_895_000);
+    act(() => store.get().goToPage!(8000));
+    await scrollTo(scroller.scrollTop);
+    expect(shown()).toContain(8000);
+  });
+
   it('gives up everything when it closes', async () => {
     const { source, drawings } = fakeSource();
     const { unmount } = show(source, a4(5));
@@ -454,6 +512,15 @@ describe('page layout', () => {
     expect(unrotated({ x: 0, y: 0, width: 20, height: 10 }, page, 90)).toEqual({ x: 0, y: 180, width: 10, height: 20 });
     expect(unrotated({ x: 0, y: 0, width: 20, height: 10 }, page, 180)).toEqual({ x: 80, y: 190, width: 20, height: 10 });
     expect(unrotated({ x: 0, y: 0, width: 20, height: 10 }, page, 270)).toEqual({ x: 90, y: 0, width: 10, height: 20 });
+  });
+
+  it('keeps the canvas of a very long page within what browsers draw', () => {
+    for (const page of [{ width: 13, height: 19_200 }, { width: 100_000, height: 2 }]) {
+      const { scale, partial } = drawScale(page, 8, 2);
+      expect(partial).toBe(true);
+      expect(Math.max(page.width, page.height) * scale).toBeLessThanOrEqual(MAX_SIDE);
+    }
+    expect(drawScale({ width: 13, height: 19_200 }, 0.5, 1)).toEqual({ scale: 0.5, partial: false });
   });
 
   it('draws somewhat more than is visible, within the page', () => {

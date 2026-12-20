@@ -30,7 +30,7 @@ export function useTextViewer(text: string, options: { defaultWrap: boolean; ext
   const [matchIndex, setMatchIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const matches = useMemo(() => findRows(rows.rows, pattern, MAX_MATCHES), [rows, pattern]);
+  const matches = useMemo(() => findRows(rows.rows, pattern, MAX_MATCHES, rows.lineOf), [rows, pattern]);
   useEffect(() => setMatchIndex(0), [matches]);
 
   const step = useCallback(

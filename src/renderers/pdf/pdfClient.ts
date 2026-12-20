@@ -11,29 +11,44 @@ const host = new EngineHost<PdfApi>(
 /** Start the worker and the PDF engine, so that a file only has to be read. */
 export const preparePdfEngine = () => host.prepare();
 
+/**
+ * The page numbers the files, not the worker: a worker that had to be replaced
+ * would give the same numbers to other files.
+ */
+let nextFile = 1;
+
+const closeInEngine = (id: number) => void host.call('close', [id]).catch(() => undefined); // gone with its worker
+
 /** An open PDF file. Close it when it is no longer shown. */
 export class PdfFile implements PagedSource {
-  private reopening: Promise<void> | null = null;
+  private reopening: Promise<unknown> | null = null;
   private closed = false;
 
   private constructor(
+    private readonly id: number,
     private readonly data: ArrayBuffer,
     private readonly password: string,
-    private opened: OpenedPdf,
+    private readonly opened: OpenedPdf,
   ) {}
 
   /**
-   * Open a file. `data` is kept: the worker gets a copy. When `signal` is
-   * aborted, the file is closed as soon as it is open.
+   * Open a file. `data` is kept: the worker gets a copy. Abort `signal` when
+   * the file is no longer wanted before it is open.
    */
   static async open(data: ArrayBuffer, password = '', signal?: AbortSignal): Promise<PdfFile> {
-    const opening = host.call('open', [data.slice(0), password]);
-    const file = new PdfFile(data, password, await opening);
-    if (signal?.aborted) {
-      file.close();
-      throw new DOMException('The file was closed.', 'AbortError');
+    const id = nextFile++;
+    const attempt = () => host.call('open', [id, data.slice(0), password], { signal });
+    try {
+      // Another file may have stopped the engine meanwhile; this one gets a second chance.
+      const opened = await attempt().catch((error: unknown) => {
+        if (error instanceof EngineError && error.restarted) return attempt();
+        throw error;
+      });
+      return new PdfFile(id, data, password, opened);
+    } catch (error) {
+      if (signal?.aborted) closeInEngine(id);
+      throw error;
     }
-    return file;
   }
 
   get pages() {
@@ -68,39 +83,55 @@ export class PdfFile implements PagedSource {
   close() {
     if (this.closed) return;
     this.closed = true;
-    host.call('close', [this.opened.id]).catch(() => undefined); // gone with its worker
+    closeInEngine(this.id);
   }
 
-  /** Call the engine about this file, and open the file again if its worker was replaced. */
+  /** Call the engine about this file, and open the file again if its worker was replaced, now or before. */
   private async call<M extends 'draw' | 'text' | 'links'>(
     method: M,
     args: Parameters<PdfApi[M]> extends [number, ...infer Rest] ? Rest : never,
     options: CallOptions,
   ): Promise<ReturnType<PdfApi[M]>> {
     const attempt = () =>
-      host.call(method, [this.opened.id, ...args] as unknown as Parameters<PdfApi[M]>, options) as Promise<
+      host.call(method, [this.id, ...args] as unknown as Parameters<PdfApi[M]>, options) as Promise<
         ReturnType<PdfApi[M]>
       >;
     await this.reopening;
     try {
       return await attempt();
     } catch (error) {
-      if (!(error instanceof EngineError && error.restarted) || this.closed || options.signal?.aborted) throw error;
+      const isGone = error instanceof EngineError && (error.restarted || error.code === 'closed');
+      if (!isGone || this.closed || options.signal?.aborted) throw error;
       await this.reopen();
       return attempt();
     }
   }
 
-  private reopen(): Promise<void> {
-    this.reopening ??= host
-      .call('open', [this.data.slice(0), this.password])
-      .then((opened) => {
-        this.opened = opened;
-        if (this.closed) host.call('close', [opened.id]).catch(() => undefined);
-      })
-      .finally(() => {
-        this.reopening = null;
-      });
+  private reopen(): Promise<unknown> {
+    this.reopening ??= host.call('open', [this.id, this.data.slice(0), this.password]).finally(() => {
+      this.reopening = null;
+      if (this.closed) closeInEngine(this.id);
+    });
     return this.reopening;
   }
+}
+
+/** A file on its way to be open. */
+export interface PdfOpening {
+  file: Promise<PdfFile>;
+  /** Not wanted any more: closes the file, also when it is open already. */
+  drop: () => void;
+}
+
+export function openPdf(data: ArrayBuffer, password = ''): PdfOpening {
+  const controller = new AbortController();
+  const file = PdfFile.open(data, password, controller.signal);
+  const drop = () => {
+    controller.abort();
+    file.then(
+      (opened) => opened.close(),
+      () => undefined,
+    );
+  };
+  return { file, drop };
 }

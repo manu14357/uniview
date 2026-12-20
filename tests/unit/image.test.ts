@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { detectFormat, formatFromBytes, unsupportedReason } from '../../src/core/formats';
 import { initSync } from '../../src/renderers/image/engine/tiff.js';
-import { viewBoxSize } from '../../src/renderers/image/picture';
+import { viewBoxSize, withNamespace } from '../../src/renderers/image/picture';
 import { shrinkFor } from '../../src/renderers/image/protocol';
 import { tiffReader } from '../../src/renderers/image/tiffReader';
 import { covers, pieceAround, visibleArea } from '../../src/renderers/image/viewArea';
@@ -101,6 +101,17 @@ describe('viewBoxSize', () => {
     expect(viewBoxSize('<svg viewBox="0 0 0 -4">')).toBeNull();
     expect(viewBoxSize('<svg>')).toBeNull();
     expect(viewBoxSize('no picture')).toBeNull();
+  });
+});
+
+describe('withNamespace', () => {
+  it('completes a drawing cut out of a web page, and nothing else', () => {
+    expect(withNamespace('<!-- logo --><svg width="5"><path/></svg>')).toBe(
+      '<!-- logo --><svg xmlns="http://www.w3.org/2000/svg" width="5"><path/></svg>',
+    );
+    expect(withNamespace('<svg><path/></svg>')).toContain('xmlns');
+    expect(withNamespace('<svg xmlns="http://www.w3.org/2000/svg">')).toBeNull();
+    expect(withNamespace('<html></html>')).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -39,6 +39,24 @@ export function engineAssets(): Plugin {
         return { code: code.replace(LOADER_DEFAULT, fallback), map: null };
       }
       return null;
+    },
+  };
+}
+
+const RELATIVE_IMPORT = /\bimport\s*\(\s*["'`]\.|\b(?:from|import)\s*["']\./;
+
+/** Stop the library build when a worker needs other files, which apps would not get. */
+export function completeWorkers(): Plugin {
+  return {
+    name: 'uniview:complete-workers',
+    apply: 'build',
+    writeBundle({ dir }) {
+      const assets = resolve(dir ?? 'dist', 'assets');
+      const workers = readdirSync(assets).filter((name) => /\.worker-[\w-]+\.js$/.test(name));
+      if (!workers.length) this.error('No workers were built');
+      for (const name of workers) {
+        if (RELATIVE_IMPORT.test(readFileSync(resolve(assets, name), 'utf8'))) this.error(`${name} imports another file`);
+      }
     },
   };
 }
