@@ -2,16 +2,20 @@ import type { CadScene } from './protocol';
 import type { CadView } from './CadView';
 import { labelsToSvg } from './labels';
 import { EXPORT_PALETTE } from './palette';
-import { dashArray, sceneFills, scenePolylines } from './sceneShapes';
+import { dashArray, exportArea, sceneFills, scenePolylines } from './sceneShapes';
 import type { CadExportFormat } from '../../core/types';
 
 const fmt = (value: number) => (Math.abs(value) < 1e-9 ? '0' : Number(value.toPrecision(7)).toString());
 
+/** Characters that no XML file may have, however they are written. */
+// eslint-disable-next-line no-control-regex
+const NOT_XML = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g;
+
 /** Vector SVG of the visible drawing, y flipped to SVG's downward axis. */
 export function sceneToSvg(scene: CadScene, visible: (layerIndex: number) => boolean): string {
-  const [minX, minY, maxX, maxY] = scene.paper ?? scene.bounds;
-  const width = Math.max(maxX - minX, 1e-6);
-  const height = Math.max(maxY - minY, 1e-6);
+  const [minX, minY, maxX, maxY] = exportArea(scene);
+  const width = maxX - minX;
+  const height = maxY - minY;
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(minX)} ${fmt(-maxY)} ${fmt(width)} ${fmt(height)}" width="${fmt(width)}" height="${fmt(height)}">`,
     `<rect x="${fmt(minX)}" y="${fmt(-maxY)}" width="${fmt(width)}" height="${fmt(height)}" fill="#ffffff"/>`,
@@ -41,7 +45,7 @@ export function sceneToSvg(scene: CadScene, visible: (layerIndex: number) => boo
       `<path d="${d}" stroke="${line.color}" stroke-width="${fmt(widthPx)}" vector-effect="non-scaling-stroke"${opacity('stroke-opacity', line.alpha)}${dashAttr}/>`,
     );
   }
-  const labels = labelsToSvg(scene.labels, visible);
+  const labels = labelsToSvg(scene.labels, visible).replace(NOT_XML, '');
   if (labels) parts.push(labels);
   parts.push('</g></svg>');
   return parts.join('\n');
@@ -67,8 +71,8 @@ export async function exportDrawing(view: CadView, format: CadExportFormat): Pro
       picture: (width, height) => view.renderImage(width, height, EXPORT_PALETTE),
     });
   }
-  const [minX, minY, maxX, maxY] = scene.paper ?? scene.bounds;
-  const aspect = Math.max(maxX - minX, 1e-6) / Math.max(maxY - minY, 1e-6);
+  const [minX, minY, maxX, maxY] = exportArea(scene);
+  const aspect = (maxX - minX) / (maxY - minY);
   const longEdge = 4096;
   const canvas = view.renderImage(
     Math.round(aspect >= 1 ? longEdge : longEdge * aspect),

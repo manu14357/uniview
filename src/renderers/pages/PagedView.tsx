@@ -104,7 +104,11 @@ export function PagedView({
   const [rotation, setRotation] = useState(0);
   const [scrollBox, setScrollBox] = useState({ top: 0, left: 0 });
   const [zooming, setZooming] = useState(false);
-  const [scrollRef, size] = useElementSize<HTMLDivElement>();
+  const [scrollRef, measured] = useElementSize<HTMLDivElement>();
+  // While a host hides the view, as behind a tab, the pages stay as they were.
+  const shownSize = useRef(measured);
+  if (measured.width && measured.height) shownSize.current = measured;
+  const size = shownSize.current;
   const dpr = usePixelRatio();
   const anchor = useRef<Anchor | null>(null);
   const previousLayout = useRef<Layout | null>(null);

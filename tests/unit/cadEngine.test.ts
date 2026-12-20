@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Drawing, initSync } from '../../src/renderers/cad/engine/cad_engine.js';
 import { sceneToSvg } from '../../src/renderers/cad/cadExport';
-import { compileScene } from '../../src/renderers/cad/packScene';
+import { compileFirst, compileScene } from '../../src/renderers/cad/packScene';
 import { dashArray, scenePolylines } from '../../src/renderers/cad/sceneShapes';
 import { PATTERN_ROW, SEGMENT_STRIDE, type CadDrawingInfo } from '../../src/renderers/cad/protocol';
 
@@ -148,10 +148,75 @@ describe('CAD text the stroke font cannot draw', () => {
 
   it('stretches fit text between its two points', () => {
     const scene = compile();
-    const [minX, , maxX] = scene.bounds;
     const origin = scene.labels[0].x; // the scene x of drawing x = 0
-    expect(minX).toBeCloseTo(origin, 1);
-    expect(maxX - origin).toBeCloseTo(30, 0);
+    const notes = scene.layerNames.indexOf('NOTES');
+    const xs = scenePolylines(scene, (layer) => layer === notes).flatMap((line) => line.points.filter((_, i) => i % 2 === 0));
+    // The font leaves a little room before its F.
+    expect(Math.min(...xs) - origin).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...xs) - origin).toBeLessThan(3);
+    expect(Math.max(...xs) - origin).toBeCloseTo(30, 0);
+  });
+
+  describe('counts in the size of the drawing', () => {
+    const open = (...entities: (string | number)[][]) =>
+      new Drawing(
+        new TextEncoder().encode(
+          [...dxf.split('\n').slice(0, 10), '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF'].join('\n'),
+        ),
+        true,
+      );
+    /** Width and height, and the middle in the coordinates of the drawing. */
+    const size = (drawing: Drawing) => {
+      const scene = compileScene(drawing, 'Model');
+      drawing.free();
+      const [minX, minY, maxX, maxY] = scene.bounds;
+      const { origin } = scene;
+      return { width: maxX - minX, height: maxY - minY, x: origin[0] + (minX + maxX) / 2, y: origin[1] + (minY + maxY) / 2 };
+    };
+    const line = (x: number, y: number) => ['0', 'LINE', '8', '0', '10', 0, '20', 0, '30', 0, '11', x, '21', y, '31', 0];
+
+    it('when there is nothing else, wherever it stands', () => {
+      // Four characters, each as wide as the text is high; a little hangs below the line.
+      for (const [x, y] of [[0, 0], [500_000, -300_000]]) {
+        const it = size(open(text('図面番号', x, y, 5)));
+        expect(it.width).toBeCloseTo(20, 1);
+        expect(it.height).toBeGreaterThanOrEqual(5);
+        expect(it.height).toBeLessThan(6);
+        expect(it.x).toBeCloseTo(x + 10, 1);
+        expect(Math.abs(it.y - y)).toBeLessThan(3);
+      }
+    });
+
+    it('at the edge, and turned', () => {
+      const flat = size(open(line(100, 50), text('図面番号', 95, 20, 5)));
+      expect(flat.width).toBeCloseTo(115, 1);
+      expect(flat.height).toBeCloseTo(50, 1);
+      const upright = size(open(line(100, 50), text('図面番号', 50, 45, 5, ['50', 90])));
+      expect(upright.width).toBeCloseTo(100, 1);
+      expect(upright.height).toBeCloseTo(65, 1);
+      // Right-aligned text reaches to the left of its point.
+      const right = size(open(line(100, 50), text('図面番号', 0, 20, 5, ['72', 2, '11', 5, '21', 20, '31', 0])));
+      expect(right.width).toBeCloseTo(115, 1);
+    });
+
+    it('and is not taken for an empty layout when a file is opened', () => {
+      const drawing = open(text('図面番号', 0, 0, 5));
+      const { layouts } = JSON.parse(drawing.info()) as CadDrawingInfo;
+      expect(layouts.length).toBeGreaterThan(1);
+      expect(compileFirst(drawing, layouts).layout).toBe('Model');
+      drawing.free();
+    });
+  });
+
+  it.each(['floor-plan.dwg', 'floor-plan.dxf'])('leaves the first view of %s as it was', (name) => {
+    const drawing = new Drawing(sample(name), name.endsWith('dxf'));
+    const { layouts } = JSON.parse(drawing.info()) as CadDrawingInfo;
+    const scene = compileFirst(drawing, layouts);
+    const compiled = drawing.compile('Model');
+    expect(scene.layout).toBe('Model');
+    expect(scene.bounds).toEqual([...compiled.bounds()]);
+    compiled.free();
+    drawing.free();
   });
 
   it('writes labels into the SVG export', () => {
