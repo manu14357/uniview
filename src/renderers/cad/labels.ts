@@ -94,6 +94,14 @@ export function labelMatrix(label: CadLabel): [number, number, number, number, n
   return [xx - ox, xy - oy, yx - ox, yy - oy, ox, oy];
 }
 
+/** Corners of the box a label fills, in scene coordinates. */
+export function labelCorners(label: CadLabel): [number, number][] {
+  const [a, b, c, d, e, f] = labelMatrix(label);
+  const width = measure(label);
+  const [top, bottom] = [-INK * FONT_PX, (1 - INK) * FONT_PX];
+  return [[0, top], [width, top], [width, bottom], [0, bottom]].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+}
+
 const luminance = (c: readonly number[]) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
 /**

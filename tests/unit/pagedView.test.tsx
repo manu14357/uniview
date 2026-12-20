@@ -406,6 +406,25 @@ describe('paged view', () => {
     expect(onShown).toHaveBeenCalledTimes(1);
   });
 
+  it('stays as it is while a host hides the view', async () => {
+    const { source, drawings } = fakeSource();
+    const { store, scrollTo, shown } = show(source, a4(9));
+    await flush();
+    await scrollTo(3000);
+    await finish(...drawings);
+    const [zoom, pages, drawn] = [store.get().zoom, shown(), drawings.length];
+    const resize = (width: number, height: number) => {
+      viewport = { width, height };
+      act(() => resized.forEach((callback) => callback()));
+    };
+    resize(0, 0);
+    expect(store.get().zoom).toBe(zoom);
+    resize(WIDTH, HEIGHT);
+    await flush();
+    expect(shown()).toEqual(pages);
+    expect(drawings).toHaveLength(drawn);
+  });
+
   it('fits a page that is larger than the smallest zoom shows', async () => {
     const { source } = fakeSource();
     const { store, container } = show(source, [{ width: 40_000, height: 30_000 }]);

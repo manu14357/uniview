@@ -30,7 +30,7 @@ fn table(inside: &str) -> String {
 }
 
 fn read(data: Vec<u8>, index: usize) -> Result<(Book, Sheet), String> {
-    let (mut book, mut source) = crate::open::open(data, "ods")?;
+    let (mut book, mut source) = crate::open::open(data, "ods", None)?;
     let (mut sheet, reader) = source.sheet(index, &mut book);
     if let Some(mut reader) = reader {
         while !reader.read(&mut sheet, &mut book) {}
@@ -130,7 +130,7 @@ fn what_is_in_and_over_cells() {
     assert_eq!((sheet.comments[0].author.as_str(), sheet.comments[0].text.as_str()), ("Ann", "look"));
     assert_eq!(sheet.drawings.len(), 2);
     assert!(matches!(sheet.drawings[0].anchor, Anchor::Fixed(x, y, ..) if (x, y) == (96.0, 192.0)));
-    assert!(matches!((&sheet.drawings[1].anchor, &sheet.drawings[1].content), (Anchor::Sized(corner, ..), Content::Picture(p)) if corner.col == 2 && p.image == 0));
+    assert!(matches!((&sheet.drawings[1].anchor, &sheet.drawings[1].content), (Anchor::Sized(corner, ..), Content::Picture(p)) if corner.col == 2 && &**p == "Pictures/1.png"));
     assert!(matches!(sheet.conditionals[0].rules.iter().map(|r| &r.test).collect::<Vec<_>>()[..], [Test::Cell(..), Test::Scale(_)]));
     assert_eq!((sheet.filters[0].range.c1, &sheet.filters[0].active[..]), (2, &[1][..]));
     assert_eq!(book.names, [("Total".to_string(), "'One'!B2:C3".to_string())]);
@@ -152,7 +152,7 @@ fn days_counted_from_1904_and_files_in_one_piece() {
 fn what_is_refused() {
     let error = |files: &[(&str, &str)]| read(zip(files), 0).map(|_| ()).unwrap_err();
     let secret = [("content.xml", "x"), ("META-INF/manifest.xml", "<m><manifest:encryption-data/></m>")];
-    assert!(error(&secret).starts_with("[password]"));
+    assert!(error(&secret).starts_with("[unsupported] This OpenDocument file has a password"));
     assert!(error(&[("content.xml", "<office:document-content><office:body><office:text/></office:body></office:document-content>")]).starts_with("[unsupported]"));
     assert!(error(&[("content.xml", &content("", "", ""))]).starts_with("[damaged]"));
 }

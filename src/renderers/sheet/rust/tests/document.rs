@@ -1,7 +1,7 @@
 //! What the page is told about a workbook.
 
 mod common;
-use common::{area, workbook, Open};
+use common::{area, pack, with_drawings, workbook, Open};
 use uniview_cfb::Writer;
 
 fn one(sheet: &str) -> Open {
@@ -122,7 +122,7 @@ fn protected_workbooks_say_so() {
     let broken = Writer::new().stream("EncryptionInfo", &info).stream("EncryptedPackage", &[0; 64]).finish();
     assert!(Open::new(broken, "xlsx").err().unwrap().starts_with('['));
     let managed = Writer::new().stream("EncryptedPackage", &[0; 64]).finish();
-    assert!(Open::new(managed, "xlsx").err().unwrap().starts_with("[password]"));
+    assert!(Open::new(managed, "xlsx").err().unwrap().starts_with("[unsupported]"));
     let word = Writer::new().stream("WordDocument", &[0; 64]).finish();
     assert!(Open::new(word, "xls").err().unwrap().starts_with("[unsupported]"));
 }
@@ -145,4 +145,22 @@ fn a_million_cells_are_there_before_all_is_read() {
     let head = open.read(0);
     assert!(head.contains("\"complete\":true") && head.contains("\"rows\":100000"), "{head}");
     assert_eq!(open.tile(0, area(99_968, 0, 100_031, 31)).text(99_999, 9), "100000");
+}
+
+#[test]
+fn shapes_pictures_and_charts_over_the_cells() {
+    let cells = "<sheetData><row r='1'><c r='B1' t='s'><v>0</v></c></row><row r='2'><c r='A2' t='inlineStr'><is><t>North</t></is></c><c r='B2'><v>3</v></c></row>\
+        <row r='3'><c r='A3' t='inlineStr'><is><t>South</t></is></c><c r='B3'><v>8</v></c></row></sheetData>";
+    let mut open = Open::new(pack(&with_drawings(cells)), "xlsx").unwrap();
+    assert!(open.read(0).contains(r#""alt":"A green box""#));
+    let lists = open.drawn(0);
+    let says = |n: usize, text: &str| assert!(lists[n].iter().any(|line| line.contains(text)), "{text} in {:?}", lists[n]);
+    assert_eq!(lists.len(), 3);
+    says(0, "00aa00");
+    says(0, "text \"In a shape\"");
+    says(1, "image");
+    // The chart has no values; they are those of the cells, with an axis up to 10.
+    ["\"Plain\"", "\"North\"", "\"South\"", "\"10\""].iter().for_each(|text| says(2, text));
+    assert!(open.document.picture(0).is_some());
+    assert!(open.document.picture(99).is_none());
 }

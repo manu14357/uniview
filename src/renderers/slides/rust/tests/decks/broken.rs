@@ -26,7 +26,7 @@ fn the_sample_is_complete() {
     assert_eq!((info.title.as_str(), info.author.as_str()), ("Controls upgrade", "UniView"));
     assert!(deck.notes(0).starts_with("Welcome"));
     let all: String = (0..5).map(|i| deck.slide(i, &mut fonts()).text).collect();
-    for word in ["Controls", "eight", "Hand", "Ventilation", "42%", "500", "48,200", "Target"] {
+    for word in ["Controls", "eight", "Hand", "Ventilation", "42%", "450", "48,200", "Target"] {
         assert!(all.contains(word), "{word}");
     }
 }

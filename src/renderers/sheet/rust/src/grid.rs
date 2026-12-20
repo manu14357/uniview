@@ -292,6 +292,11 @@ impl Range {
         range.checked()
     }
 
+    /// Such as `A1:C9`.
+    pub fn a1(&self) -> String {
+        format!("{}{}:{}{}", column_name(self.c0), self.r0 + 1, column_name(self.c1), self.r1 + 1)
+    }
+
     /// The ranges of a list such as `A1:B2 D4`.
     pub fn parse_list(text: &str) -> Vec<Range> {
         text.split([' ', ',']).filter_map(Range::parse).collect()

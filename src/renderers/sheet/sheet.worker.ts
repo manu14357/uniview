@@ -17,8 +17,9 @@ serveEngine<SheetApi>({
   },
   methods,
   warmUp() {
-    const { doc, page } = methods.open(warmUpFile(), 'xlsx', 0, { width: 1600, height: 900 });
-    methods.tiles(doc, page.index, [64, 0], 0);
-    methods.close(doc);
+    // The page numbers its files from 1.
+    const { page } = methods.open(0, warmUpFile(), 'xlsx', 0, { width: 1600, height: 900 });
+    methods.tiles(0, page.index, [64, 0], 0);
+    methods.close(0);
   },
 });

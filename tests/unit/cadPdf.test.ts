@@ -7,7 +7,9 @@ import { addPicture, packRows } from '../../src/renderers/cad/pdf/pdfImage';
 import { PdfFonts } from '../../src/renderers/cad/pdf/pdfFonts';
 import { PdfPage } from '../../src/renderers/cad/pdf/pdfPage';
 import { simplifyLine } from '../../src/renderers/cad/pdf/simplify';
+import { sceneToSvg } from '../../src/renderers/cad/cadExport';
 import { sceneToPdf } from '../../src/renderers/cad/pdf/scenePdf';
+import { exportArea } from '../../src/renderers/cad/sceneShapes';
 import {
   PATTERN_ROW,
   SEGMENT_STRIDE,
@@ -298,6 +300,50 @@ describe('PDF of a drawing', () => {
     expect(text).not.toMatch(/NaN|Infinity|undefined|\de[+-]?\d/);
     const { page } = await open(await toPdf(scene));
     expect((await page.getOperatorList()).fnArray).toContain(OPS.constructPath);
+  });
+});
+
+describe('drawings of unusual sizes', () => {
+  const area = (bounds: CadScene['bounds']) => exportArea(makeScene({ bounds }));
+
+  it('gives a single line or point some room, and leaves others as they are', () => {
+    expect(area([0, 0, 100, 60])).toEqual([0, 0, 100, 60]);
+    expect(area([0, 5, 100, 5])).toEqual([0, 4.5, 100, 5.5]);
+    expect(area([3, 0, 3, 100])).toEqual([2.5, 0, 3.5, 100]);
+    expect(area([0, 0, 0, 0])).toEqual([-0.5, -0.5, 0.5, 0.5]);
+    const [left, , right] = area([6e8, 6e8, 6e8, 6e8]);
+    expect(right - left).toBe(600);
+    expect(area([NaN, 0, Infinity, 1])).toEqual([0, 0, 1, 1]);
+  });
+
+  it('puts a point in the middle of the page', async () => {
+    const at = [1234.5678, 98.7654] as [number, number];
+    const [x, y] = at.map(Math.fround);
+    const text = await content(await toPdf(makeScene({ bounds: [...at, ...at], points: [{ at: [x, y] }] })));
+    expect(text).toMatch(/\n595\d\d 420\d\d m\n/);
+  });
+
+  it('shows a single line in an SVG', () => {
+    const svg = sceneToSvg(makeScene({ bounds: [0, 0, 100, 0], segments: [{ line: [0, 0, 100, 0] }] }), () => true);
+    expect(svg).toContain('width="100" height="1"');
+  });
+
+  it('leaves out shapes whose coordinates are no numbers', async () => {
+    const scene = makeScene({
+      bounds: [NaN, NaN, NaN, NaN],
+      segments: [{ line: [0, 0, 1, 1] }, { line: [1, 1, Infinity, 1] }, { line: [NaN, 0, 1, 1] }, { line: [0, 1, 1, 0] }],
+      points: [{ at: [NaN, 1] }],
+      fills: [{ at: [0, 0] }, { at: [1, 0] }, { at: [0, Infinity] }],
+    });
+    const text = await content(await toPdf(scene));
+    expect(text.match(/ m\n/g)).toHaveLength(2);
+    expect(text).not.toContain('\0');
+    expect(sceneToSvg(scene, () => true)).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('writes no characters into an SVG that make it unreadable', () => {
+    const svg = sceneToSvg(makeScene({ labels: [label('漢\u0001\u001f\ufffe<&😀')] }), () => true);
+    expect(svg).toContain('>漢&lt;&amp;😀</text>');
   });
 });
 

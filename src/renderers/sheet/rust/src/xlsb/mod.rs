@@ -10,11 +10,16 @@ mod styles;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
+use uniview_drawing::media::PictureFile;
+use uniview_drawing::List;
+use uniview_text::Fonts;
 
+use crate::art::Art;
 use crate::book::{refused, Book, Opened, Source};
 use crate::bytes::{u32_at, Bytes};
+use crate::chart_cells::Answers;
 use crate::color::Colors;
+use crate::drawing::Drawing;
 use crate::grid::{Range, Strings};
 use crate::parts::Parts;
 use crate::sheet::{RowReader, Sheet, SheetInfo, Visibility};
@@ -28,7 +33,7 @@ use rows::{rich, Rows};
 struct Xlsb {
     parts: Parts,
     sheets: Vec<String>,
-    images: Vec<String>,
+    art: Art,
     people: People,
 }
 
@@ -75,12 +80,13 @@ pub fn open(parts: Parts, main: &str) -> Result<(Book, Box<dyn Source>), String>
         }
     }
     let of = |kind: &str, usual: &str| rels.first(kind).and_then(|r| r.part()).unwrap_or(usual).to_string();
-    let theme = parts.tree(&of("theme", "xl/theme/theme1.xml"));
+    let theme_part = of("theme", "xl/theme/theme1.xml");
+    let theme = parts.tree(&theme_part);
     let colors = Colors { theme: theme_colors(theme.as_ref()), ..Colors::default() };
     book.styles = styles::read(&parts.read(&of("styles", "xl/styles.bin")).unwrap_or_default(), colors);
     book.shared = strings(&parts.read(&of("sharedStrings", "xl/sharedStrings.bin")).unwrap_or_default());
     let people = People::read(&parts, &rels);
-    Ok((book, Box::new(Xlsb { parts, sheets, images: Vec::new(), people })))
+    Ok((book, Box::new(Xlsb { parts, sheets, art: Art::new(theme_part), people })))
 }
 
 fn strings(data: &[u8]) -> SharedStrings {
@@ -149,7 +155,7 @@ impl Source for Xlsb {
                     }
                 }
                 "comments" => lists::notes(&self.parts.read(target).unwrap_or_default(), &mut sheet),
-                "drawing" => drawing::read(&self.parts, target, &mut self.images, &mut sheet.drawings),
+                "drawing" => drawing::read(&self.parts, target, &mut sheet.drawings),
                 _ => {}
             }
         }
@@ -163,11 +169,19 @@ impl Source for Xlsb {
         (sheet, Some(Box::new(rows)))
     }
 
-    fn image(&self, number: u32) -> Option<Cow<'_, [u8]>> {
-        self.parts.read(self.images.get(number as usize)?)
+    fn draw(&self, drawing: &Drawing, size: (f32, f32), book: &Book, fonts: &mut Fonts) -> List {
+        self.art.draw(&self.parts, drawing, size, book.date1904, fonts)
     }
 
-    fn parts(&self) -> Option<&Parts> {
-        Some(&self.parts)
+    fn asks(&self, drawing: &Drawing, _book: &Book) -> Vec<String> {
+        self.art.asks(&self.parts, drawing)
+    }
+
+    fn tell(&self, drawing: &Drawing, answers: &Answers) {
+        self.art.tell(&self.parts, drawing, answers);
+    }
+
+    fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
+        self.art.picture(&self.parts, number)
     }
 }

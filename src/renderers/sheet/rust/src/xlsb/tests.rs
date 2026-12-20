@@ -170,7 +170,7 @@ fn pack(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
 }
 
 fn read(data: Vec<u8>, index: usize) -> Result<(Book, Sheet), String> {
-    let (mut book, mut source) = crate::open::open(data, "xlsb")?;
+    let (mut book, mut source) = crate::open::open(data, "xlsb", None)?;
     let (mut sheet, reader) = source.sheet(index, &mut book);
     if let Some(mut reader) = reader {
         while !reader.read(&mut sheet, &mut book) {}

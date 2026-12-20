@@ -7,7 +7,7 @@ use crate::style::{Fill, Horizontal};
 
 fn read(data: &[u8]) -> (Book, Sheet) {
     assert!(is_page(data));
-    let (mut book, mut source) = crate::open::open(data.to_vec(), "xls").unwrap();
+    let (mut book, mut source) = crate::open::open(data.to_vec(), "xls", None).unwrap();
     let (mut sheet, reader) = source.sheet(0, &mut book);
     let mut reader = reader.unwrap();
     while !reader.read(&mut sheet, &mut book) {}
@@ -91,7 +91,7 @@ fn damaged_pages_never_stop_the_reader() {
     for _ in 0..3000 {
         let damaged = random.damaged(page.as_bytes());
         // With too many strange bytes it is no text any more.
-        if is_page(&damaged) && crate::open::open(damaged.clone(), "xls").is_ok() {
+        if is_page(&damaged) && crate::open::open(damaged.clone(), "xls", None).is_ok() {
             read(&damaged);
         }
     }

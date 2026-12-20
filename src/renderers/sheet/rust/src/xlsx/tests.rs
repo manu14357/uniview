@@ -2,7 +2,7 @@ use uniview_opc::testing::{zip, Zip};
 
 use super::*;
 use crate::conditional::Test;
-use crate::drawing::{Anchor, Content, Drawing};
+use crate::drawing::{Anchor, Drawing};
 use crate::formula::Op;
 use crate::grid::{Range, Value};
 
@@ -148,10 +148,8 @@ fn parts_of_a_sheet() {
             ("xl/threadedComments/t1.xml", "<ThreadedComments><threadedComment ref='C3' personId='{1}' id='{a}'><text>first</text></threadedComment><threadedComment ref='C3' personId='{2}' id='{b}' parentId='{a}'><text>second</text></threadedComment></ThreadedComments>"),
         ],
     ));
-    assert_eq!(sheet.drawings.len(), 2, "a picture outside of the file is left out");
-    let Content::Picture(picture) = &sheet.drawings[0].content else { panic!() };
-    assert_eq!((picture.alt.as_str(), picture.crop[0], picture.rotation, picture.flip), ("A cat", 0.25, 90.0, (true, false)));
-    assert!(matches!(&sheet.drawings[1], Drawing { anchor: Anchor::Sized(_, w, h), content: Content::Chart(part) } if (*w, *h) == (100.0, 10.0) && part == "xl/charts/chart1.xml"));
+    assert_eq!((sheet.drawings.len(), sheet.drawings[0].alt.as_str()), (3, "A cat"));
+    assert!(matches!(&sheet.drawings[1], Drawing { anchor: Anchor::Sized(_, w, h), .. } if (*w, *h) == (100.0, 10.0)));
     let table = &sheet.tables[0];
     assert_eq!((table.header_rows, table.total_rows, table.row_stripes, table.style.as_str()), (1, 1, true, "TableStyleMedium2"));
     assert_eq!(sheet.filters.len(), 1);

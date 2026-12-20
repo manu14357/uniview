@@ -1,11 +1,12 @@
 //! An open workbook: its sheets as far as they are read, and what the page
 //! asks about them.
 
-use std::borrow::Cow;
-
+use uniview_drawing::media::PictureFile;
+use uniview_drawing::List;
 use uniview_text::Fonts;
 
 use crate::book::{Book, Source};
+use crate::chart_cells::Values;
 use crate::grid::{Range, Value, MAX_COLS, MAX_ROWS, NO_XF};
 use crate::json::Json;
 use crate::layout::{row_pixels, Unit};
@@ -17,6 +18,9 @@ use crate::tile::{shown, Maker};
 
 /// Rows whose height is worked out before the sheet is completely read.
 const FIRST_ROWS: usize = 300;
+
+/// More values than these in one reference of a chart are left out.
+const MOST_VALUES: usize = 100_000;
 
 struct Loaded {
     sheet: Sheet,
@@ -159,7 +163,7 @@ impl Document {
                 }
             });
             let view = &sheet.view;
-            j.key("gridlines").flag(view.gridlines).key("headings").flag(view.headings).key("rightToLeft").flag(view.right_to_left);
+            j.key("gridlines").flag(view.gridlines && !sheet.is_chart).key("headings").flag(view.headings && !sheet.is_chart).key("rightToLeft").flag(view.right_to_left);
             j.key("frozen").list(|j| {
                 j.number(f64::from(view.frozen.0)).number(f64::from(view.frozen.1));
             });
@@ -294,8 +298,66 @@ impl Document {
         lines.join("\r\n")
     }
 
-    pub fn image(&self, number: u32) -> Option<Cow<'_, [u8]>> {
-        self.source.image(number)
+    /// The display list of a drawing of a sheet in a box of `size`.
+    pub fn draw(&mut self, index: usize, number: usize, size: (f32, f32), fonts: &mut Fonts) -> List {
+        let drawing = self.loaded(index).and_then(|loaded| loaded.sheet.drawings.get(number)).cloned();
+        let Some(drawing) = drawing else { return List::new() };
+        let asked = self.source.asks(&drawing, &self.book);
+        if !asked.is_empty() {
+            let answers = asked.into_iter().map(|cells| (cells.clone(), self.values(&cells, index, fonts))).collect();
+            self.source.tell(&drawing, &answers);
+        }
+        self.source.draw(&drawing, size, &self.book, fonts)
+    }
+
+    /// What the cells of a reference in a chart hold; `from` is its sheet.
+    fn values(&mut self, reference: &str, from: usize, fonts: &mut Fonts) -> Values {
+        let mut values = Values::default();
+        for place in areas(reference) {
+            let Some([sheet, r0, c0, r1, c1]) = self.place(place, from) else { continue };
+            let sheet = sheet as usize;
+            if !self.load(sheet, fonts) {
+                continue;
+            }
+            while self.read_rows(sheet) <= f64::from(r1) && !self.more(sheet, fonts) {}
+            let Some(loaded) = self.sheets[sheet].as_ref() else { continue };
+            need(&mut self.book, &loaded.sheet, r0, r1, false);
+            let (rows, cols) = used(&loaded.sheet);
+            // Charts leave out what is hidden.
+            let cols = (c0..=c1.min(cols.saturating_sub(1))).filter(|col| !loaded.sheet.column(*col).is_some_and(|c| c.hidden));
+            let cols: Vec<u32> = cols.collect();
+            for row in r0..=r1.min(rows.saturating_sub(1)) {
+                if values.cells.len() >= MOST_VALUES {
+                    return values;
+                }
+                let found = loaded.sheet.grid.row(row);
+                if found.is_some_and(|row| row.format.hidden) {
+                    continue;
+                }
+                for &col in &cols {
+                    let cell = loaded.sheet.grid.cell(row, col);
+                    let format = cell.map(|cell| &self.book.styles.formats[self.book.styles.xf(cell.xf).format as usize]);
+                    if let Some(format) = format.filter(|_| values.format.is_empty()) {
+                        values.format = format.code.to_string();
+                    }
+                    let value = cell.map_or(Value::Blank, |cell| cell.value());
+                    values.has_text |= matches!(value, Value::Shared(_) | Value::Own(_));
+                    values.cells.push(match value {
+                        Value::Blank | Value::Error(_) => None,
+                        Value::Number(n) => Some(n.to_string()),
+                        Value::Bool(yes) => Some(u8::from(yes).to_string()),
+                        Value::Shared(n) => Some(self.book.shared.table.get(n).to_string()),
+                        Value::Own(n) => Some(loaded.sheet.strings.get(n).to_string()),
+                    });
+                }
+            }
+        }
+        values
+    }
+
+    /// A picture by the number that display lists have for it.
+    pub fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
+        self.source.picture(number)
     }
 
     /// Where a link within the workbook leads: sheet, and the range in it.
@@ -313,6 +375,18 @@ impl Document {
         let range = Range::parse(cells)?;
         Some([sheet as u32, range.r0, range.c0, range.r1, range.c1])
     }
+}
+
+/// The parts of a reference such as `('My, sheet'!A1,B!C2:C5)`.
+fn areas(reference: &str) -> Vec<&str> {
+    let inside = reference.trim().trim_start_matches('=');
+    let inside = inside.strip_prefix('(').and_then(|inside| inside.strip_suffix(')')).unwrap_or(inside);
+    let mut quoted = false;
+    let separate = |c: char| {
+        quoted ^= c == '\'';
+        c == ',' && !quoted
+    };
+    inside.split(separate).collect()
 }
 
 fn maker<'a>(book: &'a Book, loaded: &'a Loaded, looks: &'a mut Looks, fonts: &'a mut Fonts, unit: Unit, now: f64) -> Maker<'a> {
