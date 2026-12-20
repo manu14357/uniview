@@ -357,6 +357,11 @@ name = "uniview-sheet"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "memchr",
+ "miniz_oxide",
+ "uniview-cfb",
+ "uniview-opc",
+ "uniview-text",
  "wasm-bindgen",
 ]
 
