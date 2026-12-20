@@ -17,7 +17,7 @@ mod read;
 mod signs;
 mod warp;
 
-pub use draw::draw_body;
+pub use draw::{body_bounds, draw_body};
 pub use layout::Laid;
 pub use numbers::number_text;
 pub(crate) use signs::{is_sign_font, sign};
