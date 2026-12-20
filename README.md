@@ -334,7 +334,7 @@ setFile(await handle.getFile());
 | Family | Formats | Built on |
 |---|---|---|
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
-| 2D CAD | DWG, DXF | caddyrust (Rust → WebAssembly), WebGL2 |
+| 2D CAD | DWG, DXF, DWT, DWS | caddyrust (Rust → WebAssembly), WebGL2 |
 | PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Word | DOCX, DOCM, DOTX, DOTM, DOC, DOT | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |

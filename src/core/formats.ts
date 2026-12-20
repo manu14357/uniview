@@ -87,6 +87,9 @@ const MODEL_EXTENSIONS = Object.fromEntries(
 /** File extensions (lower case, no dot) mapped to formats. */
 const EXTENSIONS: Record<string, SupportedFormat> = {
   ...(Object.fromEntries(Object.keys(FAMILY).map((f) => [f, f])) as Record<string, SupportedFormat>),
+  // Templates and standards of AutoCAD are drawings under another name.
+  dwt: 'dwg',
+  dws: 'dwg',
   tif: 'tiff',
   apng: 'png',
   jfif: 'jpg',
