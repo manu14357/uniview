@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 /**
- * All open documents, and the fonts they share.
+ * All open documents by the numbers that the page gave them, and the fonts they share.
  */
 export class Word {
     free(): void;
@@ -18,9 +18,9 @@ export class Word {
      */
     nextPage(id: number): boolean;
     /**
-     * Open a file and lay out its first page: `{ id, title, author, savedPages }`.
+     * Open a file and lay out its first page: `{ title, author, savedPages }`.
      */
-    open(bytes: Uint8Array, password?: string | null): any;
+    open(id: number, bytes: Uint8Array, password?: string | null): any;
     /**
      * Width, height and version of the pages from `first` on, one after the other.
      */
@@ -40,7 +40,7 @@ export interface InitOutput {
     readonly word_draw: (a: number, b: number, c: number) => [number, number, number];
     readonly word_new: (a: any) => number;
     readonly word_nextPage: (a: number, b: number) => [number, number, number];
-    readonly word_open: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly word_open: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly word_pages: (a: number, b: number, c: number) => [number, number, number];
     readonly word_picture: (a: number, b: number, c: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;

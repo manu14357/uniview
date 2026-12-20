@@ -7,12 +7,11 @@ use uniview_drawing::Encoded;
 use uniview_text::{BrowserFonts, Fonts, JsMeasurer};
 use wasm_bindgen::prelude::*;
 
-/// All open documents, and the fonts they share.
+/// All open documents by the numbers that the page gave them, and the fonts they share.
 #[wasm_bindgen]
 pub struct Word {
     fonts: Fonts,
     files: HashMap<u32, WordFile>,
-    next: u32,
 }
 
 fn object(fields: &[(&str, JsValue)]) -> JsValue {
@@ -32,17 +31,14 @@ fn gone() -> JsValue {
 impl Word {
     #[wasm_bindgen(constructor)]
     pub fn new(measurer: JsMeasurer) -> Self {
-        Self { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), files: HashMap::new(), next: 1 }
+        Self { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), files: HashMap::new() }
     }
 
-    /// Open a file and lay out its first page: `{ id, title, author, savedPages }`.
-    pub fn open(&mut self, bytes: Vec<u8>, password: Option<String>) -> Result<JsValue, JsValue> {
+    /// Open a file and lay out its first page: `{ title, author, savedPages }`.
+    pub fn open(&mut self, id: u32, bytes: Vec<u8>, password: Option<String>) -> Result<JsValue, JsValue> {
         let mut file = WordFile::open(bytes, password.as_deref())?;
         file.next_page(&mut self.fonts);
-        let id = self.next;
-        self.next += 1;
         let opened = object(&[
-            ("id", id.into()),
             ("title", file.title.as_str().into()),
             ("author", file.author.as_str().into()),
             ("savedPages", file.saved_pages().unwrap_or(0).into()),
