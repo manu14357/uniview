@@ -291,7 +291,7 @@
       <p class="eyebrow">Open-source React component &middot; MIT</p>
       <h1>Preview CAD models and documents in any React app.</h1>
       <p class="lead">
-        UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG drawings, PDF,
+        UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG and SolidWorks drawings, PDF,
         Word, Excel, PowerPoint, images and email with one component. It reads them with its own Rust
         engines, in the browser: no plugin, no conversion server, and the file is never uploaded.
       </p>
@@ -422,8 +422,9 @@
           <ul>
             <li><span class="name"><span class="mark" style="--logo:url(logos/autocad.svg);--brand:#E51050"></span>AutoCAD DWG</span><span>.dwg .dwt .dws</span></li>
             <li><span class="name"><span class="mark" style="--logo:url(logos/autocad.svg);--brand:#E51050"></span>DXF</span><span>.dxf</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/dassaultsystemes.svg);--brand:#005386"></span>SolidWorks drawings</span><span>.slddrw</span></li>
           </ul>
-          <p class="note">Layers, model space and paper layouts, linetypes and lineweights. Export to vector PDF, SVG or PNG.</p>
+          <p class="note">Layers, model space, paper layouts and sheets, linetypes and lineweights. Export to vector PDF, SVG or PNG.</p>
         </div>
         <div class="group">
           <h3>Office and PDF</h3>
@@ -542,7 +543,7 @@ preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// the 3D viewer
 <span class="k">const</span> base = <span class="s">'https://cdn.example.com/uniview/engines/'</span>;
 setDocumentEngineBase(base); <span class="m">// pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, ...</span>
 setModelEngineBase(base);    <span class="m">// step_bg.wasm, nx_bg.wasm, ...</span>
-setCadEngineUrl(base + <span class="s">'cad_engine_bg.wasm'</span>); <span class="m">// DWG and DXF</span></code></pre>
+setCadEngineUrl(base + <span class="s">'cad_engine_bg.wasm'</span>); <span class="m">// DWG and DXF; slddrw_bg.wasm is looked for next to it</span></code></pre>
         <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime.</p>
       </div>
 

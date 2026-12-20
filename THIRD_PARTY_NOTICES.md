@@ -76,7 +76,7 @@ them:
 | --- | --- | --- |
 | wasm-bindgen, js-sys | every engine | MIT or Apache-2.0 |
 | miniz_oxide, adler2 | zip and zlib in many formats | MIT, Apache-2.0 or Zlib (adler2 also 0BSD) |
-| zune-inflate | Inventor, SolidWorks | MIT, Apache-2.0 or Zlib |
+| zune-inflate | Inventor, SolidWorks (also its drawings) | MIT, Apache-2.0 or Zlib |
 | ruzstd, twox-hash | Inventor, Fusion 360 | MIT |
 | spade, robust | Creo | MIT or Apache-2.0 |
 | lzma-rust2 | JT | Apache-2.0 |

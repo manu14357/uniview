@@ -84,9 +84,9 @@ plugin or conversion server.
 - **Models grow on the screen.** The first parts of a large model appear while
   the others are still being read. It can be turned and measured in the meantime.
 - **2D drawings.** DWG (AutoCAD 2000 to 2018 and later) and DXF, read by
-  [caddyrust](https://github.com/manu14357/caddyrust). Layers, model space and
-  paper layouts, linetypes and lineweights, and export to vector PDF, SVG or
-  PNG. Japanese, Chinese, Korean and full-width text is shown with the system's
+  [caddyrust](https://github.com/manu14357/caddyrust), and SolidWorks drawings
+  (SLDDRW). Layers, model space, paper layouts and sheets, linetypes and
+  lineweights, and export to vector PDF, SVG or PNG. Japanese, Chinese, Korean and full-width text is shown with the system's
   fonts.
 
 ### In your app
@@ -334,7 +334,7 @@ setFile(await handle.getFile());
 | Family | Formats | Built on |
 |---|---|---|
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
-| 2D CAD | DWG, DXF, DWT, DWS | caddyrust (Rust → WebAssembly), WebGL2 |
+| 2D CAD | AutoCAD (DWG, DXF, DWT, DWS), SolidWorks drawings (SLDDRW) | caddyrust (Rust → WebAssembly) for AutoCAD files, UniView's own Rust engine (→ WebAssembly) for SolidWorks, WebGL2 |
 | PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Word | DOCX, DOCM, DOTX, DOTM, DOC, DOT | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |
@@ -346,7 +346,12 @@ setFile(await handle.getFile());
 
 Creo and NX both use `.prt`, and Creo and Solid Edge both use `.asm`; UniView
 tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open
-too. Drawings (`.slddrw`, `.idw`) are not shown: export them as PDF or DWG.
+too. Inventor drawings (`.idw`) are not shown: export them as PDF or DWG.
+
+A SolidWorks drawing (`.slddrw`) is shown as it was last saved, with all its
+sheets; the parts and assemblies it was made from are not needed. Two things can
+be missing: the outlines of a view that was saved shaded, and everything but the
+saved preview picture in files of about 2010 and before.
 
 The format is detected from the file name, then the MIME type, then the
 file's first bytes. Pass `format` to override it.
@@ -407,11 +412,11 @@ interface ViewerError {
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `FILE_PICKER_TYPES` | The same for `showOpenFilePicker({ types: FILE_PICKER_TYPES })`. Chrome takes no extension with `_` there, so Parasolid files (`.x_t`) are found under "All files" |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
-| `preloadCad()` | Load the 2D CAD viewer and engine before a drawing is opened |
+| `preloadCad(format?)` | Load the 2D CAD viewer and engine before a drawing is opened; `preloadCad('slddrw')` for SolidWorks drawings |
 | `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
 | `setDocumentEngineBase(url)` | The same for the document engines (`pdf_bg.wasm`, `word_bg.wasm`, `sheet_bg.wasm`, `slides_bg.wasm`, `email_bg.wasm`, `tiff_bg.wasm`) |
-| `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN |
+| `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN. `slddrw_bg.wasm` is then loaded from the same folder |
 | `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
 
 ## Keyboard and mouse
@@ -441,6 +446,7 @@ its format is opened:
 |---|---|---|
 | Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
 | DWG and DXF | 7.3 MB | 2.4 MB |
+| SolidWorks drawings | 0.3 MB | 0.1 MB |
 | PDF | 4.9 MB | 2.0 MB |
 | Word and RTF | 2.2 MB | 0.9 MB |
 | Excel and CSV | 2.4 MB | 0.9 MB |
@@ -484,7 +490,7 @@ import { setCadEngineUrl, setDocumentEngineBase, setModelEngineBase } from 'univ
 const base = 'https://cdn.example.com/uniview/engines/';
 setDocumentEngineBase(base); // pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, ...
 setModelEngineBase(base); // step_bg.wasm, nx_bg.wasm, ...
-setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF
+setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF; slddrw_bg.wasm is looked for next to it
 ```
 
 ## CAD text and fonts
@@ -549,6 +555,7 @@ with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.121.
 | PDF, Word, Excel, PowerPoint, email, TIFF | `src/renderers/<viewer>/rust/`, and what the Office formats share in `src/renderers/office/` | `npm run build:document-engines`, or `node scripts/build-document-engines.mjs word pdf` for some |
 | 3D | `src/renderers/model/<format>/rust/` | `npm run build:model-engines`, or `node scripts/build-model-engines.mjs step nx` for some |
 | DWG and DXF | `cad-engine/` | `npm run build:engine` |
+| SolidWorks drawings | `src/renderers/cad/solidworks/rust/` | `node scripts/build-model-engines.mjs slddrw` |
 
 The DWG and DXF engine is built on
 [caddyrust](https://github.com/manu14357/caddyrust), which Cargo downloads from
@@ -558,7 +565,8 @@ crates.io. Its text layout font `cad-engine/fonts/uv-metrics.ttf` is generated b
 The demo samples in `demo/public/samples/` are generated: `npm run samples`
 writes the documents, and
 `cargo run --release --example sample_drawing -- ../demo/public/samples`
-in `cad-engine/` writes the floor plan DWG and DXF. The `nist-*` 3D models are
+in `cad-engine/` writes the floor plan DWG and DXF. `plate.slddrw` is written by
+the tests of the SolidWorks drawing engine. The `nist-*` 3D models are
 test models by NIST, in the public domain.
 
 ```
