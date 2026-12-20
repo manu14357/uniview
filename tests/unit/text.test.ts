@@ -151,7 +151,8 @@ describe('rows of text', () => {
     expect(text.rows.slice(1, 4).join('')).toBe(long);
     for (const row of text.rows) {
       expect(row.length).toBeLessThanOrEqual(MAX_ROW);
-      expect(row).toBe(row.toWellFormed());
+      // Neither half of a pair alone.
+      expect(row).not.toMatch(/(?<![\ud800-\udbff])[\udc00-\udfff]|[\ud800-\udbff](?![\udc00-\udfff])/);
     }
     expect(text.rows.map((_, row) => rowLabel(text, row))).toEqual(['1', '2', '', '', '3']);
     expect(text.rows.map((_, row) => goesOn(text, row))).toEqual([false, true, true, false, false]);
