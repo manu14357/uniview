@@ -2,7 +2,7 @@
 
 use std::cell::OnceCell;
 
-/// Parts, recipients or messages beyond this are not read: no real mail has as many.
+/// Parts or recipients beyond this are not read: no real mail has as many.
 pub const MAX_PARTS: usize = 10_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub struct Address {
 
 impl Address {
     pub fn new(name: &str, address: &str) -> Address {
-        let clean = |text: &str| text.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_owned();
+        let clean = |text: &str| text.chars().filter(|&c| !c.is_control() && !turns_text(c)).collect::<String>().trim().to_owned();
         let (name, address) = (clean(name), clean(address));
         // Outlook puts quotes around an address that it did not know.
         let name = name.trim_matches('\'');
@@ -126,13 +126,30 @@ impl Message {
     }
 }
 
-/// A file name without folders, and without the characters that turn the
-/// reading direction, with which `exe.txt` can be made to look like `txt.exe`.
+/// Characters that turn the reading direction of what follows, with which
+/// `exe.txt` can be made to look like `txt.exe`, and one address like another.
+fn turns_text(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Letters of a file name that are kept.
+const MAX_NAME: usize = 200;
+
+/// A file name without folders, and without characters that nobody sees.
 fn safe_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).find(|part| !part.trim().is_empty()).unwrap_or("");
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
+    let hidden = |c: char| c.is_control() || turns_text(c) || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}');
     let name: String = last.chars().filter(|&c| !hidden(c)).map(|c| if "<>:\"|?*".contains(c) { '_' } else { c }).collect();
-    name.trim().trim_end_matches('.').chars().take(200).collect()
+    let name = name.trim().trim_end_matches('.');
+    let length = name.chars().count();
+    if length <= MAX_NAME {
+        return name.to_owned();
+    }
+    // The ending says what the file is, so it must not get lost.
+    let ending = name.rfind('.').map_or("", |at| &name[at..]);
+    let ending = if ending.chars().count() <= 20 { ending } else { "" };
+    let start = name.chars().take(MAX_NAME - 1 - ending.chars().count());
+    format!("{}…{ending}", start.collect::<String>())
 }
 
 const TYPES: [(&str, &str); 24] = [
@@ -183,6 +200,14 @@ mod tests {
         assert_eq!(safe_name("a:b?.txt "), "a_b_.txt");
         assert_eq!(safe_name("日本.txt"), "日本.txt");
         assert_eq!(safe_name(".."), "");
+        assert_eq!(safe_name(&format!("{}.pdf.exe", "a".repeat(300))), format!("{}….exe", "a".repeat(195)));
+        assert_eq!(safe_name(&"é".repeat(300)).chars().count(), 200);
+    }
+
+    #[test]
+    fn an_address_cannot_be_turned_round() {
+        let address = Address::new("Bank\u{202e}", "\u{2067}moc.knab@x.com");
+        assert_eq!((address.name.as_str(), address.address.as_str()), ("Bank", "moc.knab@x.com"));
     }
 
     #[test]
