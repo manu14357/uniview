@@ -51,7 +51,7 @@ class FakeWorker {
       const [kind, name = 0] = new Uint8Array(second as ArrayBuffer);
       if (kind === DAMAGED) return refuse('damaged', 'This file is damaged.');
       if (kind === PROTECTED && password !== 'right') return refuse('password', 'This file is protected.');
-      if (kind === ENDLESS) return;
+      if (kind === ENDLESS) return answer({ type: 'started' });
       opened.push(id);
       this.files.set(id, { kind, name, pages: 1 });
       const pages = { first: 0, sizes: Float32Array.of(600, 800, 0), complete: kind !== LONG };

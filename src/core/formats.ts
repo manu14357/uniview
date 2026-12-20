@@ -305,6 +305,8 @@ export interface DetectInput {
  * browsers report generic or wrong types for CAD and CSV files (Windows labels
  * `.csv` as `application/vnd.ms-excel`). A file whose first bytes are surely
  * those of another kind, such as a photo called `scan.pdf`, is what they say.
+ * So is a web page called `.doc`: wikis and web programs export those for Word,
+ * on their own or packed like a mail.
  */
 export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
   if (explicit) return explicit;
@@ -314,6 +316,10 @@ export function detectFormat({ name, mime, data, explicit }: DetectInput): Suppo
   const named = formatFromName(name) ?? formatFromMime(mime);
   if (!named) return certain ?? formatFromBytes(data);
   const family = formatFamily(named);
+  if (!certain && family === 'word') {
+    const inside = formatFromBytes(data);
+    return inside === 'html' || inside === 'eml' ? inside : named;
+  }
   // Parts and drawings are told apart by their engines.
   if (!certain || family === 'cad' || family === 'model') return named;
   return formatFamily(certain) === family ? named : certain;

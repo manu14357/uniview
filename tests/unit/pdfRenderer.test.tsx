@@ -39,7 +39,7 @@ class FakeWorker {
     }
     if (request.method === 'open') {
       const [kind, name = 0] = new Uint8Array(data);
-      if (kind === ENDLESS) return;
+      if (kind === ENDLESS) return answer({ type: 'started' });
       if (kind === DAMAGED) return refuse('damaged', 'This PDF is damaged.');
       if (kind === PROTECTED && password !== 'right') return refuse('password', 'This PDF is password protected.');
       opened.push(id);
