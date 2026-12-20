@@ -421,8 +421,17 @@ mod tests {
     }
 
     #[test]
-    fn malformed_ref_is_not_valid_array() {
-        assert!(array_ref_impl(b"[8 0R]").is_none());
+    fn ref_without_the_last_space_is_read() {
+        // Damaged files have them, and losing the array can lose all pages.
+        let res = array_ref_impl(b"[8 0R]").unwrap();
+        assert_eq!(res.len(), 1);
+        assert!(matches!(
+            res[0],
+            MaybeRef::Ref(ObjRef {
+                obj_number: 8,
+                gen_number: 0
+            })
+        ));
     }
 
     #[test]
