@@ -117,6 +117,39 @@ src="${origin}/frame"></IFRAME><iframe/src="${origin}/frame"></iframe>
   close();
 });
 
+/** Ways around a filter that reads the page as text, which a parser sees otherwise. */
+test('keeps a message from calling home that hides its addresses from a filter', async ({ page }) => {
+  const { seen, origin, close } = await tracker();
+  await page.goto('./');
+  await open(
+    page,
+    'hidden.eml',
+    `Subject: Hidden
+Content-Type: text/html
+
+<!--><iframe src="${origin}/1"></iframe>--><div title="></div><iframe src='${origin}/2'></iframe>">
+<li<script></script>nk rel=preconnect href="${origin}"><link\frel=preconnect href="${origin}">
+<noscript><iframe src="${origin}/3"></iframe><link rel=preconnect href="${origin}"></noscript>
+<div><template shadowrootmode="open"><iframe src="${origin}/4"></iframe><style>@import "${origin}/4.css"</style></template></div>
+<math><mtext><iframe src="${origin}/5"></iframe></mtext><annotation-xml encoding="text/html"><iframe src="${origin}/5"></iframe></annotation-xml></math>
+<meta http-equiv="Content-Security-Policy" content="default-src *"><meta http-equiv="x-dns-prefetch-control" content="on">
+<meta http-equiv="Link" content="<${origin}>; rel=preconnect"><base href="${origin}/"><img src="relative.gif">
+<style>@\\69mport "${origin}/6.css";p{background:u\\72l(${origin}/6.gif);mask:image-set("${origin}/6.png" 1x)}</style>
+<svg><image href="${origin}/7.gif"/><use href="${origin}/7#a"/><image><set attributeName="href" to="${origin}/7"/></image></svg>
+<link rel="prefetch" href="${origin}/page"><link rel="prerender" href="${origin}/page"><p>Read me</p>`,
+  );
+  const frame = page.frameLocator('.uv-email iframe');
+  await expect(frame.getByText('Read me')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(seen).toEqual({ connections: 0, requests: [] });
+
+  await page.getByRole('button', { name: 'Load images' }).click();
+  await expect.poll(() => seen.requests).toContain('/relative.gif');
+  await expect.poll(() => seen.requests).toContain('/7.gif');
+  expect(seen.requests.filter((url) => /^\/([1-5]|page)$/.test(url))).toEqual([]);
+  close();
+});
+
 test('makes links and quotes of a plain text readable', async ({ page }) => {
   await page.goto('./');
   await open(page, 'plain.eml', 'Subject: Plain\n\nSee https://example.com/a.\n\n> older text\n');

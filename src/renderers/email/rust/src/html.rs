@@ -1,5 +1,7 @@
 //! The HTML of a message: pictures put into it, and text made into it.
 
+use std::collections::HashMap;
+
 use crate::message::Attachment;
 use crate::mime::content_id_of;
 use crate::transfer::encode_base64;
@@ -35,6 +37,7 @@ fn picture_type(data: &[u8], mime: &str) -> Option<&'static str> {
 pub fn embed_pictures(html: &str, attachments: &mut [Attachment]) -> String {
     let mut out = String::with_capacity(html.len());
     let mut urls: Vec<Option<String>> = attachments.iter().map(|_| None).collect();
+    let index = Index::of(attachments);
     let mut grown = 0;
     let mut rest = html;
     while let Some(at) = next_address(rest) {
@@ -48,7 +51,7 @@ pub fn embed_pictures(html: &str, attachments: &mut [Attachment]) -> String {
         let length = address.find(ends).unwrap_or(address.len());
         let (address, after) = address.split_at(length);
         rest = after;
-        let found = find_attachment(address, attachments);
+        let found = index.find(address);
         let url = found.and_then(|i| {
             if urls[i].is_none() {
                 let data = attachments[i].content.read();
@@ -111,27 +114,45 @@ fn next_address(html: &str) -> Option<usize> {
     None
 }
 
-/// The attachment an address means: by Content-ID, or by its place or name
-/// when a web page was saved as a mail.
-fn find_attachment(address: &str, attachments: &[Attachment]) -> Option<usize> {
-    let address = address.trim().replace("&amp;", "&");
-    let find = |test: &dyn Fn(&Attachment) -> bool| attachments.iter().position(test);
-    if let Some(id) = address.get(..4).filter(|start| start.eq_ignore_ascii_case("cid:")).and(address.get(4..)) {
-        let id = content_id_of(id);
-        if id.is_empty() {
+/// The attachments by what a page calls them. The first of several counts.
+#[derive(Default)]
+struct Index {
+    ids: HashMap<String, usize>,
+    names: HashMap<String, usize>,
+    places: HashMap<String, usize>,
+}
+
+impl Index {
+    fn of(attachments: &[Attachment]) -> Index {
+        let mut index = Index::default();
+        for (i, attachment) in attachments.iter().enumerate() {
+            index.ids.entry(attachment.content_id.to_ascii_lowercase()).or_insert(i);
+            index.names.entry(attachment.name.to_ascii_lowercase()).or_insert(i);
+            index.places.entry(attachment.location.clone()).or_insert(i);
+        }
+        index
+    }
+
+    /// The attachment an address means: by Content-ID, or by its place or name
+    /// when a web page was saved as a mail.
+    fn find(&self, address: &str) -> Option<usize> {
+        let address = address.trim().replace("&amp;", "&");
+        let named = |name: &str| self.names.get(&name.to_ascii_lowercase()).copied();
+        if let Some(id) = address.get(..4).filter(|start| start.eq_ignore_ascii_case("cid:")).and(address.get(4..)) {
+            let id = content_id_of(id);
+            if id.is_empty() {
+                return None;
+            }
+            return self.ids.get(&id.to_ascii_lowercase()).copied().or_else(|| named(id.split('@').next().unwrap_or("")));
+        }
+        if address.is_empty() || address.starts_with("data:") || address.starts_with('#') {
             return None;
         }
-        let name = id.split('@').next().unwrap_or("").to_owned();
-        return find(&|a| a.content_id.eq_ignore_ascii_case(&id)).or_else(|| find(&|a| a.name.eq_ignore_ascii_case(&name)));
+        self.places.get(&address).copied().or_else(|| {
+            let relative = !address.contains(':') && !address.starts_with("//");
+            if relative { named(&content_id_of(address.rsplit('/').next().unwrap_or(""))) } else { None }
+        })
     }
-    if address.is_empty() || address.starts_with("data:") || address.starts_with('#') {
-        return None;
-    }
-    find(&|a| a.location == address).or_else(|| {
-        let relative = !address.contains(':') && !address.starts_with("//");
-        let name = content_id_of(address.rsplit('/').next().unwrap_or(""));
-        if relative { find(&|a| a.name.eq_ignore_ascii_case(&name)) } else { None }
-    })
 }
 
 /// Whether a page shows nothing: programs send an empty one next to the text.
@@ -143,9 +164,11 @@ pub fn is_blank(html: &str) -> bool {
     if let Some(body) = find_ignoring_case(html, "<body") {
         rest = &html[body..];
     }
-    let mut text = String::new();
+    let says = |text: &str| !text.replace("&nbsp;", " ").replace("&#160;", " ").trim().is_empty();
     while let Some(open) = rest.find('<') {
-        text.push_str(&rest[..open]);
+        if says(&rest[..open]) {
+            return false;
+        }
         let tag = &rest[open..];
         let skipped = ["style", "title", "script"].iter().find(|name| {
             tag.get(1..1 + name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name))
@@ -155,14 +178,11 @@ pub fn is_blank(html: &str) -> bool {
             None if tag.starts_with("<!--") => tag.find("-->"),
             None => Some(0),
         };
-        let Some(close) = end.and_then(|end| Some(end + tag[end..].find('>')? + 1)) else { break };
+        // A tag that nothing ends hides the rest.
+        let Some(close) = end.and_then(|end| Some(end + tag[end..].find('>')? + 1)) else { return true };
         rest = &tag[close..];
-        if text.trim().len() > 64 {
-            return false;
-        }
     }
-    text.push_str(rest.split('<').next().unwrap_or(""));
-    text.replace("&nbsp;", " ").replace("&#160;", " ").trim().is_empty()
+    !says(rest)
 }
 
 /// Position of an ASCII word, without regard to case.
@@ -267,6 +287,8 @@ mod tests {
         assert!(is_blank("<html><head><title>x</title><style>p{}</style></head><body><p>&nbsp;</p><br></body></html>"));
         assert!(is_blank(""));
         assert!(is_blank("<!-- > note --><div>\n</div>"));
+        assert!(is_blank(&"<p>&nbsp;</p>".repeat(20)));
+        assert!(is_blank("<p></p><style>p{}"));
         assert!(!is_blank("<p>hi</p>"));
         assert!(!is_blank("<body><img src=x></body>"));
         assert!(!is_blank("plain"));

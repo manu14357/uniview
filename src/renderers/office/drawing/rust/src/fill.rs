@@ -112,6 +112,26 @@ impl Fill {
         }
     }
 
+    /// This with another fill on top (`a:fillOverlay`), which `blend` says how
+    /// to mix. Over anything but one colour, the upper one covers the lower.
+    pub(crate) fn overlaid(self, above: Self, blend: &str) -> Self {
+        let Self::Solid(below) = self else { return if self.is_none() { self } else { above } };
+        let mix = |above: u8, below: u8| {
+            let (a, b) = (u16::from(above), u16::from(below));
+            match blend {
+                "mult" => a * b / 255,
+                "screen" => a + b - a * b / 255,
+                "darken" => a.min(b),
+                "lighten" => a.max(b),
+                _ => a,
+            }
+        };
+        above.map_colors(|color| {
+            let mixed = Color::rgb(mix(color.r, below.r) as u8, mix(color.g, below.g) as u8, mix(color.b, below.b) as u8);
+            Color { a: below.a, ..below.mix(mixed, f32::from(color.a) / 255.0) }
+        })
+    }
+
     pub fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }
@@ -287,12 +307,21 @@ impl PictureFill {
             _ => Spread::Stretch(sides(node.at("stretch/fillRect"))),
         };
         let (effects, opacity) = blip_effects(blip, colors);
+        Some(Self { part, spread, opacity, effects, ..Self::plain(name, links)? })
+    }
+
+    /// The whole picture as it is. `None` if the file does not have it.
+    pub(crate) fn plain(name: &str, links: &PartLinks) -> Option<Self> {
+        if !links.package.contains(name) {
+            return None;
+        }
+        let info = links.media.info(links.package, name);
         Some(Self {
             picture: links.media.part(name),
-            part,
-            spread,
-            opacity,
-            effects,
+            part: Rect::new(0.0, 0.0, 1.0, 1.0),
+            spread: Spread::Stretch([0.0; 4]),
+            opacity: 1.0,
+            effects: Vec::new(),
             metafile: matches!(info.kind, PictureKind::Emf | PictureKind::Wmf),
         })
     }

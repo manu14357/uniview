@@ -8,6 +8,8 @@ import {
   formatFromBytes,
   formatFromMime,
   formatFromName,
+  formatNamed,
+  isSupportedFormat,
   unsupportedReason,
 } from '../../src/core/formats';
 import { engineFor } from '../../src/renderers/model/formats';
@@ -23,6 +25,13 @@ describe('extensionOf', () => {
     expect(extensionOf('cover.prt.12')).toBe('prt');
     expect(extensionOf('notes.txt.12')).toBe('12');
     expect(extensionOf('.env')).toBe('env');
+    expect(extensionOf('plan.pdf?v=2.1')).toBe('pdf');
+  });
+
+  it('takes "#" and "?" in a file name for what they are', () => {
+    expect(extensionOf('Part #3.step')).toBe('step');
+    expect(extensionOf('Really? v1.2 #4.DOCX ')).toBe('docx');
+    expect(detectFormat({ name: 'orders #3.csv', data: bytes('a,b') })).toBe('csv');
   });
 });
 
@@ -38,6 +47,17 @@ describe('formatFromName and formatFromMime', () => {
     expect(formatFromMime('application/pdf')).toBe('pdf');
     expect(formatFromMime('text/csv; charset=utf-8')).toBe('csv');
     expect(formatFromMime(undefined)).toBeNull();
+  });
+
+  it('knows no format by the name of something that every object has', () => {
+    for (const word of ['constructor', '__proto__', 'toString', 'valueOf']) {
+      expect(formatFromName(`a.${word}`), word).toBeNull();
+      expect(formatFromMime(word), word).toBeNull();
+      expect(unsupportedReason(`a.${word}`), word).toBeNull();
+      expect(isSupportedFormat(word), word).toBe(false);
+      expect(formatNamed(word), word).toBeNull();
+    }
+    expect(['tif', '.PDF', 'yml'].map(formatNamed)).toEqual(['tiff', 'pdf', 'yaml']);
   });
 });
 
@@ -68,18 +88,35 @@ describe('formatFromBytes', () => {
     expect(formatFromBytes(bytes('{\\rtf1\\ansi hello}'))).toBe('rtf');
     expect(formatFromBytes(bytes('From: a@example.com\nSubject: hi\n\nbody'))).toBe('eml');
     expect(formatFromBytes(bytes('just some words'))).toBeNull();
+    expect(formatFromBytes(bytes('From a@example.com Fri Dec 11 16:30:00 2026\nX-Id: 1\nTo: b@example.com\n\nhi'))).toBe('eml');
+    expect(formatFromBytes(bytes('From here to 2026\nand on'))).toBeNull();
   });
 });
 
 describe('detectFormat', () => {
-  const data = bytes('%PDF-1.4');
+  const data = bytes('<?xml version="1.0"?><a/>');
 
   it('prefers the explicit format, then the extension, then MIME, then bytes', () => {
     expect(detectFormat({ name: 'x.docx', data, explicit: 'txt' })).toBe('txt');
     expect(['a.docm', 'a.dotx', 'a.dotm'].map((name) => detectFormat({ name, data }))).toEqual(['docm', 'dotx', 'dotm']);
     expect(detectFormat({ name: 'x.csv', mime: 'application/vnd.ms-excel', data })).toBe('csv');
     expect(detectFormat({ name: 'download', mime: 'image/png', data })).toBe('png');
-    expect(detectFormat({ name: 'download', mime: 'application/octet-stream', data })).toBe('pdf');
+    expect(detectFormat({ name: 'download', mime: 'application/octet-stream', data })).toBe('xml');
+  });
+
+  it('believes the first bytes when they are surely those of another kind', () => {
+    const jpeg = raw(0xff, 0xd8, 0xff, 0xe0, 0, 0);
+    const pdf = bytes('%PDF-1.4');
+    expect(detectFormat({ name: 'scan.pdf', data: jpeg })).toBe('jpg');
+    expect(detectFormat({ name: 'photo.heic', data: jpeg })).toBe('jpg');
+    expect(detectFormat({ name: 'photo.heic', data: bytes('....ftypheic') })).toBeNull();
+    expect(detectFormat({ name: 'scan.png', data: pdf })).toBe('pdf');
+    expect(detectFormat({ name: 'report.docx', data: pdf })).toBe('pdf');
+    expect(detectFormat({ name: 'download', mime: 'text/plain', data: pdf })).toBe('pdf');
+    expect(detectFormat({ name: 'letter.doc', data: bytes('{\\rtf1 hi}') })).toBe('rtf');
+    // Within a family, and for parts and drawings, the viewer looks itself.
+    expect(detectFormat({ name: 'photo.png', data: jpeg })).toBe('png');
+    expect(detectFormat({ name: 'part.step', data: pdf })).toBe('step');
   });
 });
 
@@ -88,6 +125,9 @@ describe('expectedFormat', () => {
     expect(expectedFormat('https://example.com/plans/level-2.DWG?token=a.pdf')).toBe('dwg');
     expect(expectedFormat('/api/files/42', 'plan.dxf')).toBe('dxf');
     expect(expectedFormat('/api/files/42')).toBeNull();
+    expect(expectedFormat('data:text/csv;base64,YS5wZGY=')).toBe('csv');
+    expect(expectedFormat('data:text/html,<a href="x/a.pdf">a.pdf')).toBe('html');
+    expect(expectedFormat('blob:https://example.com/3f0c.pdf')).toBeNull();
     expect(expectedFormat(new File([], 'plan.dwg'))).toBe('dwg');
     expect(expectedFormat(new Blob([], { type: 'application/pdf' }))).toBe('pdf');
     expect(expectedFormat(bytes('AC1032'))).toBe('dwg');
@@ -115,8 +155,11 @@ function zip(names: string[], comment = '') {
   return new Uint8Array([...files, ...list, ...end]).buffer;
 }
 
-/** A compound file whose list of names takes as many sectors as it needs. */
-function compound(names: string[]) {
+/**
+ * A compound file whose list of names takes as many sectors as it needs.
+ * `tree` gives the left and right neighbour and the first child of each name.
+ */
+function compound(names: string[], tree: [number, number, number][] = []) {
   const sectors = Math.ceil(names.length / 4);
   const view = new DataView(new ArrayBuffer(512 * (2 + sectors)));
   view.setUint32(0, 0xd0cf11e0);
@@ -128,6 +171,7 @@ function compound(names: string[]) {
     const at = 1024 + i * 128;
     [...name].forEach((letter, k) => view.setUint16(at + k * 2, letter.charCodeAt(0), true));
     view.setUint16(at + 64, name.length * 2 + 2, true);
+    tree[i]?.forEach((entry, k) => view.setUint32(at + 68 + k * 4, entry, true));
   });
   return view.buffer;
 }
@@ -145,6 +189,19 @@ describe('files of Office 97 to 2003', () => {
     expect(detectFormat({ name: 'deck.xls', data: deck })).toBe('ppt');
     expect(detectFormat({ name: 'deck.pptx', data: deck })).toBe('pptx'); // the engine looks itself
     expect(detectFormat({ name: '', mime: 'application/vnd.ms-powerpoint', data: raw(0) })).toBe('ppt');
+  });
+
+  it('are known by the names at the top, not by those of a table inside', () => {
+    const none = 0xffffffff;
+    const tree: [number, number, number][] = [[none, none, 2], [none, none, 3], [1, 4, none], [none, none, none], [none, none, none]];
+    const letter = compound(['Root Entry', 'ObjectPool', '1Table', 'Workbook', 'WordDocument'], tree);
+    expect(formatFromBytes(letter)).toBe('doc');
+    expect(detectFormat({ name: 'letter.doc', data: letter })).toBe('doc');
+    const mail = compound(['Root Entry', '__attach', '__nameid_version1.0', 'Workbook', '__properties_version1.0'], tree);
+    expect(formatFromBytes(mail)).toBe('msg');
+    expect(formatFromBytes(compound(['Root Entry', 'ObjectPool', '1Table', 'Workbook', 'Other'], tree))).toBeNull();
+    // Neighbours in a circle.
+    expect(formatFromBytes(compound(['Root Entry', 'a', 'b'], [[none, none, 1], [2, 1, 0], [1, 2, 0]]))).toBeNull();
   });
 
   it('do not confuse other compound files, or damaged ones', () => {

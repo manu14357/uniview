@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatJson } from '../../src/renderers/text/formatJson';
 import { MAX_HEIGHT, scrolled, toBar } from '../../src/renderers/text/longScroll';
-import { findRows, goesOn, MAX_ROW, rowLabel, searchPattern, splitLines, splitRows } from '../../src/renderers/text/rows';
+import { findRows, goesOn, matchesIn, MAX_ROW, rowLabel, searchPattern, splitLines, splitRows } from '../../src/renderers/text/rows';
 import { decodeText } from '../../src/utils/encoding';
 
 const bytes = (hex: string) => Uint8Array.from(hex.match(/[0-9a-f]{2}/gi)!, (pair) => parseInt(pair, 16));
@@ -169,6 +169,16 @@ describe('rows of text', () => {
     }
     expect(searchPattern('  ')).toBeNull();
     expect(findRows(rows, null, 9)).toEqual([]);
+  });
+
+  it('finds what lies across the cuts of a long line', () => {
+    const line = `${'x'.repeat(MAX_ROW - 3)}needle${'y'.repeat(MAX_ROW - 6)} Needle`;
+    const text = splitRows(`nee\n${line}\ndle`);
+    const pattern = searchPattern('NEEDLE')!;
+    expect(text.rows.length).toBe(5);
+    expect(findRows(text.rows, pattern, 9, text.lineOf)).toEqual([1, 2]);
+    const found = text.rows.map((row, i) => matchesIn(text, i, pattern).map(([from, to]) => row.slice(from, to)));
+    expect(found).toEqual([[], ['nee'], ['dle', 'Ne'], ['edle'], []]);
   });
 });
 

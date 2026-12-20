@@ -23,12 +23,25 @@ export function contentPolicy(allowRemote: boolean): string {
 
 /** Whether HTML refers to anything on the web that the policy would block. */
 export function hasRemoteContent(html: string): boolean {
-  // Links are fine; only things the page would fetch by itself count.
+  // Links are fine; only things the page would fetch by itself count. Blanks and
+  // quotes are one set: apart, a long run of blanks is tried in every possible way.
   return (
-    /\b(src|srcset|background|poster)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) ||
-    /(url\(|@import)\s*["']?\s*(https?:)?\/\//i.test(html) ||
-    /<link\b[^<>]*\bhref\s*=\s*["']?\s*(https?:)?\/\//i.test(html)
+    /\b(src|srcset|background|poster)\s*=[\s"']*(https?:)?\/\//i.test(html) ||
+    /(url\(|@import|image-set\()[\s"']*(https?:)?\/\//i.test(html) ||
+    /<(link|base|image|use|feimage)\b[^<>]*\bhref\s*=[\s"']*(https?:)?\/\//i.test(html)
   );
+}
+
+/**
+ * Links open in a new tab, whatever the page wants: an address shown in the
+ * frame itself would look like part of the document. A link to a place in the
+ * page has to name this document, or it would mean the page around the viewer.
+ * Of an attribute given twice, the first counts, so what is put in front wins.
+ */
+function withLinks(html: string): string {
+  return html
+    .replace(/<(a|area)(?=[\s/>])([^<>]*?[\s"'/]href\s*=[\s"']*#([^\s"'<>]*))/gi, '<$1 target="_self" href="about:srcdoc#$3"$2')
+    .replace(/<(a|area)(?=[\s/>])(?! target="_self")/gi, '<$1 target="_blank"');
 }
 
 /**
@@ -49,20 +62,36 @@ function withoutScripts(html: string): string {
   return kept + html.slice(from);
 }
 
+/**
+ * The address that relative ones in the page start from: its own, if it names
+ * one on the web. Without any they would mean the site around the viewer, where
+ * a link could do something for the person who is logged in. From `about:blank`
+ * they lead nowhere.
+ */
+function baseOf(html: string): string {
+  return /<base\b[^<>]*\bhref\s*=[\s"']*(https?:\/\/[^\s"'<>]+)/i.exec(html)?.[1] ?? 'about:blank';
+}
+
 /** Put untrusted HTML in a document of its own with a strict policy. */
 export function wrapUntrustedHtml(html: string, allowRemote: boolean): string {
   const head =
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${contentPolicy(allowRemote)}">` +
     '<meta http-equiv="x-dns-prefetch-control" content="off">' +
-    '<base target="_blank"><meta name="referrer" content="no-referrer">';
+    `<base target="_blank" href="${baseOf(html)}">` +
+    '<meta name="referrer" content="no-referrer">';
   // The sandbox refuses a refresh to another address; without it, quietly.
-  let body = withoutScripts(html.replace(/<meta\b[^<>]+http-equiv\s*=\s*["']?refresh[^<>]*>/gi, ''));
-  // The policy does not cover links that only look up or open a connection. As
-  // a `meta` without meaning they can stay where they are.
-  if (!allowRemote) body = body.replace(/<link(?=[\s/>])/gi, '<meta');
+  let body = withoutScripts(
+    html.replace(/<meta\b[^<>]*>/gi, (meta) => (/\bhttp-equiv\s*=[\s"']*refresh/i.test(meta) ? '' : meta)),
+  );
+  // The policy does not cover links that only look up or open a connection, and
+  // allowed are pictures and styles, not other pages read in advance. As a
+  // `meta` without meaning such links can stay where they are.
+  const unwanted = allowRemote ? /<link(?=[\s/>])(?![^<>]*\brel\s*=[\s"']*(alternate\s+)?stylesheet)/gi : /<link(?=[\s/>])/gi;
+  body = body.replace(unwanted, '<meta');
   // Frames never load, but browsers connect to their address before the policy
   // stops them. A `template` stays just as empty and asks for nothing.
   body = body.replace(/<(\/?)iframe(?=[\s/>])/gi, '<$1template').replace(/<frame(?=[\s/>])/gi, '<meta');
+  body = withLinks(body);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(body)?.[0] ?? '';
   // The policy counts only in the head, so it comes before all of the page. The
   // parser adds the page's own `html`, `head` and `body` to the ones that are open.

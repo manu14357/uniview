@@ -21,17 +21,17 @@ pub fn parse(data: &[u8], depth: usize) -> Option<Message> {
         return None;
     }
     let mut reader = Reader { data, at: 6 };
-    let mut bag = Bag::default();
+    let mut message = Gathered::default();
     let mut recipients = Vec::new();
-    let mut attachments: Vec<(Bag, Option<Vec<u8>>)> = Vec::new();
+    let mut attachments: Vec<Gathered> = Vec::new();
     let mut page = None;
     while let Some((id, content)) = reader.attribute() {
         match id {
             0x9007 => page = content.first_chunk::<4>().map(|b| u32::from_le_bytes(*b) as u16),
-            0x8004 => bag.values.push((tag::SUBJECT, Value::Narrow(content.to_vec()))),
-            0x8008 => bag.values.push((tag::MESSAGE_CLASS, Value::Narrow(content.to_vec()))),
-            0x800c => bag.values.push((tag::BODY, Value::Narrow(content.to_vec()))),
-            0x9003 => merge(&mut bag, Reader { data: content, at: 0 }.properties()),
+            0x8004 => message.simple.push((tag::SUBJECT, Value::Narrow(content.to_vec()))),
+            0x8008 => message.simple.push((tag::MESSAGE_CLASS, Value::Narrow(content.to_vec()))),
+            0x800c => message.simple.push((tag::BODY, Value::Narrow(content.to_vec()))),
+            0x9003 => message.add(Reader { data: content, at: 0 }.properties()),
             0x9004 => {
                 let mut rows = Reader { data: content, at: 0 };
                 let count = rows.long().unwrap_or(0) as usize;
@@ -47,21 +47,23 @@ pub fn parse(data: &[u8], depth: usize) -> Option<Message> {
                 if attachments.is_empty() {
                     attachments.push(Default::default());
                 }
-                if let Some((properties, data)) = attachments.last_mut() {
+                if let Some(attachment) = attachments.last_mut() {
                     match id {
-                        0x8010 => properties.values.push((tag::ATTACH_FILE_NAME, Value::Narrow(content.to_vec()))),
-                        0x800f => *data = Some(content.to_vec()),
-                        _ => merge(properties, Reader { data: content, at: 0 }.properties()),
+                        0x8010 => attachment.simple.push((tag::ATTACH_FILE_NAME, Value::Narrow(content.to_vec()))),
+                        0x800f => attachment.data = Some(content.to_vec()),
+                        _ => attachment.add(Reader { data: content, at: 0 }.properties()),
                     }
                 }
             }
             _ => {}
         }
     }
-    bag.code_page = page.filter(|&page| page != 0);
-    recipients.iter_mut().for_each(|recipient| recipient.code_page = bag.code_page);
-    let attachments = attachments.into_iter().filter_map(|(mut properties, data)| {
-        properties.code_page = bag.code_page;
+    let page = page.filter(|&page| page != 0);
+    let bag = message.into_bag(page);
+    recipients.iter_mut().for_each(|recipient| recipient.code_page = page);
+    let attachments = attachments.into_iter().filter_map(|mut gathered| {
+        let data = gathered.data.take();
+        let properties = gathered.into_bag(page);
         let mut object = None;
         if let Some(Value::Bytes(bytes)) = properties.get(tag::ATTACH_DATA) {
             // An object starts with the id of its interface.
@@ -82,10 +84,27 @@ pub fn parse(data: &[u8], depth: usize) -> Option<Message> {
     Some(mapi::to_message(&bag, &recipients, attachments))
 }
 
-/// Later values say it better than the first, simple ones.
-fn merge(bag: &mut Bag, other: Bag) {
-    bag.values.splice(0..0, other.values);
-    bag.named.extend(other.named);
+/// What the attributes say of the message, or of one attachment.
+#[derive(Default)]
+struct Gathered {
+    /// From attributes for one fact each, which every program writes.
+    simple: Vec<(u16, Value)>,
+    /// From lists of properties, the last one first. They say it better than the simple ones.
+    listed: Vec<(u16, Value)>,
+    named: Vec<(u32, Value)>,
+    data: Option<Vec<u8>>,
+}
+
+impl Gathered {
+    fn add(&mut self, list: Bag) {
+        self.listed.extend(list.values.into_iter().rev());
+        self.named.extend(list.named);
+    }
+
+    /// With the best values in front, where they are looked for.
+    fn into_bag(self, code_page: Option<u16>) -> Bag {
+        Bag { values: self.listed.into_iter().rev().chain(self.simple).collect(), named: self.named, code_page }
+    }
 }
 
 struct Reader<'a> {

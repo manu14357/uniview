@@ -371,7 +371,7 @@ impl<'a> Chart<'a, '_> {
         let format = number_format(axis.as_ref(), if percent { "0%" } else { source.unwrap_or("") });
         let (style, _) = self.text(axis.as_ref().and_then(|axis| axis.node.child("txPr")), 1.0, None);
         let line = style.size * crate::text::POINT;
-        let (length, size) = if upright { (outer.width, line * 4.0) } else { (outer.height * 0.85, line * 2.2) };
+        let (length, size) = if upright { (outer.width, line * 4.0) } else { (outer.height * 0.85, line * 1.4) };
         let mut fixed = fixed(axis.as_ref());
         if percent {
             fixed.max = fixed.max.or((high > 0.0).then_some(1.0));
