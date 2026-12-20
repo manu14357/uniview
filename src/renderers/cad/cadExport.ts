@@ -1,6 +1,7 @@
 import type { CadScene } from './protocol';
 import type { CadView } from './CadView';
 import { labelsToSvg } from './labels';
+import { pictureCanvas } from './pictures';
 import { EXPORT_PALETTE } from './palette';
 import { dashArray, exportArea, sceneFills, scenePolylines } from './sceneShapes';
 import type { CadExportFormat } from '../../core/types';
@@ -19,6 +20,12 @@ export function sceneToSvg(scene: CadScene, visible: (layerIndex: number) => boo
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(minX)} ${fmt(-maxY)} ${fmt(width)} ${fmt(height)}" width="${fmt(width)}" height="${fmt(height)}">`,
     `<rect x="${fmt(minX)}" y="${fmt(-maxY)}" width="${fmt(width)}" height="${fmt(height)}" fill="#ffffff"/>`,
+    ...scene.pictures.flatMap(({ box, image }) => {
+      if (!image) return [];
+      const [x0, y0, x1, y1] = box;
+      const place = `x="${fmt(x0)}" y="${fmt(-y1)}" width="${fmt(x1 - x0)}" height="${fmt(y1 - y0)}"`;
+      return `<image ${place} preserveAspectRatio="none" href="${pictureCanvas(image).toDataURL()}"/>`;
+    }),
     '<g transform="scale(1,-1)" fill="none" stroke-linecap="round" stroke-linejoin="round">',
   ];
   const opacity = (name: string, alpha: number) => (alpha < 255 ? ` ${name}="${fmt(alpha / 255)}"` : '');

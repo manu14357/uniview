@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 export type SupportedFormat =
   | 'dwg'
   | 'dxf'
+  | 'slddrw'
   | 'step'
   | 'glb'
   | 'gltf'

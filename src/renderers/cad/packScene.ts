@@ -1,6 +1,31 @@
-import type { Drawing } from './engine/cad_engine.js';
 import { labelCorners } from './labels';
-import { PATTERN_MAX_ELEMENTS, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadLabel, type CadScene } from './protocol';
+import { PATTERN_MAX_ELEMENTS, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadLabel, type CadPicture, type CadScene } from './protocol';
+
+/** A compiled layout as the engines hand it over; each buffer can be taken once. */
+interface CompiledLayout {
+  origin(): Float64Array;
+  bounds(): Float32Array;
+  paper(): Float32Array;
+  segments(): Uint8Array;
+  points(): Uint8Array;
+  fills(): Uint8Array;
+  pattern_elements(): Float32Array;
+  pattern_offsets(): Uint32Array;
+  layer_names(): string;
+  labels(): string;
+  stats(): string;
+  /** Four numbers for each picture, and the file of one; only in some kinds of drawings. */
+  picture_boxes?(): Float32Array;
+  picture?(index: number): Uint8Array;
+  free(): void;
+}
+
+/** An open drawing of any kind. */
+export interface DrawingReader {
+  info(): string;
+  compile(layout: string): CompiledLayout;
+  free(): void;
+}
 
 // The engine fills the segment, point and fill buffers in the layouts
 // protocol.ts documents; the rest of a scene is put together here.
@@ -44,8 +69,17 @@ function withLabels(bounds: Bounds, labels: readonly CadLabel[], onlyLabels: boo
   return minX <= maxX ? [minX, minY, maxX, maxY] : bounds;
 }
 
+function pictures(compiled: CompiledLayout): CadPicture[] {
+  const boxes = compiled.picture_boxes?.() ?? [];
+  return Array.from({ length: boxes.length / 4 }, (_, i) => ({
+    box: [boxes[4 * i], boxes[4 * i + 1], boxes[4 * i + 2], boxes[4 * i + 3]],
+    data: compiled.picture!(i).buffer as ArrayBuffer,
+    image: null,
+  }));
+}
+
 /** Compile a layout and pack it into transferable buffers. */
-export function compileScene(drawing: Drawing, layout: string): CadScene {
+export function compileScene(drawing: DrawingReader, layout: string): CadScene {
   const started = performance.now();
   const compiled = drawing.compile(layout);
   const compileMs = performance.now() - started;
@@ -73,6 +107,7 @@ export function compileScene(drawing: Drawing, layout: string): CadScene {
       patterns: patterns.rows,
       patternCount: patterns.count,
       labels,
+      pictures: pictures(compiled),
       layerNames: JSON.parse(compiled.layer_names()) as string[],
       stats: JSON.parse(compiled.stats()),
       compileMs,
@@ -86,10 +121,10 @@ export function compileScene(drawing: Drawing, layout: string): CadScene {
  * Model space, or the first layout that shows something: the model space of
  * Inventor and Revit sheets only holds view references.
  */
-export function compileFirst(drawing: Drawing, layouts: string[]): CadScene {
+export function compileFirst(drawing: DrawingReader, layouts: string[]): CadScene {
   let scene = compileScene(drawing, layouts[0]);
   for (const layout of layouts.slice(1)) {
-    if (scene.segmentCount + scene.fillCount + scene.pointCount + scene.labels.length > 0) break;
+    if (scene.segmentCount + scene.fillCount + scene.pointCount + scene.labels.length + scene.pictures.length > 0) break;
     scene = compileScene(drawing, layout);
   }
   return scene;

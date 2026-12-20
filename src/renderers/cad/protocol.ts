@@ -29,10 +29,14 @@ export const PATTERNS_PER_ROW = 64;
 export const FLAG_ADAPTIVE = 1;
 export const FLAG_BACKGROUND = 2;
 
+/** The kinds of drawings, each with a reader of its own. */
+export type CadKind = 'dwg' | 'dxf' | 'slddrw';
+
 /**
- * Text the engine's stroke font cannot draw (Japanese, Chinese, Korean,
- * full-width Latin), drawn by the browser with a system font. Positions are
- * relative to the scene origin; see `cad-engine/src/labels.rs`.
+ * Text drawn by the browser with a system font: what the stroke font for DWG
+ * files lacks (Japanese, Chinese, Korean, full-width Latin; see
+ * `cad-engine/src/labels.rs`), and the text of SolidWorks drawings. Positions
+ * are relative to the scene origin.
  */
 export interface CadLabel {
   t: string;
@@ -63,6 +67,20 @@ export interface CadLabel {
   fx?: number;
   fy?: number;
   fl?: number;
+  /** Name of the font and its size, when the drawing says them. */
+  f?: string;
+  em?: number;
+  /** In bold letters. */
+  b?: boolean;
+}
+
+/** A picture on a sheet, such as a logo. */
+export interface CadPicture {
+  /** [minX, minY, maxX, maxY] relative to the scene origin. */
+  box: [number, number, number, number];
+  /** The picture file; empty once the worker has decoded it. */
+  data: ArrayBuffer;
+  image: ImageBitmap | null;
 }
 
 /**
@@ -93,20 +111,21 @@ export interface CadScene {
   patterns: Float32Array;
   patternCount: number;
   labels: CadLabel[];
+  pictures: CadPicture[];
   layerNames: string[];
   stats: { strokes: number; fills: number; skipped: number; truncated: boolean };
   compileMs: number;
 }
 
 export type WorkerRequest =
-  /** Load the engine, and run it on a built-in drawing while there is nothing else to do. */
-  | { type: 'prepare'; wasmUrl: string }
+  /** Load an engine, and run the one for DWG on a built-in drawing while there is nothing else to do. */
+  | { type: 'prepare'; kind: CadKind; wasmUrl: string }
   /**
    * Read a file. Answered with `opened`, then without another request with the
    * first layout that shows something, as a `scene` under `sceneId`. A file
    * given as a `Blob` is loaded by the worker.
    */
-  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer | Blob; isDxf: boolean; wasmUrl: string }
+  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer | Blob; kind: CadKind; wasmUrl: string }
   | { type: 'compile'; id: number; docId: number; layout: string }
   | { type: 'close'; docId: number };
 

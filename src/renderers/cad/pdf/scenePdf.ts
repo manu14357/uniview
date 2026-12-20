@@ -1,7 +1,8 @@
 import { labelMatrix, labelRgb } from '../labels';
+import { pictureCanvas } from '../pictures';
 import type { CadScene } from '../protocol';
 import { dashArray, exportArea, sceneFills, scenePolylines, scenePoints, type Polyline } from '../sceneShapes';
-import { browserGlyphs, type GlyphOutline } from './glyphOutline';
+import { browserGlyphs, type GlyphReader } from './glyphOutline';
 import { PdfFile } from './pdfFile';
 import { PdfFonts } from './pdfFonts';
 import { addPicture } from './pdfImage';
@@ -34,7 +35,7 @@ interface Options {
   /** Draws the whole drawing as a picture, for one too big for lines. */
   picture: (width: number, height: number) => HTMLCanvasElement;
   /** Gives the shapes of text the engine leaves to the browser. */
-  glyphs?: (text: string) => GlyphOutline;
+  glyphs?: GlyphReader;
 }
 
 /** The visible drawing on an A3 page, as lines and text. Hidden layers are left out. */
@@ -69,6 +70,11 @@ export async function sceneToPdf(
       page.clip(left - edge, bottom - edge, width * scale + 2 * edge, height * scale + 2 * edge);
     }
     const [startX, startY] = [left - minX * scale, bottom - minY * scale];
+    for (const { box, image } of scene.pictures) {
+      if (!image) continue;
+      const id = await addPicture(file, pictureCanvas(image));
+      page.image(id, box[0] * scale + startX, box[1] * scale + startY, (box[2] - box[0]) * scale, (box[3] - box[1]) * scale);
+    }
     page.place(scale, startX, startY);
     for (const fill of sceneFills(scene, visible)) {
       page.fillStyle(fill.color, fill.alpha);
@@ -90,7 +96,7 @@ export async function sceneToPdf(
       page.fillStyle(`#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`, Math.round((label.op ?? 1) * 255));
       // The matrix is for a font size of 100 with y down; here it is 1 with y up.
       const em = 100 * scale;
-      page.label(label.t, [a * em, b * em, -c * em, -d * em, e * scale + startX, f * scale + startY], fonts);
+      page.label(label, [a * em, b * em, -c * em, -d * em, e * scale + startX, f * scale + startY], fonts);
     }
   }
 
@@ -113,7 +119,7 @@ function pageDash(scene: CadScene, line: Polyline, scale: number, lineWidth: num
   return { array, offset: (((dash.offset * scale) % period) + period) % period };
 }
 
-function lazy(make: () => (text: string) => GlyphOutline): (text: string) => GlyphOutline {
-  let made: ReturnType<typeof make> | undefined;
-  return (text) => (made ??= make())(text);
+function lazy(make: () => GlyphReader): GlyphReader {
+  let made: GlyphReader | undefined;
+  return (text, label) => (made ??= make())(text, label);
 }

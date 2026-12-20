@@ -15,6 +15,7 @@ import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniVie
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
+import type { CadKind } from '../renderers/cad/protocol';
 import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/preload';
@@ -45,7 +46,7 @@ const RENDERERS: Record<FormatFamily, () => Promise<{ default: Renderer }>> = {
 
 /** Load a family's engine together with its viewer. */
 const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promise<unknown>>> = {
-  cad: preloadCad,
+  cad: (format) => preloadCad(format as CadKind),
   model: preloadModel,
   email: preloadEmail,
   image: preloadImage,
@@ -90,7 +91,7 @@ const SMALL_DRAWING = 8 * 1024 * 1024;
 /** Let the CAD worker read a picked drawing before the page has loaded it. */
 function startPickedDrawing(file: unknown, format: SupportedFormat | null): CadRead | null {
   if (!(file instanceof Blob) || file.size > SMALL_DRAWING || !format) return null;
-  return formatFamily(format) === 'cad' ? startCadRead(file, format === 'dxf') : null;
+  return formatFamily(format) === 'cad' ? startCadRead(file, format as CadKind) : null;
 }
 
 type State =
@@ -209,7 +210,7 @@ export function UniView({
         dropRead = () => read?.drop(source.data);
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         if (formatFamily(format) === 'cad') {
-          drawing ??= startCadRead(source.data.slice(0), format === 'dxf');
+          drawing ??= startCadRead(source.data.slice(0), format as CadKind);
         } else if (drawing) {
           dropCadRead(drawing); // the name said drawing, the content does not
           drawing = null;
