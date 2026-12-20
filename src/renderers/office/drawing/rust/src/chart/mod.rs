@@ -43,6 +43,8 @@ pub struct Chart<'a, 'f> {
     pub formats: &'a dyn NumberFormat,
     /// Looks of all text, from which titles and labels start.
     text: Rc<CharStyle>,
+    /// How much larger than the rest of the text the title is.
+    title_scale: f32,
     /// `c:style`, which chooses the automatic colours.
     style: i64,
     series: usize,
@@ -77,8 +79,11 @@ pub fn draw_chart(
     text.size = 10.0;
     // Newer files write 101 to 148 for the same 48 styles.
     let style = number(root, "style").unwrap_or(2.0) as i64 % 100;
-    let mut drawing = Chart { look, fonts, formats, text: Rc::new(text), style, series: 1 };
+    let mut drawing = Chart { look, fonts, formats, text: Rc::new(text), title_scale: 1.8, style, series: 1 };
     let (text, _) = drawing.text(root.child("txPr"), 1.0, None);
+    if root.at("txPr/p/pPr/defRPr").is_some_and(|all| all.attr("sz").is_some()) {
+        drawing.title_scale = 1.2;
+    }
     drawing.text = text;
     list.scope(|list| drawing.draw(list, root, chart, size, boxed));
 }
@@ -212,7 +217,7 @@ impl<'a> Chart<'a, '_> {
         if node.is_none() && (named.is_none() || flag(chart, "autoTitleDeleted") == Some(true)) {
             return;
         }
-        let Some(body) = self.title_body(node, 1.8, named.unwrap_or("Chart Title")) else { return };
+        let Some(body) = self.title_body(node, self.title_scale, named.unwrap_or("Chart Title")) else { return };
         let manual = Manual::new(node);
         let laid = Laid::new(&body, self.fonts, size.0 * 0.9, f32::INFINITY);
         let x = manual.as_ref().and_then(|m| m.x).map_or((size.0 - laid.width) / 2.0, |x| x * size.0);
