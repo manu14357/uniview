@@ -1,4 +1,5 @@
 import { openWord, prepareWordEngine, type WordOpening } from './wordClient';
+import { warmCanvas } from '../shared/warmCanvas';
 
 let view: Promise<unknown> | null = null;
 
@@ -15,6 +16,7 @@ export async function preloadWord(): Promise<void> {
     throw error;
   });
   await view;
+  await warmCanvas();
 }
 
 /** Files opened before the viewer was shown, by their bytes. */

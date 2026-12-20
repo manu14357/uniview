@@ -1,4 +1,6 @@
+import type { ViewSize } from '../pages/types';
 import { openPdf, preparePdfEngine, type PdfOpening } from './pdfClient';
+import { warmCanvas } from '../shared/warmCanvas';
 
 let view: Promise<unknown> | null = null;
 
@@ -15,6 +17,7 @@ export async function preloadPdf(): Promise<void> {
     throw error;
   });
   await view;
+  await warmCanvas();
 }
 
 /** Files opened before the viewer was shown, by their bytes. */
@@ -24,9 +27,9 @@ const started = new WeakMap<ArrayBuffer, PdfOpening>();
  * Open a file as soon as its bytes are there: the engine reads while the page
  * shows the viewer, which takes the file with {@link takePdfRead}.
  */
-export function startPdfRead(data: ArrayBuffer): void {
+export function startPdfRead(data: ArrayBuffer, _format?: string, firstPage = 1, view?: ViewSize): void {
   if (typeof Worker === 'undefined') return;
-  const opening = openPdf(data);
+  const opening = openPdf(data, '', view && { index: Math.max(1, Math.round(firstPage) || 1) - 1, view });
   opening.file.catch(() => undefined); // reported by the viewer, if it is still shown
   started.set(data, opening);
 }

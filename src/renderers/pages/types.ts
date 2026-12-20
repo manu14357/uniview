@@ -12,6 +12,13 @@ export interface PageSize {
   version?: number;
 }
 
+/** The room there is for the pages, in CSS pixels, and how many device pixels one has. */
+export interface ViewSize {
+  width: number;
+  height: number;
+  dpr: number;
+}
+
 export interface Box {
   x: number;
   y: number;

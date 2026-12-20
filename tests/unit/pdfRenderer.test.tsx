@@ -16,6 +16,9 @@ let opened: number[] = [];
 let closed: number[] = [];
 const workers: FakeWorker[] = [];
 let trapNext = false;
+/** The scale of the page that the worker draws before it is asked, if it does. */
+let earlyScale: number | null = null;
+let drawn = 0;
 
 class FakeWorker {
   onmessage: ((event: { data: EngineResponse }) => void) | null = null;
@@ -51,6 +54,12 @@ class FakeWorker {
       return answer({ type: 'result' });
     }
     if (!this.documents.has(id)) return refuse('closed', 'The document was closed.');
+    if (request.method === 'first') {
+      const scale = earlyScale;
+      const pixels = new Uint8ClampedArray(4);
+      return answer({ type: 'result', value: scale && { index: 0, scale, width: 600 * scale, height: 800 * scale, pixels } });
+    }
+    if (request.method === 'draw') drawn++;
     const value = request.method === 'draw' ? new Uint8ClampedArray(4) : request.method === 'text' ? { runs: [this.documents.get(id)] } : [];
     return answer({ type: 'result', value });
   }
@@ -81,6 +90,8 @@ beforeEach(() => {
   opened = [];
   closed = [];
   trapNext = false;
+  earlyScale = null;
+  drawn = 0;
   vi.stubGlobal('Worker', FakeWorker);
   vi.stubGlobal(
     'ImageData',
@@ -226,6 +237,21 @@ describe('reading before the viewer is there', () => {
     expect(container.querySelector('.uv-page')).not.toBeNull();
     expect(takePdfRead(data)).toBeUndefined();
     unmount();
+  });
+
+  it('shows the page that came with the file, unless it has another size', async () => {
+    for (const [scale, draws] of [[1.5, 0], [1.4, 1]]) {
+      earlyScale = scale;
+      drawn = 0;
+      const data = file();
+      startPdfRead(data, 'pdf', 1, { width: 1000, height: 700, dpr: 1 });
+      const { container, onReady, unmount } = show(data);
+      await settle();
+      expect(container.querySelector('.uv-page-pending')).toBeNull();
+      expect(onReady).toHaveBeenCalledOnce();
+      expect(drawn).toBe(draws);
+      unmount();
+    }
   });
 
   it('closes a file nobody took', async () => {

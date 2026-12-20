@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ControlsContext, createControlsStore } from '../../src/core/controls';
-import { covers, drawScale, MAX_SIDE, MAX_WHOLE_PIXELS, partToDraw, unrotated } from '../../src/renderers/pages/layout';
+import { covers, drawScale, firstPicture, MAX_SIDE, MAX_WHOLE_PIXELS, partToDraw, unrotated } from '../../src/renderers/pages/layout';
 import { PagedView } from '../../src/renderers/pages/PagedView';
 import { PageQueue, Work } from '../../src/renderers/pages/pageQueue';
 import type { DrawArea, PagedSource, PageSize } from '../../src/renderers/pages/types';
@@ -506,6 +506,26 @@ describe('page queue', () => {
 });
 
 describe('page layout', () => {
+  it('tells an engine what the view will ask for first', async () => {
+    const pages = [{ width: 613.3, height: 791.7 }, { width: 900, height: 400 }];
+    for (const [width, height, dpr] of [[1400, 857, 1], [320, 500, 1.25], [1000, 700, 3], [30, 30, 2]]) {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+      vi.stubGlobal('devicePixelRatio', dpr);
+      const asked: object[] = [];
+      const source: PagedSource = {
+        draw: async (index, canvas, { scale }) => void (asked[index] = { width: canvas.width, height: canvas.height, scale }),
+      };
+      const { unmount } = render(<PagedView source={source} pages={pages} label="Test" />);
+      await settle();
+      expect(asked[0]).toEqual(firstPicture(pages, 0, { width, height, dpr }));
+      unmount();
+    }
+    expect(firstPicture(pages, 5, { width: 100, height: 100, dpr: 1 })).toBeNull();
+    expect(firstPicture(pages, 0, { width: 0, height: 0, dpr: 1 })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('finds the part of the page behind a turned view', () => {
     const page = { width: 100, height: 200 };
     // The top left corner of a page turned by 90 degrees is its bottom left corner.

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { covers, drawScale, partToDraw, pixels, turn } from './layout';
+import { covers, drawScale, partToDraw, turn, wholeCanvas } from './layout';
 import { Work, type PageQueue } from './pageQueue';
 import { fillTextLayer, guardSelection, LAYER_SCALE } from './textLayer';
 import type { Box, PagedSource, PageLink, PageSize } from './types';
@@ -208,15 +208,12 @@ function useTextAndLinks({ source, queue, index, page }: PageProps, drawn: boole
 /** One page: its picture, a selectable text layer and clickable links. */
 export const Page = memo(function Page(props: PageProps) {
   const { index, page, zoom, dpr, rotation, top, left, width, height, noun, onNavigate } = props;
-  const { scale, partial } = drawScale(page, zoom, dpr);
-  // The canvas covers the pixels of the screen exactly, or the picture is blurred.
+  const { partial } = drawScale(page, zoom, dpr);
+  const whole = wholeCanvas(page, zoom, dpr);
   const turned = rotation % 180 !== 0;
   const paperWidth = turned ? height : width;
   const paperHeight = turned ? width : height;
-  const whole = partial
-    ? { width: pixels(page.width, scale), height: pixels(page.height, scale) }
-    : { width: pixels(paperWidth, dpr), height: pixels(paperHeight, dpr) };
-  const { hostRef, state } = useWholePage(props, whole.width, whole.height, scale);
+  const { hostRef, state } = useWholePage(props, whole.width, whole.height, whole.scale);
   const partRef = useVisiblePart(props, partial);
   const { textRef, links } = useTextAndLinks(props, state === 'drawn');
   const percent = (value: number, length: number) => `${(value / length) * 100}%`;

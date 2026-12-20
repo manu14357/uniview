@@ -168,7 +168,9 @@ describe('slides client', () => {
     const deck = await SlidesFile.open(file());
     const { signal } = new AbortController();
     await Promise.all([deck.text(1, signal), deck.links(1, signal), deck.text(1, signal)]);
-    expect(asked.filter((method) => method === 'slide')).toHaveLength(1);
+    expect(asked.filter((method) => method === 'slide')).toHaveLength(2); // the first one came with the file
+    await deck.text(0, signal);
+    expect(asked.filter((method) => method === 'slide')).toHaveLength(2);
     expect(await deck.notes(0)).toBe('Notes of file 0.');
     deck.close();
     deck.close();
@@ -179,7 +181,7 @@ describe('slides client', () => {
   it('opens the file again when the engine had to be replaced', async () => {
     const deck = await SlidesFile.open(file());
     trapNext = true;
-    expect(await deck.text(0, new AbortController().signal)).toEqual({ runs: [] });
+    expect(await deck.text(1, new AbortController().signal)).toEqual({ runs: [] });
     expect(opened).toHaveLength(2);
     deck.close();
   });

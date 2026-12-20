@@ -1,4 +1,5 @@
-import type { PageLink, PageText, TextRun } from '../pages/types';
+import { firstPicture } from '../pages/layout';
+import type { PageLink, PageSize, PageText, TextRun } from '../pages/types';
 import { moving } from '../shared/engineServe';
 import { PdfDocument } from './engine/pdf.js';
 import type { PdfApi } from './protocol';
@@ -51,19 +52,30 @@ function readLinks(document: PdfDocument, page: number): PageLink[] {
   return links;
 }
 
+function sizesOf(document: PdfDocument): PageSize[] {
+  const sizes = document.sizes();
+  return Array.from({ length: sizes.length / 2 }, (_, i) => ({ width: sizes[2 * i], height: sizes[2 * i + 1] }));
+}
+
 /** What the worker does for the page. */
 export const pdfMethods: PdfApi = {
   open: (id, data, password) => {
     const document = new PdfDocument(new Uint8Array(data), password, systemGlyph);
     documents.get(id)?.free();
     documents.set(id, document);
-    const sizes = document.sizes();
-    const pages = Array.from({ length: sizes.length / 2 }, (_, i) => ({ width: sizes[2 * i], height: sizes[2 * i + 1] }));
-    return { pages, title: document.title()?.trim() || undefined, author: document.author()?.trim() || undefined };
+    return { pages: sizesOf(document), title: document.title()?.trim() || undefined, author: document.author()?.trim() || undefined };
   },
   draw: (id, page, { scale, left, top }, width, height) => {
     const pixels = opened(id).draw(page, scale, left, top, width, height) as Uint8ClampedArray<ArrayBuffer>;
     return moving(pixels, [pixels.buffer]);
+  },
+  first: (id, index, view) => {
+    const document = opened(id);
+    const picture = firstPicture(sizesOf(document), index, view);
+    if (!picture) return null;
+    const { scale, width, height } = picture;
+    const pixels = document.draw(index, scale, 0, 0, width, height) as Uint8ClampedArray<ArrayBuffer>;
+    return moving({ index, scale, width, height, pixels }, [pixels.buffer]);
   },
   text: (id, page) => readText(opened(id), page),
   links: (id, page) => readLinks(opened(id), page),

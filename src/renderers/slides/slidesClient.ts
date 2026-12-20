@@ -36,19 +36,28 @@ export class SlidesFile implements PagedSource {
     private readonly data: ArrayBuffer,
     private readonly password: string | undefined,
     private readonly opened: OpenedSlides,
+    first: number,
+    list: Promise<DisplayList>,
   ) {
+    this.lists.set(first, list);
+    this.forgetFailed(first, list);
     const { slides, width, height } = opened;
     this.pages = Array.from({ length: slides }, () => ({ width, height }));
   }
 
   /**
    * Open a file. `data` is kept: the worker gets a copy. Abort `signal` when
-   * the file is no longer wanted before it is open.
+   * the file is no longer wanted before it is open. The engine goes on with
+   * slide `first` (an index), which the view will show.
    */
-  static async open(data: ArrayBuffer, password?: string, signal?: AbortSignal): Promise<SlidesFile> {
+  static async open(data: ArrayBuffer, password?: string, signal?: AbortSignal, first = 0): Promise<SlidesFile> {
     const id = nextFile++;
     try {
-      return new SlidesFile(id, data, password, await openInEngine(id, data, password, signal));
+      const opening = openInEngine(id, data, password, signal);
+      // Sent right behind: the worker does not wait for the page in between.
+      const list = host.call('slide', [id, first], { signal, priority: 2 });
+      list.catch(() => undefined); // asked for again when the view needs it
+      return new SlidesFile(id, data, password, await opening, first, list);
     } catch (error) {
       if (signal?.aborted) closeInEngine(id);
       throw error;
@@ -129,15 +138,19 @@ export class SlidesFile implements PagedSource {
     const list = known ?? this.call('slide', [index], { signal, priority: 2 });
     this.lists.set(index, list); // the last one is the one used last
     if (!known) {
-      list.catch(() => {
-        if (this.lists.get(index) === list) this.lists.delete(index);
-      });
+      this.forgetFailed(index, list);
       if (this.lists.size > KEPT) this.lists.delete(this.lists.keys().next().value!);
     }
-    // Another caller may have given up the call that this one waits for.
+    // The call that this one waits for may have been given up, or went down with the engine.
     return list.catch((error: unknown) => {
-      if (known && !signal.aborted && error instanceof DOMException) return this.list(index, signal);
+      if (known && !signal.aborted && this.lists.get(index) !== known) return this.list(index, signal);
       throw error;
+    });
+  }
+
+  private forgetFailed(key: number, list: Promise<DisplayList>) {
+    list.catch(() => {
+      if (this.lists.get(key) === list) this.lists.delete(key);
     });
   }
 
@@ -212,9 +225,9 @@ export interface SlidesOpening {
   drop: () => void;
 }
 
-export function openSlides(data: ArrayBuffer, password?: string): SlidesOpening {
+export function openSlides(data: ArrayBuffer, password?: string, first?: number): SlidesOpening {
   const controller = new AbortController();
-  const file = SlidesFile.open(data, password, controller.signal);
+  const file = SlidesFile.open(data, password, controller.signal, first);
   const drop = () => {
     controller.abort();
     file.then(

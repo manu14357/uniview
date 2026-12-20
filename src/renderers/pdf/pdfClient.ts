@@ -1,7 +1,7 @@
-import type { PagedSource } from '../pages/types';
+import type { PagedSource, ViewSize } from '../pages/types';
 import { type CallOptions, EngineError, EngineHost } from '../shared/engineHost';
 import { pdfEngineUrl } from './engineUrl';
-import type { OpenedPdf, PdfApi } from './protocol';
+import type { FirstPage, OpenedPdf, PdfApi } from './protocol';
 
 const host = new EngineHost<PdfApi>(
   () => new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' }),
@@ -19,6 +19,12 @@ let nextFile = 1;
 
 const closeInEngine = (id: number) => void host.call('close', [id]).catch(() => undefined); // gone with its worker
 
+/** The page that the view will show first, and the room for it. */
+export interface FirstView {
+  index: number;
+  view: ViewSize;
+}
+
 /** An open PDF file. Close it when it is no longer shown. */
 export class PdfFile implements PagedSource {
   private reopening: Promise<unknown> | null = null;
@@ -29,22 +35,28 @@ export class PdfFile implements PagedSource {
     private readonly data: ArrayBuffer,
     private readonly password: string,
     private readonly opened: OpenedPdf,
+    /** A page that is drawn already, or about to be; gone once the view has asked for one. */
+    private early: Promise<FirstPage | null> | null,
   ) {}
 
   /**
    * Open a file. `data` is kept: the worker gets a copy. Abort `signal` when
-   * the file is no longer wanted before it is open.
+   * the file is no longer wanted before it is open. With `start`, the engine
+   * goes on with the page that the view will show first.
    */
-  static async open(data: ArrayBuffer, password = '', signal?: AbortSignal): Promise<PdfFile> {
+  static async open(data: ArrayBuffer, password = '', signal?: AbortSignal, start?: FirstView): Promise<PdfFile> {
     const id = nextFile++;
     const attempt = () => host.call('open', [id, data.slice(0), password], { signal });
     try {
       // Another file may have stopped the engine meanwhile; this one gets a second chance.
-      const opened = await attempt().catch((error: unknown) => {
+      const opening = attempt();
+      // Sent right behind: the worker does not wait for the page in between.
+      const early = start ? host.call('first', [id, start.index, start.view], { signal }).catch(() => null) : null;
+      const opened = await opening.catch((error: unknown) => {
         if (error instanceof EngineError && error.restarted) return attempt();
         throw error;
       });
-      return new PdfFile(id, data, password, opened);
+      return new PdfFile(id, data, password, opened, early);
     } catch (error) {
       if (signal?.aborted) closeInEngine(id);
       throw error;
@@ -65,7 +77,12 @@ export class PdfFile implements PagedSource {
     ...[index, canvas, area, signal]: Parameters<PagedSource['draw']>
   ): Promise<void> {
     const { width, height } = canvas;
-    const pixels = await this.call('draw', [index, area, width, height], { signal, priority: 2 });
+    const early = await this.early;
+    if (signal.aborted) return;
+    this.early = null;
+    const isIt =
+      early?.index === index && early.scale === area.scale && early.width === width && early.height === height && !area.left && !area.top;
+    const pixels = isIt ? early.pixels : await this.call('draw', [index, area, width, height], { signal, priority: 2 });
     if (signal.aborted) return;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('The browser is out of memory for pictures.');
@@ -123,9 +140,9 @@ export interface PdfOpening {
   drop: () => void;
 }
 
-export function openPdf(data: ArrayBuffer, password = ''): PdfOpening {
+export function openPdf(data: ArrayBuffer, password = '', start?: FirstView): PdfOpening {
   const controller = new AbortController();
-  const file = PdfFile.open(data, password, controller.signal);
+  const file = PdfFile.open(data, password, controller.signal, start);
   const drop = () => {
     controller.abort();
     file.then(

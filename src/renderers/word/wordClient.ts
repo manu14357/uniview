@@ -52,8 +52,12 @@ export class WordFile implements PagedSource {
     private readonly data: ArrayBuffer,
     private readonly password: string | undefined,
     private readonly opened: OpenedWord,
+    first: Promise<DisplayList>,
   ) {
     this.take(opened.pages);
+    const key = this.keyOf(0);
+    this.lists.set(key, first);
+    this.forgetFailed(key, first);
     this.known = { pages: this.sizes.slice(), complete: opened.pages.complete };
     if (!opened.pages.complete) void this.layOutRest();
   }
@@ -68,11 +72,15 @@ export class WordFile implements PagedSource {
     const attempt = () => host.call('open', [id, data.slice(0), password], { signal });
     try {
       // Another file may have stopped the engine meanwhile; this one gets a second chance.
-      const opened = await attempt().catch((error: unknown) => {
+      const opening = attempt();
+      // Sent right behind: the worker does not wait for the page in between.
+      const first = host.call('draw', [id, 0], { signal, priority: 2 });
+      first.catch(() => undefined); // asked for again when the view needs it
+      const opened = await opening.catch((error: unknown) => {
         if (error instanceof EngineError && error.restarted) return attempt();
         throw error;
       });
-      return new WordFile(id, data, password, opened);
+      return new WordFile(id, data, password, opened, first);
     } catch (error) {
       if (signal?.aborted) closeInEngine(id);
       throw error;
@@ -186,22 +194,30 @@ export class WordFile implements PagedSource {
     closeInEngine(this.id);
   }
 
+  private keyOf(index: number) {
+    return `${index}/${this.sizes[index]?.version ?? 0}`;
+  }
+
   private list(index: number, signal: AbortSignal): Promise<DisplayList> {
-    const key = `${index}/${this.sizes[index]?.version ?? 0}`;
+    const key = this.keyOf(index);
     const known = this.lists.get(key);
     this.lists.delete(key);
     const list = known ?? this.call('draw', [index], { signal, priority: 2 });
     this.lists.set(key, list); // the last one is the one used last
     if (!known) {
-      list.catch(() => {
-        if (this.lists.get(key) === list) this.lists.delete(key);
-      });
+      this.forgetFailed(key, list);
       if (this.lists.size > KEPT) this.lists.delete(this.lists.keys().next().value!);
     }
-    // Another caller may have given up the call that this one waits for.
+    // The call that this one waits for may have been given up, or went down with the engine.
     return list.catch((error: unknown) => {
-      if (known && !signal.aborted && error instanceof DOMException) return this.list(index, signal);
+      if (known && !signal.aborted && this.lists.get(key) !== known) return this.list(index, signal);
       throw error;
+    });
+  }
+
+  private forgetFailed(key: string, list: Promise<DisplayList>) {
+    list.catch(() => {
+      if (this.lists.get(key) === list) this.lists.delete(key);
     });
   }
 

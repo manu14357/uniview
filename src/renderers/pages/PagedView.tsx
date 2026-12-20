@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePublishControls } from '../../core/controls';
 import { useElementSize, useLatest } from '../../core/hooks';
-import { drawScale, largestZoom, pageAt, pageOffsets, rotatedSize, unrotated } from './layout';
+import { drawScale, fitZooms, GAP, largestZoom, MAX_ZOOM, PADDING, pageAt, pageOffsets, pixelRatio, rotatedSize, unrotated } from './layout';
 import { Page } from './Page';
 import { PageQueue } from './pageQueue';
 import type { Box, PagedSource, PageSize } from './types';
 
-const GAP = 16;
-const PADDING = 24;
 const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 8;
 const ZOOM_STEP = 1.2;
 
 type FitMode = 'auto' | 'width' | 'page' | null;
@@ -54,10 +51,9 @@ export interface PagedViewProps {
 
 /** The ratio of the screen, followed when the window moves to another one or the browser zooms. */
 function usePixelRatio(): number {
-  const read = () => Math.min(window.devicePixelRatio || 1, 3);
-  const [ratio, setRatio] = useState(read);
+  const [ratio, setRatio] = useState(pixelRatio);
   useEffect(() => {
-    const update = () => setRatio(read());
+    const update = () => setRatio(pixelRatio());
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
@@ -119,20 +115,12 @@ export function PagedView({
   const rotated = useMemo(() => pages.map((page) => rotatedSize(page, rotation)), [pages, rotation]);
 
   // Thousands of pages can be too much for the browser at a high zoom: the last ones would be out of reach.
-  const maxZoom = useMemo(() => largestZoom(rotated, GAP, MAX_ZOOM), [rotated]);
-  // Zoom for the fit modes, from the first page. In a view smaller than its margins, a page still has a size.
-  const first = rotated[0];
-  const widthZoom = first ? Math.max(1, size.width - PADDING * 2) / Math.max(1, first.width) : 1;
-  const pageZoom = first ? Math.min(widthZoom, Math.max(1, size.height - PADDING * 2) / Math.max(1, first.height)) : 1;
-  const fitZoom = (mode: Exclude<FitMode, null>) => {
-    if (!first || !size.width) return Math.min(1, maxZoom);
-    if (mode === 'width') return Math.min(maxZoom, widthZoom);
-    if (mode === 'page') return Math.min(maxZoom, pageZoom);
-    return Math.min(maxZoom, first.width > first.height ? pageZoom : Math.min(widthZoom, 1.5));
-  };
-  const zoom = fit ? fitZoom(fit) : Math.min(maxZoom, customZoom);
+  const maxZoom = useMemo(() => largestZoom(rotated, MAX_ZOOM), [rotated]);
+  const fitted = fitZooms(rotated[0], size);
+  const wanted = fit ? (rotated.length && size.width ? fitted[fit] : 1) : customZoom;
+  const zoom = Math.min(maxZoom, wanted);
   /** The plan of a factory is larger than what the smallest zoom shows: then one may go on until it is all there. */
-  const minZoom = Math.min(MIN_ZOOM, pageZoom, maxZoom);
+  const minZoom = Math.min(MIN_ZOOM, fitted.page, maxZoom);
 
   const layout = useMemo<Layout>(() => {
     // Whole device pixels, so that the canvas pixels meet those of the screen.
@@ -175,16 +163,16 @@ export function PagedView({
       return;
     }
     if (!before) return;
-    const wanted = anchor.current;
+    const held = anchor.current;
     anchor.current = null;
-    if (!wanted && before === layout) return;
+    if (!held && before === layout) return;
     // A resized window, or pages that turned out to have another size: stay at the same place.
-    const a = wanted ?? anchorAt(before, scrollBox.top, el.scrollLeft, before.viewWidth / 2, 0);
+    const a = held ?? anchorAt(before, scrollBox.top, el.scrollLeft, before.viewWidth / 2, 0);
     const index = Math.min(a.index, layout.tops.length - 1);
-    if (wanted || scrollBox.top > 0) el.scrollTop = layout.tops[index] + a.y * layout.heights[index] - a.offsetY;
+    if (held || scrollBox.top > 0) el.scrollTop = layout.tops[index] + a.y * layout.heights[index] - a.offsetY;
     // A page that fits is in the middle, as if the pages around it were no wider.
-    const resized = wanted !== null || before.viewWidth !== layout.viewWidth;
-    const left = layout.lefts[index] + a.x * layout.widths[index] - (wanted ? a.offsetX : layout.viewWidth / 2);
+    const resized = held !== null || before.viewWidth !== layout.viewWidth;
+    const left = layout.lefts[index] + a.x * layout.widths[index] - (held ? a.offsetX : layout.viewWidth / 2);
     el.scrollLeft = resized && fits(layout, index) ? leftToShow(layout, index) : left;
     // Where the reader is now is only read when the layout changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps

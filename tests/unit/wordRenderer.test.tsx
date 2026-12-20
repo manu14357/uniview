@@ -193,8 +193,9 @@ describe('Word viewer', () => {
 
   it('opens the document again when its worker was replaced', async () => {
     const document = await WordFile.open(file());
+    await document.text(0, new AbortController().signal); // came with the file
     trapNext = 'draw';
-    await expect(document.text(0, new AbortController().signal)).resolves.toEqual({ runs: [] });
+    await expect(document.text(1, new AbortController().signal)).resolves.toEqual({ runs: [] });
     expect(opened).toHaveLength(2);
     document.close();
   });

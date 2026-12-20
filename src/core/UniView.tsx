@@ -19,6 +19,8 @@ import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/preload';
 import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { pixelRatio } from '../renderers/pages/layout';
+import type { ViewSize } from '../renderers/pages/types';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
 import { preloadSheet } from '../renderers/sheet/preload';
 import { dropSheetRead, startSheetRead } from '../renderers/sheet/sheetClient';
@@ -55,7 +57,7 @@ const PRELOADS: Partial<Record<FormatFamily, (format: SupportedFormat) => Promis
 
 /** Families whose worker reads the file while the page sets up the viewer. */
 interface Read {
-  start: (data: ArrayBuffer, format: SupportedFormat, firstPage: number) => void;
+  start: (data: ArrayBuffer, format: SupportedFormat, firstPage: number, view: ViewSize) => void;
   drop: (data: ArrayBuffer) => void;
 }
 const READS: Partial<Record<FormatFamily, Read>> = {
@@ -149,6 +151,7 @@ export function UniView({
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const store = useMemo(createControlsStore, []);
   const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
   const loadCounter = useRef(0);
@@ -200,7 +203,8 @@ export function UniView({
         }
         // The worker reads while the viewer is set up and shown.
         const read = READS[formatFamily(format)];
-        read?.start(source.data, format, firstPage.current);
+        const { clientWidth: width = 0, clientHeight: height = 0 } = bodyRef.current ?? {};
+        read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
         dropRead = () => read?.drop(source.data);
         if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
         if (formatFamily(format) === 'cad') {
@@ -372,7 +376,7 @@ export function UniView({
             fullscreen={fullscreen}
           />
         )}
-        <div className="uv-body">{body}</div>
+        <div ref={bodyRef} className="uv-body">{body}</div>
       </div>
     </ControlsContext.Provider>
   );
