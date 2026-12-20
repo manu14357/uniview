@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react';
-import { ACCEPTED_EXTENSIONS, formatFamily, preloadCad, preloadModel, setFileHandle, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
+import { ACCEPTED_EXTENSIONS, formatFamily, preloadCad, preloadEmail, preloadImage, preloadModel, preloadPdf, preloadSheet, preloadSlides, preloadWord, setFileHandle, UniView, type DocumentInfo, type FileSource, type ThemeMode, type ViewerError } from '../src';
 import { droppedFiles, fileSet, type FileSet } from './files';
 import { GROUPS, LOGOS, logoUrl, SAMPLES, sampleUrl, type Sample } from './samples';
 
@@ -8,8 +8,9 @@ const extension = (file: string) => file.slice(file.lastIndexOf('.') + 1);
 const savesData = () =>
   (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ?? false;
 
-/** Gets ready for the formats people open most; their engines are small. */
+/** Gets ready for the formats people open most, one after the other. */
 async function prepareFormats() {
+  for (const prepare of [preloadPdf, preloadWord, preloadSheet, preloadSlides, preloadImage, preloadEmail]) await prepare();
   await preloadModel();
   for (const format of ['prt', 'ipt', 'sldprt']) await preloadModel(format);
   await preloadCad();
@@ -116,7 +117,7 @@ export default function App() {
     [open],
   );
 
-  // Most visitors open a drawing or a model: get ready for them once the page is idle.
+  // Get ready for a visitor's first file once the page is idle.
   useEffect(() => {
     if (savesData()) return;
     const prepare = () => void prepareFormats().catch(() => undefined);
