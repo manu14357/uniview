@@ -87,7 +87,7 @@ function section(title, number, body) {
 
 function brief(page) {
   page.paragraph(
-    'UniView shows DWG and DXF drawings, PDF, Word, spreadsheets, images, email and text files in one React component. ' +
+    'UniView shows 3D CAD models, DWG drawings, PDF, Word, Excel, PowerPoint, images and email in one React component. ' +
       'This brief is a sample PDF generated for the demo. Select this text to see the text layer, or use the links below.',
     18,
     42,
@@ -95,11 +95,12 @@ function brief(page) {
   );
   page.text('Supported formats', 18, 66, { bold: true });
   const formats = [
-    ['CAD', 'DWG (R13 to 2018+), DXF'],
-    ['Documents', 'PDF, DOCX, RTF'],
+    ['3D CAD', 'SolidWorks, Inventor, NX, Creo, CATIA, STEP, JT and more'],
+    ['2D CAD', 'DWG, DXF'],
+    ['Documents', 'PDF, DOCX, DOC, PPTX, PPT, RTF'],
     ['Spreadsheets', 'XLSX, XLSM, XLSB, XLS, ODS, CSV, TSV'],
-    ['Images', 'PNG, JPEG, GIF, WebP, BMP, SVG, TIFF'],
-    ['Email', 'EML, Outlook MSG'],
+    ['Images', 'PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF'],
+    ['Email', 'EML, MSG, MBOX, EMLX, MHT, winmail.dat'],
     ['Text', 'TXT, Markdown, JSON, XML, YAML, logs, HTML'],
   ];
   formats.forEach(([family, names], i) => {
@@ -108,20 +109,21 @@ function brief(page) {
     page.text(family, 22, y);
     page.text(names, 70, y);
   });
-  page.link('Project on GitHub', 18, 140, 'https://github.com/manu14357/uniview');
-  page.link('Jump to page 3', 80, 140, 3);
-  page.text('Load time by format (ms, lower is better)', 18, 160, { bold: true });
+  page.link('Project on GitHub', 18, 150, 'https://github.com/manu14357/uniview');
+  page.link('Jump to page 3', 80, 150, 3);
+  page.text('Formats in each family', 18, 170, { bold: true });
   const bars = [
-    ['DWG 26 MB', 357],
-    ['DXF 4 MB', 120],
-    ['PDF 40 pages', 90],
-    ['XLSX 20k rows', 210],
+    ['3D CAD', 18],
+    ['Images', 9],
+    ['Spreadsheets', 7],
+    ['Documents', 6],
+    ['Email', 6],
   ];
-  bars.forEach(([label, ms], i) => {
-    const y = 170 + i * 12;
+  bars.forEach(([label, count], i) => {
+    const y = 180 + i * 12;
     page.text(label, 18, y + 5);
-    page.box(60, y, (ms / 400) * 120, 7, [96, 165, 250]);
-    page.text(String(ms), 62 + (ms / 400) * 120, y + 5);
+    page.box(60, y, (count / 18) * 110, 7, [96, 165, 250]);
+    page.text(String(count), 62 + (count / 18) * 110, y + 5);
   });
 }
 
