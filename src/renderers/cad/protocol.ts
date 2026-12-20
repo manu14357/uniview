@@ -117,15 +117,27 @@ export interface CadScene {
   compileMs: number;
 }
 
+/** A font file, or where the worker loads it from. */
+export type CadFontFile = string | Blob;
+
 export type WorkerRequest =
   /** Load an engine, and run the one for DWG on a built-in drawing while there is nothing else to do. */
   | { type: 'prepare'; kind: CadKind; wasmUrl: string }
   /**
    * Read a file. Answered with `opened`, then without another request with the
    * first layout that shows something, as a `scene` under `sceneId`. A file
-   * given as a `Blob` is loaded by the worker.
+   * given as a `Blob` is loaded by the worker. `fonts` has the app's shape
+   * fonts by their plain names.
    */
-  | { type: 'open'; id: number; sceneId: number; bytes: ArrayBuffer | Blob; kind: CadKind; wasmUrl: string }
+  | {
+      type: 'open';
+      id: number;
+      sceneId: number;
+      bytes: ArrayBuffer | Blob;
+      kind: CadKind;
+      wasmUrl: string;
+      fonts?: Record<string, CadFontFile>;
+    }
   | { type: 'compile'; id: number; docId: number; layout: string }
   | { type: 'close'; docId: number };
 

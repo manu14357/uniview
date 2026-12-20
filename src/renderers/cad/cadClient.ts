@@ -1,3 +1,4 @@
+import { cadFontFiles } from './cadFonts';
 import type { CadDrawingInfo, CadKind, CadScene, WorkerRequest, WorkerResponse } from './protocol';
 
 let wasmUrlOverride: string | null = null;
@@ -96,7 +97,7 @@ export class CadDocumentHandle {
     // Whoever awaits it sees a failure; one nobody awaits is no error.
     firstScene.catch(() => undefined);
     target.postMessage(
-      { type: 'open', id, sceneId, bytes, kind, wasmUrl: wasmUrl(kind) } satisfies WorkerRequest,
+      { type: 'open', id, sceneId, bytes, kind, wasmUrl: wasmUrl(kind), fonts: cadFontFiles() } satisfies WorkerRequest,
       bytes instanceof Blob ? [] : [bytes],
     );
     try {

@@ -1,3 +1,4 @@
+import type { FontUser } from './cadFonts';
 import { labelCorners } from './labels';
 import { PATTERN_MAX_ELEMENTS, PATTERN_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadLabel, type CadPicture, type CadScene } from './protocol';
 
@@ -21,7 +22,7 @@ interface CompiledLayout {
 }
 
 /** An open drawing of any kind. */
-export interface DrawingReader {
+export interface DrawingReader extends FontUser {
   info(): string;
   compile(layout: string): CompiledLayout;
   free(): void;

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import initDwg, { Drawing, warm_up } from './engine/cad_engine.js';
 import initSolidWorks, { SolidWorksDrawing } from './solidworks/engine/slddrw.js';
+import { addFonts } from './cadFonts';
 import { compileFirst, compileScene, type DrawingReader } from './packScene';
 import type { CadDrawingInfo, CadKind, CadPicture, CadScene, WorkerRequest, WorkerResponse } from './protocol';
 
@@ -98,6 +99,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const started = performance.now();
       const drawing = open(new Uint8Array(bytes));
       const readMs = performance.now() - started;
+      await addFonts(drawing, message.fonts);
       const docId = nextDocId++;
       drawings.set(docId, drawing);
       const info = JSON.parse(drawing.info()) as CadDrawingInfo;
