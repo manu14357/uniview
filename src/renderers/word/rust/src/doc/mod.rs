@@ -8,6 +8,8 @@ mod older;
 mod parts;
 mod props;
 mod reader;
+#[cfg(test)]
+mod sample;
 mod shapes;
 mod sprm;
 mod table;
