@@ -5,7 +5,7 @@ use crate::draw::{self, Shared};
 use crate::layout::item::Item;
 use crate::layout::para::Mark;
 use crate::layout::{Layouter, SavedBreak};
-use crate::{doc, docx};
+use crate::{doc, docx, rtf};
 use uniview_cfb::{decrypt_office, is_compound_file, CompoundFile, Kind, Properties};
 use uniview_drawing::media::PictureFile;
 use uniview_drawing::Encoded;
@@ -43,6 +43,10 @@ impl WordFile {
     pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, String> {
         if is_compound_file(&bytes) {
             return Self::open_compound(bytes, password);
+        }
+        if rtf::is_rtf(&bytes) {
+            let rtf = rtf::open(&bytes);
+            return Ok(Self::new(rtf.document, Some(rtf.title), Some(rtf.author)));
         }
         let package = Package::open(bytes)?;
         let properties = package.properties();

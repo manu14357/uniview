@@ -340,7 +340,7 @@ impl Reader {
         let i = number.or_else(|| (0..texts.len()).find(|i| texts.item(*i).u32(14) == shape.id))?;
         let (from, to) = texts.range(i)?;
         let blocks = self.story(Part::Boxes, start + from, start + to, depth, links);
-        Some(TextBox { blocks: Rc::new(blocks), ..shapes::text_box(&shape.props) })
+        Some(TextBox { blocks: Rc::new(blocks), ..crate::old::text_box(&shape.props) })
     }
 
     /// A text that is read at once. An empty paragraph closes each of them.

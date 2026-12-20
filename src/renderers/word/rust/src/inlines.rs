@@ -56,6 +56,11 @@ impl Inlines {
         }
     }
 
+    /// Nothing was collected since the last paragraph.
+    pub fn is_empty(&self) -> bool {
+        self.out.is_empty() && self.text.is_empty()
+    }
+
     /// What was collected, for a paragraph that ends here.
     pub fn take(&mut self) -> Vec<Inline> {
         self.flush();

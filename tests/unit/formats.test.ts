@@ -118,6 +118,13 @@ describe('detectFormat', () => {
     expect(detectFormat({ name: 'photo.png', data: jpeg })).toBe('png');
     expect(detectFormat({ name: 'part.step', data: pdf })).toBe('step');
   });
+
+  it('opens a Word document that was saved under the name of a rich text', () => {
+    const word = zip(['[Content_Types].xml', 'word/document.xml']);
+    expect(detectFormat({ name: 'letter.rtf', data: word })).toBe('docx');
+    expect(detectFormat({ name: 'letter.rtf', data: bytes('{\\rtf1 hello}') })).toBe('rtf');
+    expect(detectFormat({ name: 'letter.rtf', data: bytes('plain words') })).toBe('rtf');
+  });
 });
 
 describe('expectedFormat', () => {
