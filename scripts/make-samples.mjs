@@ -6,10 +6,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import JSZip from 'jszip';
-import * as XLSX from 'xlsx';
 import { sampleDeck, warmUpDeck } from './sample-deck.mjs';
 import { gearsGlb } from './sample-gears.mjs';
 import { productBrief } from './sample-pdf.mjs';
+import { salesReport } from './sample-sheet.mjs';
 
 const out = join(import.meta.dirname, '..', 'demo', 'public', 'samples');
 mkdirSync(out, { recursive: true });
@@ -22,7 +22,6 @@ const write = (name, data) => {
 
 const regions = ['North', 'South', 'East', 'West', 'Central'];
 const products = ['Sensors', 'Controllers', 'Cables', 'Enclosures', 'Software'];
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 let seed = 7;
 const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const orders = Array.from({ length: 480 }, (_, i) => {
@@ -40,52 +39,8 @@ const orders = Array.from({ length: 480 }, (_, i) => {
 
 // ---------- Spreadsheet (.xlsx) and CSV ----------
 
-function spreadsheet() {
-  const wb = XLSX.utils.book_new();
-  const header = ['Order', 'Date', 'Region', 'Product', 'Units', 'Unit price', 'Total'];
-  const rows = orders.map((o, i) => [o.id, o.date, o.region, o.product, o.units, o.price, { f: `E${i + 2}*F${i + 2}` }]);
-  const ws = XLSX.utils.aoa_to_sheet([header, ...rows], { cellDates: true });
-  for (let r = 2; r <= rows.length + 1; r++) {
-    ws[`B${r}`].z = 'yyyy-mm-dd';
-    ws[`F${r}`].z = '#,##0.00';
-    ws[`G${r}`].z = '#,##0.00';
-    ws[`G${r}`].v = orders[r - 2].units * orders[r - 2].price;
-    ws[`G${r}`].t = 'n';
-  }
-  ws['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 13 }, { wch: 7 }, { wch: 11 }, { wch: 12 }];
-  ws['!autofilter'] = { ref: `A1:G${rows.length + 1}` };
-  XLSX.utils.book_append_sheet(wb, ws, 'Orders');
-
-  const summary = [['Sales summary 2026'], [], ['Region', ...months, 'Year']];
-  for (const region of regions) {
-    const byMonth = months.map((_, m) =>
-      orders
-        .filter((o) => o.region === region && o.date.getUTCMonth() === m)
-        .reduce((sum, o) => sum + o.units * o.price, 0),
-    );
-    summary.push([region, ...byMonth.map((v) => Math.round(v)), Math.round(byMonth.reduce((a, b) => a + b, 0))]);
-  }
-  const ss = XLSX.utils.aoa_to_sheet(summary);
-  ss['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 13 } }];
-  ss['!cols'] = [{ wch: 12 }, ...months.map(() => ({ wch: 9 })), { wch: 11 }];
-  for (const key of Object.keys(ss)) {
-    if (!key.startsWith('!') && ss[key].t === 'n') ss[key].z = '#,##0';
-  }
-  XLSX.utils.book_append_sheet(wb, ss, 'Summary');
-
-  const products2 = XLSX.utils.aoa_to_sheet([
-    ['Product', 'Description', 'Datasheet'],
-    ['Sensors', 'Temperature, humidity and pressure sensors', 'https://example.com/sensors'],
-    ['Controllers', 'Programmable logic controllers', 'https://example.com/controllers'],
-    ['Cables', 'Shielded signal and power cables', 'https://example.com/cables'],
-    ['Enclosures', 'IP66 steel and polycarbonate enclosures', 'https://example.com/enclosures'],
-    ['Software', 'Monitoring dashboards and licences', 'https://example.com/software'],
-  ]);
-  for (let r = 2; r <= 6; r++) products2[`C${r}`].l = { Target: products2[`C${r}`].v };
-  products2['!cols'] = [{ wch: 13 }, { wch: 44 }, { wch: 34 }];
-  XLSX.utils.book_append_sheet(wb, products2, 'Products');
-
-  write('sales-report.xlsx', XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+async function spreadsheet() {
+  write('sales-report.xlsx', await salesReport(orders, regions));
   write(
     'orders.csv',
     [
@@ -389,7 +344,7 @@ import 'univiewer/style.css';
 
 console.log(`Writing samples to ${out}`);
 write('gears.glb', gearsGlb());
-spreadsheet();
+await spreadsheet();
 write('product-brief.pdf', await productBrief());
 await docx();
 await presentation();

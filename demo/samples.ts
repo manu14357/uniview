@@ -51,7 +51,7 @@ export const SAMPLES: Sample[] = [
   { file: 'project-review.pptx', title: 'Project review', detail: 'PowerPoint · 5 slides, charts', group: 'Documents' },
   { file: 'site-survey.ppt', title: 'Site survey', detail: 'PowerPoint 97-2003 · 3 slides', group: 'Documents' },
   { file: 'site-report.eml', title: 'Site report', detail: 'Email · inline image, attachment', group: 'Documents' },
-  { file: 'sales-report.xlsx', title: 'Sales report', detail: 'Excel · 3 sheets, 480 rows', group: 'Spreadsheets & data' },
+  { file: 'sales-report.xlsx', title: 'Sales report', detail: 'Excel · 480 rows, charts, sparklines', group: 'Spreadsheets & data' },
   { file: 'orders.csv', title: 'Orders', detail: 'CSV · 480 rows', group: 'Spreadsheets & data' },
   { file: 'orders.json', title: 'Orders', detail: 'JSON · pretty-printed', group: 'Spreadsheets & data', logo: 'json' },
   { file: 'pattern.png', title: 'Pattern', detail: 'PNG · transparency', group: 'Images' },
