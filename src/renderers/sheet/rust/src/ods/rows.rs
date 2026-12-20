@@ -67,6 +67,7 @@ impl Rows {
     pub fn new(text: Rc<String>, place: std::ops::Range<usize>, shared: Rc<RefCell<Shared>>, filters: Vec<Filter>, sheet: &mut Sheet, book: &mut Book) -> Rows {
         let mut rows = Rows { text, at: place.start, end: place.end, shared, filters, row: 0, repeated: 0 };
         sheet.pixel_widths = true;
+        sheet.merges_look_alike = true;
         while rows.peek().is_some_and(|tag| tag.name(&rows.text) != "table-row") && rows.step(sheet, book) {}
         sheet.sort_columns();
         rows

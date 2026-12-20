@@ -70,6 +70,20 @@ describe('spreadsheet engine', () => {
     }
   });
 
+  it('gives merged cells of a web page one look, and its columns their width in pixels', () => {
+    const page = '<table border=1><tr><td rowspan=2 bgcolor=yellow>both<td>x<tr><td>y</table>';
+    const { doc, tiles, page: first } = api.open(text(page), 'xls', 0, VIEW);
+    const last = readAll(doc, 0);
+    const looks: CellLook[] = [];
+    readTile(tiles[0], looks);
+    const tile = readTile(api.tiles(doc, 0, [0, 0], looks.length)[0], looks);
+    expect(cellOf(tile, 1, 0)?.look).toBe(cellOf(tile, 0, 0)?.look);
+    expect(cellOf(tile, 1, 0)?.text).toBe('');
+    expect(last.page.head.columnWidth).toBe(64);
+    expect(first.head.columnWidth).toBe(64);
+    api.close(doc);
+  });
+
   it('does not send the same looks twice', () => {
     const { doc, tiles } = api.open(sample('sales-report.xlsx'), 'xlsx', 0, VIEW);
     readAll(doc, 0);

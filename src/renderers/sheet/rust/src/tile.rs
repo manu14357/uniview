@@ -222,6 +222,7 @@ impl Maker<'_> {
 
     pub fn usual_column(&self) -> f32 {
         match self.sheet.default_width {
+            Some(width) if self.sheet.pixel_widths => width.round() as f32,
             Some(width) => self.unit.column(width),
             None => self.unit.usual_column(self.sheet.base_width),
         }
@@ -308,7 +309,8 @@ impl Maker<'_> {
         let tables: Vec<usize> = (0..sheet.tables.len()).filter(|&i| sheet.tables[i].range.meets(&area)).collect();
         // Empty cells can have a look, too: that of their column, table or condition.
         let mut columns = sheet.columns.iter().filter(|c| c.xf != NO_XF && c.first <= area.c1 && c.last >= area.c0);
-        let dense = !tables.is_empty() || !active.is_empty() || columns.any(|c| self.shows(c.xf));
+        let alike = sheet.merges_look_alike && !merged.is_empty();
+        let dense = alike || !tables.is_empty() || !active.is_empty() || columns.any(|c| self.shows(c.xf));
         let steps = Counter::new(STEPS);
         let context = Context { active: &active, steps: &steps, tables: &tables };
         for range in merged.iter().filter(|range| !area.contains(range.r0, range.c0)) {
@@ -387,11 +389,14 @@ impl Maker<'_> {
     fn cell(&mut self, tile: &mut Tile, place: Place, context: &Context) {
         let Place { row, col, merge, .. } = place;
         let (book, sheet) = (self.book, self.sheet);
-        let cell = place.cell.or_else(|| sheet.grid.cell(row, col).copied()).unwrap_or_else(|| {
+        let mut cell = place.cell.or_else(|| sheet.grid.cell(row, col).copied()).unwrap_or_else(|| {
             let row_xf = sheet.grid.row(row).map_or(NO_XF, |row| row.format.xf);
             Cell::new(col, sheet.empty_xf(row_xf, col), Value::Blank)
         });
         let covered = merge.is_some_and(|m| (m.r0, m.c0) != (row, col));
+        if let Some(first) = merge.filter(|_| covered && sheet.merges_look_alike).and_then(|m| sheet.grid.cell(m.r0, m.c0)) {
+            cell.xf = first.xf;
+        }
         let value = if covered { Value::Blank } else { cell.value() };
         let outcome = context.conditions(book, sheet, self.now, row, col);
         let mut key = Key { xf: cell.xf, dxfs: outcome.dxfs.clone(), ..Key::default() };

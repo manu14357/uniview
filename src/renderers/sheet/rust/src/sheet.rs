@@ -105,9 +105,12 @@ pub struct Sheet {
     /// Rows the file does not mention are hidden.
     pub rest_hidden: bool,
     pub columns: Vec<Columns>,
-    /// Their widths are in pixels, as in `.ods`.
+    /// All widths are in pixels instead, as in `.ods`.
     pub pixel_widths: bool,
     pub merges: Vec<Range>,
+    /// All cells of a merged area look like its first one; in files of Excel
+    /// each has a look of its own.
+    pub merges_look_alike: bool,
     pub view: View,
     pub tab: Color,
     pub links: Vec<Link>,

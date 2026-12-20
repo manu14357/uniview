@@ -105,7 +105,7 @@ fn sheet_options(sheet: &str) -> &str {
 
 impl Source for Workbook {
     fn sheet(&mut self, index: usize, book: &mut Book) -> Opened {
-        let mut sheet = Sheet { pixel_widths: true, default_width: Some(64.0), ..Sheet::default() };
+        let mut sheet = Sheet { pixel_widths: true, merges_look_alike: true, default_width: Some(64.0), ..Sheet::default() };
         let Some(place) = self.sheets.get(index).cloned() else { return (sheet, None) };
         let options = sheet_options(&self.text[place.clone()]);
         let has = |name: &str| option(options, name).is_some();

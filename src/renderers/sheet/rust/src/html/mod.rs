@@ -67,7 +67,7 @@ fn decode(data: Vec<u8>) -> String {
 
 impl Source for Page {
     fn sheet(&mut self, _: usize, _: &mut Book) -> Opened {
-        let mut sheet = Sheet { pixel_widths: true, default_width: Some(64.0), ..Sheet::default() };
+        let mut sheet = Sheet { pixel_widths: true, merges_look_alike: true, default_width: Some(64.0), ..Sheet::default() };
         let text = self.text.take().unwrap_or_default();
         sheet.view.gridlines = !text.contains("<x:DoNotDisplayGridlines");
         sheet.view.right_to_left = text.contains("<x:DisplayRightToLeft");
