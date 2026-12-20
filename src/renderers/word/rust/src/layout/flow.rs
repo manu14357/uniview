@@ -701,7 +701,7 @@ impl Layouter {
         let Some(Block::Paragraph(next)) = self.source_block(source, block + 1) else { return false };
         let next = self.para(&next, f.context);
         let same_borders = next.borders == para.borders && next.indent == para.indent;
-        same_borders && next.shade == para.shade && !next.hidden && next.frame.is_none() && !next.page_break_before
+        same_borders && next.shade == para.shade && !next.hidden && next.frame == para.frame && !next.page_break_before
     }
 
     /// Paragraphs in a frame, and dropped capitals: they stand beside the text.

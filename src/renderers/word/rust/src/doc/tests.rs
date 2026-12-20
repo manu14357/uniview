@@ -317,3 +317,29 @@ fn fields_that_store_no_result() {
     maker.run("\u{13} MACROBUTTON NoMacro [Click here]\u{15} \u{13} SYMBOL 176 \\f Symbol\u{15}", &[]).mark('\r', 0, &[]);
     assert_eq!(pages(&open(&mut maker)), [["[Click here] °"]]);
 }
+
+/// Every value of a change may be anything.
+#[test]
+fn changes_with_any_value() {
+    let mut random = Random(23);
+    let mut opened = 0;
+    for _ in 0..60 {
+        let mut maker = Maker::default();
+        for _ in 0..12 {
+            // Kinds of changes: of paragraphs, text, pictures, pages and tables.
+            let mut change = || {
+                let kind = [1u16, 2, 3, 4, 5][random.below(5)];
+                let code = random.below(0x80) as u16 | (random.below(2) as u16) << 9 | kind << 10 | (random.below(8) as u16) << 13;
+                let value: Vec<u8> = (0..[1, 1, 2, 4, 2, 2, 0, 3][usize::from(code >> 13)])
+                    .map(|_| if random.below(2) == 0 { 0xFF } else { random.number() as u8 })
+                    .collect();
+                if code >> 13 == 6 { long(code, &[0xFF, 0x7F, 0xFF, 0xFF, 3, 0x80, 0xFF, 0x7F]) } else { sprm(code, &value) }
+            };
+            let (run, para, row) = ([change(), change()].concat(), [change(), change()].concat(), [change(), change()].concat());
+            maker.run("\u{1}(\u{8}text", &run).mark('\r', 0, &para);
+            maker.cell("A").row(&[cells(&[-32768, 32767, -5], &[0xFFFF, 0xFFFF]), row].concat());
+        }
+        opened += usize::from(survives(maker.finish()));
+    }
+    assert!(opened > 50, "only {opened} of 60 opened");
+}

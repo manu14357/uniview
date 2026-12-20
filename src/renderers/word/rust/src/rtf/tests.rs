@@ -391,3 +391,30 @@ fn drawings_of_word_6() {
     }
     assert_eq!(anchors, 2);
 }
+
+/// Counts and sizes that no real file has.
+#[test]
+fn numbers_out_of_all_bounds() {
+    let big = i32::MAX;
+    for (name, body) in [
+        ("edges of cells", (0..20_000).map(|i| format!(r"\cellx{i}")).collect::<String>() + r"\pard\intbl a\cell\row"),
+        ("cells in a wrong order", format!(r"\trowd\trleft-{big}\cellx{big}\cellx-{big}\cellx0\pard\intbl a\cell b\cell c\cell d\row").repeat(30)),
+        ("rows without a definition", r"\intbl a\cell b\cell\row".repeat(500)),
+        ("sizes", format!(r"\fs{big}\expndtw{big}\charscalex{big}\up{big} a\par\fs0 b\par\fs-5 c\par")),
+        ("indents", format!(r"\li{big}\ri{big}\fi-{big}\sb{big}\sl-{big}\qj some text\par\tx{big}\tab a\par")),
+        ("pages", format!(r"\sectd\pghsxn{big}\pgwsxn0\cols{big}\pgnstarts{big}\margtsxn{big} a\par\sect b\par")),
+        ("bytes", format!(r"a\bin{big} bc\par")),
+        ("bytes before the start", format!(r"a\bin-{big} bc\par")),
+        ("letters", format!(r"\uc{big}\u{big} abc\uc0\u-{big} d\u55357\u55357 e\par")),
+        ("pictures", format!(r"{{\pict\pngblip\picwgoal{big}\pichgoal{big}\picscalex{big} {PNG}}}{{\pict\wmetafile8\picw-1\pich0 0}}\par")),
+        ("shapes", format!(r"{{\shp{{\*\shpinst\shpleft-{big}\shptop-{big}\shpright{big}\shpbottom{big}\shpwr2{{\sp{{\sn shapeType}}{{\sv {big}}}}}}}}}a\par").repeat(20)),
+        ("drawings", format!(r"{{\*\do\dptxbx\dpx{big}\dpy{big}\dpxsize{big}\dpysize-{big}\dplinew{big}{{\dptxbxtext a{{\*\do\dptxbx{{\dptxbxtext b}}}}}}}}c\par")),
+        ("lists", format!(r"\ls{big}\ilvl{big} a\par\ls-1\ilvl-1 b\par")),
+        ("fonts and colours", format!(r"\f{big}\cf{big}\cb-{big}\highlight{big}\s{big} a\par")),
+        ("fields", r"{\field{\*\fldinst EQ \\f(}{\fldrslt }}".repeat(5000) + r"\par"),
+    ] {
+        let start = std::time::Instant::now();
+        assert!(survives(format!("{HEAD}{body}}}").into_bytes()), "{name}");
+        println!("{name}: {} ms", start.elapsed().as_millis());
+    }
+}

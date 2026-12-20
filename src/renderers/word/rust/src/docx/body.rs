@@ -43,6 +43,14 @@ impl<'a> ContentReader<'a> {
         ContentReader { part, links, source, fields: Fields::default(), nesting: 0, last_props: None, plain }
     }
 
+    /// For text boxes whose source is read on its own: they count as inside this content.
+    pub fn inside<'b>(&'b mut self, source: &'b str) -> ContentReader<'b>
+    where
+        'a: 'b,
+    {
+        ContentReader { nesting: self.nesting, ..ContentReader::new(self.part, self.links, source) }
+    }
+
     /// All blocks in the element that just started.
     pub fn blocks(&mut self, xml: &mut Reader<'a>) -> Vec<Block> {
         let mut blocks = Vec::new();

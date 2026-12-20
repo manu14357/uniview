@@ -27,7 +27,7 @@ pub struct Page {
 /// What is left to lay out.
 #[derive(Clone)]
 pub struct Rest {
-    cursor: Cursor,
+    pub(super) cursor: Cursor,
     section: usize,
     /// The next page is the first of its section.
     section_starts: bool,

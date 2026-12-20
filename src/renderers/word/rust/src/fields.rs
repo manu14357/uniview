@@ -31,6 +31,8 @@ struct Open {
     props: Rc<RunProps>,
     checked: Option<bool>,
     chosen: Option<Rc<str>>,
+    /// The link that its text belongs to, its own or the one around it.
+    link: u32,
 }
 
 /// The fields that are open at this point of the text.
@@ -41,6 +43,7 @@ pub struct Fields {
 
 impl Fields {
     pub fn begin(&mut self) {
+        let link = self.link();
         self.open.push(Open {
             name: None,
             instruction: String::new(),
@@ -50,6 +53,7 @@ impl Fields {
             props: Rc::new(RunProps::default()),
             checked: None,
             chosen: None,
+            link,
         });
     }
 
@@ -93,16 +97,15 @@ impl Fields {
                 Some(text) => FieldKind::Made(Content::Text(text)),
                 None => kind_of(field.name, &field.instruction, field.checked, links),
             };
+            if let FieldKind::Link(link) = field.kind {
+                field.link = link;
+            }
         }
     }
 
     /// The link that the text at this point belongs to.
     pub fn link(&self) -> u32 {
-        let link = |field: &Open| match field.kind {
-            FieldKind::Link(link) if field.in_result => Some(link),
-            _ => None,
-        };
-        self.open.iter().rev().find_map(link).unwrap_or(0)
+        self.open.last().map_or(0, |field| field.link)
     }
 
     /// What to do with a piece of text: `None`: show it. `Some(None)`: leave it
