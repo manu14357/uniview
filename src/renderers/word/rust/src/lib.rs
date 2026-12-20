@@ -18,6 +18,7 @@ mod model;
 mod numbers;
 mod old;
 mod props;
+mod rows;
 mod shapes;
 mod styles;
 #[cfg(test)]
