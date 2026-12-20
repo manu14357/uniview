@@ -156,7 +156,7 @@ impl Builder {
 
 /// Letters of fixed widths, the same on every computer.
 pub fn fonts() -> Fonts {
-    Fonts::new(Box::new(FixedWidths))
+    uniview_slides::fonts(Box::new(FixedWidths))
 }
 
 pub fn slide(deck: &Deck, index: usize) -> Vec<String> {

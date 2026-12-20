@@ -34,7 +34,7 @@ fn gone() -> JsValue {
 impl Slides {
     #[wasm_bindgen(constructor)]
     pub fn new(measurer: JsMeasurer) -> Self {
-        Self { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), decks: HashMap::new(), next: 1 }
+        Self { fonts: crate::fonts(Box::new(BrowserFonts(measurer))), decks: HashMap::new(), next: 1 }
     }
 
     /// Open a file: `{ id, slides, width, height, title, author }`.
