@@ -1,6 +1,7 @@
 //! The zip archive of a workbook, and large parts of it unpacked piece by piece.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -8,18 +9,24 @@ use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
 use miniz_oxide::inflate::TINFLStatus;
 use uniview_opc::xml;
 use uniview_opc::zip::Archive;
-use uniview_opc::{Relationships, Tree};
+use uniview_opc::{Package, Relationships, Tree};
 
 /// An archive together with its bytes, so that a sheet can go on being read later.
 pub struct Parts {
     bytes: Rc<Vec<u8>>,
     archive: Archive,
+    /// The same for the code that draws, which needs bytes of its own.
+    package: OnceCell<Option<Package>>,
 }
 
 impl Parts {
     pub fn open(bytes: Vec<u8>) -> Option<Parts> {
         let archive = Archive::open(&bytes)?;
-        Some(Parts { bytes: Rc::new(bytes), archive })
+        Some(Parts { bytes: Rc::new(bytes), archive, package: OnceCell::new() })
+    }
+
+    pub fn package(&self) -> Option<&Package> {
+        self.package.get_or_init(|| Package::open(self.bytes.to_vec()).ok()).as_ref()
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {

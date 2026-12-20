@@ -110,7 +110,7 @@ impl<'a> Chart<'a, '_> {
         let line = style.size * POINT * 1.2;
         let middle = area.center();
         let radius = ((area.width - line * 4.0).min(area.height - line * 2.4) / 2.0).max(4.0);
-        let scale = Scale::new(low, high, f64::from((radius / line).clamp(2.0, 8.0)), fixed);
+        let scale = Scale::new(low, high, f64::from((radius / (style.size * POINT)).floor().clamp(2.0, 10.0)), fixed);
         let angle = |i: usize| i as f32 / count as f32 * 360.0 - 90.0;
         let place = |i: usize, value: f64| on_circle(middle, radius * scale.share(value).clamp(0.0, 1.0), angle(i));
 

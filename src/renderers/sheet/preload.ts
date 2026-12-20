@@ -1,4 +1,4 @@
-import { sheetEngine } from './sheetClient';
+import { prepareSheetEngine } from './sheetClient';
 
 /** What the viewer draws cells with by default, so that the browser has the fonts at hand. */
 const USUAL_FONTS = ['Calibri', 'Arial', 'Aptos Narrow'];
@@ -24,7 +24,7 @@ async function prepareView(): Promise<void> {
  */
 export async function preloadSheet(): Promise<void> {
   if (typeof Worker === 'undefined') return; // server rendering
-  sheetEngine.prepare();
+  prepareSheetEngine();
   view ??= prepareView().catch((error: unknown) => {
     view = null;
     throw error;

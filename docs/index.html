@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>UniView: CAD models and documents in any React app</title>
-  <meta name="description" content="UniView is an open-source React component that shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, images and email in the browser. No server, nothing uploaded." />
+  <meta name="description" content="UniView is an open-source React component that shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, PowerPoint, images and email in the browser. No server, nothing uploaded." />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)" />
@@ -271,8 +271,8 @@
       <h1>Preview CAD models and documents in any React app.</h1>
       <p class="lead">
         UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG drawings, PDF,
-        Word, Excel, images and email with one component. Everything runs in the browser: no plugin,
-        no conversion server, and the file is never uploaded.
+        Word, Excel, PowerPoint, images and email with one component. Everything runs in the browser:
+        no plugin, no conversion server, and the file is never uploaded.
       </p>
       <div class="actions">
         <a href="./demo/" class="btn btn-primary">Open the live demo</a>
@@ -369,18 +369,20 @@
           <h3>Office and PDF</h3>
           <ul>
             <li><span>PDF</span><span>.pdf</span></li>
-            <li><span>Word</span><span>.docx</span></li>
+            <li><span>Word</span><span>.docx .docm .dotx .doc</span></li>
+            <li><span>PowerPoint</span><span>.pptx .ppsx .pptm .ppt .pps</span></li>
             <li><span>Excel, OpenDocument</span><span>.xlsx .xlsm .xlsb .xls .ods</span></li>
             <li><span>CSV, TSV</span><span>.csv .tsv</span></li>
-            <li><span>Email</span><span>.eml .msg</span></li>
+            <li><span>Email</span><span>.eml .msg .mbox</span></li>
           </ul>
+          <p class="note">Selectable text and links in PDF, Word and PowerPoint; files of these kinds with a password open once it is typed in.</p>
         </div>
         <div class="group">
           <h3>Images and other</h3>
           <ul>
-            <li><span>Images</span><span>.png .jpg .gif .webp .bmp .svg .tiff</span></li>
+            <li><span>Images</span><span>.png .jpg .gif .webp .avif .bmp .ico .svg .tiff</span></li>
             <li><span>Web pages, sandboxed</span><span>.html .htm</span></li>
-            <li><span>Text and data</span><span>.txt .log .md .json .xml .yaml</span></li>
+            <li><span>Text and data</span><span>.txt .log .md .json .xml .yaml .rtf</span></li>
           </ul>
         </div>
       </div>
@@ -463,7 +465,7 @@ setCadEngineUrl(<span class="s">'https://cdn.example.com/uniview/cad_engine_bg.w
               <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td>Colour theme; <code>auto</code> follows the system. Default <code>light</code></td></tr>
               <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
-              <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word and multi-page TIFF</td></tr>
+              <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word, PowerPoint and multi-page TIFF</td></tr>
               <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
               <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>
               <tr><td><code>onPageChange</code>, <code>onZoomChange</code></td><td><code>(n: number) =&gt; void</code></td><td>The visible page or sheet, or the zoom, changed</td></tr>

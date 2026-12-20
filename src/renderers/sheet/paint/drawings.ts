@@ -1,12 +1,16 @@
+import { paintList, type DisplayList, type PictureSource } from '../../office/painter';
 import type { Axes } from '../axis';
 import type { SheetDrawing } from '../protocol';
 import type { Box } from './fills';
 
-/** The pictures of a sheet, and their files as far as they are there. */
+/** The drawings of a sheet: where they are, and how to paint those that are there. */
 export interface DrawingSource {
   list: SheetDrawing[];
-  /** The picture with this number; asks for it when it is missing. */
-  image(number: number): CanvasImageSource | null;
+  /** Width and height of each in pixels at 100 %. */
+  sizes: [number, number][];
+  /** How to paint the one with this number; asks for it when it is missing. */
+  get(number: number): DisplayList | null;
+  pictures: PictureSource;
 }
 
 /** Place of a drawing on the sheet, in screen pixels from its first cell. */
@@ -38,45 +42,21 @@ export function paintDrawings(
   mirrored: (box: Box) => Box,
 ): void {
   const { width: viewWidth, height: viewHeight } = context.canvas;
-  for (const drawing of source.list) {
-    if (drawing.image === undefined) continue;
+  source.list.forEach((drawing, number) => {
     const place = drawingBox(drawing, axes, scale);
     const [x, y, width, height] = mirrored([place[0] + dx, place[1] + dy, place[2], place[3]]);
-    if (width < 1 || height < 1 || x > viewWidth || y > viewHeight || x + width < 0 || y + height < 0) continue;
-    const image = source.image(drawing.image);
-    if (!image) continue;
-    const full = imageSize(image);
-    const [left, top, right, bottom] = drawing.crop ?? [0, 0, 0, 0];
+    // Cells that are hidden hide what lies on them; a line has a length only.
+    if (width < 1 && height < 1) return;
+    // Shadows, arrows and shapes that are turned reach out of their place.
+    const more = Math.max(width, height) / 2 + 20 * scale;
+    if (x - more > viewWidth || y - more > viewHeight || x + width + more < 0 || y + height + more < 0) return;
+    const list = source.get(number);
+    if (!list) return;
+    const [fullWidth, fullHeight] = source.sizes[number];
     context.save();
-    context.globalAlpha = drawing.opacity ?? 1;
-    context.translate(x + width / 2, y + height / 2);
-    if (drawing.rotation) context.rotate((drawing.rotation * Math.PI) / 180);
-    if (drawing.flip) context.scale(drawing.flip[0] ? -1 : 1, drawing.flip[1] ? -1 : 1);
-    // On its side, the file gives the size the picture has after turning.
-    const isTurned = !!drawing.rotation && Math.abs((((drawing.rotation % 180) + 180) % 180) - 90) < 45 && !!anchorIsTurned(drawing);
-    const [w, h] = isTurned ? [height, width] : [width, height];
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(
-      image,
-      Math.max(0, left) * full.width,
-      Math.max(0, top) * full.height,
-      Math.max(1, full.width * (1 - Math.max(0, left) - Math.max(0, right))),
-      Math.max(1, full.height * (1 - Math.max(0, top) - Math.max(0, bottom))),
-      -w / 2,
-      -h / 2,
-      w,
-      h,
-    );
+    const along = (size: number, full: number) => (full >= 1 && size >= 1 ? size / full : scale);
+    context.setTransform(along(width, fullWidth), 0, 0, along(height, fullHeight), x, y);
+    paintList(context, list, source.pictures);
     context.restore();
-  }
-}
-
-/** Two cells as corners enclose the turned picture; a size is that before turning. */
-function anchorIsTurned({ anchor }: SheetDrawing): boolean {
-  return !!anchor.to;
-}
-
-function imageSize(image: CanvasImageSource): { width: number; height: number } {
-  const { width, height } = image as ImageBitmap;
-  return { width, height };
+  });
 }

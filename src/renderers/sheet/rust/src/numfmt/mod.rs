@@ -105,6 +105,7 @@ impl Out {
 /// A format code, read once and used for many cells.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Format {
+    pub code: Box<str>,
     sections: Vec<Section>,
     /// The section for text, if the code has one.
     text: Option<usize>,
@@ -122,7 +123,7 @@ impl Format {
             sections[0].tokens.push(Token::General);
             sections[0].kind = Kind::General;
         }
-        Format { sections, text }
+        Format { code: code.into(), sections, text }
     }
 
     /// The format shows numbers as dates or times.

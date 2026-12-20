@@ -60,6 +60,8 @@ pub mod named {
     pub const TASK_DUE: u32 = 0x8105;
     pub const CONTACT_EMAIL: u32 = 0x8083;
     pub const CONTACT_ADDRESS: u32 = 0x801b;
+
+    pub const ALL: [u32; 7] = [LOCATION, START, END, TASK_START, TASK_DUE, CONTACT_EMAIL, CONTACT_ADDRESS];
 }
 
 #[derive(Debug, Clone, PartialEq)]

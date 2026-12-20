@@ -33,7 +33,7 @@ fn open(body: &str, parts: &[(&str, String)]) -> WordFile {
     file
 }
 
-fn fonts() -> Fonts {
+pub fn fonts() -> Fonts {
     Fonts::new(Box::new(FixedWidths))
 }
 
@@ -66,7 +66,7 @@ fn text(line: &TextLine) -> String {
 }
 
 /// The lines of the text of every page, without headers and footers.
-fn pages(file: &WordFile) -> Vec<Vec<String>> {
+pub fn pages(file: &WordFile) -> Vec<Vec<String>> {
     let lines = |page: &crate::layout::Page| {
         let mut found = Vec::new();
         each(&page.body.main, &mut found);
@@ -75,13 +75,13 @@ fn pages(file: &WordFile) -> Vec<Vec<String>> {
     file.layouter.pages.iter().map(lines).collect()
 }
 
-fn furniture(file: &WordFile, page: usize) -> Vec<String> {
+pub fn furniture(file: &WordFile, page: usize) -> Vec<String> {
     let mut found = Vec::new();
     each(&file.layouter.pages[page].furniture.main, &mut found);
     found.into_iter().map(text).collect()
 }
 
-fn lines(file: &WordFile, page: usize) -> Vec<&TextLine> {
+pub fn lines(file: &WordFile, page: usize) -> Vec<&TextLine> {
     let mut found = Vec::new();
     each(&file.layouter.pages[page].body.main, &mut found);
     found
@@ -383,7 +383,7 @@ fn varied() -> Vec<u8> {
 }
 
 /// Opens, lays out and draws whatever is left of a file.
-fn survives(bytes: Vec<u8>) -> bool {
+pub fn survives(bytes: Vec<u8>) -> bool {
     let Ok(mut file) = WordFile::open(bytes, None) else { return false };
     let mut fonts = fonts();
     while file.page_count() < 200 && file.next_page(&mut fonts) {}

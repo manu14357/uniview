@@ -22,12 +22,14 @@ function layOut(id: number, known: number, milliseconds: number): WordPages {
 }
 
 export const wordMethods: WordApi = {
-  open(data, password) {
-    const opened = word().open(new Uint8Array(data), password) as Omit<OpenedWord, 'pages'>;
-    return { ...opened, pages: layOut(opened.id, 0, FIRST_MS) };
+  open(id, data, password) {
+    const opened = word().open(id, new Uint8Array(data), password) as Omit<OpenedWord, 'pages'>;
+    return { ...opened, pages: layOut(id, 0, FIRST_MS) };
   },
   layout: layOut,
   draw(id, index) {
+    // A file that was opened again has only its first pages.
+    while (!word().pages(id, index).length && word().nextPage(id));
     const list = word().draw(id, index) as ReturnType<WordApi['draw']>;
     return moving(list, [list.words.buffer]);
   },
@@ -40,7 +42,8 @@ export const wordMethods: WordApi = {
 
 /** Open, lay out and draw a small document, so that the first real one is fast. */
 export function warmUpWord() {
-  const { id } = wordMethods.open(warmUpFile().buffer as ArrayBuffer);
+  const id = 0; // files that are shown count from 1
+  wordMethods.open(id, warmUpFile().buffer as ArrayBuffer);
   const { sizes } = wordMethods.layout(id, 0, Infinity);
   for (let page = 0; page < sizes.length / 3; page++) wordMethods.draw(id, page);
   wordMethods.close(id);

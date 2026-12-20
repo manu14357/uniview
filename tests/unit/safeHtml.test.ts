@@ -35,6 +35,8 @@ describe('untrusted HTML frame', () => {
     expect(hasRemoteContent('<img src="https://tracker.example/p.gif">')).toBe(true);
     expect(hasRemoteContent('<div style="background:url(//cdn.example/bg.png)">')).toBe(true);
     expect(hasRemoteContent('<link rel="stylesheet" href="https://cdn.example/a.css">')).toBe(true);
+    expect(hasRemoteContent('<svg><image width="5" xlink:href="https://cdn.example/a.png"/></svg>')).toBe(true);
+    expect(hasRemoteContent('<p style="background:image-set(\'https://cdn.example/a.png\' 1x)">')).toBe(true);
     expect(hasRemoteContent('<a href="https://example.com">site</a>')).toBe(false);
     expect(hasRemoteContent('<img src="data:image/png;base64,AA">')).toBe(false);
   });
@@ -90,12 +92,46 @@ describe('untrusted HTML frame', () => {
     expect(wrapUntrustedHtml(hint, false)).not.toMatch(/<link/i);
     expect(wrapUntrustedHtml(hint, false)).toContain('x-dns-prefetch-control');
     expect(wrapUntrustedHtml('<link rel="stylesheet" href="https://t.example/a.css">', true)).toContain('<link');
+    expect(wrapUntrustedHtml("<link href=a.css type=text/css rel = 'alternate stylesheet'>", true)).toContain('<link');
+    expect(wrapUntrustedHtml(`${hint}<link rel=prefetch href="https://t.example/stylesheet">`, true)).not.toMatch(/<link/i);
+  });
+
+  it('does not let a relative address mean the site around the viewer', () => {
+    const base = (html: string) => {
+      const page = new DOMParser().parseFromString(wrapUntrustedHtml(html, true), 'text/html');
+      return page.querySelector('base[href]')?.getAttribute('href');
+    };
+    expect(base('<a href="/logout">Unsubscribe</a>')).toBe('about:blank');
+    expect(base('<base href="/admin/">')).toBe('about:blank');
+    expect(base("<head><base target=_top href='https://x.example/a/'>")).toBe('https://x.example/a/');
+  });
+
+  it('opens links in a new tab, and those to a place in the page where they are', () => {
+    const html = wrapUntrustedHtml(
+      '<a href="https://x.example" target=_self>1</a><a class="x" href="#part-2">2</a><AREA target=_top href=https://x.example#a><a name=part-2>3</a><abbr>4</abbr>' +
+        '<a title="href=#x" href="https://x.example/">5</a>',
+      false,
+    );
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    const links = [...page.querySelectorAll('a, area')].map((a) => [a.getAttribute('target'), a.getAttribute('href')]);
+    expect(links).toEqual([
+      ['_blank', 'https://x.example'],
+      ['_self', 'about:srcdoc#part-2'],
+      ['_blank', 'https://x.example#a'],
+      ['_blank', null],
+      ['_self', 'about:srcdoc#x'], // never the address, which would open in the frame
+    ]);
+    expect(page.querySelector('abbr')?.textContent).toBe('4');
   });
 
   it('is done at once with tags that never end', () => {
     const started = performance.now();
     wrapUntrustedHtml('<script '.repeat(100_000) + '<meta '.repeat(100_000), false);
     hasRemoteContent('<link '.repeat(100_000));
+    const blanks = ' '.repeat(300_000);
+    for (const start of ['<img src=', 'url(', '<link href=']) hasRemoteContent(start + blanks);
+    wrapUntrustedHtml(`<meta ${'http-equiv=refresh '.repeat(50_000)}`, false);
+    wrapUntrustedHtml(`<a href=${blanks}<a ${'href '.repeat(50_000)}`, false);
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });

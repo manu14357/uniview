@@ -4,9 +4,12 @@ use std::ops::Range;
 
 use uniview_cfb::{is_compound_file, CompoundFile, Kind};
 
-use crate::message::{Message, MAX_PARTS};
+use crate::message::Message;
 use crate::transfer::line_at;
 use crate::{html, mime, msg, tnef};
+
+/// Messages of a mailbox beyond this are not read.
+const MAX_MESSAGES: usize = 2_000_000;
 
 /// An opened file: one message, or the many of an mbox file.
 pub struct Mailbox {
@@ -93,9 +96,9 @@ fn split_mbox(data: &[u8]) -> Vec<Range<usize>> {
     }
     let mut at = 0;
     let mut blank = true;
-    while at < data.len() && starts.len() < MAX_PARTS {
+    while at < data.len() && starts.len() < MAX_MESSAGES {
         let (line, next) = line_at(data, at);
-        if blank && line.starts_with(b"From ") && line.contains(&b':') {
+        if blank && starts_message(line) {
             let (header, _) = line_at(data, next);
             // The next line has to be a header.
             if header.iter().take_while(|&&b| b != b':').all(|b| (33..127).contains(b)) && header.contains(&b':') {
@@ -107,6 +110,16 @@ fn split_mbox(data: &[u8]) -> Vec<Range<usize>> {
     }
     let ends = starts.iter().skip(1).copied().chain([data.len()]);
     starts.iter().copied().zip(ends).map(|(start, end)| start..end).collect()
+}
+
+/// Whether this is the line in front of a message, `From a@x.com Fri Dec 11
+/// 16:30:00 2026`, and not a sentence. Not every program marks those.
+fn starts_message(line: &[u8]) -> bool {
+    let Some(rest) = line.strip_prefix(b"From ") else { return false };
+    let words = || rest.split(|byte| byte.is_ascii_whitespace());
+    let clock = |word: &[u8]| matches!(word, [b'0'..=b'9', b':', ..] | [b'0'..=b'9', b'0'..=b'9', b':', ..]);
+    let year = |word: &[u8]| matches!(word.get(..4), Some([b'1', b'9', _, _] | [b'2', b'0', _, _])) && word[2..].iter().all(|b| b.is_ascii_digit() || *b == b'-');
+    words().any(clock) && words().any(year)
 }
 
 /// Apple's Mail keeps a message behind a line with its length, and in front of a list of notes.

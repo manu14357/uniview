@@ -12,6 +12,14 @@ const host = new EngineHost<WordApi>(
 /** Start the worker and the engine, so that a file only has to be read. */
 export const prepareWordEngine = () => host.prepare();
 
+/**
+ * The page numbers the files, not the worker: a worker that had to be replaced
+ * would give the same numbers to other files.
+ */
+let nextFile = 1;
+
+const closeInEngine = (id: number) => void host.call('close', [id]).catch(() => undefined); // gone with its worker
+
 /** Pages that are kept ready to be painted again at another size. */
 const KEPT = 40;
 
@@ -33,16 +41,18 @@ export class WordFile implements PagedSource {
   private readonly sizes: PageSize[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly lists = new Map<string, Promise<DisplayList>>();
-  private readonly pictures: PictureStore;
+  private pictures = this.newPictures();
   private reopening: Promise<void> | null = null;
   private closed = false;
+  /** The engine has laid out all pages. */
+  private laidOut = false;
 
   private constructor(
+    private readonly id: number,
     private readonly data: ArrayBuffer,
     private readonly password: string | undefined,
-    private opened: OpenedWord,
+    private readonly opened: OpenedWord,
   ) {
-    this.pictures = new PictureStore((picture) => this.call('picture', [picture], { priority: 1 }));
     this.take(opened.pages);
     this.known = { pages: this.sizes.slice(), complete: opened.pages.complete };
     if (!opened.pages.complete) void this.layOutRest();
@@ -50,10 +60,23 @@ export class WordFile implements PagedSource {
 
   /**
    * Open a file. `data` is kept: the worker gets a copy. The pages after the
-   * first ones come later: see {@link subscribe}.
+   * first ones come later: see {@link subscribe}. Abort `signal` when the file
+   * is no longer wanted before it is open.
    */
-  static async open(data: ArrayBuffer, password?: string): Promise<WordFile> {
-    return new WordFile(data, password, await host.call('open', [data.slice(0), password]));
+  static async open(data: ArrayBuffer, password?: string, signal?: AbortSignal): Promise<WordFile> {
+    const id = nextFile++;
+    const attempt = () => host.call('open', [id, data.slice(0), password], { signal });
+    try {
+      // Another file may have stopped the engine meanwhile; this one gets a second chance.
+      const opened = await attempt().catch((error: unknown) => {
+        if (error instanceof EngineError && error.restarted) return attempt();
+        throw error;
+      });
+      return new WordFile(id, data, password, opened);
+    } catch (error) {
+      if (signal?.aborted) closeInEngine(id);
+      throw error;
+    }
   }
 
   get title() {
@@ -74,7 +97,8 @@ export class WordFile implements PagedSource {
 
   readonly getKnown = () => this.known;
 
-  private take({ first, sizes }: WordPages) {
+  private take({ first, sizes, complete }: WordPages) {
+    this.laidOut ||= complete;
     for (let at = 0; at < sizes.length; at += 3) {
       const index = first + at / 3;
       const version = sizes[at + 2];
@@ -92,11 +116,12 @@ export class WordFile implements PagedSource {
         step = await this.call('layout', [this.sizes.length, STEP_MS], {});
       } catch {
         // What is there can still be read; the view must not wait for more.
-        step = { first: this.sizes.length, sizes: new Float32Array(), complete: true };
+        step = { first: this.sizes.length, sizes: new Float32Array(), complete: false };
+        complete = true;
       }
       if (this.closed) return;
       this.take(step);
-      complete = step.complete;
+      complete ||= step.complete;
       if (!complete && performance.now() - reported < REPORT_MS) continue;
       reported = performance.now();
       this.known = { pages: this.sizes.slice(), complete };
@@ -108,29 +133,38 @@ export class WordFile implements PagedSource {
    * Paint a page. Its text does not wait for its pictures, which may take a
    * while to decode.
    */
-  async draw(
+  draw(index: number, canvas: HTMLCanvasElement, area: DrawArea, signal: AbortSignal): Promise<void> {
+    return this.paint(index, canvas, area, signal, true);
+  }
+
+  private async paint(
     index: number,
     canvas: HTMLCanvasElement,
-    { scale, left, top }: DrawArea,
+    area: DrawArea,
     signal: AbortSignal,
+    mayRepeat: boolean,
   ): Promise<void> {
     const list = await this.list(index, signal);
     if (signal.aborted) return;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('The browser is out of memory for pictures.');
+    const { pictures } = this;
+    const { scale, left, top } = area;
     const paint = () => {
       context.setTransform(scale, 0, 0, scale, -left, -top);
-      paintList(context, list, this.pictures);
+      paintList(context, list, pictures);
     };
     const needs = picturesOf(list);
-    if (!this.pictures.has(needs, scale)) {
-      const loading = this.pictures.load(needs, scale);
+    if (!pictures.has(needs, scale)) {
+      const loading = pictures.load(needs, scale);
       // Pictures that come at once save painting twice.
       const isQuick = await Promise.race([loading.then(() => true), soon().then(() => false)]);
       if (signal.aborted) return;
       if (!isQuick) paint();
       await loading;
       if (signal.aborted) return;
+      // The file was opened again, and its pictures have other numbers now.
+      if (pictures !== this.pictures && mayRepeat) return this.paint(index, canvas, area, signal, false);
     }
     paint();
   }
@@ -149,7 +183,7 @@ export class WordFile implements PagedSource {
     this.listeners.clear();
     this.pictures.close();
     this.lists.clear();
-    host.call('close', [this.opened.id]).catch(() => undefined); // gone with its worker
+    closeInEngine(this.id);
   }
 
   private list(index: number, signal: AbortSignal): Promise<DisplayList> {
@@ -171,41 +205,79 @@ export class WordFile implements PagedSource {
     });
   }
 
-  /** Call the engine about this file, and open the file again if its worker was replaced. */
+  /** The engine numbers the pictures of a file in the order in which it draws them. */
+  private newPictures(): PictureStore {
+    const store: PictureStore = new PictureStore((picture) =>
+      this.call('picture', [picture], { priority: 1 }, () => store === this.pictures),
+    );
+    return store;
+  }
+
+  /**
+   * Call the engine about this file, and open the file again if its worker was
+   * replaced, now or before. `isValid` tells whether the call still makes sense then.
+   */
   private async call<M extends 'layout' | 'draw' | 'picture'>(
     method: M,
     args: Parameters<WordApi[M]> extends [number, ...infer Rest] ? Rest : never,
     options: CallOptions,
+    isValid = () => true,
   ): Promise<ReturnType<WordApi[M]>> {
     const attempt = () =>
       host.call(
         method,
-        [this.opened.id, ...args] as unknown as Parameters<WordApi[M]>,
+        [this.id, ...args] as unknown as Parameters<WordApi[M]>,
         options,
       ) as Promise<ReturnType<WordApi[M]>>;
     await this.reopening;
+    if (!isValid()) throw new Error('The file was opened again.');
     try {
       return await attempt();
     } catch (error) {
-      const gone = error instanceof EngineError && error.restarted;
-      if (!gone || this.closed || options.signal?.aborted) throw error;
+      const isGone = error instanceof EngineError && (error.restarted || error.code === 'closed');
+      if (!isGone || this.closed || options.signal?.aborted) throw error;
       await this.reopen();
+      if (!isValid()) throw error;
       return attempt();
     }
   }
 
   private reopen(): Promise<void> {
-    this.reopening ??= host
-      .call('open', [this.data.slice(0), this.password])
-      .then((opened) => {
-        this.opened = opened;
-        if (this.closed) host.call('close', [opened.id]).catch(() => undefined);
-      })
-      .finally(() => {
-        this.reopening = null;
-      });
+    this.reopening ??= this.openAgain().finally(() => {
+      this.reopening = null;
+      if (this.closed) closeInEngine(this.id);
+    });
     return this.reopening;
   }
+
+  private async openAgain() {
+    await host.call('open', [this.id, this.data.slice(0), this.password]);
+    // Pages may say how many there are. A file whose later pages stop the engine still shows the others.
+    if (this.laidOut) await host.call('layout', [this.id, 0, Infinity]);
+    this.lists.clear();
+    this.pictures.close();
+    this.pictures = this.newPictures();
+  }
+}
+
+/** A file on its way to be open. */
+export interface WordOpening {
+  file: Promise<WordFile>;
+  /** Not wanted any more: closes the file, also when it is open already. */
+  drop: () => void;
+}
+
+export function openWord(data: ArrayBuffer, password?: string): WordOpening {
+  const controller = new AbortController();
+  const file = WordFile.open(data, password, controller.signal);
+  const drop = () => {
+    controller.abort();
+    file.then(
+      (opened) => opened.close(),
+      () => undefined,
+    );
+  };
+  return { file, drop };
 }
 
 /** Long enough for a small picture, too short to be noticed. */

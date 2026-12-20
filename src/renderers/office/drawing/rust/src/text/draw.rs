@@ -6,7 +6,7 @@ use super::layout::{Laid, LaidLine, LaidParagraph};
 use super::warp::{arc_length, on_arc};
 use super::*;
 use crate::geometry::{point, Matrix, Path, Rect};
-use crate::list::{Break, Image, List, Rule};
+use crate::list::{Break, Image, LayerEffect, List, Rule};
 use crate::paint::{Font, Paint, Place, TextRun};
 
 /// Paint the text of a shape into `rect`, the place its outline has for text.
@@ -14,6 +14,26 @@ pub fn draw_body(body: &TextBody, list: &mut List, fonts: &mut Fonts, rect: Rect
     if body.paragraphs.is_empty() {
         return;
     }
+    let (place, matrix) = lines_place(body, rect);
+    list.scope(|list| {
+        if matrix != Matrix::IDENTITY {
+            list.transform(matrix);
+        }
+        let laid = Laid::new(body, fonts, place.width, place.height);
+        laid.draw(list, fonts, place);
+    });
+}
+
+/// The area that the text of a shape covers when it is painted into `rect`:
+/// text that does not fit runs over the edges of its shape.
+pub fn body_bounds(body: &TextBody, fonts: &mut Fonts, rect: Rect) -> Rect {
+    let (place, matrix) = lines_place(body, rect);
+    let laid = Laid::new(body, fonts, place.width, place.height);
+    matrix.apply_rect(laid.bounds(place)).union(&rect)
+}
+
+/// The box that the lines run along, and how it is turned around its middle.
+fn lines_place(body: &TextBody, rect: Rect) -> (Rect, Matrix) {
     let turn = body.rotation
         + match body.direction {
             Direction::Down | Direction::EastAsian => 90.0,
@@ -22,21 +42,14 @@ pub fn draw_body(body: &TextBody, list: &mut List, fonts: &mut Fonts, rect: Rect
         };
     let [left, top, right, bottom] = body.insets;
     let inner = shrink(rect, left, top, right, bottom);
-    list.scope(|list| {
-        // The lines run along the sides of a box that is turned around its middle.
-        let quarter = matches!(body.direction, Direction::Down | Direction::EastAsian | Direction::Up);
-        let place = if quarter {
-            let middle = inner.center();
-            Rect::new(middle.x - inner.height / 2.0, middle.y - inner.width / 2.0, inner.height, inner.width)
-        } else {
-            inner
-        };
-        if turn != 0.0 {
-            list.transform(Matrix::turned(inner.center(), turn, false, false));
-        }
-        let laid = Laid::new(body, fonts, place.width, place.height);
-        laid.draw(list, fonts, place);
-    });
+    let quarter = matches!(body.direction, Direction::Down | Direction::EastAsian | Direction::Up);
+    let middle = inner.center();
+    let place = if quarter {
+        Rect::new(middle.x - inner.height / 2.0, middle.y - inner.width / 2.0, inner.height, inner.width)
+    } else {
+        inner
+    };
+    (place, if turn == 0.0 { Matrix::IDENTITY } else { Matrix::turned(middle, turn, false, false) })
 }
 
 /// As small as the margins leave it, but never turned inside out.
@@ -57,6 +70,16 @@ impl Laid {
             Anchor::Middle => (height - self.height) / 2.0,
             Anchor::Bottom => height - self.height,
         }
+    }
+
+    /// The area of the lines when they are drawn in `rect`.
+    fn bounds(&self, rect: Rect) -> Rect {
+        if self.warp.is_some() {
+            return rect;
+        }
+        let (x, y) = (rect.x + self.shift, rect.y + self.top(rect.height));
+        let line = |line: &LaidLine| Rect::new(x + line.x, y + line.y, line.area.max(line.line.width), line.line.height);
+        self.lines.iter().map(line).reduce(|all, line| all.union(&line)).unwrap_or(rect)
     }
 
     pub fn draw(&self, list: &mut List, fonts: &Fonts, rect: Rect) {
@@ -260,8 +283,10 @@ impl Pen<'_> {
         let rect = Rect::new(x, baseline - run.size, width, run.size * 1.2);
         let effects = &style.effects.list;
         if !effects.is_empty() {
-            // Its lower edge is where a reflection begins.
-            list.layer(rect, 1.0, effects);
+            // Its lower edge is where a reflection begins. Otherwise there is
+            // room for accents, long tails and slanted letters.
+            let is_mirrored = effects.iter().any(|effect| matches!(effect, LayerEffect::Reflection { .. }));
+            list.layer(if is_mirrored { rect } else { rect.grown(run.size * 0.3) }, 1.0, effects);
         }
         match style.fill.paint(rect) {
             Some(paint) => list.text(&text_run, &paint),

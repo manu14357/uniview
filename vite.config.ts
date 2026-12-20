@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
 import { defineConfig } from 'vitest/config';
-import { engineAssets } from './scripts/vite-engines';
+import { completeWorkers, engineAssets } from './scripts/vite-engines';
 
 const root = import.meta.dirname;
 
@@ -13,6 +13,7 @@ export default defineConfig({
   plugins: [
     react(),
     engineAssets(),
+    completeWorkers(),
     dts({
       tsconfigPath: resolve(root, 'tsconfig.json'),
       include: ['src'],
@@ -44,6 +45,9 @@ export default defineConfig({
   worker: {
     format: 'es',
     plugins: () => [engineAssets()],
+    // A consumer's bundler copies a worker as one file and does not follow its
+    // imports, so every worker has to be complete.
+    rollupOptions: { output: { inlineDynamicImports: true } },
   },
   test: {
     include: ['tests/unit/**/*.test.{ts,tsx}'],

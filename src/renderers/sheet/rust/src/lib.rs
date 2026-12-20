@@ -3,8 +3,10 @@
 
 #[cfg(target_arch = "wasm32")]
 mod api;
+pub mod art;
 pub mod book;
 pub mod bytes;
+pub mod chart_cells;
 pub mod color;
 pub mod conditional;
 pub mod csv;

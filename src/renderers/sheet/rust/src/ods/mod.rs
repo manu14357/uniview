@@ -19,9 +19,14 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 
 use memchr::memmem::Finder;
+use uniview_drawing::media::PictureFile;
+use uniview_drawing::List;
 use uniview_opc::xml::{Event, Reader};
+use uniview_text::Fonts;
 
+use crate::art::Art;
 use crate::book::{refused, Book, Opened, Source};
+use crate::drawing::Drawing;
 use crate::parts::Parts;
 use crate::sheet::{Filter, Sheet, SheetInfo, View, Visibility};
 
@@ -40,6 +45,7 @@ struct Ods {
     text: Rc<String>,
     tables: Vec<Table>,
     shared: Rc<RefCell<Shared>>,
+    art: Art,
 }
 
 /// Whether an archive holds an OpenDocument file.
@@ -56,7 +62,7 @@ pub fn is_flat(text: &[u8]) -> bool {
 pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
     let protected = parts.xml("META-INF/manifest.xml").is_some_and(|text| text.contains("encryption-data"));
     if protected {
-        return Err(refused::PASSWORD.into());
+        return Err(refused::ODS_PASSWORD.into());
     }
     let text = parts.xml("content.xml").ok_or(refused::DAMAGED)?.into_owned();
     let styles = parts.xml("styles.xml").unwrap_or_default().into_owned();
@@ -105,7 +111,7 @@ fn open_texts(parts: Option<Parts>, text: String, styles: &str, settings: &str) 
     }
     let last = found.last().map_or(0, |(_, place)| place.end);
     names_and_filters(&text, last, &mut book, &mut tables);
-    Ok((book, Box::new(Ods { parts, text: Rc::new(text), tables, shared: Rc::new(RefCell::new(shared)) })))
+    Ok((book, Box::new(Ods { parts, text: Rc::new(text), tables, shared: Rc::new(RefCell::new(shared)), art: Art::default() })))
 }
 
 /// The first tag of each table, and the place of the whole.
@@ -188,8 +194,11 @@ impl Source for Ods {
         (sheet, Some(Box::new(rows)))
     }
 
-    fn image(&self, number: u32) -> Option<Cow<'_, [u8]>> {
-        let name = self.shared.borrow().images.get(number as usize)?.clone();
-        self.parts.as_ref()?.read(&name)
+    fn draw(&self, drawing: &Drawing, size: (f32, f32), book: &Book, fonts: &mut Fonts) -> List {
+        self.parts.as_ref().map_or_else(List::new, |parts| self.art.draw(parts, drawing, size, book.date1904, fonts))
+    }
+
+    fn picture(&self, number: u32) -> Option<PictureFile<'_>> {
+        self.art.picture(self.parts.as_ref()?, number)
     }
 }

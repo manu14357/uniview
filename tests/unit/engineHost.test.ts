@@ -105,6 +105,31 @@ describe('engine host', () => {
     expect(made[0].terminated).toBe(true);
   });
 
+  it('does not replace a worker that is busy with a call somebody waits for, or still loads', async () => {
+    vi.useFakeTimers();
+    const slowly = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const { host, made } = fakeWorkers({ load: () => slowly(STUCK_MS * 2), methods: { draw: () => slowly(STUCK_MS * 2) } as never });
+    const gone = new AbortController();
+    const wanted = host.call('draw', []);
+    host.call('draw', [], { signal: gone.signal }).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10);
+    gone.abort();
+    await vi.advanceTimersByTimeAsync(STUCK_MS * 5);
+    await wanted;
+    expect(made.map((w) => w.terminated)).toEqual([false]);
+  });
+
+  it('says in plain words that a file stopped the engine, or that the browser has none', async () => {
+    const trap = () => {
+      throw new WebAssembly.RuntimeError('unreachable');
+    };
+    const { host } = fakeWorkers({ load, methods: { trap } as never });
+    await expect(host.call('trap', [])).rejects.toMatchObject({ message: expect.stringMatching(/damaged, or too large/), cause: 'unreachable' });
+    vi.stubGlobal('WebAssembly', undefined);
+    await expect(host.call('trap', [])).rejects.toThrow('does not allow WebAssembly');
+    await expect(host.call('trap', [])).rejects.toThrow('does not allow WebAssembly');
+  });
+
   it('tries to load the engine again after a failure', async () => {
     let online = false;
     const { host } = fakeWorkers({

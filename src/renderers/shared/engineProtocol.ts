@@ -13,6 +13,8 @@ export type EngineRequest =
   | { type: 'cancel'; id: number };
 
 export type EngineResponse =
+  /** The engine is loaded and works on this call now; nothing else is heard until it is done. */
+  | { type: 'started'; id: number }
   | { type: 'result'; id: number; value: unknown }
   /** `fatal`: the engine is broken (a panic, or out of memory) and needs a new worker. */
   | { type: 'error'; id: number; message: string; code?: string; fatal: boolean };

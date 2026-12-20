@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import JSZip from 'jszip';
 import { warmUpFile } from '../../src/renderers/word/warmUp';
 
 const OPENED = { timeout: 45_000 };
@@ -34,6 +36,19 @@ test('shows a Word document whose text can be found and selected', async ({ page
   expect(errors).toEqual([]);
 });
 
+test('shows a document of Word 97 to 2003, whatever its name', async ({ page }) => {
+  const bytes = readFileSync('demo/public/samples/garden-plan.doc');
+  await page.goto('./');
+  for (const name of ['plan.doc', 'plan.docx', 'plan.xls', 'plan']) {
+    await open(page, name, bytes);
+    const text = page.locator('.uv-page-text').first();
+    await expect(text).toContainText('Community garden plan');
+    await expect(text).toContainText('Tomatoes, basil');
+  }
+  await open(page, 'cut.doc', bytes.subarray(0, 2000));
+  await expect(page.locator('.error-text').first()).toContainText(/damaged/i);
+});
+
 test('turns the pages of a Word document', async ({ page }) => {
   await page.goto('./');
   await open(page, 'pages.docm', Buffer.from(warmUpFile()));
@@ -41,6 +56,46 @@ test('turns the pages of a Word document', async ({ page }) => {
   await expect(page.locator('.uv-page-text').first()).toContainText('Header');
   await page.locator('[aria-label="Word document"]').press('End');
   await expect(page.locator('.uv-toolbar input').first()).not.toHaveValue('1');
+});
+
+test('goes on with a document whose engine was replaced while nobody turned a page', async ({ page }) => {
+  // Keeps the workers, to stop one as a crash would.
+  await page.addInitScript(() => {
+    const workers: Worker[] = [];
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (String(url).includes('word')) workers.push(this);
+      }
+    };
+    Object.assign(window, { wordWorkers: workers });
+  });
+  await page.goto('./');
+  const paragraphs = Array.from(
+    { length: 60 },
+    (_, i) => `<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>This is sheet ${i + 1}.</w:t></w:r></w:p>`,
+  );
+  const zip = new JSZip();
+  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
+  zip.file(
+    '_rels/.rels',
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${office}" Target="word/document.xml"/></Relationships>`,
+  );
+  zip.file(
+    'word/document.xml',
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs.join('')}</w:body></w:document>`,
+  );
+  await open(page, 'sheets.docx', await zip.generateAsync({ type: 'nodebuffer' }));
+  await expect(page.locator('.uv-page-text').first()).toContainText('sheet 1.');
+  const workers = await page.evaluate(() => {
+    const { wordWorkers } = window as unknown as { wordWorkers: Worker[] };
+    wordWorkers[wordWorkers.length - 1].dispatchEvent(new ErrorEvent('error', { message: 'stopped' }));
+    return wordWorkers.length;
+  });
+  await page.locator('[aria-label="Word document"]').press('End');
+  await expect(page.locator('.uv-page-text', { hasText: 'sheet 60.' })).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { wordWorkers: Worker[] }).wordWorkers.length)).toBe(workers + 1);
 });
 
 test('says what is wrong with a Word document, and opens the next one', async ({ page }) => {

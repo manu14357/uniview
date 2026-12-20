@@ -1,3 +1,4 @@
+import { openTiff } from '../../image/tiffClient';
 import type { PictureNeed } from './format';
 import { applyEffects, type PictureEffect } from './pictureEffects';
 import { makeCanvas } from './surface';
@@ -164,6 +165,7 @@ export async function decodePicture(
   wantedWidth: number,
   wantedHeight: number,
 ): Promise<Picture & { full: boolean }> {
+  if (type === 'image/tiff') return decodeTiff(bytes);
   const blob = new Blob([bytes], { type });
   if (type === 'image/svg+xml') return decodeSvg(blob, wantedWidth, wantedHeight);
   if (width && height) {
@@ -179,6 +181,17 @@ export async function decodePicture(
   }
   const source = await createImageBitmap(blob);
   return { source, width: source.width, height: source.height, full: true };
+}
+
+/** Browsers do not know TIFF; the engine of the image viewer reads it. It is loaded with the first such picture. */
+async function decodeTiff(bytes: Uint8Array) {
+  const file = await openTiff(bytes.slice().buffer);
+  file.close();
+  const { width, height, rgba } = file.first;
+  const context = makeCanvas(width, height);
+  if (!context) throw new Error('No memory for this picture.');
+  context.putImageData(new ImageData(rgba, width, height), 0, 0);
+  return { source: context.canvas, width, height, full: true };
 }
 
 /** A drawing, painted once at the size it is needed. As an image it runs no scripts and loads nothing. */
