@@ -43,7 +43,7 @@ export const wordMethods: WordApi = {
 /** Open, lay out and draw a small document, so that the first real one is fast. */
 export function warmUpWord() {
   const id = 0; // files that are shown count from 1
-  wordMethods.open(id, warmUpFile().buffer as ArrayBuffer);
+  wordMethods.open(id, warmUpFile().buffer);
   const { sizes } = wordMethods.layout(id, 0, Infinity);
   for (let page = 0; page < sizes.length / 3; page++) wordMethods.draw(id, page);
   wordMethods.close(id);
