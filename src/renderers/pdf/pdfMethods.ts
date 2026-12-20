@@ -6,11 +6,10 @@ import { systemGlyph } from './systemGlyph';
 import { warmUpPdf } from './warmUp';
 
 const documents = new Map<number, PdfDocument>();
-let nextId = 1;
 
 function opened(id: number): PdfDocument {
   const document = documents.get(id);
-  if (!document) throw new Error('The document was closed.');
+  if (!document) throw new Error('[closed] The document was closed.');
   return document;
 }
 
@@ -54,13 +53,13 @@ function readLinks(document: PdfDocument, page: number): PageLink[] {
 
 /** What the worker does for the page. */
 export const pdfMethods: PdfApi = {
-  open: (data, password) => {
+  open: (id, data, password) => {
     const document = new PdfDocument(new Uint8Array(data), password, systemGlyph);
-    const id = nextId++;
+    documents.get(id)?.free();
     documents.set(id, document);
     const sizes = document.sizes();
     const pages = Array.from({ length: sizes.length / 2 }, (_, i) => ({ width: sizes[2 * i], height: sizes[2 * i + 1] }));
-    return { id, pages, title: document.title()?.trim() || undefined, author: document.author()?.trim() || undefined };
+    return { pages, title: document.title()?.trim() || undefined, author: document.author()?.trim() || undefined };
   },
   draw: (id, page, { scale, left, top }, width, height) => {
     const pixels = opened(id).draw(page, scale, left, top, width, height) as Uint8ClampedArray<ArrayBuffer>;
