@@ -27,8 +27,8 @@ const KEPT = 60;
 export class SlidesFile implements PagedSource {
   readonly pages: PageSize[];
   private readonly lists = new Map<number, Promise<DisplayList>>();
-  private readonly pictures: PictureStore;
-  private reopening: Promise<unknown> | null = null;
+  private pictures = this.newPictures();
+  private reopening: Promise<void> | null = null;
   private closed = false;
 
   private constructor(
@@ -39,7 +39,6 @@ export class SlidesFile implements PagedSource {
   ) {
     const { slides, width, height } = opened;
     this.pages = Array.from({ length: slides }, () => ({ width, height }));
-    this.pictures = new PictureStore((picture) => this.call('picture', [picture], { priority: 1 }));
   }
 
   /**
@@ -67,29 +66,38 @@ export class SlidesFile implements PagedSource {
    * Paint a slide. Its text and shapes do not wait for its pictures, which
    * may take a while to decode.
    */
-  async draw(
+  draw(index: number, canvas: HTMLCanvasElement, area: DrawArea, signal: AbortSignal): Promise<void> {
+    return this.paint(index, canvas, area, signal, true);
+  }
+
+  private async paint(
     index: number,
     canvas: HTMLCanvasElement,
-    { scale, left, top }: DrawArea,
+    area: DrawArea,
     signal: AbortSignal,
+    mayRepeat: boolean,
   ): Promise<void> {
     const list = await this.list(index, signal);
     if (signal.aborted) return;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('The browser is out of memory for pictures.');
+    const { pictures } = this;
+    const { scale, left, top } = area;
     const paint = () => {
       context.setTransform(scale, 0, 0, scale, -left, -top);
-      paintList(context, list, this.pictures);
+      paintList(context, list, pictures);
     };
     const needs = picturesOf(list);
-    if (!this.pictures.has(needs, scale)) {
-      const loading = this.pictures.load(needs, scale);
+    if (!pictures.has(needs, scale)) {
+      const loading = pictures.load(needs, scale);
       // Pictures that come at once save painting twice.
       const isQuick = await Promise.race([loading.then(() => true), soon().then(() => false)]);
       if (signal.aborted) return;
       if (!isQuick) paint();
       await loading;
       if (signal.aborted) return;
+      // The file was opened again, and its pictures have other numbers now.
+      if (pictures !== this.pictures && mayRepeat) return this.paint(index, canvas, area, signal, false);
     }
     paint();
   }
@@ -133,11 +141,23 @@ export class SlidesFile implements PagedSource {
     });
   }
 
-  /** Call the engine about this file, and open the file again if its worker was replaced, now or before. */
+  /** The engine numbers the pictures of a file in the order in which it draws them. */
+  private newPictures(): PictureStore {
+    const store: PictureStore = new PictureStore((picture) =>
+      this.call('picture', [picture], { priority: 1 }, () => store === this.pictures),
+    );
+    return store;
+  }
+
+  /**
+   * Call the engine about this file, and open the file again if its worker was
+   * replaced, now or before. `isValid` tells whether the call still makes sense then.
+   */
   private async call<M extends 'slide' | 'picture' | 'notes'>(
     method: M,
     args: Parameters<SlidesApi[M]> extends [number, ...infer Rest] ? Rest : never,
     options: CallOptions,
+    isValid = () => true,
   ): Promise<ReturnType<SlidesApi[M]>> {
     const attempt = () =>
       host.call(
@@ -146,22 +166,31 @@ export class SlidesFile implements PagedSource {
         options,
       ) as Promise<ReturnType<SlidesApi[M]>>;
     await this.reopening;
+    if (!isValid()) throw new Error('The file was opened again.');
     try {
       return await attempt();
     } catch (error) {
       const isGone = error instanceof EngineError && (error.restarted || error.code === 'closed');
       if (!isGone || this.closed || options.signal?.aborted) throw error;
       await this.reopen();
+      if (!isValid()) throw error;
       return attempt();
     }
   }
 
-  private reopen(): Promise<unknown> {
-    this.reopening ??= openInEngine(this.id, this.data, this.password).finally(() => {
+  private reopen(): Promise<void> {
+    this.reopening ??= this.openAgain().finally(() => {
       this.reopening = null;
       if (this.closed) closeInEngine(this.id);
     });
     return this.reopening;
+  }
+
+  private async openAgain() {
+    await openInEngine(this.id, this.data, this.password);
+    this.lists.clear();
+    this.pictures.close();
+    this.pictures = this.newPictures();
   }
 }
 

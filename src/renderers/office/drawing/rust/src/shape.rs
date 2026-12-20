@@ -13,7 +13,7 @@ use crate::line::LineStyle;
 use crate::list::{Image, List, Rule};
 use crate::media::PictureSource;
 use crate::outline::{Outline, Shade, EMU};
-use crate::text::{draw_body, read_body, Look, TextLevels};
+use crate::text::{body_bounds, draw_body, read_body, Look, TextLevels};
 use crate::theme::StyleList;
 use crate::Color;
 
@@ -331,23 +331,22 @@ impl<'a> Drawer<'a, '_> {
             let boxes: Vec<Node> = inherited.shapes.iter().filter_map(|(shape, _)| shape.at("txBody/bodyPr")).collect();
             let text = read_body(body, &boxes, &levels, &self.look);
             let fonts = &mut *self.fonts;
-            let mut draw = |list: &mut List| {
-                list.scope(|list| {
-                    let own = node.child("txXfrm").and_then(Placing::new).map(|own| group.place(own));
-                    let (rect, matrix) = match own {
-                        Some(own) => (own.rect, Matrix::turned(own.rect.center(), own.turn + place.turn, false, false)),
-                        None => text_place(&place, outline.text, text.upright),
-                    };
-                    list.transform(matrix);
-                    draw_body(&text, list, fonts, rect);
-                });
+            let own = node.child("txXfrm").and_then(Placing::new).map(|own| group.place(own));
+            let (rect, matrix) = match own {
+                Some(own) => (own.rect, Matrix::turned(own.rect.center(), own.turn + place.turn, false, false)),
+                None => text_place(&place, outline.text, text.upright),
             };
-            if only_text && !looks.effects.is_empty() {
-                list.layer(place.rect.grown(8.0), 1.0, &looks.effects.list);
-                draw(list);
+            let has_shadow = only_text && !looks.effects.is_empty();
+            if has_shadow {
+                let covered = matrix.apply_rect(body_bounds(&text, fonts, rect));
+                list.layer(covered.grown(8.0), 1.0, &looks.effects.list);
+            }
+            list.scope(|list| {
+                list.transform(matrix);
+                draw_body(&text, list, fonts, rect);
+            });
+            if has_shadow {
                 list.end_layer();
-            } else {
-                draw(list);
             }
         }
         self.link(list, node, &place);
@@ -414,9 +413,12 @@ impl<'a> Drawer<'a, '_> {
             let found = look.colors.theme.style(list, node.int("idx")?)?;
             Some((found, look.colors.with_placeholder(look.colors.inside(node))))
         };
+        // A gradient without colours only says which way the one of the style runs.
+        let without_colors = |own: &Node| own.child("gradFill").is_some_and(|gradient| gradient.child("gsLst").is_none());
         let shows_background = sources[0].0.flag("useBgFill").unwrap_or(false);
         let fill = sources.iter().find_map(|(shape, look)| {
-            if let Some(own) = shape.child("spPr").and_then(|own| Fill::inside(own, &look.colors, &look.links)) {
+            let own = shape.child("spPr").filter(|own| !without_colors(own));
+            if let Some(own) = own.and_then(|own| Fill::inside(own, &look.colors, &look.links)) {
                 return Some(own);
             }
             if shows_background {
@@ -440,15 +442,25 @@ impl<'a> Drawer<'a, '_> {
         }
         let effects = sources.iter().find_map(|(shape, look)| {
             if let Some(own) = shape.child("spPr").and_then(|own| own.child("effectLst")) {
-                return Some(Effects::new(own, &look.colors));
+                return Some((own, look.colors, look.links));
             }
             let (node, colors) = reference(*shape, look, "effectRef", StyleList::Effect)?;
-            Some(Effects::new(node, &colors))
+            Some((node.child("effectLst")?, colors, look.theme_links))
         });
+        let mut fill = fill.unwrap_or(Fill::None);
+        if let Some((node, colors, links)) = &effects {
+            if let Some(above) = node.child("fillOverlay") {
+                let blend = above.attr("blend").unwrap_or("over");
+                fill = match Fill::inside(above, colors, links) {
+                    Some(above) if !above.is_none() => fill.overlaid(above, blend),
+                    _ => fill,
+                };
+            }
+        }
         Looks {
-            fill: fill.unwrap_or(Fill::None),
+            fill,
             line: LineStyle::cascade(&lines).filter(|line| !line.is_none()),
-            effects: effects.unwrap_or_default(),
+            effects: effects.map(|(node, colors, _)| Effects::new(node, &colors)).unwrap_or_default(),
         }
     }
 
@@ -464,15 +476,61 @@ impl<'a> Drawer<'a, '_> {
                 "tbl" => self.table(list, content, &place),
                 "relIds" => self.diagram(list, content, &place),
                 "chart" => self.chart(list, content, &place),
-                "oleObj" | "pic" | "lockedCanvas" | "wgp" => {
-                    let inner = Group::default();
-                    self.children(list, if content.name() == "oleObj" { content } else { data }, &inner, 1);
-                }
+                "oleObj" => self.embedded(list, content, &place),
+                "pic" | "lockedCanvas" | "wgp" => self.children(list, data, &Group::default(), 1),
                 _ => {}
             }
         }
         self.link(list, node, &place);
     }
+
+    /// The picture of an object of another program, such as a sheet or an equation.
+    fn embedded(&mut self, list: &mut List, object: Node<'a>, place: &Placing) {
+        if let Some(picture) = object.child("pic") {
+            // Its frame says where it is, also in a group.
+            let own = picture.at("spPr/xfrm").and_then(Placing::new).filter(|own| !own.rect.is_empty());
+            if let Some(own) = own {
+                self.picture(list, picture, &Group::default().around(*place, own.rect, None));
+            }
+            return;
+        }
+        // PowerPoint 2007 keeps it in a drawing next to the slide.
+        let Some(id) = object.attr("spid") else { return };
+        let links = self.look.links;
+        for drawing in links.rels.iter().filter(|rel| rel.kind == "vmlDrawing").filter_map(|rel| rel.part()) {
+            let tree = links.package.tree(drawing);
+            let Some((picture, [left, top, right, bottom])) =
+                tree.as_ref().and_then(|tree| vml_picture(tree.root()?, id))
+            else {
+                continue;
+            };
+            let rels = links.package.rels(drawing);
+            let Some(mut picture) = rels.part(&picture).and_then(|name| PictureFill::plain(name, &links)) else { continue };
+            let part = Rect::new(left, top, 1.0 - left - right, 1.0 - top - bottom);
+            if !part.is_empty() {
+                picture.part = part;
+            }
+            let bounds = Rect::new(0.0, 0.0, place.rect.width, place.rect.height);
+            list.scope(|list| {
+                list.transform(place.matrix());
+                draw_picture(list, &picture, &Path::rect(bounds), bounds, &links);
+            });
+            return;
+        }
+    }
+}
+
+/// Which picture of an old drawing (VML) shows an embedded object, and the
+/// shares of it that are cut off at left, top, right and bottom.
+fn vml_picture(shapes: Node, id: &str) -> Option<(String, [f32; 4])> {
+    let shape = shapes.descendants().find(|node| node.attr("id") == Some(id))?;
+    let picture = shape.child("imagedata")?;
+    let share = |name| {
+        let text = picture.attr(name).unwrap_or("").trim();
+        let (number, whole) = text.strip_suffix('f').map_or((text, 1.0), |number| (number, 65536.0));
+        (number.parse::<f32>().unwrap_or(0.0) / whole).clamp(-10.0, 0.99)
+    };
+    Some((picture.attr_any("relid")?.to_string(), ["cropleft", "croptop", "cropright", "cropbottom"].map(share)))
 }
 
 /// `p:ph` of a shape that stands for a place in a layout.
