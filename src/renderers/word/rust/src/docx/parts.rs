@@ -6,7 +6,7 @@ use crate::lists::{Definition, Level, List, Lists, LEVELS};
 use crate::model::*;
 use crate::numbers::format_of_name;
 use crate::props::{Edges, FontSlot, ThemeFont};
-use crate::styles::{PartProps, Style, StyleKind, Styles, TablePart, ThemeFonts};
+use crate::styles::{PartProps, Style, Styles, TablePart, ThemeFonts};
 use std::collections::HashMap;
 use std::rc::Rc;
 use uniview_opc::xml::{Ns, Reader, Start};
@@ -27,22 +27,16 @@ pub fn styles(text: &str) -> Styles {
             "style" => {
                 let Some(id) = tag.attr("styleId") else { continue };
                 let id: Rc<str> = id.into();
-                let kind = match tag.attr("type").as_deref() {
-                    Some("character") => StyleKind::Character,
-                    Some("table") => StyleKind::Table,
-                    Some("numbering") => StyleKind::List,
-                    _ => StyleKind::Paragraph,
-                };
                 if tag.flag("default") == Some(true) {
-                    let slot = match kind {
-                        StyleKind::Paragraph => &mut styles.paragraph,
-                        StyleKind::Character => &mut styles.character,
-                        StyleKind::Table => &mut styles.table,
-                        StyleKind::List => continue,
+                    let slot = match tag.attr("type").as_deref() {
+                        Some("character") => &mut styles.character,
+                        Some("table") => &mut styles.table,
+                        Some("numbering") => continue,
+                        _ => &mut styles.paragraph,
                     };
                     slot.get_or_insert_with(|| id.clone());
                 }
-                let style = style(&mut xml, kind);
+                let style = style(&mut xml);
                 styles.all.insert(id, style);
             }
             _ => {}
@@ -70,9 +64,9 @@ fn defaults(xml: &mut Reader, styles: &mut Styles) {
     }
 }
 
-fn style(xml: &mut Reader, kind: StyleKind) -> Style {
+fn style(xml: &mut Reader) -> Style {
     let depth = xml.depth();
-    let mut style = Style { kind, ..Style::default() };
+    let mut style = Style::default();
     while let Some(tag) = xml.child(depth) {
         match tag.name {
             "name" => style.name = val(&tag),

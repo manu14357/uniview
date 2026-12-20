@@ -55,6 +55,7 @@ impl MathBox {
         self.parts.push(Part::Line { points: points.to_vec(), width });
     }
 
+    #[cfg(test)]
     fn height(&self) -> f32 {
         self.ascent + self.descent
     }
@@ -309,7 +310,7 @@ impl Setter<'_> {
         let axis = size * AXIS;
         let half = items.iter().fold(size * 0.48, |h, b| h.max(b.ascent - axis).max(b.descent + axis));
         let mut all = MathBox::default();
-        let mut bracket = |sign: Option<char>, setter: &mut Self, all: &mut MathBox| {
+        let bracket = |sign: Option<char>, setter: &mut Self, all: &mut MathBox| {
             if let Some(sign) = sign {
                 let sign = setter.stretched(sign, half, size);
                 all.append(sign);

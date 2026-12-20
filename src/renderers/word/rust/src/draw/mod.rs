@@ -85,10 +85,9 @@ impl Canvas<'_> {
                 let run = Run { text, font: *font, size: *size, x: *x, baseline: *baseline, width: *width, rtl: false };
                 self.run(&run, Place::Fit, Color::BLACK);
             }
-            Item::Drawing { drawing, rect } => {
-                let drawing = drawing.clone();
-                self.drawing(drawing.get(), *rect);
-                self.link(drawing.get().link, *rect);
+            Item::Drawing { anchor, rect } => {
+                self.drawing(&anchor.drawing, *rect);
+                self.link(anchor.drawing.link, *rect);
             }
             Item::Group { matrix, clip, items } => {
                 self.list.save();

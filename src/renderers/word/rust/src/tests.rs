@@ -188,6 +188,20 @@ fn a_footnote_is_on_the_page_of_its_number() {
     assert!(pages[0].len() < 9 && pages[1].len() > 1, "{pages:?}");
 }
 
+#[test]
+fn the_larger_space_between_paragraphs_counts() {
+    let spaced = "<w:p><w:pPr><w:spacing w:before='120' w:after='200' w:line='400' w:lineRule='exact'/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>";
+    let distance = |settings: &str| {
+        let settings = format!("<w:settings {W}><w:compat>{settings}</w:compat></w:settings>");
+        let parts = [relationships(&[("settings", "settings.xml")]), ("word/settings.xml", settings)];
+        let file = open(&format!("{spaced}{spaced}{}", section("")), &parts);
+        let lines = lines(&file, 0);
+        lines[1].y - lines[0].y
+    };
+    assert_eq!(distance(""), 30.0);
+    assert_eq!(distance("<w:doNotUseHTMLParagraphAutoSpacing/>"), 36.0);
+}
+
 fn table(properties: &str, rows: &str) -> String {
     let edge = |name: &str| format!("<w:{name} w:val='single' w:sz='8'/>");
     let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"].iter().map(|name| edge(name)).collect();
@@ -235,6 +249,73 @@ fn the_background_of_a_cell_does_not_cover_a_line() {
             assert!(from.y == to.y || !touches, "{fill:?} covers the line from {from:?} to {to:?}");
         }
     }
+}
+
+#[test]
+fn notes_may_count_again_in_every_section() {
+    let note = |id: u32| format!("<w:footnote w:id='{id}'><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space='preserve'> note {id}</w:t></w:r></w:p></w:footnote>");
+    let notes = format!("<w:footnotes {W}>{}</w:footnotes>", (2..5).map(note).collect::<String>());
+    let parts = [relationships(&[("footnotes", "footnotes.xml")]), ("word/footnotes.xml", notes)];
+    let mark = |id: u32| format!("<w:p><w:r><w:t>T</w:t></w:r><w:r><w:footnoteReference w:id='{id}'/></w:r></w:p>");
+    let shown = |restart: &str| {
+        let end = section(&format!("<w:footnotePr><w:numRestart w:val='{restart}'/></w:footnotePr>"));
+        let body = format!("{}{}<w:p><w:pPr>{end}</w:pPr></w:p>{}{end}", mark(2), mark(3), mark(4));
+        pages(&open(&body, &parts)).concat().into_iter().filter(|line| line.starts_with('T')).collect::<Vec<_>>()
+    };
+    assert_eq!(shown("continuous"), ["T1", "T2", "T3"]);
+    assert_eq!(shown("eachSect"), ["T1", "T2", "T1"]);
+}
+
+#[test]
+fn a_hidden_cell_mark_takes_no_room() {
+    let empty = |mark: &str| format!("<w:tc><w:tcPr><w:tcW w:w='500' w:type='dxa'/>{mark}</w:tcPr><w:p><w:pPr><w:rPr><w:sz w:val='80'/></w:rPr></w:pPr></w:p></w:tc>");
+    let top = |mark: &str| {
+        let row = format!("<w:tr>{}{}</w:tr>", cell(1000, "", "A"), empty(mark));
+        let file = open(&format!("{}{}", table("", &row.repeat(2)), section("")), &[]);
+        let lines: Vec<f32> = lines(&file, 0).iter().filter(|line| text(line) == "A").map(|line| line.y).collect();
+        lines[1] - lines[0]
+    };
+    assert_eq!(top("<w:hideMark/>"), 21.0);
+    assert!(top("") > 40.0);
+}
+
+#[test]
+fn every_row_makes_room_for_the_line_above_it() {
+    let row = format!("<w:tr>{}</w:tr>", cell(2000, "", "A"));
+    let file = open(&format!("{}{}", table("", &row.repeat(3)), section("")), &[]);
+    let lines = lines(&file, 0);
+    assert_eq!((lines[0].y, lines[1].y - lines[0].y, lines[2].y - lines[1].y), (21.0, 21.0, 21.0));
+}
+
+#[test]
+fn automatic_space_is_left_out_at_the_start_and_in_cells() {
+    let spaced = "<w:p><w:pPr><w:spacing w:beforeAutospacing='1' w:afterAutospacing='1' w:line='400' w:lineRule='exact'/></w:pPr>\
+        <w:r><w:t>A</w:t></w:r></w:p>";
+    let row = format!("<w:tr><w:tc><w:tcPr><w:tcW w:w='2000' w:type='dxa'/></w:tcPr>{spaced}{spaced}</w:tc></w:tr>");
+    let file = open(&format!("{spaced}{spaced}{}{}", table("", &row.repeat(2)), section("")), &[]);
+    let lines = lines(&file, 0);
+    let y: Vec<f32> = lines.iter().map(|line| line.y - lines[0].y).collect();
+    assert_eq!(lines[0].y, 20.0);
+    // 20 for a line and 14 between two; nothing next to the lines of the table, which are 1 thick.
+    assert_eq!(y[..3], [0.0, 34.0, 34.0 + 20.0 + 14.0 + 1.0]);
+    assert_eq!((y[3] - y[2], y[4] - y[3]), (34.0, 21.0));
+}
+
+#[test]
+fn the_text_of_a_cell_does_not_touch_its_lines() {
+    let none = "<w:tblCellMar><w:left w:w='0' w:type='dxa'/><w:right w:w='0' w:type='dxa'/></w:tblCellMar>";
+    let row = format!("<w:tr>{}{}</w:tr>", cell(1000, "", "A"), cell(1000, "", "B"));
+    let file = open(&format!("{}{}", table(none, &row), section("")), &[]);
+    let widths: Vec<f32> = lines(&file, 0).iter().map(|line| line.width).collect();
+    assert_eq!(widths, [49.0, 49.0], "half of a line of 1 point on each side");
+}
+
+#[test]
+fn the_mark_of_a_section_break_needs_no_page_of_its_own() {
+    let body = format!("{}<w:p><w:pPr>{}</w:pPr></w:p>{}{}", numbered(8), section(""), p("next"), section(""));
+    let pages = pages(&open(&body, &[]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[1], ["next"]);
 }
 
 #[test]
