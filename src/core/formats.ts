@@ -312,6 +312,13 @@ export interface DetectInput {
   explicit?: SupportedFormat;
 }
 
+/** Letters only at the start, as no file of Word has them; not for empty files. */
+function isPlainText(data: ArrayBuffer): boolean {
+  const start = new Uint8Array(data, 0, Math.min(data.byteLength, 512));
+  const isText = (byte: number) => byte >= 32 || (byte >= 9 && byte <= 13);
+  return start.length > 0 && start.every(isText) && !startsWith(start, [0x50, 0x4b]);
+}
+
 /**
  * Pick the format for a loaded file. Order: explicit prop, extension, MIME
  * type, then content sniffing. The extension wins over the MIME type because
@@ -319,7 +326,7 @@ export interface DetectInput {
  * `.csv` as `application/vnd.ms-excel`). A file whose first bytes are surely
  * those of another kind, such as a photo called `scan.pdf`, is what they say.
  * So is a web page called `.doc`: wikis and web programs export those for Word,
- * on their own or packed like a mail.
+ * on their own or packed like a mail. And a `.doc` of plain text is shown as text.
  */
 export function detectFormat({ name, mime, data, explicit }: DetectInput): SupportedFormat | null {
   if (explicit) return explicit;
@@ -331,7 +338,8 @@ export function detectFormat({ name, mime, data, explicit }: DetectInput): Suppo
   const family = formatFamily(named);
   if (!certain && family === 'word') {
     const inside = formatFromBytes(data);
-    return inside === 'html' || inside === 'eml' ? inside : named;
+    if (inside === 'html' || inside === 'eml') return inside;
+    return named === 'doc' && isPlainText(data) ? 'txt' : named;
   }
   // Parts and drawings are told apart by their engines.
   if (!certain || family === 'cad' || family === 'model') return named;

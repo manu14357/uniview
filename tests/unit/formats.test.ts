@@ -292,7 +292,10 @@ describe('web pages saved for Word', () => {
     expect(read(page, '', 'application/msword')).toBe('html');
     const packed = 'Date: Mon, 1 Jan 2024 10:00:00 +0000\nSubject: Export\nMIME-Version: 1.0\n\n';
     expect(read(packed, 'wiki.doc')).toBe('eml');
-    expect(read('not a page', 'a.doc')).toBe('doc');
+    expect(read('not a page', 'a.doc')).toBe('txt');
+    expect(read('not a page', 'a.docx')).toBe('docx');
+    expect(read('PK broken', 'a.doc')).toBe('doc');
+    expect(read('', 'a.doc')).toBe('doc');
   });
 
   it('leaves tables to the spreadsheet engine, which reads web pages itself', () => {
