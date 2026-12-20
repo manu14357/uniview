@@ -237,9 +237,12 @@ impl<'a> Chart<'a, '_> {
 
     /// The text of `c:title`: written in it, from a cell, or `usual`.
     fn title_body(&self, title: Option<Node>, scale: f32, usual: &str) -> Option<TextBody> {
-        let (style, _) = self.text(title.and_then(|title| title.child("txPr")), scale, Some(true));
         let tx = title.and_then(|title| title.child("tx"));
-        let mut body = match tx.and_then(|tx| tx.child("rich")) {
+        let rich = tx.and_then(|tx| tx.child("rich"));
+        // In charts the text itself may say how it looks, for all of its runs.
+        let told = rich.filter(|rich| rich.at("p/pPr/defRPr").is_some());
+        let (style, _) = self.text(told.or_else(|| title?.child("txPr")), scale, Some(true));
+        let mut body = match rich {
             Some(rich) => {
                 let mut levels = TextLevels(std::array::from_fn(|_| (Rc::default(), style.clone())));
                 levels.0.iter_mut().for_each(|(para, _)| Rc::make_mut(para).align = TextAlign::Center);
