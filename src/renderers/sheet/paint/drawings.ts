@@ -31,6 +31,13 @@ export function drawingBox({ anchor }: SheetDrawing, { rows, cols }: Axes, scale
   return [left, top, width * scale, height * scale];
 }
 
+/** Everything that a drawing lies on is hidden, and the drawing with it. A level line is not: it has no height of its own. */
+export function isCollapsed({ anchor: { from, to } }: SheetDrawing, { rows, cols }: Axes, [, , width, height]: Box): boolean {
+  if (!from || !to) return width < 1 && height < 1;
+  const none = width < 1 && to[0] > from[0] && !cols.size(Math.min(from[0], cols.count - 1));
+  return none || (height < 1 && (width < 1 || (to[3] > from[3] && !rows.size(Math.min(from[3], rows.count - 1)))));
+}
+
 /** Paint the drawings that can be seen; the canvas is clipped to the pane. */
 export function paintDrawings(
   context: CanvasRenderingContext2D,
@@ -44,9 +51,8 @@ export function paintDrawings(
   const { width: viewWidth, height: viewHeight } = context.canvas;
   source.list.forEach((drawing, number) => {
     const place = drawingBox(drawing, axes, scale);
+    if (isCollapsed(drawing, axes, place)) return;
     const [x, y, width, height] = mirrored([place[0] + dx, place[1] + dy, place[2], place[3]]);
-    // Cells that are hidden hide what lies on them; a line has a length only.
-    if (width < 1 && height < 1) return;
     // Shadows, arrows and shapes that are turned reach out of their place.
     const more = Math.max(width, height) / 2 + 20 * scale;
     if (x - more > viewWidth || y - more > viewHeight || x + width + more < 0 || y + height + more < 0) return;
