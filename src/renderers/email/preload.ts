@@ -1,36 +1,53 @@
 import { formatDate } from './formatDate';
 import { openEmail, prepareEmailEngine, type EmailFile } from './emailClient';
 
+/** A mail on its way to be open. */
+export interface EmailOpening {
+  file: Promise<EmailFile>;
+  /** Not wanted any more: closes the mail, also when it is open already. */
+  drop: () => void;
+}
+
+function beginEmail(data: ArrayBuffer): EmailOpening {
+  const controller = new AbortController();
+  const file = openEmail(data, controller.signal);
+  const drop = () => {
+    controller.abort();
+    file.then(
+      (opened) => opened.close(),
+      () => undefined,
+    );
+  };
+  return { file, drop };
+}
+
 /** Reads started before the viewer was shown, by the file's bytes. */
-const started = new WeakMap<ArrayBuffer, Promise<EmailFile>>();
+const started = new WeakMap<ArrayBuffer, EmailOpening>();
 
 /**
  * Start reading a mail as soon as its bytes are there: the worker reads while
  * the page shows the viewer. The viewer takes the result with
- * {@link takeEmailRead}. `data` itself is kept; the worker gets a copy.
+ * {@link takeEmailRead}.
  */
 export function startEmailRead(data: ArrayBuffer): void {
   if (typeof Worker === 'undefined') return; // server rendering
-  const reading = openEmail(data.slice(0));
-  reading.catch(() => undefined); // reported by the viewer, if it is still shown
-  started.set(data, reading);
+  const opening = beginEmail(data);
+  opening.file.catch(() => undefined); // reported by the viewer, if it is still shown
+  started.set(data, opening);
 }
 
 /** The read that {@link startEmailRead} started for these bytes, once; or one started now. */
-export function takeEmailRead(data: ArrayBuffer): Promise<EmailFile> {
-  const reading = started.get(data) ?? openEmail(data.slice(0));
+export function takeEmailRead(data: ArrayBuffer): EmailOpening {
+  const opening = started.get(data) ?? beginEmail(data);
   started.delete(data);
-  return reading;
+  return opening;
 }
 
 /** Forget a read that no viewer will take. */
 export function dropEmailRead(data: ArrayBuffer): void {
-  const reading = started.get(data);
+  const opening = started.get(data);
   started.delete(data);
-  reading?.then(
-    (file) => file.close(),
-    () => undefined,
-  );
+  opening?.drop();
 }
 
 let prepared: Promise<unknown> | null = null;
