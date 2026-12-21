@@ -2,7 +2,7 @@
 
 use crate::book::{Book, Opened, Source};
 use crate::csv::Csv;
-use crate::grid::{MAX_ROWS, NO_XF};
+use crate::grid::{MAX_TEXT_ROWS, NO_XF};
 use crate::sheet::{Columns, RowReader, Sheet, SheetInfo};
 use crate::style::Styles;
 
@@ -37,7 +37,7 @@ impl Source for TextFile {
 impl RowReader for Rows {
     fn read(&mut self, sheet: &mut Sheet, _: &mut Book) -> bool {
         let Some(text) = &mut sheet.text else { return true };
-        let done = text.read(ROWS) || text.row_count() >= MAX_ROWS as usize;
+        let done = text.read(ROWS) || text.row_count() >= MAX_TEXT_ROWS as usize;
         if sheet.columns.is_empty() {
             let column = |(col, width): (usize, usize)| Columns {
                 first: col as u32,

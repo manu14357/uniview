@@ -40,6 +40,8 @@ export interface SheetHead {
   /** Up to the last value. */
   rows: number;
   cols: number;
+  /** Rows it can have: more in a text file than in a spreadsheet. */
+  maxRows: number;
   /** Up to the last thing to see. */
   drawnRows: number;
   drawnCols: number;

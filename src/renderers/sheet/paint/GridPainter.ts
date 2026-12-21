@@ -1,7 +1,7 @@
 import type { Ink } from '../../office/painter';
 import type { Axes } from '../axis';
 import { cellKey, contains, type Merges } from '../merges';
-import { columnName, MAX_COLS, MAX_ROWS, type CellLook, type CellNote, type CellRange, type SheetHead } from '../protocol';
+import { columnName, MAX_COLS, type CellLook, type CellNote, type CellRange, type SheetHead } from '../protocol';
 import type { Selection } from '../selection';
 import { NUMBER, type Cell, type TileStore } from '../tiles';
 import { Borders, diagonal } from './borders';
@@ -458,6 +458,6 @@ export class GridPainter {
 
 /** Space for the names of the rows, wide enough for the last one in view. */
 export function headSizes(lastRow: number, scale: number): { width: number; height: number } {
-  const digits = Math.max(2, String(Math.min(MAX_ROWS, lastRow + 1)).length);
+  const digits = Math.max(2, String(lastRow + 1).length);
   return { width: Math.round((digits * 7 + 16) * scale), height: Math.round(22 * scale) };
 }

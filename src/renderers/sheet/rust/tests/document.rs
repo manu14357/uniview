@@ -151,6 +151,16 @@ fn a_million_cells_are_there_before_all_is_read() {
 }
 
 #[test]
+fn a_text_file_can_have_more_rows_than_a_spreadsheet() {
+    let rows: String = (1..=1_500_000).map(|n| format!("{n},x\n")).collect();
+    let mut open = Open::new(rows.into_bytes(), "csv").unwrap();
+    let head = open.read(0);
+    assert!(head.contains("\"rows\":1500000") && head.contains("\"maxRows\":100000000"), "{head}");
+    assert_eq!(open.tile(0, area(1_499_968, 0, 1_500_031, 31)).text(1_499_999, 0), "1500000");
+    assert_eq!(open.document.copy(0, area(1_499_998, 0, 99_999_999, 16_383)).lines().count(), 2);
+}
+
+#[test]
 fn shapes_pictures_and_charts_over_the_cells() {
     let cells = "<sheetData><row r='1'><c r='B1' t='s'><v>0</v></c></row><row r='2'><c r='A2' t='inlineStr'><is><t>North</t></is></c><c r='B2'><v>3</v></c></row>\
         <row r='3'><c r='A3' t='inlineStr'><is><t>South</t></is></c><c r='B3'><v>8</v></c></row></sheetData>";

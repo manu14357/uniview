@@ -3,6 +3,8 @@
 
 /// Excel's limits. Files that claim more are cut.
 pub const MAX_ROWS: u32 = 1_048_576;
+/// A text file can have more rows than a spreadsheet.
+pub const MAX_TEXT_ROWS: u32 = 100_000_000;
 pub const MAX_COLS: u32 = 16_384;
 
 /// No format of its own.
@@ -267,7 +269,12 @@ impl Range {
 
     /// Cut to the limits of a sheet; `None` when it is outside of them or upside down.
     pub fn checked(self) -> Option<Range> {
-        let cut = Range { r1: self.r1.min(MAX_ROWS - 1), c1: self.c1.min(MAX_COLS - 1), ..self };
+        self.within(MAX_ROWS)
+    }
+
+    /// The same for a sheet of so many rows.
+    pub fn within(self, rows: u32) -> Option<Range> {
+        let cut = Range { r1: self.r1.min(rows - 1), c1: self.c1.min(MAX_COLS - 1), ..self };
         (cut.r0 <= cut.r1 && cut.c0 <= cut.c1).then_some(cut)
     }
 

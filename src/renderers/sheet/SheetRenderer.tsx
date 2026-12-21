@@ -82,9 +82,9 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
     [show],
   );
 
-  const onSelect = useCallback((selection: Selection | null) => {
+  const onSelect = useCallback((selection: Selection | null, maxRows: number) => {
     const book = bookRef.current;
-    setAddress(selection ? addressOf(selection) : '');
+    setAddress(selection ? addressOf(selection, maxRows) : '');
     if (!selection || !book) {
       setValue('');
       return;

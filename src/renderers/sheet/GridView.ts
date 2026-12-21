@@ -7,7 +7,6 @@ import { readPalette } from './paint/palette';
 import {
   columnName,
   MAX_COLS,
-  MAX_ROWS,
   type CellLink,
   type CellLook,
   type CellRange,
@@ -23,7 +22,8 @@ export interface GridSource extends DrawingEngine {
   /** Cells of blocks, given as pairs of first row and column; `known` looks are not sent again. */
   tiles(places: number[], known: number): Promise<TileData[]>;
   cell(row: number, col: number): Promise<string>;
-  onSelect(selection: Selection | null): void;
+  /** `maxRows`: how many rows the sheet can have. */
+  onSelect(selection: Selection | null, maxRows: number): void;
   onCopy(range: CellRange): void;
   onLink(link: { url?: string; place?: string }): void;
   onZoom(factor: number): void;
@@ -202,10 +202,14 @@ export class GridView {
       cols = Math.max(cols, axes.cols.at(x + width) + 1);
       return [width, height];
     });
-    return { rows: Math.min(MAX_ROWS, rows + SPARE.rows), cols: Math.min(MAX_COLS, cols + SPARE.cols), sizes };
+    return { rows: Math.min(head.maxRows, rows + SPARE.rows), cols: Math.min(MAX_COLS, cols + SPARE.cols), sizes };
   }
 
   // ---------- Sizes and scrolling ----------
+
+  private get maxRows(): number {
+    return this.page?.head.maxRows ?? 0;
+  }
 
   private get scale(): number {
     return this.zoom * this.ratio;
@@ -290,7 +294,7 @@ export class GridView {
 
   /** Let the scrollbars reach the cell, then scroll until it is in view. */
   private reveal(row: number, col: number): void {
-    const rows = Math.min(MAX_ROWS, Math.max(this.reach.rows, row + SPARE.rows));
+    const rows = Math.min(this.maxRows, Math.max(this.reach.rows, row + SPARE.rows));
     const cols = Math.min(MAX_COLS, Math.max(this.reach.cols, col + SPARE.cols));
     if (rows !== this.reach.rows || cols !== this.reach.cols) {
       this.reach = { rows, cols };
@@ -367,7 +371,7 @@ export class GridView {
       ask({
         r0: Math.max(0, r0 - NEAR.rows),
         c0: Math.max(0, c0 - NEAR.cols),
-        r1: Math.min(MAX_ROWS - 1, r1 + NEAR.rows),
+        r1: Math.min(this.maxRows - 1, r1 + NEAR.rows),
         c1: Math.min(MAX_COLS - 1, c1 + NEAR.cols),
       });
     }
@@ -387,8 +391,8 @@ export class GridView {
 
   private setSelection(selection: Selection | null): void {
     this.selection = selection;
-    if (selection) this.reveal(selection.row === MAX_ROWS - 1 ? selection.active.r0 : selection.row, selection.col === MAX_COLS - 1 ? selection.active.c0 : selection.col);
-    this.source.onSelect(selection);
+    if (selection) this.reveal(selection.row === this.maxRows - 1 ? selection.active.r0 : selection.row, selection.col === MAX_COLS - 1 ? selection.active.c0 : selection.col);
+    this.source.onSelect(selection, this.maxRows);
     this.announce();
     this.invalidate();
   }
@@ -488,9 +492,9 @@ export class GridView {
     if (event.ctrlKey) {
       event.preventDefault();
       this.source.onZoom(Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) / 200));
-    } else if (event.deltaY > 0 && this.down.position >= this.down.most - 1 && this.reach.rows < MAX_ROWS) {
+    } else if (event.deltaY > 0 && this.down.position >= this.down.most - 1 && this.reach.rows < this.maxRows) {
       // There are always more rows.
-      this.reach.rows = Math.min(MAX_ROWS, this.reach.rows + SPARE.rows);
+      this.reach.rows = Math.min(this.maxRows, this.reach.rows + SPARE.rows);
       this.layOut();
     }
   };
@@ -508,9 +512,9 @@ export class GridView {
 
   private pick(hit: Hit, isExtending: boolean): void {
     const { selection, merges } = this;
-    if (hit.kind === 'corner') this.setSelection(selectRange(merges, { r0: 0, c0: 0, r1: MAX_ROWS - 1, c1: MAX_COLS - 1 }));
+    if (hit.kind === 'corner') this.setSelection(selectRange(merges, { r0: 0, c0: 0, r1: this.maxRows - 1, c1: MAX_COLS - 1 }));
     else if (hit.kind === 'row') this.setSelection(selectRows(isExtending && selection ? selection.active.r0 : hit.row, hit.row));
-    else if (hit.kind === 'column') this.setSelection(selectColumns(isExtending && selection ? selection.active.c0 : hit.col, hit.col));
+    else if (hit.kind === 'column') this.setSelection(selectColumns(isExtending && selection ? selection.active.c0 : hit.col, hit.col, this.maxRows));
     else if (hit.kind === 'cell') {
       this.setSelection(isExtending && selection ? extendTo(selection, merges, hit.row, hit.col) : selectCell(merges, hit.row, hit.col));
     }
@@ -529,7 +533,7 @@ export class GridView {
       const { row, col } = hit.kind === 'cell' ? hit : { row: hit.kind === 'row' ? hit.row : selection.row, col: hit.kind === 'column' ? hit.col : selection.col };
       if (row !== selection.row || col !== selection.col) this.setSelection(extendTo(selection, this.merges, row, col));
     } else if (drag.hit.kind === 'row' && 'row' in hit) this.setSelection(selectRows(drag.hit.row, hit.row));
-    else if (drag.hit.kind === 'column' && 'col' in hit) this.setSelection(selectColumns(drag.hit.col, hit.col));
+    else if (drag.hit.kind === 'column' && 'col' in hit) this.setSelection(selectColumns(drag.hit.col, hit.col, this.maxRows));
   };
 
   private readonly onPointerUp = (event: PointerEvent) => {

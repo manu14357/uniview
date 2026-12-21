@@ -34,9 +34,10 @@ export function selectRows(from: number, to: number): Selection {
   return { active: one(from, 0), range: { r0, c0: 0, r1, c1: MAX_COLS - 1 }, row: to, col: MAX_COLS - 1 };
 }
 
-export function selectColumns(from: number, to: number): Selection {
+/** Whole columns, of a sheet that can have `count` rows. */
+export function selectColumns(from: number, to: number, count = MAX_ROWS): Selection {
   const [c0, c1] = [Math.min(from, to), Math.max(from, to)];
-  return { active: one(0, from), range: { r0: 0, c0, r1: MAX_ROWS - 1, c1 }, row: MAX_ROWS - 1, col: to };
+  return { active: one(0, from), range: { r0: 0, c0, r1: count - 1, c1 }, row: count - 1, col: to };
 }
 
 /** What the keyboard needs to know about the sheet. */
@@ -102,7 +103,7 @@ function target({ key, shiftKey, isFar }: Key, selection: Selection, ground: Gro
     case 'End':
       return [isFar ? last(axes.rows, rows) : row, last(axes.cols, cols)];
     case 'PageDown':
-      return [axes.rows.next(Math.min(MAX_ROWS - 1, row + ground.pageRows), -1) ?? row, col];
+      return [axes.rows.next(Math.min(axes.rows.count - 1, row + ground.pageRows), -1) ?? row, col];
     case 'PageUp':
       return [axes.rows.next(Math.max(0, row - ground.pageRows), 1) ?? row, col];
     default:
@@ -125,11 +126,11 @@ export function moveSelection(key: Key, selection: Selection | null, ground: Gro
   return isExtending ? extendTo(selection, ground.merges, ...to) : selectCell(ground.merges, ...to);
 }
 
-/** `B2`, `B2:D9`, `B:D` or `2:9`. */
-export function addressOf({ active, range }: Selection): string {
+/** `B2`, `B2:D9`, `B:D` or `2:9`, in a sheet that can have `count` rows. */
+export function addressOf({ active, range }: Selection, count = MAX_ROWS): string {
   const { r0, c0, r1, c1 } = range;
   if (c0 === 0 && c1 === MAX_COLS - 1) return `${r0 + 1}:${r1 + 1}`;
-  if (r0 === 0 && r1 === MAX_ROWS - 1) return `${columnName(c0)}:${columnName(c1)}`;
+  if (r0 === 0 && r1 === count - 1) return `${columnName(c0)}:${columnName(c1)}`;
   const first = `${columnName(c0)}${r0 + 1}`;
   const isOne = cellKey(r0, c0) === cellKey(active.r0, active.c0) && r1 === active.r1 && c1 === active.c1;
   return isOne ? first : `${first}:${columnName(c1)}${r1 + 1}`;

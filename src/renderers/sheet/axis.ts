@@ -1,4 +1,4 @@
-import { MAX_COLS, MAX_ROWS, type SheetPage } from './protocol';
+import { MAX_COLS, type SheetPage } from './protocol';
 
 /**
  * Where the rows or columns of a sheet are. Rows of one size next to each
@@ -95,5 +95,5 @@ export function axesOf(page: SheetPage, scale: number): Axes {
     next = last + 1;
   }
   columns.push(next, head.columnWidth);
-  return { rows: new Axis(page.heights, MAX_ROWS, scale), cols: new Axis(columns, MAX_COLS, scale) };
+  return { rows: new Axis(page.heights, head.maxRows, scale), cols: new Axis(columns, MAX_COLS, scale) };
 }

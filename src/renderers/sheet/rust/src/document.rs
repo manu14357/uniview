@@ -7,7 +7,7 @@ use uniview_text::Fonts;
 
 use crate::book::{Book, Source};
 use crate::chart_cells::Values;
-use crate::grid::{Range, Value, MAX_COLS, MAX_ROWS, NO_XF};
+use crate::grid::{Range, Value, MAX_COLS, MAX_ROWS, MAX_TEXT_ROWS, NO_XF};
 use crate::formula::Names;
 use crate::json::Json;
 use crate::layout::{row_pixels, Unit};
@@ -252,6 +252,7 @@ impl Document {
         json.object(|j| {
             j.key("complete").flag(loaded.reader.is_none());
             j.key("rows").number(f64::from(used_rows)).key("cols").number(f64::from(used_cols));
+            j.key("maxRows").number(f64::from(most_rows(sheet)));
             let claimed = if loaded.reader.is_some() { sheet.claimed_rows } else { 0 };
             j.key("drawnRows").number(f64::from(drawn_rows.max(claimed))).key("drawnCols").number(f64::from(drawn_cols));
             j.key("columnWidth").number(f64::from(maker.usual_column()));
@@ -328,9 +329,12 @@ impl Document {
 
     /// The cells of a block, with the looks from number `known` on.
     pub fn tile(&mut self, index: usize, area: Range, known: usize, fonts: &mut Fonts) -> Vec<u8> {
-        let Some(area) = area.checked().filter(|_| self.load(index, fonts)) else { return Vec::new() };
-        let meets = |range: &Range| range.meets(&area);
+        if !self.load(index, fonts) {
+            return Vec::new();
+        }
         let Some(loaded) = &self.sheets[index] else { return Vec::new() };
+        let Some(area) = area.within(most_rows(&loaded.sheet)) else { return Vec::new() };
+        let meets = |range: &Range| range.meets(&area);
         let conditional = loaded.sheet.conditionals.iter().any(|c| c.ranges.iter().any(meets));
         if conditional && !loaded.looks_at.is_empty() {
             self.load_others(index, fonts);
@@ -552,10 +556,15 @@ fn need(book: &mut Book, sheet: &Sheet, from: u32, to: u32, high: bool) {
     }
 }
 
+/// How many rows the sheet can have.
+fn most_rows(sheet: &Sheet) -> u32 {
+    if sheet.text.is_some() { MAX_TEXT_ROWS } else { MAX_ROWS }
+}
+
 /// Rows and columns up to the last value.
 fn used(sheet: &Sheet) -> (u32, u32) {
     match &sheet.text {
-        Some(text) => ((text.row_count() as u32).min(MAX_ROWS), text.cols as u32),
+        Some(text) => (text.row_count() as u32, text.cols as u32),
         None => (sheet.grid.used_rows(), sheet.grid.cols),
     }
 }
@@ -564,7 +573,7 @@ fn used(sheet: &Sheet) -> (u32, u32) {
 fn drawn(sheet: &Sheet, book: &Book, looks: &mut Looks, fonts: &mut Fonts) -> (u32, u32) {
     let (mut rows, mut cols) = used(sheet);
     if let Some(text) = &sheet.text {
-        return ((text.expected_rows() as u32).clamp(rows, MAX_ROWS), cols);
+        return ((text.expected_rows() as u32).clamp(rows, MAX_TEXT_ROWS), cols);
     }
     let mut visible = |xf: u32| {
         let look = looks.plain(xf, &book.styles, fonts);
