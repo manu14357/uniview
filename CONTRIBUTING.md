@@ -66,8 +66,18 @@ in its loop over the parts, and the shared crate sends what is new from time to
 time. Once `look()` was called, a node keeps its name, parent, placement and
 colour, and no node may be removed; nodes and meshes may be added, and nodes
 shown or hidden. So add the whole tree first and the meshes after it.
+A reader that knows its nodes only at the end sets `is_draft`, adds nodes that
+stand in for them, and calls `start_nodes_again()` before it adds the real ones.
 `tests/unit/looks.test.ts` checks for every format that a model that grew is the
 same as one read in one go.
+
+Where making the meshes takes most of the time, make the largest first:
+`largest_first` in the `brep` crate gives the order, and `reorder_meshes` tells
+the scene about it if its nodes have their mesh numbers already.
+
+Opened models are kept in the browser (`shared/remembered.ts`). They are read
+again when an engine's `.wasm` changes; the dev server notices that when it
+starts. Raise `LAYOUT` there when you change what a `ModelScene` holds.
 
 ### The document engines
 
