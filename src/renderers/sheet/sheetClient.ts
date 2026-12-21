@@ -1,4 +1,4 @@
-import type { LargeFile } from '../../core/largeFile';
+import { LargeFile } from '../../core/largeFile';
 import { EngineFile } from '../shared/engineFile';
 import { type CallOptions, type EngineError, EngineHost, isGone } from '../shared/engineHost';
 import { sheetEngineUrl } from './engineUrl';
@@ -42,7 +42,7 @@ export class SheetFile {
     this.file = new EngineFile({
       open: async (id, signal) => {
         const attempt = async () => {
-          if (!(data instanceof ArrayBuffer)) return host.call('openLarge', [id, await data.toBlob(), kind, this.index, windowSize()], { signal });
+          if (data instanceof LargeFile) return host.call('openLarge', [id, await data.toBlob(), kind, this.index, windowSize()], { signal });
           const copy = data.slice(0);
           const args: Parameters<SheetApi['open']> = [id, copy, kind, this.index, windowSize(), password];
           return host.call('open', args, { transfer: [copy], signal });

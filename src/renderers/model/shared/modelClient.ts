@@ -1,4 +1,4 @@
-import { MOST_BYTES, tooLarge, type LargeFile } from '../../../core/largeFile';
+import { LargeFile, MOST_BYTES, tooLarge } from '../../../core/largeFile';
 import { engineUrl } from '../engineUrls';
 import { Growing } from './assembly';
 import type { ModelFormat } from './format';
@@ -256,10 +256,10 @@ export async function openModel(
 ) {
   const started = performance.now();
   const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, looks: onLook !== undefined };
-  const size = file instanceof ArrayBuffer ? file.byteLength : file.size;
+  const size = file instanceof LargeFile ? file.size : file.byteLength;
   const inPieces =
-    !(file instanceof ArrayBuffer) && IN_PIECES[engine]?.test(String.fromCharCode(...new Uint8Array(file.head).subarray(0, 1024)));
-  if (file instanceof ArrayBuffer) request.bytes = file;
+    file instanceof LargeFile && IN_PIECES[engine]?.test(String.fromCharCode(...new Uint8Array(file.head).subarray(0, 1024)));
+  if (!(file instanceof LargeFile)) request.bytes = file;
   else if (!inPieces) {
     if (size > MOST_BYTES) throw new Error(tooLarge(size));
     request.bytes = file.blob ?? (await file.whole(onProgress));
