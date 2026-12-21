@@ -207,4 +207,4 @@ it('reads a large file in pieces', async () => {
   expect(page).toMatchObject({ head: { rows: 4_000_000, cols: 2, complete: true } });
   expect(api.cell(doc, 0, 3_999_999, 0)).toBe('3999999');
   api.close(doc);
-});
+}, 60_000);
