@@ -178,9 +178,9 @@ test('makes no connection for an SVG that asks for other files', async ({ page }
   expect(await page.title()).not.toBe('owned');
 });
 
-/** A GIF of 2 × 2 pixels that shows one colour after the other, for ever. */
+/** A GIF of 2 × 2 pixels that shows one colour after the other for 0.3 s each, for ever. */
 function blinking(): Buffer {
-  const frame = (code: number) => [0x21, 0xf9, 4, 4, 5, 0, 0, 0, 0x2c, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 3, ...LZW[code], 0];
+  const frame = (code: number) => [0x21, 0xf9, 4, 4, 30, 0, 0, 0, 0x2c, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 3, ...LZW[code], 0];
   // Clear, colour, colour, clear, colour, colour, end: three bits each.
   const LZW = [0, 1].map((colour) => {
     const bits = [4, colour, colour, 4, colour, colour, 5].reduce((all, code, i) => all | (code << (3 * i)), 0);
@@ -201,8 +201,12 @@ test('plays an animated picture', async ({ page }) => {
   await expect(page.locator('.uv-image-info')).toHaveText('2 × 2 px');
   const picture = page.locator('.uv-image-sheet img');
   const looks = new Set<string>();
+  // Not at a steady pace: on a slow machine that could meet the same colour each time.
   await expect
-    .poll(async () => looks.add((await picture.screenshot()).toString('base64')).size, { intervals: [70] })
+    .poll(async () => looks.add((await picture.screenshot()).toString('base64')).size, {
+      intervals: [70, 170, 290, 110, 230],
+      timeout: 20_000,
+    })
     .toBeGreaterThan(1);
 });
 
