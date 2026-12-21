@@ -8,7 +8,6 @@
   --accent: #2563eb;
   --accent-soft: rgb(37 99 235 / 0.08);
   --accent-line: rgb(37 99 235 / 0.35);
-  --danger: #dc2626;
   --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 16px rgb(16 24 40 / 0.05);
   --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: light;
@@ -24,7 +23,6 @@
   --accent: #6b9bff;
   --accent-soft: rgb(107 155 255 / 0.12);
   --accent-line: rgb(107 155 255 / 0.4);
-  --danger: #f87171;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
   color-scheme: dark;
 }
@@ -463,22 +461,11 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-.info-time dd {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .info-title dd {
   overflow: hidden;
   max-width: 260px;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.error-text {
-  margin: 0;
-  color: var(--danger);
-  font-size: 13px;
 }
 
 .viewer {

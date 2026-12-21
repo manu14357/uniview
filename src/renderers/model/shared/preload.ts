@@ -1,4 +1,5 @@
 import { formatFromName } from '../../../core/formats';
+import type { LargeFile } from '../../../core/largeFile';
 import type { SupportedFormat } from '../../../core/types';
 import { engineFor, MODEL_FORMATS } from '../formats';
 import { formatLength } from './lengths';
@@ -34,6 +35,7 @@ interface StartedRead {
   /** What there was to see before the viewer took over. */
   soFar?: Parameters<OnLook>[0];
   onLook?: OnLook;
+  onProgress?: (fraction: number) => void;
   /** There are no bytes to read it from again. */
   isKept?: boolean;
 }
@@ -44,19 +46,27 @@ const started = new WeakMap<ArrayBuffer, StartedRead>();
 /**
  * Start reading a 3D file as soon as its bytes are there: the worker reads
  * while the page shows the viewer. The viewer takes the result with
- * {@link takeModelRead}. `data` itself is kept; the worker gets a copy.
+ * {@link takeModelRead}. `data` itself is kept; the worker gets a copy, or
+ * all of a `large` file of which `data` is the start.
  */
 export function startModelRead(
   format: SupportedFormat,
   fileName: string,
   data: ArrayBuffer,
+  large?: LargeFile,
 ): StartedRead['reading'] | undefined {
   if (typeof Worker === 'undefined') return undefined;
   const read: StartedRead = {
-    reading: openModel(engineFor(format, data), fileName, data.slice(0), (soFar) => {
-      read.soFar = soFar;
-      read.onLook?.(soFar);
-    }),
+    reading: openModel(
+      engineFor(format, data),
+      fileName,
+      large ?? data.slice(0),
+      (soFar) => {
+        read.soFar = soFar;
+        read.onLook?.(soFar);
+      },
+      (fraction) => read.onProgress?.(fraction),
+    ),
   };
   read.reading.catch(() => undefined); // reported by the viewer, if it is still shown
   started.set(data, read);
@@ -68,12 +78,13 @@ export function keepModelRead(data: ArrayBuffer, scene: ModelScene): void {
   started.set(data, { reading: Promise.resolve({ scene, readMs: 0 }), isKept: true });
 }
 
-/** The read that {@link startModelRead} started for these bytes, once. `onLook` is as for {@link openModel}. */
-export function takeModelRead(data: ArrayBuffer, onLook: OnLook): StartedRead['reading'] | undefined {
+/** The read that {@link startModelRead} started for these bytes, once. The callbacks are as for {@link openModel}. */
+export function takeModelRead(data: ArrayBuffer, onLook: OnLook, onProgress?: StartedRead['onProgress']): StartedRead['reading'] | undefined {
   const read = started.get(data);
   if (!read) return undefined;
   if (!read.isKept) started.delete(data);
   read.onLook = onLook;
+  read.onProgress = onProgress;
   if (read.soFar) onLook(read.soFar);
   return read.reading;
 }

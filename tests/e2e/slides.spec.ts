@@ -45,7 +45,7 @@ test('opens a presentation whatever it is called', async ({ page }) => {
     await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer });
     await expect(page.locator('.info')).toContainText(/PPTX|PPSX/, OPENED);
     await expect(page.getByRole('group', { name: 'Slide 1', exact: true })).toBeVisible();
-    await expect(page.locator('.error-text')).toHaveCount(0);
+    await expect(page.locator('.uv-problem')).toHaveCount(0);
   }
 });
 
@@ -63,7 +63,7 @@ test('shows slides of PowerPoint 97 to 2003, whatever the file is called', async
     await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer });
     await expect(page.locator('.info')).toContainText(/PPT|PPS/, OPENED);
     await expect(page.locator('.uv-page-text').first()).toContainText('Site survey');
-    await expect(page.locator('.error-text')).toHaveCount(0);
+    await expect(page.locator('.uv-problem')).toHaveCount(0);
   }
 });
 
@@ -121,12 +121,12 @@ test('says what is wrong with a damaged file, and opens the next one', async ({ 
   await page.goto('./');
   const input = page.locator('input[type=file]');
   await input.setInputFiles({ name: 'empty.pptx', mimeType: '', buffer: Buffer.alloc(0) });
-  await expect(page.locator('.error-text')).toBeVisible(OPENED);
+  await expect(page.locator('.uv-problem')).toBeVisible(OPENED);
   await input.setInputFiles({ name: 'half.pptx', mimeType: '', buffer: readFileSync(DECK).subarray(0, 9000) });
-  await expect(page.locator('.error-text')).toBeVisible(OPENED);
+  await expect(page.locator('.uv-problem')).toBeVisible(OPENED);
   await input.setInputFiles(DECK);
   await expect(page.locator('.info')).toContainText('PPTX', OPENED);
-  await expect(page.locator('.error-text')).toHaveCount(0);
+  await expect(page.locator('.uv-problem')).toHaveCount(0);
 });
 
 test('survives files picked faster than they open', async ({ page }) => {

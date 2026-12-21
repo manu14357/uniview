@@ -15,7 +15,7 @@ export const LINE_HEIGHT = 20;
 export const FONT_SIZE = 13;
 
 function highlight(text: TextRows, number: number, pattern: RegExp, active: boolean): ReactNode {
-  const row = text.rows[number];
+  const row = text.row(number);
   const parts: ReactNode[] = [];
   let from = 0;
   for (const [at, end] of matchesIn(text, number, pattern)) {
@@ -39,7 +39,7 @@ export function RowContent({ text, row, pattern, active, gutter }: Omit<RowsProp
         {rowLabel(text, row)}
       </span>
       <span className="uv-line-text">
-        {pattern ? highlight(text, row, pattern, active) : text.rows[row]}
+        {pattern ? highlight(text, row, pattern, active) : text.row(row)}
         {!goesOn(text, row) && '\n'}
       </span>
     </>

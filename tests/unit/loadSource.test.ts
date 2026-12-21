@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LARGE, PIECE, piecesOf } from '../../src/core/largeFile';
 import { FetchError, identityOfResponse, loadSource, nameFromDisposition, nameFromUrl } from '../../src/core/loadSource';
 
 const signal = () => new AbortController().signal;
@@ -128,5 +129,91 @@ describe('loadSource', () => {
   it('reports HTTP errors', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('missing', { status: 404, statusText: 'Not Found' })));
     await expect(loadSource('https://example.com/x.pdf', { signal: signal() })).rejects.toBeInstanceOf(FetchError);
+  });
+});
+
+describe('a large file', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Numbers that tell where they are, to check that nothing is lost or moved. */
+  function content(size: number) {
+    const words = new Uint32Array(size / 4);
+    for (let i = 0; i < words.length; i++) words[i] = i;
+    return new Uint8Array(words.buffer);
+  }
+  const bytes = content(LARGE + 1000);
+  const isSame = (a: ArrayBuffer) => Buffer.compare(new Uint8Array(a), bytes) === 0;
+
+  it.each([
+    ['a file', new File([bytes], 'a.step')],
+    ['a buffer', bytes.buffer],
+    ['a part of a buffer', new Uint8Array(Buffer.concat([new Uint8Array(4), bytes, new Uint8Array(4)]).buffer, 4, bytes.byteLength)],
+  ])('comes in pieces from %s', async (_name, source) => {
+    const { data, large } = await loadSource(source, { fileName: 'a.step', signal: signal() });
+    expect(data.byteLength).toBeLessThan(100_000);
+    expect(large!.size).toBe(bytes.byteLength);
+    const sizes: number[] = [];
+    for await (const piece of large!.pieces()) sizes.push(piece instanceof Blob ? piece.size : piece.byteLength);
+    expect(sizes).toEqual([PIECE, PIECE, 1000]);
+    expect(isSame(await large!.whole())).toBe(true);
+  });
+
+  /** A server that sends chunks of an odd size. */
+  function serve(headers: Record<string, string> = {}) {
+    const answer = () => {
+      let at = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (at >= bytes.byteLength) controller.close();
+          else controller.enqueue(bytes.slice(at, (at += 1_000_003)));
+        },
+      });
+      return new Response(body, { headers: { 'content-length': String(bytes.byteLength), ...headers } });
+    };
+    const fetch = vi.fn(async () => answer());
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  it('is read while it is downloaded, and downloaded again if it is needed again', async () => {
+    const fetch = serve();
+    const { data, large } = await loadSource('https://example.com/a.step', { signal: signal() });
+    expect(new Uint32Array(data)[5000]).toBe(5000);
+    const seen: number[] = [];
+    expect(isSame(await large!.whole((fraction) => seen.push(fraction)))).toBe(true);
+    expect(seen.at(-1)).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(isSame(await (await large!.toBlob()).arrayBuffer())).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('has the right size in the end, also when it was packed for the way', async () => {
+    serve({ 'content-length': String(LARGE) });
+    const { large } = await loadSource('https://example.com/a.step', { signal: signal() });
+    await large!.whole();
+    expect(large!.size).toBe(bytes.byteLength);
+  });
+
+  it('says that the download broke off', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new Uint8Array(100_000)),
+      pull: (controller) => controller.error(new TypeError('network error')),
+    });
+    vi.stubGlobal('fetch', async () => new Response(body, { headers: { 'content-length': String(LARGE) } }));
+    const { large } = await loadSource('https://example.com/a.step', { signal: signal() });
+    await expect(large!.whole()).rejects.toThrow(FetchError);
+  });
+
+  it('is not downloaded further when nobody reads on', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      pull: (controller) => controller.enqueue(new Uint8Array(PIECE)),
+      cancel,
+    });
+    for await (const piece of piecesOf(body.getReader())) {
+      expect(piece.byteLength).toBe(PIECE);
+      break;
+    }
+    expect(cancel).toHaveBeenCalled();
   });
 });

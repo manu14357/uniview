@@ -7,7 +7,7 @@ const OPENED = { timeout: 45_000 };
 async function open(page: Page, name: string, content: string | Buffer) {
   await page.goto('./');
   await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
-  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible(OPENED);
 }
 
 const find = (page: Page) => page.getByRole('searchbox', { name: 'Find in text' });

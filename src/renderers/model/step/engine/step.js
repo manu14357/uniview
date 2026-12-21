@@ -30,16 +30,13 @@ export class Opened {
         return PackedModel.__wrap(ret);
     }
     /**
-     * Gives shares of the work away to at most so many other workers, as bytes
-     * for `openShare`. A small file has none to give.
+     * Gives shares of the work away to at most so many other workers: calls
+     * `give` with the bytes for `openShare` of each. A small file has none.
      * @param {number} helpers
-     * @returns {Uint8Array[]}
+     * @param {Function} give
      */
-    shareOut(helpers) {
-        const ret = wasm.opened_shareOut(this.__wbg_ptr, helpers);
-        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
+    shareOut(helpers, give) {
+        wasm.opened_shareOut(this.__wbg_ptr, helpers, give);
     }
 }
 if (Symbol.dispose) Opened.prototype[Symbol.dispose] = Opened.prototype.free;
@@ -108,6 +105,59 @@ export class PackedModel {
 if (Symbol.dispose) PackedModel.prototype[Symbol.dispose] = PackedModel.prototype.free;
 
 /**
+ * The pieces of a file that is too large to be in the memory as a whole.
+ */
+export class Pieces {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        PiecesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_pieces_free(ptr, 0);
+    }
+    /**
+     * Takes what [`digest_piece`] made of the piece with this number.
+     * @param {number} number
+     * @param {Uint8Array} digest
+     */
+    add(number, digest) {
+        const ptr0 = passArray8ToWasm0(digest, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.pieces_add(this.__wbg_ptr, number, ptr0, len0);
+    }
+    /**
+     * Takes the next piece as it is in the file.
+     * @param {Uint8Array} piece
+     */
+    addNext(piece) {
+        const ptr0 = passArray8ToWasm0(piece, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.pieces_addNext(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * The first half of `open` for them, which uses them up.
+     * @returns {Opened}
+     */
+    begin() {
+        const ret = wasm.pieces_begin(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Opened.__wrap(ret[0]);
+    }
+    constructor() {
+        const ret = wasm.pieces_new();
+        this.__wbg_ptr = ret;
+        PiecesFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+}
+if (Symbol.dispose) Pieces.prototype[Symbol.dispose] = Pieces.prototype.free;
+
+/**
  * The first half of `open`.
  * @param {Uint8Array} bytes
  * @returns {Opened}
@@ -120,6 +170,23 @@ export function begin(bytes) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return Opened.__wrap(ret[0]);
+}
+
+/**
+ * @param {Uint8Array} piece
+ * @param {boolean} is_first
+ * @returns {Uint8Array}
+ */
+export function digest(piece, is_first) {
+    const ptr0 = passArray8ToWasm0(piece, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.digest(ptr0, len0, is_first);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
 }
 
 /**
@@ -241,6 +308,9 @@ const OpenedFinalization = (typeof FinalizationRegistry === 'undefined')
 const PackedModelFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_packedmodel_free(ptr, 1));
+const PiecesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_pieces_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();
@@ -253,17 +323,6 @@ function getArrayF32FromWasm0(ptr, len) {
     return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
-function getArrayJsValueFromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    const mem = getDataViewMemory0();
-    const result = [];
-    for (let i = ptr; i < ptr + 4 * len; i += 4) {
-        result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
-    }
-    wasm.__externref_drop_slice(ptr, len);
-    return result;
-}
-
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
@@ -272,14 +331,6 @@ function getArrayU32FromWasm0(ptr, len) {
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
-}
-
-let cachedDataViewMemory0 = null;
-function getDataViewMemory0() {
-    if (cachedDataViewMemory0 === null || cachedDataViewMemory0.buffer.detached === true || (cachedDataViewMemory0.buffer.detached === undefined && cachedDataViewMemory0.buffer !== wasm.memory.buffer)) {
-        cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
-    }
-    return cachedDataViewMemory0;
 }
 
 let cachedFloat32ArrayMemory0 = null;
@@ -357,7 +408,6 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
-    cachedDataViewMemory0 = null;
     cachedFloat32ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;

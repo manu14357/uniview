@@ -7,7 +7,7 @@ const OPENED = { timeout: 45_000 };
 
 async function open(page: Page, name: string, buffer: Buffer) {
   await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer });
-  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible(OPENED);
 }
 
 /** How many pixels of the first page are not white. */
@@ -46,13 +46,13 @@ test('shows a document of Word 97 to 2003, whatever its name', async ({ page }) 
     await expect(text).toContainText('Tomatoes, basil');
   }
   await open(page, 'cut.doc', bytes.subarray(0, 2000));
-  await expect(page.locator('.error-text').first()).toContainText(/damaged/i);
+  await expect(page.locator('.uv-problem').first()).toContainText(/damaged/i);
 });
 
 test('turns the pages of a Word document', async ({ page }) => {
   await page.goto('./');
   await open(page, 'pages.docm', Buffer.from(warmUpFile()));
-  await expect(page.locator('.error-text')).toHaveCount(0);
+  await expect(page.locator('.uv-problem')).toHaveCount(0);
   await expect(page.locator('.uv-page-text').first()).toContainText('Header');
   await page.locator('[aria-label="Word document"]').press('End');
   await expect(page.locator('.uv-toolbar input').first()).not.toHaveValue('1');
@@ -101,7 +101,7 @@ test('goes on with a document whose engine was replaced while nobody turned a pa
 test('says what is wrong with a Word document, and opens the next one', async ({ page }) => {
   await page.goto('./');
   await open(page, 'cut.docx', Buffer.from(warmUpFile().slice(0, 300)));
-  await expect(page.locator('.error-text').first()).toContainText(/damaged/i);
+  await expect(page.locator('.uv-problem').first()).toContainText(/damaged/i);
   await open(page, 'whole.docx', Buffer.from(warmUpFile()));
   await expect(page.locator('.uv-page-text').first()).toContainText('quick brown fox');
 });

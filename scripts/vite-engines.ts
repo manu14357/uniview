@@ -58,6 +58,12 @@ export function modelEngineStamp(): string {
   return JSON.stringify(hash.digest('hex').slice(0, 16));
 }
 
+/** The version of the package, for reports of problems. */
+export function packageVersion(): string {
+  const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')) as { version: string };
+  return JSON.stringify(version);
+}
+
 const RELATIVE_IMPORT = /\bimport\s*\(\s*["'`]\.|\b(?:from|import)\s*["']\./;
 
 /** Stop the library build when a worker needs other files, which apps would not get. */

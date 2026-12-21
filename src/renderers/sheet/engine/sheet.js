@@ -12,6 +12,14 @@ export class Engine {
         wasm.__wbg_engine_free(ptr, 0);
     }
     /**
+     * @param {Uint8Array} piece
+     */
+    add(piece) {
+        const ptr0 = passArray8ToWasm0(piece, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.engine_add(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
      * The complete text of a cell.
      * @param {number} doc
      * @param {number} sheet
@@ -72,6 +80,16 @@ export class Engine {
     drawing(doc, sheet, number, width, height) {
         const ret = wasm.engine_drawing(this.__wbg_ptr, doc, sheet, number, width, height);
         return ret;
+    }
+    /**
+     * A file of so many bytes comes piece by piece; 0 when it does not come after all.
+     * @param {number} size
+     */
+    expect(size) {
+        const ret = wasm.engine_expect(this.__wbg_ptr, size);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * The sheet to show first when `wanted` is asked for.
@@ -161,6 +179,20 @@ export class Engine {
         var ptr2 = isLikeNone(password) ? 0 : passStringToWasm0(password, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         var len2 = WASM_VECTOR_LEN;
         const ret = wasm.engine_open(this.__wbg_ptr, doc, ptr0, len0, ptr1, len1, ptr2, len2, now);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Open the file that was added.
+     * @param {number} doc
+     * @param {string} kind
+     * @param {number} now
+     */
+    open_added(doc, kind, now) {
+        const ptr0 = passStringToWasm0(kind, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.engine_open_added(this.__wbg_ptr, doc, ptr0, len0, now);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }

@@ -1,14 +1,21 @@
 //! A STEP file as a table of where each entity is. What an entity says is read
 //! only when something asks for it.
 
+use std::borrow::Cow;
+
+use crate::digest::Digest;
 use crate::kind::{Kind, Names};
 
 /// Where an entity is.
 #[derive(Debug, Clone, Copy)]
 struct Entry {
-    /// Just after its `=`.
+    /// Just after its `=`, or where its numbers are.
     at: u32,
+    /// The piece of the file that has it.
+    piece: u16,
     kind: Kind,
+    /// It is three numbers and no text; see `digest.rs`.
+    is_packed: bool,
 }
 
 /// Number of an entity in the table, not its name in the file.
@@ -23,8 +30,32 @@ enum Index {
     Sorted(Vec<(u64, u32)>),
 }
 
+impl Index {
+    fn new(most: u64, count: usize) -> Self {
+        if most < count as u64 * 8 + 4096 { Self::Direct(vec![NONE; most as usize + 1]) } else { Self::Sorted(Vec::with_capacity(count)) }
+    }
+
+    fn add(&mut self, id: u64, entity: Entity) {
+        match self {
+            Self::Direct(direct) => {
+                if let Some(place) = direct.get_mut(id as usize) {
+                    *place = entity;
+                }
+            }
+            Self::Sorted(sorted) => sorted.push((id, entity)),
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Self::Sorted(sorted) = self {
+            sorted.sort_unstable();
+        }
+    }
+}
+
 pub struct File<'a> {
-    bytes: &'a [u8],
+    /// The text of the file, or what stands for it.
+    pieces: Vec<Cow<'a, [u8]>>,
     entries: Vec<Entry>,
     index: Index,
     names: Names,
@@ -36,8 +67,13 @@ fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+/// Where the text begins, if this is a STEP file.
+pub fn start(bytes: &[u8]) -> Option<usize> {
+    bytes[..bytes.len().min(1024)].windows(12).position(|w| w == b"ISO-10303-21")
+}
+
 /// Past spaces and comments.
-fn skip_space(bytes: &[u8], mut at: usize) -> usize {
+pub fn skip_space(bytes: &[u8], mut at: usize) -> usize {
     while let Some(b) = bytes.get(at) {
         if *b <= b' ' {
             at += 1;
@@ -51,7 +87,7 @@ fn skip_space(bytes: &[u8], mut at: usize) -> usize {
 }
 
 /// Past the text whose first quote is at `at`.
-fn skip_text(bytes: &[u8], at: usize) -> usize {
+pub fn skip_text(bytes: &[u8], at: usize) -> usize {
     bytes[at + 1..].iter().position(|b| *b == b'\'').map_or(bytes.len(), |n| at + n + 2)
 }
 
@@ -68,13 +104,13 @@ fn skip_statement(bytes: &[u8], mut at: usize) -> usize {
     at
 }
 
-fn word(bytes: &[u8], at: usize) -> &[u8] {
+pub fn word(bytes: &[u8], at: usize) -> &[u8] {
     let rest = bytes.get(at..).unwrap_or_default();
     &rest[..rest.iter().position(|b| !is_word(*b)).unwrap_or(rest.len())]
 }
 
 /// A whole number and the place after it.
-fn whole(bytes: &[u8], mut at: usize) -> (u64, usize) {
+pub fn whole(bytes: &[u8], mut at: usize) -> (u64, usize) {
     let mut value = 0u64;
     while let Some(b @ b'0'..=b'9') = bytes.get(at) {
         value = value.wrapping_mul(10).wrapping_add(u64::from(b - b'0'));
@@ -87,7 +123,7 @@ impl<'a> File<'a> {
     /// `None` if the bytes are no STEP file.
     pub fn new(bytes: &'a [u8]) -> Option<Self> {
         let bytes = bytes.get(..u32::MAX as usize - 1).unwrap_or(bytes);
-        let mut at = bytes[..bytes.len().min(1024)].windows(12).position(|w| w == b"ISO-10303-21")?;
+        let mut at = start(bytes)?;
         let names = Names::new();
         let mut entries = Vec::with_capacity(bytes.len() / 48);
         let mut ids: Vec<u64> = Vec::with_capacity(bytes.len() / 48);
@@ -111,21 +147,38 @@ impl<'a> File<'a> {
             }
             at = skip_space(bytes, equals + 1);
             let name = word(bytes, at);
-            entries.push(Entry { at: at as u32, kind: if name.is_empty() { Kind::Complex } else { names.find(name) } });
+            entries.push(Entry { at: at as u32, piece: 0, is_packed: false, kind: if name.is_empty() { Kind::Complex } else { names.find(name) } });
             ids.push(id);
             at = skip_statement(bytes, at + name.len());
         }
-        let most = ids.iter().copied().max().unwrap_or(0);
-        let index = if most < ids.len() as u64 * 8 + 4096 {
-            let mut direct = vec![NONE; most as usize + 1];
-            ids.iter().enumerate().for_each(|(i, id)| direct[*id as usize] = i as u32);
-            Index::Direct(direct)
-        } else {
-            let mut sorted: Vec<_> = ids.iter().enumerate().map(|(i, id)| (*id, i as u32)).collect();
-            sorted.sort_unstable();
-            Index::Sorted(sorted)
-        };
-        Some(Self { bytes, entries, index, names, schema })
+        let mut index = Index::new(ids.iter().copied().max().unwrap_or(0), ids.len());
+        ids.iter().enumerate().for_each(|(i, id)| index.add(*id, i as u32));
+        index.finish();
+        Some(Self { pieces: vec![Cow::Borrowed(bytes)], entries, index, names, schema })
+    }
+
+    /// From the compact form of all pieces of a file. `None` if it is damaged.
+    pub fn from_digests(digests: Vec<Digest>) -> Option<File<'static>> {
+        let count = digests.iter().map(|d| d.count).sum();
+        let mut index = Index::new(digests.iter().map(|d| d.highest).max()?, count);
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(count).ok()?;
+        let mut pieces = Vec::with_capacity(digests.len());
+        let mut schema = "";
+        for mut digest in digests {
+            let piece = u16::try_from(pieces.len()).ok()?;
+            digest.entities(|id, at, kind, is_packed| {
+                index.add(id, entries.len() as u32);
+                entries.push(Entry { at, piece, kind, is_packed });
+            })?;
+            if !digest.schema.is_empty() {
+                schema = digest.schema;
+            }
+            digest.shrink();
+            pieces.push(Cow::Owned(digest.bytes));
+        }
+        index.finish();
+        Some(File { pieces, entries, index, names: Names::new(), schema })
     }
 
     pub fn count(&self) -> usize {
@@ -148,12 +201,34 @@ impl<'a> File<'a> {
         self.entries.iter().enumerate().map(|(i, e)| (i as u32, e.kind))
     }
 
+    /// The text of an entity, from its place on, and that place. Nothing for
+    /// one that is three numbers.
+    fn text(&self, entity: Entity) -> (&[u8], usize) {
+        let Entry { at, piece, is_packed, .. } = self.entries[entity as usize];
+        if is_packed { (b"();", 0) } else { (&self.pieces[usize::from(piece)], at as usize) }
+    }
+
     /// What is between the brackets of an entity.
     pub fn args(&self, entity: Entity) -> Args<'_> {
-        let at = self.entries[entity as usize].at as usize;
-        let mut args = Args { file: self, at: at + word(self.bytes, at).len() };
+        let (bytes, at) = self.text(entity);
+        let mut args = Args { file: self, bytes, at: at + word(bytes, at).len() };
         args.open();
         args
+    }
+
+    /// The numbers of a point or a direction. Those in a plane have only two.
+    pub fn triple(&self, entity: Entity) -> Option<[f64; 3]> {
+        let Entry { at, piece, is_packed, .. } = self.entries[entity as usize];
+        if is_packed {
+            let numbers = self.pieces[usize::from(piece)].get(at as usize..at as usize + 24)?;
+            return Some([0, 8, 16].map(|i| f64::from_le_bytes(numbers[i..i + 8].try_into().expect("eight bytes"))));
+        }
+        let mut args = self.args(entity);
+        args.skip();
+        if !args.open() {
+            return None;
+        }
+        Some([args.number()?, args.number().unwrap_or(0.0), args.number().unwrap_or(0.0)])
     }
 
     /// The same for one of the types of an entity, or for its only one.
@@ -166,8 +241,8 @@ impl<'a> File<'a> {
 
     /// The kind of the first type of a complex entity.
     pub fn first_kind(&self, entity: Entity) -> Kind {
-        let at = self.entries[entity as usize].at as usize;
-        self.names.find(word(self.bytes, skip_space(self.bytes, at + 1)))
+        let (bytes, at) = self.text(entity);
+        self.names.find(word(bytes, skip_space(bytes, at + 1)))
     }
 
     /// The types of a complex entity, with what each of them says.
@@ -175,11 +250,11 @@ impl<'a> File<'a> {
         let mut args = self.args(entity);
         std::iter::from_fn(move || {
             args.peek();
-            let name = word(self.bytes, args.at);
+            let name = word(args.bytes, args.at);
             if name.is_empty() {
                 return None;
             }
-            let mut inner = Args { file: self, at: args.at + name.len() };
+            let mut inner = Args { at: args.at + name.len(), ..args };
             args.skip();
             inner.open();
             Some((self.names.find(name), inner))
@@ -188,7 +263,7 @@ impl<'a> File<'a> {
 }
 
 /// The common name of the schema that a header names.
-fn schema_name(text: &[u8]) -> &'static str {
+pub fn schema_name(text: &[u8]) -> &'static str {
     let has = |names: &[&str]| names.iter().any(|n| text.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n.as_bytes())));
     if has(&["AP242"]) {
         "AP242"
@@ -206,13 +281,15 @@ fn schema_name(text: &[u8]) -> &'static str {
 #[derive(Clone, Copy)]
 pub struct Args<'a> {
     file: &'a File<'a>,
+    /// The piece of the file that it reads from.
+    bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Args<'a> {
     /// Goes to the next value and returns its first byte.
     fn peek(&mut self) -> u8 {
-        let bytes = self.file.bytes;
+        let bytes = self.bytes;
         loop {
             match bytes.get(self.at) {
                 Some(b) if *b <= b' ' || *b == b',' => self.at += 1,
@@ -250,7 +327,7 @@ impl<'a> Args<'a> {
 
     /// Takes a value.
     pub fn skip(&mut self) {
-        let bytes = self.file.bytes;
+        let bytes = self.bytes;
         let mut depth = 0;
         loop {
             match self.peek() {
@@ -293,7 +370,7 @@ impl<'a> Args<'a> {
             self.skip();
             return None;
         }
-        let (id, end) = whole(self.file.bytes, self.at + 1);
+        let (id, end) = whole(self.bytes, self.at + 1);
         self.at = end;
         self.file.find(id)
     }
@@ -348,14 +425,14 @@ impl<'a> Args<'a> {
             self.skip();
             return b"";
         }
-        let name = word(self.file.bytes, self.at + 1);
+        let name = word(self.bytes, self.at + 1);
         self.skip();
         name
     }
 
     /// A number, also one with the name of its type around it.
     pub fn number(&mut self) -> Option<f64> {
-        let bytes = self.file.bytes;
+        let bytes = self.bytes;
         match self.peek() {
             b'0'..=b'9' | b'-' | b'+' | b'.' => {
                 let (value, end) = number(bytes, self.at);
@@ -384,7 +461,7 @@ impl<'a> Args<'a> {
             self.skip();
             return None;
         }
-        let bytes = self.file.bytes;
+        let bytes = self.bytes;
         let start = self.at + 1;
         self.at = skip_text(bytes, self.at);
         // Two quotes stand for one.
@@ -401,7 +478,7 @@ const TENS: [f64; 23] = [
 ];
 
 /// A number and the place after it.
-fn number(bytes: &[u8], start: usize) -> (Option<f64>, usize) {
+pub fn number(bytes: &[u8], start: usize) -> (Option<f64>, usize) {
     let negative = bytes[start] == b'-';
     let mut at = start + usize::from(matches!(bytes[start], b'-' | b'+'));
     let (mut digits, mut exponent) = (0u64, 0i32);

@@ -6,6 +6,7 @@ import { CodeIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
 import { decodeText } from '../../utils/encoding';
 import { formatJson } from './formatJson';
+import { LargeText } from './LargeText';
 import { RichPages } from '../word/RichPages';
 import { RichText } from './RichText';
 import { useTextViewer } from './TextView';
@@ -19,6 +20,7 @@ const startOf = (data: ArrayBuffer) => new TextDecoder('windows-1252').decode(da
 const WRAPPED = /\\from(html|text)/;
 
 export default function TextRenderer(props: RendererProps) {
+  if (props.large) return <LargeText {...props} large={props.large} defaultWrap={PROSE.has(props.format)} />;
   // Some programs save plain text under the name of a rich one.
   const start = props.format === 'rtf' ? startOf(props.data) : '';
   if (!start.startsWith('{\\rtf')) return <PlainText {...props} />;

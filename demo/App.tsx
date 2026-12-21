@@ -309,9 +309,7 @@ export default function App() {
             <>
               <div className="file-bar">
                 {error ? (
-                  <p className="error-text" role="alert">
-                    <code>{error.code}</code> {error.message}
-                  </p>
+                  <span className="file-status">Not opened</span>
                 ) : info ? (
                   <dl className="info">
                     <div>
@@ -321,10 +319,6 @@ export default function App() {
                     <div>
                       <dt>Size</dt>
                       <dd>{formatBytes(info.fileSize)}</dd>
-                    </div>
-                    <div className="info-time">
-                      <dt>Opened in</dt>
-                      <dd>{(info.loadTimeMs ?? 0).toLocaleString()} ms</dd>
                     </div>
                     {info.pageCount > 1 && (
                       <div>

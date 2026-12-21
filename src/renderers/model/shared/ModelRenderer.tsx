@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePublishControls } from '../../../core/controls';
 import { useLatest } from '../../../core/hooks';
 import { detectFormat } from '../../../core/formats';
-import { loadSource } from '../../../core/loadSource';
+import { FetchError, loadSource } from '../../../core/loadSource';
 import type { RendererProps, ResolveFile } from '../../../core/types';
 import { CubeIcon, EdgesIcon, PartsIcon, SplitIcon } from '../../../ui/icons';
 import { LoadingPanel } from '../../../ui/Panels';
@@ -91,12 +91,12 @@ async function withParts(
       const source = await resolveFile(file, { path });
       if (!source) return null;
       const recall = recallPart(file);
-      const { data, mime, identity } = await loadSource(source, { fileName: file, signal, isKnown: recall.isKnown });
+      const { data, mime, identity, large } = await loadSource(source, { fileName: file, signal, isKnown: recall.isKnown });
       if (recall.found) return recall.found.scene;
       const format = detectFormat({ data, name: file, mime });
       if (!format) return null;
-      const fileSize = data.byteLength; // before the worker takes it
-      const { scene: part, readMs } = await openModel(engineFor(format, data), file, data);
+      const fileSize = large?.size ?? data.byteLength; // before the worker takes it
+      const { scene: part, readMs } = await openModel(engineFor(format, data), file, large ?? data);
       recall.remember(identity, { format, fileSize, scene: part }, readMs, typeof source === 'string');
       return part;
     } catch (cause) {
@@ -117,6 +117,7 @@ async function withParts(
 
 export default function ModelRenderer({
   data,
+  large,
   fileName,
   format,
   theme,
@@ -146,6 +147,8 @@ export default function ModelRenderer({
     setClosedPart(null);
   }, []);
   const [progress, setProgress] = useState<string | null>(null);
+  /** How much of a large file is read. */
+  const [read, setRead] = useState<number>();
   const callbacks = useLatest({ onReady, onFail, resolveFile });
   const themeRef = useLatest(theme);
   /** In an assembly that was reached from a part, the part stays marked. */
@@ -210,7 +213,12 @@ export default function ModelRenderer({
         setProgress('model');
       }, controller.signal);
       const onLook = (soFar: () => ModelScene) => looks.offer(soFar);
-      const read = takeModelRead(data, onLook) ?? openModel(engineFor(format, data), fileName, data.slice(0), onLook);
+      const onRead = (fraction: number) => {
+        if (!controller.signal.aborted) setRead(fraction < 1 ? fraction : undefined);
+      };
+      const read =
+        takeModelRead(data, onLook, onRead) ??
+        openModel(engineFor(format, data), fileName, large ?? data.slice(0), onLook, onRead);
       const opening = read.then(
         async ({ scene }) => {
           looks.stop();
@@ -262,7 +270,8 @@ export default function ModelRenderer({
         (cause) => {
           if (controller.signal.aborted) return;
           const message = cause instanceof Error ? cause.message : 'The model could not be read.';
-          callbacks.current.onFail({ code: 'PARSE_FAILED', message, format, cause });
+          const code = cause instanceof FetchError ? 'FETCH_FAILED' : 'PARSE_FAILED';
+          callbacks.current.onFail({ code, message, format, cause });
         },
       );
     };
@@ -273,7 +282,7 @@ export default function ModelRenderer({
       view?.destroy();
       viewRef.current = null;
     };
-  }, [data, fileName, format, callbacks, themeRef, shows, select]);
+  }, [data, large, fileName, format, callbacks, themeRef, shows, select]);
 
   useEffect(() => {
     viewRef.current?.setPalette(modelPalette(theme));
@@ -383,6 +392,7 @@ export default function ModelRenderer({
           zoomOut: () => viewRef.current?.zoomBy(0.8),
           fit: () => viewRef.current?.showAll(),
           fitLabel: 'Fit model',
+          isLoading: progress !== null,
           tools: (
             <>
               <ToolButton label="Parts" active={partsOpen} onClick={() => setPartsOpen((v) => !v)}>
@@ -475,7 +485,7 @@ export default function ModelRenderer({
               />
               {!info && (
                 <div className="uv-overlay">
-                  <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
+                  <LoadingPanel label="Reading model…" detail={progress ?? fileName} progress={read} />
                 </div>
               )}
               {wanted.length > 0 && (

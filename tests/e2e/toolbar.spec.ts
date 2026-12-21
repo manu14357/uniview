@@ -17,7 +17,7 @@ test('the toolbar follows the width of the viewer, not of the window', async ({ 
     await expect.poll(async () => (await toolbar.boundingBox())!.height).toBeGreaterThan(wide);
     const faults = await toolbar.evaluate((bar) => {
       const outer = bar.getBoundingClientRect();
-      const parts = [...bar.querySelectorAll('button, .uv-page-number, .uv-file-name, .uv-badge')].map((part) =>
+      const parts = [...bar.querySelectorAll('button, .uv-page-number, .uv-file-name, .uv-badge, .uv-load-time')].map((part) =>
         part.getBoundingClientRect(),
       );
       const overlap = parts.some((a, i) =>

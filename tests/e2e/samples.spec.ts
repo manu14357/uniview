@@ -29,8 +29,8 @@ for (const sample of SAMPLES) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await page.goto(`./?file=${sample}`);
-    await expect(page.locator('.info, .error-text').first()).toBeVisible({ timeout: 45_000 });
-    await expect(page.locator('.error-text')).toHaveCount(0);
+    await expect(page.locator('.info, .uv-problem').first()).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator('.uv-problem')).toHaveCount(0);
     await expect(page.locator('.info')).toContainText(sample.split('.').pop()!.toUpperCase());
     expect(errors).toEqual([]);
   });
@@ -43,7 +43,7 @@ test('reports formats it cannot show', async ({ page }) => {
     mimeType: '',
     buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]),
   });
-  await expect(page.locator('.error-text')).toContainText(/Inventor/);
+  await expect(page.locator('.uv-problem')).toContainText(/Inventor/);
 });
 
 // The build drops the stylesheet import in src/index.ts, as nothing marks that
@@ -80,7 +80,7 @@ test('opens picked drawings one after the other', async ({ page }) => {
   for (const name of ['floor-plan.dwg', 'floor-plan.dxf', 'floor-plan.dwg']) {
     await input.setInputFiles(`demo/public/samples/${name}`);
     await expect(page.locator('.info')).toContainText(name.split('.').pop()!.toUpperCase(), OPENED);
-    await expect(page.locator('.error-text')).toHaveCount(0);
+    await expect(page.locator('.uv-problem')).toHaveCount(0);
   }
   expect(errors).toEqual([]);
 });
@@ -89,10 +89,10 @@ test('says so when a picked drawing is damaged, and opens the next one', async (
   await page.goto('./');
   const input = page.locator('input[type=file]');
   await input.setInputFiles({ name: 'damaged.dwg', mimeType: '', buffer: Buffer.from('AC1032 and nothing else') });
-  await expect(page.locator('.error-text')).toBeVisible(OPENED);
+  await expect(page.locator('.uv-problem')).toBeVisible(OPENED);
   await input.setInputFiles('demo/public/samples/floor-plan.dwg');
   await expect(page.locator('.info')).toContainText('DWG', OPENED);
-  await expect(page.locator('.error-text')).toHaveCount(0);
+  await expect(page.locator('.uv-problem')).toHaveCount(0);
 });
 
 // Chrome and Edge open files through showOpenFilePicker; a handle from the

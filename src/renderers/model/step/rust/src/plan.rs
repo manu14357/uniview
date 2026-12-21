@@ -36,8 +36,9 @@ pub struct Plan {
     /// Surfaces that could not be read.
     lost: usize,
     sources: Vec<Source>,
-    /// For each body of the shape.
+    /// How exact each body of the shape has to be, and its size.
     limits: Vec<Limits>,
+    sizes: Vec<f64>,
     scene: Scene,
 }
 
@@ -47,8 +48,9 @@ impl Plan {
         let extents: Vec<Extent> = (0..shape.body_count()).map(|b| shape.extent(b as u32)).collect();
         let mut whole = Extent::NONE;
         extents.iter().for_each(|extent| whole.join(extent));
-        let limits = extents.iter().map(|extent| limits(whole.size(), extent.size())).collect();
-        Self { shape, lost, sources, limits, scene }
+        let sizes: Vec<f64> = extents.iter().map(Extent::size).collect();
+        let limits = sizes.iter().map(|size| limits(whole.size(), *size)).collect();
+        Self { shape, lost, sources, limits, sizes, scene }
     }
 
     pub fn scene(&mut self) -> &mut Scene {
@@ -57,7 +59,7 @@ impl Plan {
 
     fn size(&self, source: &Source) -> f64 {
         match source {
-            Source::Body(solid) => self.shape.extent(solid.body).size(),
+            Source::Body(solid) => self.sizes[solid.body as usize],
             Source::Stored(_) => f64::INFINITY,
         }
     }
@@ -100,13 +102,14 @@ impl Plan {
     }
 
     /// Gives shares of the work away, each as bytes for [`open_share`], so that
-    /// up to `helpers` others have as much to do as this one. This plan keeps
-    /// what it needs to make the rest.
-    pub fn share_out(&mut self, helpers: usize) -> Vec<Vec<u8>> {
-        self.share_out_by(helpers, LEAST_WORK)
+    /// up to `helpers` others have as much to do as this one. `give` gets them
+    /// one by one: together they are large. This plan keeps what it needs to
+    /// make the rest.
+    pub fn share_out(&mut self, helpers: usize, give: impl FnMut(Vec<u8>)) {
+        self.share_out_by(helpers, LEAST_WORK, give);
     }
 
-    pub(crate) fn share_out_by(&mut self, helpers: usize, least: usize) -> Vec<Vec<u8>> {
+    pub(crate) fn share_out_by(&mut self, helpers: usize, least: usize, give: impl FnMut(Vec<u8>)) {
         let work: Vec<usize> = self.sources.iter().map(|source| match source {
             Source::Body(solid) => work(&self.shape, solid.body),
             Source::Stored(_) => 0,
@@ -114,7 +117,7 @@ impl Plan {
         let most = work.iter().sum::<usize>() / least;
         let helpers = helpers.min(most);
         if helpers == 0 || !self.shape.can_split() {
-            return Vec::new();
+            return;
         }
         // The largest bodies in the first round.
         let sizes: Vec<f64> = self.sources.iter().map(|source| self.size(source)).collect();
@@ -147,9 +150,8 @@ impl Plan {
         // The viewer gets the parts before the shares, which only have numbers for them.
         self.scene.pack_early();
         self.scene.look_now();
-        let shares = (1..=helpers * rounds).filter(|share| owner.contains(share)).map(|share| self.write(share, &owner, &placed)).collect();
+        (1..=helpers * rounds).filter(|share| owner.contains(share)).map(|share| self.write(share, &owner, &placed)).for_each(give);
         self.keep(&owner);
-        shares
     }
 
     fn write(&self, share: usize, owner: &[usize], placed: &[(Placement, bool)]) -> Vec<u8> {
@@ -220,7 +222,7 @@ fn placed(scene: &Scene) -> Vec<(Placement, bool)> {
 /// The scene of one share, and the numbers that its nodes have in the whole model.
 pub fn open_share(mut data: &[u8]) -> Option<(Scene, Vec<u32>)> {
     let data = &mut data;
-    let (mut sources, mut limits) = (Vec::new(), Vec::new());
+    let (mut sources, mut limits, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
     type Work = ((bool, Vec<[u32; 2]>), [f64; 2]);
     let solids: Vec<Work> = Wire::get(data)?;
     for (body, ((faceted, shells), [chord, angle])) in solids.into_iter().enumerate() {
@@ -237,11 +239,12 @@ pub fn open_share(mut data: &[u8]) -> Option<(Scene, Vec<u32>)> {
         numbers.push(number);
     }
     let shape = Shape::read(data)?;
+    sizes.extend((0..shape.body_count()).map(|body| shape.extent(body as u32).size()));
     // The shells count faces from the first one of their body.
     for source in &mut sources {
         let Source::Body(solid) = source else { continue };
         let first = shape.faces_of(solid.body).start;
         solid.shells.iter_mut().for_each(|shell| *shell = shell.start + first..shell.end + first);
     }
-    Some((Plan { shape, lost: 0, sources, limits, scene }.finish(), numbers))
+    Some((Plan { shape, lost: 0, sources, limits, sizes, scene }.finish(), numbers))
 }

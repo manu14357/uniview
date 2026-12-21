@@ -143,6 +143,16 @@ export const AlertIcon = (p: IconProps) => (
     <path d="M12 8v5M12 16.5v.5" />
   </Icon>
 );
+export const RetryIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" />
+  </Icon>
+);
+export const FlagIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" />
+  </Icon>
+);
 export const FileIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />

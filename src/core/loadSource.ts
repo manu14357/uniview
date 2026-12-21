@@ -1,7 +1,11 @@
+import { HEAD, LARGE, largeBlob, largeBytes, LargeFile, piecesOf } from './largeFile';
 import type { FileSource } from './types';
 
 export interface LoadedSource {
+  /** The content; of a large file only its {@link LargeFile.head}. */
   data: ArrayBuffer;
+  /** All of a large file. A download still goes on: it ends when the file is read. */
+  large?: LargeFile;
   name: string;
   mime: string | null;
   /** Tells this version of the file from all others, if something does. */
@@ -107,10 +111,49 @@ async function download(
     response.body?.cancel().catch(() => undefined);
     return { response, identity, data: new ArrayBuffer(0) };
   }
-  const data = await readWithProgress(response, onProgress, signal).catch(
-    explain('The download of the file broke off. Check the connection, then open the file again.'),
-  );
+  const brokeOff = explain('The download of the file broke off. Check the connection, then open the file again.');
+  if (response.body && size >= LARGE) {
+    const large = await startLarge(url, response.body, size, signal, brokeOff);
+    return { response, identity, data: large.head, large };
+  }
+  const data = await readWithProgress(response, onProgress, signal).catch(brokeOff);
   return { response, identity, data };
+}
+
+/** Waits for the start of a large file only. */
+async function startLarge(
+  url: string,
+  body: ReadableStream<Uint8Array>,
+  size: number,
+  signal: AbortSignal,
+  brokeOff: (cause: unknown) => never,
+) {
+  const reader = body.getReader();
+  const first: Uint8Array[] = [];
+  let received = 0;
+  while (received < HEAD) {
+    const { done, value } = await reader.read().catch(brokeOff);
+    if (done) break;
+    first.push(value);
+    received += value.byteLength;
+  }
+  const head = await new Blob(first as Uint8Array<ArrayBuffer>[]).slice(0, HEAD).arrayBuffer();
+  let stream: ReadableStreamDefaultReader<Uint8Array> | undefined = reader;
+  return new LargeFile(size, head, async function* () {
+    const own = stream;
+    stream = undefined;
+    try {
+      if (own) {
+        yield* piecesOf(own, first.splice(0));
+        return;
+      }
+      const again = await fetch(url, { signal });
+      if (!again.ok || !again.body) throw new Error(`HTTP ${again.status}`);
+      yield* piecesOf(again.body.getReader());
+    } catch (cause) {
+      brokeOff(cause);
+    }
+  });
 }
 
 async function readWithProgress(
@@ -142,8 +185,9 @@ async function readWithProgress(
 }
 
 /**
- * Read any supported source into an ArrayBuffer. The returned buffer is
- * always a private copy, so renderers may transfer it to a worker.
+ * Read any supported source into an ArrayBuffer, or for a large one only its
+ * start. The returned buffer is always a private copy, so renderers may
+ * transfer it to a worker.
  */
 export async function loadSource(
   source: FileSource,
@@ -151,17 +195,24 @@ export async function loadSource(
 ): Promise<LoadedSource> {
   const { fileName, signal, onProgress, isKnown } = options;
   if (typeof source === 'string') {
-    const { response, identity, data } = await download(source, onProgress, signal, isKnown);
+    const { response, identity, data, large } = await download(source, onProgress, signal, isKnown);
     const name =
       fileName ?? nameFromDisposition(response.headers.get('content-disposition')) ?? nameFromUrl(source);
-    return { data, name, mime: response.headers.get('content-type'), identity };
+    return { data, name, mime: response.headers.get('content-type'), identity, large };
   }
   if (source instanceof Blob) {
     const identity = identityOfFile(source);
     const isHere = identity !== undefined && (await isKnown?.(identity, source.size));
-    const data = isHere ? new ArrayBuffer(0) : await source.arrayBuffer();
+    const large = !isHere && source.size >= LARGE ? await largeBlob(source, signal) : undefined;
+    const data = isHere ? new ArrayBuffer(0) : (large?.head ?? (await source.arrayBuffer()));
     const name = fileName ?? (source instanceof File ? source.name : 'document');
-    return { data, name, mime: source.type || null, identity };
+    return { data, name, mime: source.type || null, identity, large };
+  }
+  if ((source instanceof ArrayBuffer || ArrayBuffer.isView(source)) && source.byteLength >= LARGE) {
+    const bytes =
+      source instanceof ArrayBuffer ? new Uint8Array(source) : new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+    const large = largeBytes(bytes, signal);
+    return { data: large.head, name: fileName ?? 'document', mime: null, large };
   }
   if (source instanceof ArrayBuffer) {
     return { data: source.slice(0), name: fileName ?? 'document', mime: null };

@@ -40,6 +40,8 @@ export interface SheetHead {
   /** Up to the last value. */
   rows: number;
   cols: number;
+  /** Rows it can have: more in a text file than in a spreadsheet. */
+  maxRows: number;
   /** Up to the last thing to see. */
   drawnRows: number;
   drawnCols: number;
@@ -189,6 +191,8 @@ export interface SheetApi {
    * the number `doc`; calls for a number that is not open are refused as `closed`.
    */
   open(doc: number, data: ArrayBuffer, kind: string, wanted: number, view: ViewSize, password?: string): OpenedWorkbook;
+  /** The same for a large file, which is read here and now: no copy of it is in memory but the engine's. */
+  openLarge(doc: number, file: Blob, kind: string, wanted: number, view: ViewSize): Promise<OpenedWorkbook>;
   close(doc: number): void;
   sheet(doc: number, index: number, known: number, view: ViewSize): { page: SheetPage; tiles: TileData[]; sheets: SheetInfo[] };
   /** Read on for a moment; gives the sheet again when all of it is there. */

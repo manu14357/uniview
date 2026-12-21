@@ -10,7 +10,7 @@ use crate::packet::Generation;
 const HEADER_TEXT: usize = 80;
 const SEGMENT_HEADER: usize = 24;
 /// No graph of a real file comes near this size once it is unpacked.
-const MAX_UNPACKED: usize = 1 << 28;
+const MAX_UNPACKED: usize = 1 << 30;
 const BAD_COMPRESSION: Fault = "compressed data is damaged";
 
 struct Entry {

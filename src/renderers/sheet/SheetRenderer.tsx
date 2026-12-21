@@ -20,7 +20,7 @@ interface Book {
   looks: CellLook[];
 }
 
-export default function SheetRenderer({ data, format, theme, initialPage, onReady, onFail }: RendererProps) {
+export default function SheetRenderer({ data, large, format, theme, initialPage, onReady, onFail }: RendererProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<GridView | null>(null);
   const bookRef = useRef<Book | null>(null);
@@ -82,9 +82,9 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
     [show],
   );
 
-  const onSelect = useCallback((selection: Selection | null) => {
+  const onSelect = useCallback((selection: Selection | null, maxRows: number) => {
     const book = bookRef.current;
-    setAddress(selection ? addressOf(selection) : '');
+    setAddress(selection ? addressOf(selection, maxRows) : '');
     if (!selection || !book) {
       setValue('');
       return;
@@ -117,7 +117,7 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
       onZoom: (factor) => setZoom((z) => clampZoom(z * factor)),
     });
     viewRef.current = view;
-    const opening = takeSheetRead(data, format, initialPage, password);
+    const opening = takeSheetRead(data, format, initialPage, password, large);
     opening.file.then(
       (file) => {
         if (isGone) return;
@@ -156,7 +156,7 @@ export default function SheetRenderer({ data, format, theme, initialPage, onRead
     };
     // initialPage only applies to the first sheet shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, format, password, callbacks, goToSheet, onSelect, show]);
+  }, [data, large, format, password, callbacks, goToSheet, onSelect, show]);
 
   useEffect(() => viewRef.current?.setZoom(zoom), [zoom]);
   useEffect(() => viewRef.current?.refreshTheme(), [theme]);

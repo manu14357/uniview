@@ -1,5 +1,6 @@
 //! STEP files (`.stp`, `.step`, ISO 10303-21) for the 3D viewer.
 
+mod digest;
 mod file;
 mod geometry;
 mod kind;
@@ -30,9 +31,16 @@ impl std::error::Error for ReadError {}
 /// What is in the file, before its shapes are made into triangles.
 fn plan(bytes: &[u8]) -> Result<plan::Plan, ReadError> {
     let bytes = packed::unpack(bytes)?;
-    let file = file::File::new(&bytes).ok_or_else(|| ReadError("This is not a STEP file.".to_owned()))?;
-    let styles = style::Styles::new(&file);
-    let mut plan = tree::Builder::new(&file, &styles).build();
+    plan_of(&file::File::new(&bytes).ok_or_else(not_step)?)
+}
+
+fn not_step() -> ReadError {
+    ReadError("This is not a STEP file.".to_owned())
+}
+
+fn plan_of(file: &file::File) -> Result<plan::Plan, ReadError> {
+    let styles = style::Styles::new(file);
+    let mut plan = tree::Builder::new(file, &styles).build();
     let scene = plan.scene();
     scene.version = format!("STEP {}", file.schema).trim_end().to_owned();
     if scene.nodes.iter().any(|node| !node.meshes.is_empty() || node.missing.is_some()) {
@@ -74,11 +82,13 @@ pub struct Opened {
 #[cfg(feature = "engine")]
 #[wasm_bindgen]
 impl Opened {
-    /// Gives shares of the work away to at most so many other workers, as bytes
-    /// for `openShare`. A small file has none to give.
+    /// Gives shares of the work away to at most so many other workers: calls
+    /// `give` with the bytes for `openShare` of each. A small file has none.
     #[wasm_bindgen(js_name = shareOut)]
-    pub fn share_out(&mut self, helpers: usize) -> Vec<js_sys::Uint8Array> {
-        self.plan.share_out(helpers).iter().map(|share| js_sys::Uint8Array::from(share.as_slice())).collect()
+    pub fn share_out(&mut self, helpers: usize, give: &js_sys::Function) {
+        self.plan.share_out(helpers, |share| {
+            let _ = give.call1(&JsValue::NULL, &js_sys::Uint8Array::from(share.as_slice()));
+        });
     }
 
     /// Draws what was not given away.
@@ -94,6 +104,79 @@ impl Opened {
 pub fn begin(bytes: &[u8]) -> Result<Opened, JsError> {
     make_room(bytes.len().saturating_mul(4));
     Ok(Opened { plan: plan(bytes)? })
+}
+
+/// The pieces of a file that is too large to be in the memory as a whole.
+#[derive(Default)]
+#[cfg_attr(feature = "engine", wasm_bindgen)]
+pub struct Pieces {
+    /// Each at the place of its number, as they come in any order.
+    digests: Vec<Vec<u8>>,
+    /// Of a file whose pieces have to be read one after the other.
+    chain: Option<digest::Chain>,
+}
+
+/// How the message begins if the pieces have to be given again, now to `addNext`.
+const AGAIN: &str = "ONE_BY_ONE:";
+
+impl Pieces {
+    fn file(&mut self) -> Result<file::File<'static>, ReadError> {
+        let digests = match self.chain.take() {
+            Some(chain) => chain.finish(),
+            None => Some(digest::join(std::mem::take(&mut self.digests)).ok_or_else(|| ReadError(AGAIN.to_owned()))?),
+        };
+        digests.and_then(file::File::from_digests).ok_or_else(|| ReadError("This STEP file is too large for the memory of this browser.".to_owned()))
+    }
+
+    /// The scene of a file in such pieces.
+    pub fn read(&mut self) -> Result<Scene, ReadError> {
+        Ok(plan_of(&self.file()?)?.finish())
+    }
+}
+
+#[cfg_attr(feature = "engine", wasm_bindgen)]
+impl Pieces {
+    #[cfg_attr(feature = "engine", wasm_bindgen(constructor))]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes what [`digest_piece`] made of the piece with this number.
+    pub fn add(&mut self, number: usize, digest: Vec<u8>) {
+        if self.digests.len() <= number {
+            self.digests.resize(number + 1, Vec::new());
+        }
+        self.digests[number] = digest;
+    }
+
+    /// Takes the next piece as it is in the file.
+    #[cfg_attr(feature = "engine", wasm_bindgen(js_name = addNext))]
+    pub fn add_next(&mut self, piece: &[u8]) {
+        // It is damaged if it does not fit into the memory: `file` says so.
+        let _ = self.chain.get_or_insert_with(digest::Chain::new).add(piece);
+    }
+
+    /// The first half of `open` for them, which uses them up.
+    #[cfg(feature = "engine")]
+    pub fn begin(&mut self) -> Result<Opened, JsError> {
+        Ok(Opened { plan: plan_of(&self.file()?)? })
+    }
+}
+
+/// Makes a piece of a file compact for [`Pieces::add`]. It can begin and end
+/// anywhere, but the start of the file has to be whole in the first one.
+pub fn digest_piece(piece: &[u8], is_first: bool) -> Result<Vec<u8>, ReadError> {
+    if is_first && file::start(piece).is_none() {
+        return Err(not_step());
+    }
+    Ok(digest::digest(piece, &kind::Names::new(), is_first))
+}
+
+#[cfg(feature = "engine")]
+#[wasm_bindgen(js_name = digest)]
+pub fn digest_js(piece: &[u8], is_first: bool) -> Result<Vec<u8>, JsError> {
+    make_room(piece.len().saturating_mul(3));
+    Ok(digest_piece(piece, is_first)?)
 }
 
 /// Draws one share of a file.
@@ -245,7 +328,8 @@ mod tests {
         let text = file(&format!("{bodies}#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#200,#201,#202,#203,#61),#60);"));
         let whole = read(text.as_bytes()).unwrap();
         let mut plan = super::plan(text.as_bytes()).unwrap();
-        let shares = plan.share_out_by(2, 1);
+        let mut shares = Vec::new();
+        plan.share_out_by(2, 1, |share| shares.push(share));
         assert_eq!(shares.len(), 3);
         let mut found = Vec::new();
         let mut collect = |scene: &uniview_model::Scene, numbers: &dyn Fn(usize) -> u32| {

@@ -1,12 +1,26 @@
 import type { PackedModel } from './step/engine/step';
 
+interface OpenedFile {
+  shareOut: (helpers: number, give: (share: Uint8Array) => void) => void;
+  finish: () => PackedModel;
+}
+
 /** The JavaScript side of an engine, as wasm-bindgen writes it. */
 export interface Engine {
   default: (input: { module_or_path: string | WebAssembly.Module }) => Promise<{ memory: WebAssembly.Memory }>;
   open: (bytes: Uint8Array) => PackedModel;
   /** The first half of `open`, after which others can help with the second. */
-  begin?: (bytes: Uint8Array) => { shareOut: (helpers: number) => Uint8Array[]; finish: () => PackedModel };
+  begin?: (bytes: Uint8Array) => OpenedFile;
   openShare?: (bytes: Uint8Array) => PackedModel;
+  /** Makes a piece of a file compact, so that a file larger than the memory of an engine can be read. */
+  digest?: (piece: Uint8Array, isFirst: boolean) => Uint8Array;
+  /** Collects such pieces, or with `addNext` the pieces as they are. */
+  Pieces?: new () => {
+    add: (number: number, digest: Uint8Array) => void;
+    addNext: (piece: Uint8Array) => void;
+    begin: () => OpenedFile;
+    free: () => void;
+  };
   /** Sets who gets what there is of a model while `open` or `finish` still reads it, each time only what is new. */
   onLook: (callback?: ((part: PackedModel) => void) | null) => void;
   /** Reads a small built-in file, so that the browser compiles the engine. */

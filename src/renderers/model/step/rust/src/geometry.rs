@@ -110,21 +110,11 @@ impl<'a> Geometry<'a> {
         result
     }
 
-    fn triple(&self, entity: Entity) -> Option<Point> {
-        let mut args = self.file.args(entity);
-        args.skip();
-        if !args.open() {
-            return None;
-        }
-        // Points in a plane have two numbers.
-        Some([args.number()?, args.number().unwrap_or(0.0), args.number().unwrap_or(0.0)])
-    }
-
     pub fn point(&self, entity: Entity) -> Option<Point> {
         if self.file.kind(entity) != Kind::CartesianPoint {
             return None;
         }
-        self.triple(entity).map(|p| scale(p, self.units.length))
+        self.file.triple(entity).map(|p| scale(p, self.units.length))
     }
 
     /// `AXIS1_PLACEMENT`, `AXIS2_PLACEMENT_3D` or the one for a plane.
@@ -132,8 +122,8 @@ impl<'a> Geometry<'a> {
         let mut args = self.file.args(entity);
         let origin = self.point(args.skip_many(1).entity()?)?;
         let is_3d = matches!(self.file.kind(entity), Kind::Axis1 | Kind::Axis2);
-        let z = if is_3d { args.entity().and_then(|e| self.triple(e)) } else { None }.unwrap_or([0.0, 0.0, 1.0]);
-        let x = args.entity().and_then(|e| self.triple(e)).unwrap_or([1.0, 0.0, 0.0]);
+        let z = if is_3d { args.entity().and_then(|e| self.file.triple(e)) } else { None }.unwrap_or([0.0, 0.0, 1.0]);
+        let x = args.entity().and_then(|e| self.file.triple(e)).unwrap_or([1.0, 0.0, 0.0]);
         Some(Frame::new(origin, z, x))
     }
 
@@ -144,11 +134,11 @@ impl<'a> Geometry<'a> {
             if self.file.kind(entity) != Kind::Complex {
                 args.skip_many(3);
             }
-            let mut axis = || args.entity().and_then(|e| self.triple(e));
+            let mut axis = || args.entity().and_then(|e| self.file.triple(e));
             let (x, y) = (axis(), axis());
             let origin = args.entity().and_then(|e| self.point(e))?;
             let size = args.number().unwrap_or(1.0);
-            let z = args.entity().and_then(|e| self.triple(e)).unwrap_or([0.0, 0.0, 1.0]);
+            let z = args.entity().and_then(|e| self.file.triple(e)).unwrap_or([0.0, 0.0, 1.0]);
             let mut frame = Frame::new(origin, z, x.unwrap_or([1.0, 0.0, 0.0]));
             if y.is_some_and(|y| uniview_brep::math::dot(y, frame.y) < 0.0) {
                 frame.y = scale(frame.y, -1.0);
@@ -162,7 +152,7 @@ impl<'a> Geometry<'a> {
 
     fn vector(&self, entity: Entity) -> Option<Point> {
         let mut args = self.file.args(entity);
-        let direction = unit(self.triple(args.skip_many(1).entity()?)?)?;
+        let direction = unit(self.file.triple(args.skip_many(1).entity()?)?)?;
         Some(scale(direction, args.number().unwrap_or(1.0) * self.units.length))
     }
 
@@ -212,7 +202,7 @@ impl<'a> Geometry<'a> {
             Kind::OffsetCurve => {
                 let basis = self.curve(args.skip_many(1).entity()?)?;
                 let distance = args.number()? * length;
-                let normal = unit(self.triple(args.skip_many(1).entity()?)?)?;
+                let normal = unit(self.file.triple(args.skip_many(1).entity()?)?)?;
                 Some(Curve::Offset { basis: Box::new(basis), distance, normal })
             }
             Kind::ParameterCurve => {

@@ -1,3 +1,4 @@
+import { LargeFile } from '../../core/largeFile';
 import { EngineFile } from '../shared/engineFile';
 import { type CallOptions, type EngineError, EngineHost, isGone } from '../shared/engineHost';
 import { sheetEngineUrl } from './engineUrl';
@@ -32,7 +33,7 @@ export class SheetFile {
   private readonly file: EngineFile<OpenedWorkbook>;
 
   private constructor(
-    data: ArrayBuffer,
+    data: ArrayBuffer | LargeFile,
     kind: string,
     /** The sheet that is shown. */
     public index: number,
@@ -40,7 +41,8 @@ export class SheetFile {
   ) {
     this.file = new EngineFile({
       open: async (id, signal) => {
-        const attempt = () => {
+        const attempt = async () => {
+          if (data instanceof LargeFile) return host.call('openLarge', [id, await data.toBlob(), kind, this.index, windowSize()], { signal });
           const copy = data.slice(0);
           const args: Parameters<SheetApi['open']> = [id, copy, kind, this.index, windowSize(), password];
           return host.call('open', args, { transfer: [copy], signal });
@@ -62,7 +64,7 @@ export class SheetFile {
    * a copy. Abort `signal` when the file is no longer wanted before it is open.
    */
   static async open(
-    data: ArrayBuffer,
+    data: ArrayBuffer | LargeFile,
     kind: string,
     page: number,
     password?: string,
@@ -98,7 +100,7 @@ export interface SheetOpening {
   drop: () => void;
 }
 
-function openSheet(data: ArrayBuffer, kind: string, page: number, password?: string): SheetOpening {
+function openSheet(data: ArrayBuffer | LargeFile, kind: string, page: number, password?: string): SheetOpening {
   const controller = new AbortController();
   const file = SheetFile.open(data, kind, page, password, controller.signal);
   const drop = () => {
@@ -132,8 +134,8 @@ export function dropSheetRead(data: ArrayBuffer): void {
 }
 
 /** The read that was started for these bytes, or a new one; a password needs a new one. */
-export function takeSheetRead(data: ArrayBuffer, kind: string, page: number, password?: string): SheetOpening {
-  const opening = (password === undefined && started.get(data)) || openSheet(data, kind, page, password);
+export function takeSheetRead(data: ArrayBuffer, kind: string, page: number, password?: string, large?: LargeFile): SheetOpening {
+  const opening = (password === undefined && started.get(data)) || openSheet(large ?? data, kind, page, password);
   started.delete(data);
   return opening;
 }

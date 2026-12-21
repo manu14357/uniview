@@ -10,9 +10,11 @@ import {
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
+import { MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
+import { createLoadClock } from '../ui/LoadTime';
 import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import type { CadKind } from '../renderers/cad/protocol';
@@ -124,6 +126,16 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
+/** Web pages larger than this are shown as their source. */
+const LARGEST_PAGE = 256 * 1024 * 1024;
+
+/** The viewer that reads a large file in pieces, if one does. */
+function largeFamily(format: SupportedFormat, size: number): FormatFamily | null {
+  const family = formatFamily(format);
+  if (family === 'html') return size > LARGEST_PAGE ? 'text' : null;
+  if (format === 'csv' || format === 'tsv') return size > MOST_BYTES ? 'text' : family;
+  return family === 'model' || (family === 'text' && format !== 'rtf') ? family : null;
+}
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -141,6 +153,7 @@ export function UniView({
   theme = 'light',
   toolbar = true,
   allowDownload = true,
+  allowReport = true,
   initialPage = 1,
   onLoad,
   onError,
@@ -154,10 +167,13 @@ export function UniView({
   // JavaScript can pass any word here. One that names no format is left out.
   const explicitFormat = (wantedFormat && formatNamed(wantedFormat)) || undefined;
   const [state, setState] = useState<State>({ phase: 'idle' });
+  /** Counts up to open the file again. */
+  const [attempt, setAttempt] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const store = useMemo(createControlsStore, []);
+  const clock = useMemo(createLoadClock, []);
   const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
   const loadCounter = useRef(0);
   /** What the host was told of a load already. React runs effects twice in strict mode. */
@@ -167,20 +183,23 @@ export function UniView({
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
       setState({ phase: 'error', error, source });
+      clock.set(null);
       callbacks.current.onError?.(error);
     },
-    [callbacks],
+    [callbacks, clock],
   );
 
   // Load the source whenever it changes.
   useEffect(() => {
     if (!file) {
       setState({ phase: 'idle' });
+      clock.set(null);
       return;
     }
     const controller = new AbortController();
     const startedAt = performance.now();
     setState({ phase: 'loading' });
+    clock.set({ startedAt });
     const expected = explicitFormat ?? expectedFormat(file, fileName);
     let drawing = startPickedDrawing(file, expected);
     let dropRead: (() => void) | undefined;
@@ -200,8 +219,20 @@ export function UniView({
       .then(async (source) => {
         if (controller.signal.aborted) return;
         const known = recall.found;
-        const format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
-        const size = known?.fileSize ?? source.data.byteLength;
+        let format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
+        if (source.large && !(format && largeFamily(format, source.large.size))) {
+          const { size } = source.large;
+          if (size > MOST_BYTES) {
+            const cause = new TooLargeError(size);
+            fail({ code: 'PARSE_FAILED', message: cause.message, format: format ?? undefined, cause }, source);
+            return;
+          }
+          const data = await source.large.whole((progress) => setState({ phase: 'loading', progress }));
+          if (controller.signal.aborted) return;
+          source = { ...source, data, large: undefined };
+          format = detectFormat({ ...source, explicit: explicitFormat });
+        }
+        const size = known?.fileSize ?? source.large?.size ?? source.data.byteLength;
         if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
           fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
@@ -215,11 +246,11 @@ export function UniView({
         // The worker reads while the viewer is set up and shown.
         const read = READS[formatFamily(format)];
         const { clientWidth: width = 0, clientHeight: height = 0 } = bodyRef.current ?? {};
-        read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
+        if (!source.large) read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
         dropRead = () => read?.drop(source.data);
         if (known) keepModelRead(source.data, known.scene);
         else if (formatFamily(format) === 'model') {
-          startModelRead(format, source.name, source.data)?.then(
+          startModelRead(format, source.name, source.data, source.large)?.then(
             ({ scene, readMs }) =>
               recall.remember(source.identity, { format, fileSize: size, scene }, readMs, typeof file === 'string'),
             () => undefined, // reported by the viewer
@@ -234,7 +265,8 @@ export function UniView({
         // Awaited here rather than with Suspense, which holds back content that
         // arrives soon after its fallback was shown.
         try {
-          const { default: Renderer } = await RENDERERS[formatFamily(format)]();
+          const family = (source.large && largeFamily(format, source.large.size)) || formatFamily(format);
+          const { default: Renderer } = await RENDERERS[family]();
           if (controller.signal.aborted) return;
           if (drawing) keepCadRead(source.data, drawing);
           drawing = null; // the viewer closes it from here on
@@ -255,7 +287,7 @@ export function UniView({
       drawing = null;
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, fail, firstPage]);
+  }, [file, fileName, explicitFormat, attempt, fail, firstPage, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -284,12 +316,13 @@ export function UniView({
   const isRemembered = state.phase === 'ready' && state.size > 0 && state.source.data.byteLength === 0;
   const download = useCallback(() => {
     if (!source) return;
-    const save = ({ data, mime }: LoadedSource) => downloadBlob(new Blob([data], { type: mime ?? undefined }), source.name);
-    if (!isRemembered || !file) {
-      save(source);
+    const save = async ({ data, large, mime }: LoadedSource) =>
+      downloadBlob(new Blob([large ? await large.toBlob() : data], { type: mime ?? undefined }), source.name);
+    if ((!isRemembered && !source.large) || !file) {
+      void save(source);
       return;
     }
-    // The model was shown without its file: get it now.
+    // The model was shown without its file, or without keeping it: get it now.
     loadSource(file, { fileName, signal: new AbortController().signal }).then(save, (cause) =>
       callbacks.current.onError?.(toViewerError(cause)),
     );
@@ -332,15 +365,17 @@ export function UniView({
       const { loadId, ready: isKnown, failed } = told.current;
       if (!ready || loadId !== ready.loadId || isKnown || failed) return;
       told.current.ready = true;
+      const shownAt = performance.now();
+      clock.set({ startedAt: ready.startedAt, shownAt });
       callbacks.current.onLoad?.({
         ...info,
         format: ready.format,
         fileName: ready.source.name,
-        fileSize: ready.size,
-        loadTimeMs: Math.round(performance.now() - ready.startedAt),
+        fileSize: ready.source.large?.size ?? ready.size,
+        loadTimeMs: Math.round(shownAt - ready.startedAt),
       });
     },
-    [ready, callbacks],
+    [ready, callbacks, clock],
   );
   const onFail = useCallback(
     (error: ViewerError) => {
@@ -351,23 +386,38 @@ export function UniView({
     [fail, ready],
   );
 
+  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
+  const problem = (error: ViewerError, of?: LoadedSource) => {
+    const size = of && (of.large?.size ?? (state.phase === 'ready' ? state.size : of.data.byteLength));
+    return (
+      <ErrorPanel
+        error={error}
+        file={{ name: of?.name ?? displayName, size }}
+        onRetry={() => setAttempt((n) => n + 1)}
+        onDownload={allowDownload && of && size ? download : undefined}
+        canReport={allowReport}
+      />
+    );
+  };
+
   let body;
   if (state.phase === 'idle') {
     body = <div className="uv-panel uv-muted">No file selected</div>;
   } else if (state.phase === 'loading') {
     body = <LoadingPanel label="Opening file…" progress={state.progress} />;
   } else if (state.phase === 'error') {
-    body = <ErrorPanel error={state.error} onDownload={allowDownload && state.source ? download : undefined} />;
+    body = problem(state.error, state.source);
   } else {
     const { Renderer } = state;
     body = (
       <RendererBoundary
         key={state.loadId}
         onError={onFail}
-        fallback={(error) => <ErrorPanel error={error} onDownload={allowDownload ? download : undefined} />}
+        fallback={(error) => problem(error, state.source)}
       >
         <Renderer
           data={state.source.data}
+          large={state.source.large}
           fileName={state.source.name}
           format={state.format}
           theme={resolvedTheme}
@@ -381,7 +431,6 @@ export function UniView({
   }
 
   const narrow = useIsNarrow(rootRef, 640);
-  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
   return (
     <ControlsContext.Provider value={store}>
       <div
@@ -397,6 +446,7 @@ export function UniView({
         {toolbar && state.phase !== 'idle' && (
           <Toolbar
             store={store}
+            clock={clock}
             fileName={displayName}
             formatLabel={ready ? ready.format.toUpperCase() : ''}
             onDownload={allowDownload && source ? download : undefined}

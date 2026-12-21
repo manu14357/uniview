@@ -111,10 +111,10 @@ test('opens a document of 10,000 pages without drawing them all', async ({ page 
 
 test('says what is wrong with a file, and opens the next one', async ({ page }) => {
   await open(page, 'damaged.pdf', Buffer.from('%PDF-1.7 and nothing else'));
-  await expect(page.locator('.error-text')).toContainText('damaged', OPENED);
+  await expect(page.locator('.uv-problem')).toContainText('damaged', OPENED);
   await page.setInputFiles('input[type=file]', { name: 'good.pdf', mimeType: '', buffer: numbered(2) });
   await expect(page.locator('.uv-page').first()).toContainText('This is page 1', OPENED);
-  await expect(page.locator('.error-text')).toHaveCount(0);
+  await expect(page.locator('.uv-problem')).toHaveCount(0);
 });
 
 test('says that nothing is left of a file instead of showing blank pages', async ({ page }) => {
@@ -126,7 +126,7 @@ test('says that nothing is left of a file instead of showing blank pages', async
     lost,
   ]);
   await open(page, 'lost.pdf', file);
-  await expect(page.locator('.error-text')).toContainText('damaged', OPENED);
+  await expect(page.locator('.uv-problem')).toContainText('damaged', OPENED);
 });
 
 test('draws a page of a roll that is longer than any canvas', async ({ page }) => {

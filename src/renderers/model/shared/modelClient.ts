@@ -1,19 +1,23 @@
+import { LargeFile, MOST_BYTES, TooLargeError } from '../../../core/largeFile';
 import { engineUrl } from '../engineUrls';
 import { Growing } from './assembly';
 import type { ModelFormat } from './format';
-import type {
-  EngineMessage,
-  MeshRange,
-  ModelBlock,
-  ModelScene,
-  SimplifyRequest,
-  WorkerRequest,
-  WorkerResponse,
+import {
+  ONE_BY_ONE,
+  type EngineMessage,
+  type LastPieceMessage,
+  type MeshRange,
+  type ModelBlock,
+  type ModelScene,
+  type PieceMessage,
+  type SimplifyRequest,
+  type WorkerRequest,
+  type WorkerResponse,
 } from './protocol';
 import type { SimpleBlock } from './simplify';
 
 /** Gets what comes before the answer. */
-type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'shares' }>) => void;
+type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'share' }>) => void;
 /** `cost` is the size of the file it has to read. */
 type Pending = { cost: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void; onPart?: OnPart };
 
@@ -40,6 +44,8 @@ const IDLE_MS = 20_000;
 const MOST_IDLE_MEMORY = 300e6;
 /** Engines that can give shares of a file to other workers, and how many bytes are worth another worker. */
 const SHARED: Record<string, number> = { step: 1.5e6 };
+/** Engines that take a large file in pieces, if it starts like this. */
+const IN_PIECES: Record<string, RegExp> = { step: /ISO-10303-21/ };
 /** Drawing a share takes as long as reading a file of about so many times its size. */
 const SHARE_COST = 20;
 
@@ -60,7 +66,7 @@ function start(): Reader {
   const reader: Reader = { worker, pending: new Map(), engines: new Set(), memory: 0 };
   worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
     const entry = reader.pending.get(message.id);
-    if (message.type === 'look' || message.type === 'shares') {
+    if (message.type === 'look' || message.type === 'share') {
       entry?.onPart?.(message);
       return;
     }
@@ -132,10 +138,11 @@ function pick(): Reader {
 }
 
 function send(reader: Reader, request: Omit<WorkerRequest, 'id'>, onPart?: OnPart): Promise<WorkerResponse> {
-  const size = request.bytes?.byteLength ?? 0;
+  const { bytes } = request;
+  const size = bytes instanceof Blob ? bytes.size : (bytes?.byteLength ?? 0);
   const cost = request.type === 'share' ? size * SHARE_COST : size;
   const answer = ask(reader, cost, onPart, (id) =>
-    reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, request.bytes ? [request.bytes] : []),
+    reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, bytes instanceof ArrayBuffer ? [bytes] : []),
   );
   if (request.engine) equip(reader, request.engine);
   return answer;
@@ -174,6 +181,60 @@ function helpersFor(engine: string, most: number, reader: Reader): number {
   return idle.length;
 }
 
+/** The least busy worker besides `reader`, or a new one if all have something to do. */
+function pickOther(reader: Reader): Reader {
+  const others = readers.filter((other) => other !== reader);
+  const least = others.reduce<Reader | null>((best, other) => (best && load(best) <= load(other) ? best : other), null);
+  if (least && (load(least) === 0 || readers.length >= READERS)) return least;
+  return readers.length < READERS ? start() : reader;
+}
+
+/** Sends `reader` the pieces of a file, which the other workers make compact. */
+async function sendPieces(
+  reader: Reader,
+  engine: string,
+  file: LargeFile,
+  pieces: number,
+  isRaw: boolean,
+  onProgress?: (fraction: number) => void,
+) {
+  const post = (number: number, bytes: ArrayBuffer | Blob) =>
+    reader.worker.postMessage(
+      { type: 'piece', pieces, number, bytes, isRaw } satisfies PieceMessage,
+      bytes instanceof ArrayBuffer ? [bytes] : [],
+    );
+  const busy = new Set<Promise<void>>();
+  let count = 0;
+  let done = 0;
+  let isDropped = true;
+  try {
+    for await (const piece of file.pieces()) {
+      const number = count++;
+      if (isRaw) {
+        post(number, piece);
+        continue;
+      }
+      const size = piece instanceof Blob ? piece.size : piece.byteLength;
+      const request = { type: 'digest', engine, fileName: '', bytes: piece, isFirst: number === 0 } as const;
+      const job = send(pickOther(reader), request).then((response) => {
+        if (response.type !== 'digest') throw new Error('Unexpected 3D engine response.');
+        post(number, response.bytes);
+        busy.delete(job);
+        done += size;
+        onProgress?.(Math.min(done / file.size, 1));
+      });
+      busy.add(job);
+      // One more than there are workers, so that none waits for its next piece.
+      if (busy.size > READERS) await Promise.race(busy);
+    }
+    await Promise.all(busy);
+    isDropped = false;
+  } finally {
+    busy.forEach((job) => job.catch(() => undefined));
+    reader.worker.postMessage({ type: 'last', pieces, isDropped } satisfies LastPieceMessage);
+  }
+}
+
 async function sceneOf(answer: Promise<WorkerResponse>) {
   const response = await answer;
   if (response.type !== 'model') throw new Error('Unexpected 3D engine response.');
@@ -182,20 +243,30 @@ async function sceneOf(answer: Promise<WorkerResponse>) {
 
 /**
  * Read a 3D file in a worker, and a large one in several where the engine can
- * do that. `bytes` is transferred. While the file is still read, `onLook` is
- * told whenever there is more to see; the function it gets gives the model so far.
+ * do that. A buffer is transferred. While the file is still read, `onLook` is
+ * told whenever there is more to see; the function it gets gives the model so
+ * far. `onProgress` is told how much of a large file is read.
  */
 export async function openModel(
   { engine, exact }: ModelFormat,
   fileName: string,
-  bytes: ArrayBuffer,
+  file: ArrayBuffer | LargeFile,
   onLook?: (soFar: () => ModelScene) => void,
+  onProgress?: (fraction: number) => void,
 ) {
   const started = performance.now();
-  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, bytes, looks: onLook !== undefined };
+  const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, looks: onLook !== undefined };
+  const size = file instanceof LargeFile ? file.size : file.byteLength;
+  const inPieces =
+    file instanceof LargeFile && IN_PIECES[engine]?.test(String.fromCharCode(...new Uint8Array(file.head).subarray(0, 1024)));
+  if (!(file instanceof LargeFile)) request.bytes = file;
+  else if (!inPieces) {
+    if (size > MOST_BYTES) throw new TooLargeError(size);
+    request.bytes = file.blob ?? (await file.whole(onProgress));
+  }
   if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };
   const reader = pick();
-  const worth = engine in SHARED ? Math.floor(bytes.byteLength / SHARED[engine]) : 0;
+  const worth = engine in SHARED ? Math.floor(size / SHARED[engine]) : 0;
   const shares: Promise<void>[] = [];
   // The workers start, and get the engine, while this one reads.
   const others = worth > 0 ? helpersFor(engine, Math.min(worth, READERS - 1), reader) : 0;
@@ -206,22 +277,31 @@ export async function openModel(
   const growing = new Growing();
   const soFar = () => growing.scene();
   const tell = () => growing.isVisible && onLook?.(soFar);
-  const reading = send(reader, request, (message) => {
+  const onPart: OnPart = (message) => {
     if (message.type === 'look') {
       growing.add(message.scene);
       tell();
       return;
     }
-    for (const bytes of message.shares) {
-      const share = sceneOf(send(pick(), { type: 'share', engine, fileName, bytes })).then(({ scene }) => {
-        growing.addShare(scene);
-        tell();
-      });
-      share.catch(() => undefined); // reported below
-      shares.push(share);
-    }
+    const share = sceneOf(send(pick(), { type: 'share', engine, fileName, bytes: message.share })).then(({ scene }) => {
+      growing.addShare(scene);
+      tell();
+    });
+    share.catch(() => undefined); // reported below
+    shares.push(share);
+  };
+  const read = async (isRaw = false) => {
+    if (!inPieces) return sceneOf(send(reader, request, onPart));
+    const pieces = nextId++;
+    const reading = sceneOf(send(reader, { ...request, pieces }, onPart));
+    reading.catch(() => undefined); // if the pieces fail, they say why
+    await sendPieces(reader, engine, file as LargeFile, pieces, isRaw, onProgress);
+    return reading;
+  };
+  const own = await read().catch((error: unknown) => {
+    if (!inPieces || !(error instanceof Error) || !error.message.startsWith(ONE_BY_ONE)) throw error;
+    return read(true);
   });
-  const own = await sceneOf(reading);
   if (shares.length === 0 && own.scene.info.after === undefined) return { scene: own.scene, readMs: own.readMs };
   growing.add(own.scene);
   if (shares.length > 0) tell();

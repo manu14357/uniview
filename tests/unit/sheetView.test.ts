@@ -215,6 +215,12 @@ describe('selection', () => {
     expect(addressOf(selectColumns(1, 3))).toBe('B:D');
     expect(addressOf(selectRange(ground.merges, { r0: 0, c0: 0, r1: 3, c1: 2 }))).toBe('A1:E4');
   });
+
+  it('knows whole columns of a text file, which has more rows than a spreadsheet', () => {
+    const count = 100_000_000;
+    expect(addressOf(selectColumns(1, 3, count), count)).toBe('B:D');
+    expect(addressOf(selectRange(ground.merges, { r0: 0, c0: 0, r1: MAX_ROWS - 1, c1: 0 }), count)).toBe(`A1:A${MAX_ROWS}`);
+  });
 });
 
 describe('colours on a dark surface', () => {

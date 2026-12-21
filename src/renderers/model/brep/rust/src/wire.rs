@@ -1,12 +1,12 @@
 //! Shapes as plain bytes, so that several workers can mesh the bodies of one
 //! file: each gets those it has to do, and nothing else of the file.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::curve::Curve;
 use crate::math::Frame;
 use crate::nurbs::{NurbsCurve, NurbsSurface};
+use crate::quick::QuickMap;
 use crate::shape::{Coedge, Edge, Shape, Trace, NONE};
 use crate::surface::Surface;
 
@@ -287,7 +287,7 @@ fn is_plain_surface(surface: &Surface) -> bool {
 /// Records as bytes, with new numbers in the order in which they were asked for.
 #[derive(Default)]
 struct Rows {
-    numbers: HashMap<u32, u32>,
+    numbers: QuickMap<u32, u32>,
     count: u32,
     bytes: Vec<u8>,
 }

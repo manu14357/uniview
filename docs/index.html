@@ -477,6 +477,7 @@
           <li><strong>In a worker</strong>Files are read away from the page, so your app keeps responding, also with a file of several hundred megabytes.</li>
           <li><strong>Only what is needed</strong>An engine is downloaded the first time its format is opened, or <a href="#preload">earlier if you ask for it</a>. The engine of a 3D format is 0.06 to 0.3 MB.</li>
           <li><strong>Large models grow</strong>The first parts of a 160 MB STEP file appear after about a second. It can be turned while the rest is read.</li>
+          <li><strong>Gigabytes are fine</strong>STEP, text and CSV files are read in pieces: a STEP file of 2.2 GB opens in 17 seconds. The other formats can have up to 2.1 GB.</li>
         </ul>
       </div>
     </div>
@@ -592,6 +593,7 @@ setCadFonts({
               <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td>Colour theme; <code>auto</code> follows the system. Default <code>light</code></td></tr>
               <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
+              <tr><td><code>allowReport</code></td><td><code>boolean</code></td><td>When a file cannot be shown, offer a link that opens a new issue on UniView's GitHub page, without the file's name or content. Default <code>true</code></td></tr>
               <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word, PowerPoint and multi-page TIFF</td></tr>
               <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
               <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>

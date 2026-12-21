@@ -1,7 +1,6 @@
 //! Triangles that AP242 files store, for parts without an exact shape.
 
-use std::collections::HashMap;
-
+use uniview_brep::QuickMap;
 use uniview_model::Mesh;
 
 use crate::file::{Args, Entity, File};
@@ -14,13 +13,13 @@ pub struct Reader<'a> {
     styles: &'a Styles,
     /// Length of the file's unit in millimetres.
     unit: f64,
-    points: HashMap<Entity, Vec<[f64; 3]>>,
+    points: QuickMap<Entity, Vec<[f64; 3]>>,
     pub mesh: Mesh,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(file: &'a File<'a>, styles: &'a Styles, unit: f64) -> Self {
-        Self { file, styles, unit, points: HashMap::new(), mesh: Mesh::default() }
+        Self { file, styles, unit, points: QuickMap::default(), mesh: Mesh::default() }
     }
 
     pub fn read(&mut self, entity: Entity, color: Option<Color>, depth: usize) {

@@ -6,7 +6,7 @@ const OPENED = { timeout: 45_000 };
 
 async function open(page: Page, name: string, data: Uint8Array | string) {
   await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(data as string) });
-  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible(OPENED);
 }
 
 /**
@@ -94,7 +94,7 @@ test('says when a part of a scan is missing, and shows the rest', async ({ page 
   await open(page, 'cut.tif', tiff([{ width: 100, height: 100, missingRows: 40 }]));
   await expect(page.locator('.uv-image-problem')).toContainText('damaged');
   await open(page, 'broken.tif', 'II*\0nothing');
-  await expect(page.locator('.error-text')).toContainText('damaged');
+  await expect(page.locator('.uv-problem')).toContainText('damaged');
 });
 
 test('goes by the content when the name is wrong', async ({ page }) => {
@@ -221,5 +221,5 @@ test('fits a picture that is longer than any window', async ({ page }) => {
 test('says what is wrong with a damaged picture', async ({ page }) => {
   await page.goto('./');
   await open(page, 'broken.png', '\x89PNG\r\n\x1a\nbroken');
-  await expect(page.locator('.error-text')).toContainText('PNG image is damaged');
+  await expect(page.locator('.uv-problem')).toContainText('PNG image is damaged');
 });
