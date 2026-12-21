@@ -322,10 +322,6 @@ export default function App() {
                       <dt>Size</dt>
                       <dd>{formatBytes(info.fileSize)}</dd>
                     </div>
-                    <div className="info-time">
-                      <dt>Opened in</dt>
-                      <dd>{(info.loadTimeMs ?? 0).toLocaleString()} ms</dd>
-                    </div>
                     {info.pageCount > 1 && (
                       <div>
                         <dt>{info.format === 'dwg' || info.format === 'dxf' ? 'Layouts' : info.pages ? 'Sheets' : 'Pages'}</dt>

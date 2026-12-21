@@ -19,6 +19,8 @@ export interface ViewerControls {
   goToPage?: (page: number) => void;
   /** "Page", "Sheet", ... */
   pageNoun?: string;
+  /** There is something to see, and more of the file is still to come. */
+  isLoading?: boolean;
   /** Renderer-specific toolbar items, shown before the generic actions. */
   tools?: ReactNode;
 }

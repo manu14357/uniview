@@ -13,6 +13,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from './icons';
+import { LoadTime, type LoadClock } from './LoadTime';
 
 export function ToolButton({
   label,
@@ -91,6 +92,7 @@ function PageInput({
 
 interface ToolbarProps {
   store: ControlsStore;
+  clock: LoadClock;
   fileName: string;
   formatLabel: string;
   onDownload?: () => void;
@@ -98,7 +100,7 @@ interface ToolbarProps {
   fullscreen: boolean;
 }
 
-export function Toolbar({ store, fileName, formatLabel, onDownload, onFullscreen, fullscreen }: ToolbarProps) {
+export function Toolbar({ store, clock, fileName, formatLabel, onDownload, onFullscreen, fullscreen }: ToolbarProps) {
   const c = useControlsState(store);
   const hasZoom = c.zoomIn || c.zoomOut;
   const showPages = c.goToPage && c.pageCount && c.pageCount > 1 && c.page;
@@ -110,6 +112,7 @@ export function Toolbar({ store, fileName, formatLabel, onDownload, onFullscreen
           {fileName}
         </span>
         {formatLabel && <span className="uv-badge">{formatLabel}</span>}
+        <LoadTime clock={clock} store={store} />
       </div>
       <div className="uv-toolbar-center">
         {showPages ? (

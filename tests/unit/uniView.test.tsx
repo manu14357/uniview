@@ -82,6 +82,17 @@ describe('UniView', () => {
     expect(screen.getByRole('region', { name: 'Viewer: document' })).not.toBeNull();
   });
 
+  it('tells how long a file took, and nothing for one that failed', async () => {
+    const { container, onLoad, rerender } = show(text('a.txt'));
+    await waitFor(() => expect(onLoad).toHaveBeenCalled());
+    const time = () => container.querySelector('.uv-load-time');
+    expect(time()?.textContent).toMatch(/^[\d,]+ ms$/);
+    expect(time()?.hasAttribute('data-running')).toBe(false);
+    rerender(<UniView file={text('b.constructor')} />);
+    await waitFor(() => expect(container.querySelector('[role=alert]')).not.toBeNull());
+    expect(time()).toBeNull();
+  });
+
   it('leaves the keys of a viewer inside it alone', async () => {
     const { onLoad, container } = show(text('a.txt'));
     await waitFor(() => expect(onLoad).toHaveBeenCalled());

@@ -136,6 +136,14 @@
   letter-spacing: 0.04em;
 }
 
+.uv-load-time {
+  flex: none;
+  color: var(--uv-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .uv-toolbar-center {
   display: flex;
   align-items: center;

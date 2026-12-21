@@ -463,11 +463,6 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-.info-time dd {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .info-title dd {
   overflow: hidden;
   max-width: 260px;

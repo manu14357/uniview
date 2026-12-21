@@ -392,6 +392,7 @@ export default function ModelRenderer({
           zoomOut: () => viewRef.current?.zoomBy(0.8),
           fit: () => viewRef.current?.showAll(),
           fitLabel: 'Fit model',
+          isLoading: progress !== null,
           tools: (
             <>
               <ToolButton label="Parts" active={partsOpen} onClick={() => setPartsOpen((v) => !v)}>

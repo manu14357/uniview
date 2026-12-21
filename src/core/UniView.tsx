@@ -13,6 +13,7 @@ import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
+import { createLoadClock } from '../ui/LoadTime';
 import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import type { CadKind } from '../renderers/cad/protocol';
@@ -158,6 +159,7 @@ export function UniView({
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const store = useMemo(createControlsStore, []);
+  const clock = useMemo(createLoadClock, []);
   const callbacks = useLatest({ onLoad, onError, onPageChange, onZoomChange });
   const loadCounter = useRef(0);
   /** What the host was told of a load already. React runs effects twice in strict mode. */
@@ -167,20 +169,23 @@ export function UniView({
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
       setState({ phase: 'error', error, source });
+      clock.set(null);
       callbacks.current.onError?.(error);
     },
-    [callbacks],
+    [callbacks, clock],
   );
 
   // Load the source whenever it changes.
   useEffect(() => {
     if (!file) {
       setState({ phase: 'idle' });
+      clock.set(null);
       return;
     }
     const controller = new AbortController();
     const startedAt = performance.now();
     setState({ phase: 'loading' });
+    clock.set({ startedAt });
     const expected = explicitFormat ?? expectedFormat(file, fileName);
     let drawing = startPickedDrawing(file, expected);
     let dropRead: (() => void) | undefined;
@@ -261,7 +266,7 @@ export function UniView({
       drawing = null;
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, fail, firstPage]);
+  }, [file, fileName, explicitFormat, fail, firstPage, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -339,15 +344,17 @@ export function UniView({
       const { loadId, ready: isKnown, failed } = told.current;
       if (!ready || loadId !== ready.loadId || isKnown || failed) return;
       told.current.ready = true;
+      const shownAt = performance.now();
+      clock.set({ startedAt: ready.startedAt, shownAt });
       callbacks.current.onLoad?.({
         ...info,
         format: ready.format,
         fileName: ready.source.name,
-        fileSize: ready.size,
-        loadTimeMs: Math.round(performance.now() - ready.startedAt),
+        fileSize: ready.source.large?.size ?? ready.size,
+        loadTimeMs: Math.round(shownAt - ready.startedAt),
       });
     },
-    [ready, callbacks],
+    [ready, callbacks, clock],
   );
   const onFail = useCallback(
     (error: ViewerError) => {
@@ -405,6 +412,7 @@ export function UniView({
         {toolbar && state.phase !== 'idle' && (
           <Toolbar
             store={store}
+            clock={clock}
             fileName={displayName}
             formatLabel={ready ? ready.format.toUpperCase() : ''}
             onDownload={allowDownload && source ? download : undefined}
