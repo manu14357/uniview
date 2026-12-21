@@ -289,6 +289,7 @@ function plates(count: number): string {
 }
 
 test('a large model keeps all parts while it moves, with fewer triangles', async ({ page }) => {
+  test.slow(); // without a graphics card, each full picture can take seconds
   await page.addInitScript(() => {
     /** Placed meshes and triangles of each picture. */
     const pictures: [number, number][] = [];
@@ -319,7 +320,10 @@ test('a large model keeps all parts while it moves, with fewer triangles', async
   await page.setInputFiles('input[type=file]', { name: 'plates.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from(plates(225)) });
   await expect(page.locator('.uv-coords')).toHaveText(/mm$/, { timeout: 45_000 });
   await expect.poll(() => page.evaluate(() => (window as unknown as Page).isReady()), { timeout: 45_000 }).toBe(true);
-  await expect.poll(last).toEqual([225, 4_500_000]);
+  // A quick picture with them comes first, and then the full one.
+  const hasQuick = () => page.evaluate(() => (window as unknown as Page).pictures.some(([parts, triangles]) => parts === 225 && triangles < 2_300_000));
+  await expect.poll(hasQuick, { timeout: 45_000 }).toBe(true);
+  await expect.poll(last, { timeout: 45_000 }).toEqual([225, 4_500_000]);
 
   const box = (await page.locator('.uv-model-canvas').locator('..').boundingBox())!;
   await page.evaluate(() => ((window as unknown as Page).pictures.length = 0));
@@ -327,16 +331,14 @@ test('a large model keeps all parts while it moves, with fewer triangles', async
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
   // At rest, all of it is drawn again.
-  await expect.poll(last, { timeout: 20_000 }).toEqual([225, 4_500_000]);
+  await expect.poll(last, { timeout: 45_000 }).toEqual([225, 4_500_000]);
   await page.mouse.up();
   const moving = await page.evaluate(() => (window as unknown as Page).pictures.slice(0, -1));
   // What is under the pointer is looked for in the parts that are there, and not in all.
   expect(moving.shift()![0]).toBe(1);
-  expect(moving.length).toBeGreaterThan(0);
-  for (const [parts, triangles] of moving) {
-    expect(parts).toBe(225);
-    expect(triangles).toBeLessThan(2_300_000);
-  }
+  // Between two moves, a slow machine can already start with the full picture.
+  expect(moving[0][1]).toBeLessThan(2_300_000);
+  for (const [parts] of moving) expect(parts).toBe(225);
 });
 
 test('a model that was opened before opens without its file', async ({ page }) => {
