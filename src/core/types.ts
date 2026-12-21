@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { LargeFile } from './largeFile';
 
 /** File formats UniView can display. */
 export type SupportedFormat =
@@ -183,6 +184,8 @@ export interface ViewerError {
 /** Props every renderer receives. */
 export interface RendererProps {
   data: ArrayBuffer;
+  /** 3D models only: all of a file of which `data` is just the start. */
+  large?: LargeFile;
   fileName: string;
   format: SupportedFormat;
   theme: 'light' | 'dark';

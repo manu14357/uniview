@@ -3,9 +3,11 @@ import { ENGINES, type Engine } from '../engines';
 import {
   NEEDS_EXACT,
   type EngineMessage,
+  type LastPieceMessage,
   type ModelBlock,
   type ModelInfo,
   type ModelScene,
+  type PieceMessage,
   type SimplifyRequest,
   type WorkerRequest,
   type WorkerResponse,
@@ -59,11 +61,55 @@ function warmUp(name: string, engine: Engine) {
 
 const textOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const bytesOf = async (file: ArrayBuffer | Blob) => new Uint8Array(file instanceof Blob ? await file.arrayBuffer() : file);
+
+/** Pieces of files that are being opened, in the order in which they came. */
+const inbox = new Map<number, (PieceMessage | LastPieceMessage)[]>();
+/** Called when there is more in the inbox. */
+const waiting = new Map<number, () => void>();
+
+/** All pieces of a file, as soon as the last one is here. */
+async function collect({ Pieces }: Engine, number: number) {
+  const pieces = new Pieces!();
+  try {
+    for (;;) {
+      const message = inbox.get(number)?.shift();
+      if (!message) {
+        await new Promise<void>((resolve) => waiting.set(number, resolve));
+      } else if (message.type === 'last') {
+        if (message.isDropped) throw new Error('The rest of the file did not come.');
+        return pieces;
+      } else {
+        const bytes = await bytesOf(message.bytes);
+        if (message.isRaw) pieces.addNext(bytes);
+        else pieces.add(message.number, bytes);
+      }
+    }
+  } catch (error) {
+    pieces.free();
+    throw error;
+  } finally {
+    inbox.delete(number);
+    waiting.delete(number);
+  }
+}
+
 /** Opens a file; large ones in two steps, so that other workers can draw a part of it. */
-function open(engine: Engine, bytes: Uint8Array, { id, helpers }: WorkerRequest) {
-  if (!helpers || !engine.begin) return engine.open(bytes);
-  const file = engine.begin(bytes);
-  const shares = file.shareOut(helpers).map((share) => share.buffer as ArrayBuffer);
+async function open(engine: Engine, message: WorkerRequest) {
+  const { id, helpers, bytes, pieces } = message;
+  let file;
+  if (pieces !== undefined) {
+    const all = await collect(engine, pieces);
+    setLooks(engine, message);
+    file = all.begin();
+    all.free();
+  } else {
+    const whole = await bytesOf(bytes!);
+    setLooks(engine, message);
+    if (!helpers || !engine.begin) return engine.open(whole);
+    file = engine.begin(whole);
+  }
+  const shares = file.shareOut(helpers ?? 0).map((share) => share.buffer as ArrayBuffer);
   if (shares.length > 0) post({ type: 'shares', id, shares }, shares);
   return file.finish();
 }
@@ -96,21 +142,22 @@ function setLooks(engine: Engine, { id, looks }: WorkerRequest) {
 }
 
 async function read(message: WorkerRequest): Promise<ModelScene> {
-  const bytes = new Uint8Array(message.bytes!);
   let engine = await load(message.engine);
-  setLooks(engine, message);
   let model;
   if (message.type === 'share') {
+    const bytes = await bytesOf(message.bytes!);
+    setLooks(engine, message);
     model = engine.openShare!(bytes);
   } else {
     try {
-      model = open(engine, bytes, message);
+      model = await open(engine, message);
       warm.add(message.engine);
     } catch (error) {
       const text = textOf(error);
       if (!text.startsWith(NEEDS_EXACT)) throw error;
       if (!message.exact) throw new Error(text.slice(NEEDS_EXACT.length).trim());
       engine = await load(message.exact.engine, message.exact.wasmUrl);
+      const bytes = await bytesOf(message.bytes!);
       setLooks(engine, message);
       model = engine.open(bytes);
     }
@@ -118,7 +165,15 @@ async function read(message: WorkerRequest): Promise<ModelScene> {
   return sceneOf(model);
 }
 
-self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | SimplifyRequest | EngineMessage>) => {
+type Message = WorkerRequest | SimplifyRequest | EngineMessage | PieceMessage | LastPieceMessage;
+
+self.onmessage = async ({ data: message }: MessageEvent<Message>) => {
+  if (message.type === 'piece' || message.type === 'last') {
+    // After an error nobody waits for the others, which would only use up memory.
+    inbox.get(message.pieces)?.push(message);
+    waiting.get(message.pieces)?.();
+    return;
+  }
   if (message.type === 'engine') {
     if (message.module) modules.set(message.engine, message.module);
     expected.get(message.engine)?.(message);
@@ -126,6 +181,7 @@ self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | Simplify
     return;
   }
   const { id } = message;
+  if (message.type === 'open' && message.pieces !== undefined) inbox.set(message.pieces, []);
   try {
     if (message.type === 'simplify') {
       const simple = simplifyBlock(message.block, message.meshes);
@@ -135,6 +191,12 @@ self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | Simplify
     if (message.type === 'prepare') {
       if (message.engine) warmUp(message.engine, await load(message.engine));
       post({ type: 'ready', id });
+      return;
+    }
+    if (message.type === 'digest') {
+      const { digest } = await load(message.engine);
+      const { buffer } = digest!(await bytesOf(message.bytes!), message.isFirst ?? false);
+      post({ type: 'digest', id, bytes: buffer as ArrayBuffer }, [buffer]);
       return;
     }
     const started = performance.now();

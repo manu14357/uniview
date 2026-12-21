@@ -200,8 +200,14 @@ export function UniView({
       .then(async (source) => {
         if (controller.signal.aborted) return;
         const known = recall.found;
-        const format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
-        const size = known?.fileSize ?? source.data.byteLength;
+        let format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
+        if (source.large && !(format && formatFamily(format) === 'model')) {
+          const data = await source.large.whole((progress) => setState({ phase: 'loading', progress }));
+          if (controller.signal.aborted) return;
+          source = { ...source, data, large: undefined };
+          format = detectFormat({ ...source, explicit: explicitFormat });
+        }
+        const size = known?.fileSize ?? source.large?.size ?? source.data.byteLength;
         if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
           fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
@@ -219,7 +225,7 @@ export function UniView({
         dropRead = () => read?.drop(source.data);
         if (known) keepModelRead(source.data, known.scene);
         else if (formatFamily(format) === 'model') {
-          startModelRead(format, source.name, source.data)?.then(
+          startModelRead(format, source.name, source.data, source.large)?.then(
             ({ scene, readMs }) =>
               recall.remember(source.identity, { format, fileSize: size, scene }, readMs, typeof file === 'string'),
             () => undefined, // reported by the viewer
@@ -284,12 +290,13 @@ export function UniView({
   const isRemembered = state.phase === 'ready' && state.size > 0 && state.source.data.byteLength === 0;
   const download = useCallback(() => {
     if (!source) return;
-    const save = ({ data, mime }: LoadedSource) => downloadBlob(new Blob([data], { type: mime ?? undefined }), source.name);
-    if (!isRemembered || !file) {
-      save(source);
+    const save = async ({ data, large, mime }: LoadedSource) =>
+      downloadBlob(new Blob([large ? await large.toBlob() : data], { type: mime ?? undefined }), source.name);
+    if ((!isRemembered && !source.large) || !file) {
+      void save(source);
       return;
     }
-    // The model was shown without its file: get it now.
+    // The model was shown without its file, or without keeping it: get it now.
     loadSource(file, { fileName, signal: new AbortController().signal }).then(save, (cause) =>
       callbacks.current.onError?.(toViewerError(cause)),
     );
@@ -368,6 +375,7 @@ export function UniView({
       >
         <Renderer
           data={state.source.data}
+          large={state.source.large}
           fileName={state.source.name}
           format={state.format}
           theme={resolvedTheme}

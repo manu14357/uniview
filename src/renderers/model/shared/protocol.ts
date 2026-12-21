@@ -82,19 +82,48 @@ export interface EngineMessage {
 }
 
 export interface WorkerRequest {
-  /** `share` draws a share of a file that another worker gave away. */
-  type: 'open' | 'share' | 'prepare';
+  /**
+   * `share` draws a share of a file that another worker gave away. `digest`
+   * makes a piece of a large file compact for the worker that opens it.
+   */
+  type: 'open' | 'share' | 'prepare' | 'digest';
   id: number;
   /** Its module comes with an {@link EngineMessage}. */
   engine: string;
   /** The engine to try when the first one asks for an exact reader. */
   exact?: { engine: string; wasmUrl: string };
   fileName: string;
-  bytes?: ArrayBuffer;
+  bytes?: ArrayBuffer | Blob;
+  /** Of a piece to digest: whether the file begins with it. */
+  isFirst?: boolean;
+  /** Open the file whose pieces come as {@link PieceMessage}s of this number. */
+  pieces?: number;
   /** How many other workers can take a share of the work. */
   helpers?: number;
   /** Send what there is of the model while the rest is read. */
   looks?: boolean;
+}
+
+/** How an engine says that it needs the pieces of a file again, as they are. */
+export const ONE_BY_ONE = 'ONE_BY_ONE:';
+
+/** A piece of a large file that is to be opened. Nothing is answered. */
+export interface PieceMessage {
+  type: 'piece';
+  /** Tells apart the files that are read at the same time. */
+  pieces: number;
+  /** Its place in the file. */
+  number: number;
+  /** What another worker made of it, or with `isRaw` the piece itself. */
+  bytes: ArrayBuffer | Blob;
+  isRaw?: boolean;
+}
+
+/** All pieces of the file were sent, or with `isDropped` the rest will not come. */
+export interface LastPieceMessage {
+  type: 'last';
+  pieces: number;
+  isDropped?: boolean;
 }
 
 /** Asks for simple versions of the meshes of a block; see `simplify.ts`. */
@@ -113,5 +142,6 @@ export type WorkerResponse =
   /** Work for other workers; the rest follows as a `model`. */
   | { type: 'shares'; id: number; shares: ArrayBuffer[] }
   | { type: 'ready'; id: number }
+  | { type: 'digest'; id: number; bytes: ArrayBuffer }
   | { type: 'simple'; id: number; simple: SimpleBlock }
   | { type: 'error'; id: number; message: string; fatal: boolean };
