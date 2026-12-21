@@ -1,4 +1,5 @@
 /** What the engines hand to the viewer; written by `rust/src/pack.rs`. */
+import type { SimpleBlock } from './simplify';
 
 /** Bytes per vertex: position (3 f32), normal (4 i8), colour (4 u8). */
 export const VERTEX_STRIDE = 20;
@@ -41,9 +42,12 @@ export interface ModelInfo {
    * Of a later part of a model that is still being read: it adds to the parts
    * before it, which have so many nodes. `meshes` and `nodes` are only the new
    * ones; all numbers count from the first part on, and `bounds`, `notes` and
-   * `transparent` are those of everything so far.
+   * `transparent` are those of everything so far. 0 after a draft: the nodes and
+   * what they show come again, and the meshes stay.
    */
   after?: number;
+  /** The nodes only stand in for others, which come when the whole file is read. */
+  draft?: boolean;
   /** The nodes of earlier parts that are hidden or shown now, unlike before. */
   turned?: number[];
   /** Meshes of earlier parts that are drawn without edges from now on. */
@@ -93,6 +97,14 @@ export interface WorkerRequest {
   looks?: boolean;
 }
 
+/** Asks for simple versions of the meshes of a block; see `simplify.ts`. */
+export interface SimplifyRequest {
+  type: 'simplify';
+  id: number;
+  block: ModelBlock;
+  meshes: MeshRange[];
+}
+
 export type WorkerResponse =
   /** A part of a model that is still being read. */
   | { type: 'look'; id: number; scene: ModelScene }
@@ -101,4 +113,5 @@ export type WorkerResponse =
   /** Work for other workers; the rest follows as a `model`. */
   | { type: 'shares'; id: number; shares: ArrayBuffer[] }
   | { type: 'ready'; id: number }
+  | { type: 'simple'; id: number; simple: SimpleBlock }
   | { type: 'error'; id: number; message: string; fatal: boolean };

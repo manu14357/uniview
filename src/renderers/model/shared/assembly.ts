@@ -83,10 +83,10 @@ const seeThrough = (color: number) => color >>> 24 > 0 && color >>> 24 < 253;
 class Placed {
   readonly blocks: ModelBlock[] = [];
   readonly meshes: MeshRange[] = [];
-  private readonly matrices: number[] = [];
-  private readonly links: number[] = [];
-  private readonly low = [Infinity, Infinity, Infinity];
-  private readonly high = [-Infinity, -Infinity, -Infinity];
+  private matrices: number[] = [];
+  private links: number[] = [];
+  private low = [Infinity, Infinity, Infinity];
+  private high = [-Infinity, -Infinity, -Infinity];
   private transparent = false;
 
   /** Whether some of it can be seen. */
@@ -106,6 +106,14 @@ class Placed {
     }
     this.transparent ||= info.transparent;
     return base;
+  }
+
+  /** Forgets where the meshes are placed. */
+  clearPlaces(): void {
+    [this.matrices, this.links] = [[], []];
+    this.low = [Infinity, Infinity, Infinity];
+    this.high = [-Infinity, -Infinity, -Infinity];
+    this.transparent = false; // the next scene tells
   }
 
   dropEdges(mesh: number): void {
@@ -281,6 +289,9 @@ export class Growing {
     if (info.after === undefined) {
       this.placed = new Placed();
       [this.nodes, this.shown, this.meshes, this.blocks] = [[], [], [], []];
+    } else if (info.after < this.nodes.length) {
+      this.placed.clearPlaces();
+      [this.nodes, this.shown] = [[], []];
     }
     this.info = info;
     const { placed, nodes, shown } = this;

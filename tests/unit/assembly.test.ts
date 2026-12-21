@@ -191,6 +191,27 @@ describe('Growing', () => {
     for (const key of ['after', 'turned', 'bare']) expect(whole.info).not.toHaveProperty(key);
   });
 
+  it('gets other nodes after a draft, and keeps the geometry', () => {
+    const growing = new Growing();
+    const draft = part([{ name: 'For now' }], 0, 50);
+    draft.info.draft = true;
+    growing.add(draft);
+    const before = growing.scene();
+    expect(before.info.draft).toBe(true);
+    const last = assembly([{ name: 'Top' }, { name: 'A', parent: 0 }]);
+    Object.assign(last.info, { after: 0, turned: [], bounds: [-1, -1, -1, 1, 1, 1] });
+    last.matrices = new Float32Array(at(0));
+    last.links = new Uint32Array([0, 1, 7]);
+    growing.add(last);
+    const whole = growing.scene();
+    expect(whole.blocks[0]).toBe(before.blocks[0]);
+    expect(whole.info.meshes).toHaveLength(1);
+    expect(whole.info.nodes).toEqual([{ name: 'Top' }, { name: 'A', parent: 0 }]);
+    expect([...whole.links]).toEqual([0, 1, 7]);
+    expect(whole.matrices).toHaveLength(12);
+    expect(whole.info.draft).toBeUndefined();
+  });
+
   it('keeps the same model on the screen, unless the engine starts again', () => {
     const growing = new Growing();
     growing.add(part([{ name: 'Outline' }], 0));
