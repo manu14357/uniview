@@ -10,7 +10,7 @@ use crate::topology::{self, Symbols};
 const BAD_SHAPE: Fault = "the data of a shape is damaged";
 
 /// No shape of a real file comes near this many bytes.
-const MAX_RAW: usize = 1 << 28;
+const MAX_RAW: usize = 1 << 30;
 
 #[derive(Default)]
 pub struct Shape {
