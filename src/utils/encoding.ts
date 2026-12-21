@@ -243,25 +243,44 @@ function declaredEncoding(bytes: Uint8Array): string | null {
   }
 }
 
-function read(bytes: Uint8Array, name: string) {
-  return { text: new TextDecoder(name).decode(bytes), encoding: NAMES[name] ?? name };
+/**
+ * Bytes decoded into one string. Browsers hold at most about 512 million
+ * characters in one, and give an empty string for more.
+ */
+const PART = 256 << 20;
+
+/** A text file; a very large one comes as several texts that follow each other. */
+export interface DecodedText {
+  parts: string[];
+  encoding: string;
+}
+
+function decode(bytes: Uint8Array, name: string, part: number, isStrict = false): string[] {
+  const decoder = new TextDecoder(name, { fatal: isStrict });
+  const parts: string[] = [];
+  // The decoder keeps a character that a cut goes through for the next part.
+  for (let at = 0; at === 0 || at < bytes.length; at += part) {
+    parts.push(decoder.decode(bytes.subarray(at, at + part), { stream: at + part < bytes.length }));
+  }
+  return parts;
 }
 
 /** Decode the bytes of a text file, in any of the encodings in common use. */
-export function decodeText(data: ArrayBuffer | Uint8Array): { text: string; encoding: string } {
+export function decodeParts(data: ArrayBuffer | Uint8Array, part = PART): DecodedText {
+  const read = (bytes: Uint8Array, name: string) => ({ parts: decode(bytes, name, part), encoding: NAMES[name] ?? name });
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return read(bytes, 'utf-16le');
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return read(bytes, 'utf-16be');
   const wide = unmarkedUtf16(bytes);
   if (wide) return read(bytes, wide);
-  let text: string;
+  let parts: string[];
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    parts = decode(bytes, 'utf-8', part, true);
   } catch {
     if (mostlyUtf8(bytes)) return read(bytes, 'utf-8');
     return read(bytes, declaredEncoding(bytes) ?? guessOldEncoding(bytes));
   }
   // Japanese mail and old systems switch character sets with escape codes, in ASCII.
-  if (text.includes('\u001b$B') || text.includes('\u001b$@')) return read(bytes, 'iso-2022-jp');
-  return { text, encoding: 'UTF-8' };
+  if (parts.some((text) => text.includes('\u001b$B') || text.includes('\u001b$@'))) return read(bytes, 'iso-2022-jp');
+  return { parts, encoding: 'UTF-8' };
 }

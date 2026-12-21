@@ -26,24 +26,49 @@ function cutAt(line: string, at: number): number {
   return code >= 0xdc00 && code <= 0xdfff ? at - 1 : at;
 }
 
-export function splitRows(text: string): TextRows {
-  const lines = splitLines(text);
-  const lengths = lines.reduce((longest, line) => Math.max(longest, line.length), 0);
-  if (lengths <= MAX_ROW) return { rows: lines, lineOf: null, lineCount: lines.length, longest: lengths };
+/** Text, or the parts of a large one: a line may go on from one part to the next. */
+export function splitRows(text: string | readonly string[]): TextRows {
+  const parts = typeof text === 'string' ? [text] : text;
+  if (parts.length === 1) {
+    const lines = splitLines(parts[0]);
+    const longest = lines.reduce((most, line) => Math.max(most, line.length), 0);
+    if (longest <= MAX_ROW) return { rows: lines, lineOf: null, lineCount: lines.length, longest };
+  }
   const rows: string[] = [];
-  const lineOf: number[] = [];
-  lines.forEach((line, number) => {
-    let from = 0;
-    while (line.length - from > MAX_ROW) {
-      const to = cutAt(line, from + MAX_ROW);
-      rows.push(line.slice(from, to));
-      lineOf.push(number);
-      from = to;
-    }
-    rows.push(line.slice(from));
-    lineOf.push(number);
+  /** Rows in which a line goes on. */
+  const later: number[] = [];
+  let longest = 0;
+  /** The last row so far, whose line may not be over. */
+  let open = '';
+  parts.forEach((part, number) => {
+    // A line ending of two characters may be cut as well.
+    const isCut = part.startsWith('\n') && !!parts[number - 1]?.endsWith('\r');
+    const lines = splitLines(isCut ? part.slice(1) : part);
+    lines[0] = open + lines[0];
+    lines.forEach((line, i) => {
+      let from = 0;
+      while (line.length - from > MAX_ROW) {
+        const to = cutAt(line, from + MAX_ROW);
+        rows.push(line.slice(from, to));
+        later.push(rows.length);
+        from = to;
+      }
+      const rest = from ? line.slice(from) : line;
+      if (i === lines.length - 1) open = rest;
+      else rows.push(rest);
+      longest = Math.max(longest, from ? MAX_ROW : rest.length);
+    });
   });
-  return { rows, lineOf: Uint32Array.from(lineOf), lineCount: lines.length, longest: MAX_ROW };
+  rows.push(open);
+  const lineCount = rows.length - later.length;
+  if (!later.length) return { rows, lineOf: null, lineCount, longest };
+  const lineOf = new Uint32Array(rows.length);
+  for (let row = 1, next = 0; row < rows.length; row++) {
+    const goesOnHere = later[next] === row;
+    if (goesOnHere) next++;
+    lineOf[row] = lineOf[row - 1] + (goesOnHere ? 0 : 1);
+  }
+  return { rows, lineOf, lineCount, longest };
 }
 
 /** Line number to show before a row; empty before the later rows of a long line. */

@@ -4,7 +4,7 @@ import { useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { CodeIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
-import { decodeText } from '../../utils/encoding';
+import { decodeParts } from '../../utils/encoding';
 import { formatJson } from './formatJson';
 import { RichPages } from '../word/RichPages';
 import { RichText } from './RichText';
@@ -26,14 +26,14 @@ export default function TextRenderer(props: RendererProps) {
 }
 
 function PlainText({ data, format, onReady }: RendererProps) {
-  const decoded = useMemo(() => decodeText(data), [data]);
+  const decoded = useMemo(() => decodeParts(data), [data]);
   const pretty = useMemo(
-    () => (format === 'json' && data.byteLength <= MAX_FORMAT_BYTES ? formatJson(decoded.text) : null),
+    () => (format === 'json' && data.byteLength <= MAX_FORMAT_BYTES ? formatJson(decoded.parts[0]) : null),
     [format, data, decoded],
   );
   const [showRaw, setShowRaw] = useState(false);
 
-  const viewer = useTextViewer(showRaw ? decoded.text : (pretty ?? decoded.text), {
+  const viewer = useTextViewer(showRaw ? decoded.parts : (pretty ?? decoded.parts), {
     defaultWrap: PROSE.has(format),
     extraTools:
       pretty === null ? undefined : (

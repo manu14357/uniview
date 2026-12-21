@@ -17,9 +17,10 @@ export interface TextViewer {
 
 /**
  * Line-numbered text with search, wrapping and zoom. Returns the view and the
- * toolbar controls, so a renderer can add its own tools.
+ * toolbar controls, so a renderer can add its own tools. A large text may come
+ * in parts.
  */
-export function useTextViewer(text: string, options: { defaultWrap: boolean; extraTools?: ReactNode }): TextViewer {
+export function useTextViewer(text: string | readonly string[], options: { defaultWrap: boolean; extraTools?: ReactNode }): TextViewer {
   const rows = useMemo(() => splitRows(text), [text]);
   const canWrap = rows.rows.length <= MAX_WRAP_ROWS;
   const [wrap, setWrap] = useState(options.defaultWrap);

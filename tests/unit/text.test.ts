@@ -2,7 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { formatJson } from '../../src/renderers/text/formatJson';
 import { MAX_HEIGHT, scrolled, toBar } from '../../src/renderers/text/longScroll';
 import { findRows, goesOn, matchesIn, MAX_ROW, rowLabel, searchPattern, splitLines, splitRows } from '../../src/renderers/text/rows';
-import { decodeText } from '../../src/utils/encoding';
+import { decodeParts } from '../../src/utils/encoding';
+
+const decodeText = (data: ArrayBuffer | Uint8Array) => {
+  const { parts, encoding } = decodeParts(data);
+  return { text: parts.join(''), encoding };
+};
+
+/** The lines of rows, put together again. */
+const joined = ({ rows, lineOf }: ReturnType<typeof splitRows>) => {
+  const lines: string[] = [];
+  rows.forEach((row, i) => (lines[lineOf?.[i] ?? i] = (lines[lineOf?.[i] ?? i] ?? '') + row));
+  return lines;
+};
 
 const bytes = (hex: string) => Uint8Array.from(hex.match(/[0-9a-f]{2}/gi)!, (pair) => parseInt(pair, 16));
 /** Bytes from text: a character is a byte. */
@@ -157,6 +169,25 @@ describe('rows of text', () => {
     expect(text.rows.map((_, row) => rowLabel(text, row))).toEqual(['1', '2', '', '', '3']);
     expect(text.rows.map((_, row) => goesOn(text, row))).toEqual([false, true, true, false, false]);
     expect(text.lineCount).toBe(3);
+  });
+
+  it('makes the same rows of a text in parts, wherever it is cut', () => {
+    const long = 'ab😀'.repeat(MAX_ROW);
+    const text = `first é\r\n\r\n${long}\r\nlast\n日本\r`;
+    const whole = splitRows(text);
+    const file = new TextEncoder().encode(text);
+    for (const part of [1, 2, 3, 5, 7, 4096, MAX_ROW, 30_001, file.length]) {
+      const { parts, encoding } = decodeParts(part < 10 ? file.subarray(0, 42) : file, part);
+      expect(encoding).toBe('UTF-8');
+      expect(parts.length).toBe(Math.ceil((part < 10 ? 42 : file.length) / part));
+      if (part < 10) expect(splitRows(parts)).toEqual(splitRows(parts.join('')));
+      else expect(splitRows(parts)).toMatchObject({ lineCount: whole.lineCount, longest: MAX_ROW });
+      if (part >= 10) expect(joined(splitRows(parts))).toEqual(joined(whole));
+    }
+    const old = decodeParts(raw('caf\xe9 cr\xe8me\nna\xefve'), 4);
+    expect(old.encoding).toBe('Windows-1252');
+    expect(splitRows(old.parts).rows).toEqual(['café crème', 'naïve']);
+    expect(splitRows(decodeParts(utf16('\ufeffa\n😀b', true), 3).parts).rows).toEqual(['a', '😀b']);
   });
 
   it('finds text as it is typed, in any case', () => {
