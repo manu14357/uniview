@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MAX_HEIGHT } from '../../src/renderers/text/longScroll';
+import { TextRows } from '../../src/renderers/text/rows';
 import { VirtualLines } from '../../src/renderers/text/VirtualLines';
 
 const VIEW = 600;
@@ -27,8 +28,7 @@ afterEach(() => {
 });
 
 it('does not undo a move of the scroll bar that it has not been told about yet', () => {
-  const rows = Array.from({ length: LINES }, () => 'x');
-  const text = { rows, lineOf: null, lineCount: LINES, longest: 1 };
+  const text = TextRows.of('x\n'.repeat(LINES - 1) + 'x');
   const { container } = render(<VirtualLines text={text} zoom={1} pattern={null} activeRow={-1} gutter={7} />);
   const scroller = container.querySelector('.uv-text-scroll')!;
   const firstLine = () => Number(container.querySelector('.uv-line-no')!.textContent);

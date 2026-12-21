@@ -1,4 +1,4 @@
-import type { LargeFile } from '../../../core/largeFile';
+import { MOST_BYTES, tooLarge, type LargeFile } from '../../../core/largeFile';
 import { engineUrl } from '../engineUrls';
 import { Growing } from './assembly';
 import type { ModelFormat } from './format';
@@ -46,8 +46,6 @@ const MOST_IDLE_MEMORY = 300e6;
 const SHARED: Record<string, number> = { step: 1.5e6 };
 /** Engines that take a large file in pieces, if it starts like this. */
 const IN_PIECES: Record<string, RegExp> = { step: /ISO-10303-21/ };
-/** The others take it in one block, which can have no more bytes in WebAssembly. */
-const MOST_BYTES = 2 ** 31 - 1;
 /** Drawing a share takes as long as reading a file of about so many times its size. */
 const SHARE_COST = 20;
 
@@ -263,9 +261,7 @@ export async function openModel(
     !(file instanceof ArrayBuffer) && IN_PIECES[engine]?.test(String.fromCharCode(...new Uint8Array(file.head).subarray(0, 1024)));
   if (file instanceof ArrayBuffer) request.bytes = file;
   else if (!inPieces) {
-    if (size > MOST_BYTES) {
-      throw new Error(`This file has ${(size / 1e9).toFixed(1)} GB. In a browser, files of its kind can have up to 2.1 GB.`);
-    }
+    if (size > MOST_BYTES) throw new Error(tooLarge(size));
     request.bytes = file.blob ?? (await file.whole(onProgress));
   }
   if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };

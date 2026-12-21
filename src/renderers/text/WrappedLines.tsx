@@ -16,13 +16,13 @@ interface Block {
   end: number;
 }
 
-function blocksOf({ rows }: TextRows): Block[] {
+function blocksOf(text: TextRows): Block[] {
   const blocks: Block[] = [];
   let first = 0;
   let characters = 0;
-  for (let row = 0; row < rows.length; row++) {
-    characters += rows[row].length;
-    if (row + 1 - first < BLOCK_ROWS && characters < BLOCK_CHARACTERS && row + 1 < rows.length) continue;
+  for (let row = 0; row < text.count; row++) {
+    characters += text.row(row).length;
+    if (row + 1 - first < BLOCK_ROWS && characters < BLOCK_CHARACTERS && row + 1 < text.count) continue;
     blocks.push({ first, end: row + 1 });
     first = row + 1;
     characters = 0;
@@ -127,7 +127,7 @@ export const WrappedLines = memo(function WrappedLines({ text, zoom, pattern, ac
     () =>
       blocks.map(({ first, end }) => {
         let lines = 0;
-        for (let row = first; row < end; row++) lines += Math.max(1, Math.ceil(text.rows[row].length / letters));
+        for (let row = first; row < end; row++) lines += Math.max(1, Math.ceil(text.row(row).length / letters));
         return lines * lineHeight;
       }),
     [blocks, letters, lineHeight, text],

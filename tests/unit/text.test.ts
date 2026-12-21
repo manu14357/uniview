@@ -1,20 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { formatJson } from '../../src/renderers/text/formatJson';
 import { MAX_HEIGHT, scrolled, toBar } from '../../src/renderers/text/longScroll';
-import { findRows, goesOn, matchesIn, MAX_ROW, rowLabel, searchPattern, splitLines, splitRows } from '../../src/renderers/text/rows';
-import { decodeParts } from '../../src/utils/encoding';
+import { findRows, goesOn, matchesIn, MAX_ROW, rowLabel, searchPattern, TextRows } from '../../src/renderers/text/rows';
+import { decodePieces, decodeText } from '../../src/utils/encoding';
 
-const decodeText = (data: ArrayBuffer | Uint8Array) => {
-  const { parts, encoding } = decodeParts(data);
-  return { text: parts.join(''), encoding };
-};
-
+const rowsOf = (text: TextRows) => Array.from({ length: text.count }, (_, row) => text.row(row));
 /** The lines of rows, put together again. */
-const joined = ({ rows, lineOf }: ReturnType<typeof splitRows>) => {
-  const lines: string[] = [];
-  rows.forEach((row, i) => (lines[lineOf?.[i] ?? i] = (lines[lineOf?.[i] ?? i] ?? '') + row));
+const linesOf = (text: TextRows) => {
+  const lines = Array<string>(text.lineCount).fill('');
+  rowsOf(text).forEach((row, i) => (lines[text.lineOf?.[i] ?? i] += row));
   return lines;
 };
+/** Decodes bytes that come in pieces of `size`. */
+async function inPieces(file: Uint8Array, size: number) {
+  let text = new TextRows();
+  const pieces = async function* () {
+    for (let at = 0; at < file.length; at += size) yield file.slice(at, at + size).buffer;
+  };
+  const encoding = await decodePieces(pieces, (part) => text.add(part), () => (text = new TextRows()));
+  text.finish();
+  return { text, encoding };
+}
 
 const bytes = (hex: string) => Uint8Array.from(hex.match(/[0-9a-f]{2}/gi)!, (pair) => parseInt(pair, 16));
 /** Bytes from text: a character is a byte. */
@@ -144,71 +150,87 @@ describe('decodeText', () => {
 
 describe('rows of text', () => {
   it('accepts every line ending', () => {
-    expect(splitLines('a\nb\r\nc\rd')).toEqual(['a', 'b', 'c', 'd']);
-    expect(splitLines('a\r\r\n\nb')).toEqual(['a', '', '', 'b']);
-    expect(splitLines('')).toEqual(['']);
+    expect(rowsOf(TextRows.of('a\nb\r\nc\rd'))).toEqual(['a', 'b', 'c', 'd']);
+    expect(rowsOf(TextRows.of('a\r\r\n\nb\n\r'))).toEqual(['a', '', '', 'b', '', '']);
+    expect(rowsOf(TextRows.of(''))).toEqual(['']);
+    expect(rowsOf(TextRows.of('\n'.repeat(99)))).toEqual(Array(100).fill(''));
   });
 
   it('keeps each line in a row of its own', () => {
-    const text = splitRows('one\nthree\n');
-    expect(text).toEqual({ rows: ['one', 'three', ''], lineOf: null, lineCount: 3, longest: 5 });
+    const text = TextRows.of('one\nthree\n');
+    expect(text).toMatchObject({ count: 3, lineOf: null, lineCount: 3, longest: 5 });
+    expect(rowsOf(text)).toEqual(['one', 'three', '']);
+    expect([2, 0, 1].map((row) => text.row(row))).toEqual(['', 'one', 'three']);
     expect([0, 1, 2].map((row) => rowLabel(text, row))).toEqual(['1', '2', '3']);
     expect(goesOn(text, 0)).toBe(false);
   });
 
   it('shows all of a very long line, in pieces that keep characters whole', () => {
     const long = 'a' + '😀'.repeat(MAX_ROW);
-    const text = splitRows(`first\n${long}\nlast`);
-    expect(text.rows.length).toBe(5);
-    expect(text.rows.slice(1, 4).join('')).toBe(long);
-    for (const row of text.rows) {
+    const text = TextRows.of(`first\n${long}\nlast`);
+    const rows = rowsOf(text);
+    expect(rows.length).toBe(5);
+    expect(rows.slice(1, 4).join('')).toBe(long);
+    for (const row of rows) {
       expect(row.length).toBeLessThanOrEqual(MAX_ROW);
       // Neither half of a pair alone.
       expect(row).not.toMatch(/(?<![\ud800-\udbff])[\udc00-\udfff]|[\ud800-\udbff](?![\udc00-\udfff])/);
     }
-    expect(text.rows.map((_, row) => rowLabel(text, row))).toEqual(['1', '2', '', '', '3']);
-    expect(text.rows.map((_, row) => goesOn(text, row))).toEqual([false, true, true, false, false]);
+    expect(rows.map((_, row) => rowLabel(text, row))).toEqual(['1', '2', '', '', '3']);
+    expect(rows.map((_, row) => goesOn(text, row))).toEqual([false, true, true, false, false]);
     expect(text.lineCount).toBe(3);
   });
 
-  it('makes the same rows of a text in parts, wherever it is cut', () => {
+  it('reads a file in pieces, wherever they are cut', async () => {
     const long = 'ab😀'.repeat(MAX_ROW);
     const text = `first é\r\n\r\n${long}\r\nlast\n日本\r`;
-    const whole = splitRows(text);
     const file = new TextEncoder().encode(text);
-    for (const part of [1, 2, 3, 5, 7, 4096, MAX_ROW, 30_001, file.length]) {
-      const { parts, encoding } = decodeParts(part < 10 ? file.subarray(0, 42) : file, part);
-      expect(encoding).toBe('UTF-8');
-      expect(parts.length).toBe(Math.ceil((part < 10 ? 42 : file.length) / part));
-      if (part < 10) expect(splitRows(parts)).toEqual(splitRows(parts.join('')));
-      else expect(splitRows(parts)).toMatchObject({ lineCount: whole.lineCount, longest: MAX_ROW });
-      if (part >= 10) expect(joined(splitRows(parts))).toEqual(joined(whole));
+    for (const size of [4096, MAX_ROW, 30_001, file.length]) {
+      const read = await inPieces(file, size);
+      expect(read.encoding).toBe('UTF-8');
+      expect(read.text.longest).toBeLessThanOrEqual(MAX_ROW);
+      expect(linesOf(read.text)).toEqual(linesOf(TextRows.of(text)));
     }
-    const old = decodeParts(raw('caf\xe9 cr\xe8me\nna\xefve'), 4);
-    expect(old.encoding).toBe('Windows-1252');
-    expect(splitRows(old.parts).rows).toEqual(['café crème', 'naïve']);
-    expect(splitRows(decodeParts(utf16('\ufeffa\n😀b', true), 3).parts).rows).toEqual(['a', '😀b']);
+    const short = 'é\r\nb\r\n\r\n日本語\nz';
+    for (let size = 1; size < 12; size++) {
+      const read = await inPieces(new TextEncoder().encode(short), size);
+      expect([read.encoding, ...linesOf(read.text)]).toEqual(['UTF-8', 'é', 'b', '', '日本語', 'z']);
+    }
+    expect(rowsOf((await inPieces(new Uint8Array(0), 8)).text)).toEqual(['']);
+  });
+
+  it('starts again when a later piece is in another encoding', async () => {
+    const old = await inPieces(raw('plain\nplain\ncaf\xe9 cr\xe8me\nna\xefve'), 6);
+    expect([old.encoding, ...linesOf(old.text)]).toEqual(['Windows-1252', 'plain', 'plain', 'café crème', 'naïve']);
+    const mail = await inPieces(join(raw('one\ntwo\n\x1b$B'), bytes('467c4b5c'), raw('\x1b(B\nend')), 5);
+    expect([mail.encoding, ...linesOf(mail.text)]).toEqual(['ISO-2022-JP', 'one', 'two', '日本', 'end']);
+    const wide = await inPieces(utf16('\ufeffa\n😀\u0a0ab\r\nc', true), 6);
+    expect([wide.encoding, ...linesOf(wide.text)]).toEqual(['UTF-16 LE', 'a', '😀\u0a0ab', 'c']);
+    // Cut off in the middle of its last character.
+    const cut = await inPieces(new TextEncoder().encode('é\nü\n日本').subarray(0, -1), 4);
+    expect([cut.encoding, ...linesOf(cut.text)]).toEqual(['UTF-8', 'é', 'ü', '日\ufffd']);
   });
 
   it('finds text as it is typed, in any case', () => {
-    const rows = ['Über', 'a.b', 'aXb', 'İstanbul ÜBER', ''];
+    const rows = TextRows.of(['Über über', 'a.b', 'aXb', 'İstanbul ÜBER', ''].join('\n'));
     expect(findRows(rows, searchPattern('über'), 9)).toEqual([0, 3]);
     expect(findRows(rows, searchPattern('a.b'), 9)).toEqual([1]);
     expect(findRows(rows, searchPattern(' b '), 2)).toEqual([0, 1]);
     for (const query of ['(', '[a', '\\', '*', '-', '\ud83d', '{1}', 'a|b', '/']) {
-      expect(findRows([`x${query}x`], searchPattern(query), 1)).toEqual([0]);
+      expect(findRows(TextRows.of(`x${query}x`), searchPattern(query), 1)).toEqual([0]);
     }
     expect(searchPattern('  ')).toBeNull();
     expect(findRows(rows, null, 9)).toEqual([]);
+    expect(findRows(TextRows.of('a\n'.repeat(9)), searchPattern('a'), 4)).toEqual([0, 1, 2, 3]);
   });
 
   it('finds what lies across the cuts of a long line', () => {
     const line = `${'x'.repeat(MAX_ROW - 3)}needle${'y'.repeat(MAX_ROW - 6)} Needle`;
-    const text = splitRows(`nee\n${line}\ndle`);
+    const text = TextRows.of(`nee\n${line}\ndle`);
     const pattern = searchPattern('NEEDLE')!;
-    expect(text.rows.length).toBe(5);
-    expect(findRows(text.rows, pattern, 9, text.lineOf)).toEqual([1, 2]);
-    const found = text.rows.map((row, i) => matchesIn(text, i, pattern).map(([from, to]) => row.slice(from, to)));
+    expect(text.count).toBe(5);
+    expect(findRows(text, pattern, 9)).toEqual([1, 2]);
+    const found = rowsOf(text).map((row, i) => matchesIn(text, i, pattern).map(([from, to]) => row.slice(from, to)));
     expect(found).toEqual([[], ['nee'], ['dle', 'Ne'], ['edle'], []]);
   });
 });

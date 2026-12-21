@@ -4,26 +4,22 @@ import { useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { CodeIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
-import { decodeParts } from '../../utils/encoding';
+import { decodeText } from '../../utils/encoding';
 import { hasRemoteContent, SafeFrame } from './SafeFrame';
 import { useTextViewer } from './TextView';
 
 export default function HtmlRenderer({ data, fileName, onReady }: RendererProps) {
-  const { parts, encoding } = useMemo(() => decodeParts(data), [data]);
-  const text = parts[0];
-  // A page too large for one string is only shown as its source.
-  const canShowPage = parts.length === 1;
-  const [wantsSource, setSource] = useState(false);
-  const source = wantsSource || !canShowPage;
+  const { text, encoding } = useMemo(() => decodeText(data), [data]);
+  const [source, setSource] = useState(false);
   const [allowRemote, setAllowRemote] = useState(false);
   const remote = useMemo(() => hasRemoteContent(text), [text]);
 
-  const sourceToggle = canShowPage && (
+  const sourceToggle = (
     <ToolButton label={source ? 'Show page' : 'Show HTML source'} active={source} onClick={() => setSource((v) => !v)}>
       <CodeIcon />
     </ToolButton>
   );
-  const viewer = useTextViewer(parts, { defaultWrap: false, extraTools: sourceToggle });
+  const viewer = useTextViewer(text, { defaultWrap: false, extraTools: sourceToggle });
   usePublishControls(source ? viewer.controls : { tools: sourceToggle });
 
   const ready = useLatest(onReady);

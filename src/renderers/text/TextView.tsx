@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import type { ViewerControls } from '../../core/controls';
 import { ChevronLeftIcon, ChevronRightIcon, SearchIcon, WrapIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
-import { findRows, searchPattern, splitRows } from './rows';
+import { findRows, searchPattern, TextRows } from './rows';
 import { VirtualLines } from './VirtualLines';
 import { WrappedLines } from './WrappedLines';
 
@@ -17,12 +17,11 @@ export interface TextViewer {
 
 /**
  * Line-numbered text with search, wrapping and zoom. Returns the view and the
- * toolbar controls, so a renderer can add its own tools. A large text may come
- * in parts.
+ * toolbar controls, so a renderer can add its own tools.
  */
-export function useTextViewer(text: string | readonly string[], options: { defaultWrap: boolean; extraTools?: ReactNode }): TextViewer {
-  const rows = useMemo(() => splitRows(text), [text]);
-  const canWrap = rows.rows.length <= MAX_WRAP_ROWS;
+export function useTextViewer(text: string | TextRows, options: { defaultWrap: boolean; extraTools?: ReactNode }): TextViewer {
+  const rows = useMemo(() => (typeof text === 'string' ? TextRows.of(text) : text), [text]);
+  const canWrap = rows.count <= MAX_WRAP_ROWS;
   const [wrap, setWrap] = useState(options.defaultWrap);
   const [zoom, setZoom] = useState(1);
   const [queryInput, setQueryInput] = useState('');
@@ -31,7 +30,7 @@ export function useTextViewer(text: string | readonly string[], options: { defau
   const [matchIndex, setMatchIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const matches = useMemo(() => findRows(rows.rows, pattern, MAX_MATCHES, rows.lineOf), [rows, pattern]);
+  const matches = useMemo(() => findRows(rows, pattern, MAX_MATCHES), [rows, pattern]);
   useEffect(() => setMatchIndex(0), [matches]);
 
   const step = useCallback(

@@ -11,9 +11,8 @@ const SETTLE = 150;
 /** Rows of one height: only the ones in view are in the page. */
 export const VirtualLines = memo(function VirtualLines({ text, zoom, pattern, activeRow, gutter }: RowsProps) {
   const [scrollRef, size] = useElementSize<HTMLDivElement>();
-  const { rows } = text;
   const lineHeight = LINE_HEIGHT * zoom;
-  const total = rows.length * lineHeight + 16;
+  const total = text.count * lineHeight + 16;
   const view = size.height;
   const span: ScrollSpan = { total, view };
   /** `bar` is where the element is scrolled to, `top` where the text is. */
@@ -67,7 +66,7 @@ export const VirtualLines = memo(function VirtualLines({ text, zoom, pattern, ac
   }, [activeRow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const first = Math.max(0, Math.floor(place.top / lineHeight) - SPARE);
-  const last = Math.min(rows.length, Math.ceil((place.top + view) / lineHeight) + SPARE);
+  const last = Math.min(text.count, Math.ceil((place.top + view) / lineHeight) + SPARE);
   const shown = [];
   for (let row = first; row < last; row++) {
     shown.push(

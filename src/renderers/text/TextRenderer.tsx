@@ -4,8 +4,9 @@ import { useLatest } from '../../core/hooks';
 import type { RendererProps } from '../../core/types';
 import { CodeIcon } from '../../ui/icons';
 import { ToolButton } from '../../ui/Toolbar';
-import { decodeParts } from '../../utils/encoding';
+import { decodeText } from '../../utils/encoding';
 import { formatJson } from './formatJson';
+import { LargeText } from './LargeText';
 import { RichPages } from '../word/RichPages';
 import { RichText } from './RichText';
 import { useTextViewer } from './TextView';
@@ -19,6 +20,7 @@ const startOf = (data: ArrayBuffer) => new TextDecoder('windows-1252').decode(da
 const WRAPPED = /\\from(html|text)/;
 
 export default function TextRenderer(props: RendererProps) {
+  if (props.large) return <LargeText {...props} large={props.large} defaultWrap={PROSE.has(props.format)} />;
   // Some programs save plain text under the name of a rich one.
   const start = props.format === 'rtf' ? startOf(props.data) : '';
   if (!start.startsWith('{\\rtf')) return <PlainText {...props} />;
@@ -26,14 +28,14 @@ export default function TextRenderer(props: RendererProps) {
 }
 
 function PlainText({ data, format, onReady }: RendererProps) {
-  const decoded = useMemo(() => decodeParts(data), [data]);
+  const decoded = useMemo(() => decodeText(data), [data]);
   const pretty = useMemo(
-    () => (format === 'json' && data.byteLength <= MAX_FORMAT_BYTES ? formatJson(decoded.parts[0]) : null),
+    () => (format === 'json' && data.byteLength <= MAX_FORMAT_BYTES ? formatJson(decoded.text) : null),
     [format, data, decoded],
   );
   const [showRaw, setShowRaw] = useState(false);
 
-  const viewer = useTextViewer(showRaw ? decoded.parts : (pretty ?? decoded.parts), {
+  const viewer = useTextViewer(showRaw ? decoded.text : (pretty ?? decoded.text), {
     defaultWrap: PROSE.has(format),
     extraTools:
       pretty === null ? undefined : (

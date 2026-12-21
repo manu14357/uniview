@@ -243,44 +243,107 @@ function declaredEncoding(bytes: Uint8Array): string | null {
   }
 }
 
-/**
- * Bytes decoded into one string. Browsers hold at most about 512 million
- * characters in one, and give an empty string for more.
- */
-const PART = 256 << 20;
-
-/** A text file; a very large one comes as several texts that follow each other. */
-export interface DecodedText {
-  parts: string[];
-  encoding: string;
+/** The kind of UTF-16 that bytes are in, if they are. */
+function wideEncoding(bytes: Uint8Array): string | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+  return unmarkedUtf16(bytes);
 }
 
-function decode(bytes: Uint8Array, name: string, part: number, isStrict = false): string[] {
-  const decoder = new TextDecoder(name, { fatal: isStrict });
-  const parts: string[] = [];
-  // The decoder keeps a character that a cut goes through for the next part.
-  for (let at = 0; at === 0 || at < bytes.length; at += part) {
-    parts.push(decoder.decode(bytes.subarray(at, at + part), { stream: at + part < bytes.length }));
-  }
-  return parts;
+/** Japanese mail and old systems switch character sets with escape codes, in ASCII. */
+const hasEscapes = (text: string) => text.includes('\u001b$B') || text.includes('\u001b$@');
+
+function read(bytes: Uint8Array, name: string) {
+  return { text: new TextDecoder(name).decode(bytes), encoding: NAMES[name] ?? name };
 }
 
 /** Decode the bytes of a text file, in any of the encodings in common use. */
-export function decodeParts(data: ArrayBuffer | Uint8Array, part = PART): DecodedText {
-  const read = (bytes: Uint8Array, name: string) => ({ parts: decode(bytes, name, part), encoding: NAMES[name] ?? name });
+export function decodeText(data: ArrayBuffer | Uint8Array): { text: string; encoding: string } {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return read(bytes, 'utf-16le');
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return read(bytes, 'utf-16be');
-  const wide = unmarkedUtf16(bytes);
+  const wide = wideEncoding(bytes);
   if (wide) return read(bytes, wide);
-  let parts: string[];
+  let text: string;
   try {
-    parts = decode(bytes, 'utf-8', part, true);
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     if (mostlyUtf8(bytes)) return read(bytes, 'utf-8');
     return read(bytes, declaredEncoding(bytes) ?? guessOldEncoding(bytes));
   }
-  // Japanese mail and old systems switch character sets with escape codes, in ASCII.
-  if (parts.some((text) => text.includes('\u001b$B') || text.includes('\u001b$@'))) return read(bytes, 'iso-2022-jp');
-  return { parts, encoding: 'UTF-8' };
+  if (hasEscapes(text)) return read(bytes, 'iso-2022-jp');
+  return { text, encoding: 'UTF-8' };
+}
+
+/** Where the last line that is complete ends, or the end of the bytes when none is. */
+function lineEnd(bytes: Uint8Array, name: string): number {
+  if (name.startsWith('utf-16')) {
+    const low = name === 'utf-16le' ? 0 : 1;
+    for (let at = (bytes.length & ~1) - 2; at >= 0; at -= 2) if (bytes[at + low] === 10 && bytes[at + 1 - low] === 0) return at + 2;
+    return bytes.length;
+  }
+  // No encoding in use has these bytes within another character. A last \r may be half of \r\n.
+  const end = bytes.at(-1) === 13 ? bytes.length - 1 : bytes.length;
+  return bytes.lastIndexOf(10) + 1 || bytes.subarray(0, end).lastIndexOf(13) + 1 || end;
+}
+
+/**
+ * Decode a file of any size, piece by piece: browsers hold at most about 512
+ * million characters in a string, and 2 GB in a block of memory. `add` gets the
+ * text in parts that end with a line, if there is one in them. `restart` is
+ * called when the encoding turns out to be another, and all parts come again.
+ */
+export async function decodePieces(
+  pieces: () => AsyncIterable<ArrayBuffer>,
+  add: (text: string) => void,
+  restart: () => void,
+): Promise<string> {
+  /** Reads with one encoding, or tells of a better one. */
+  const attempt = async (known: string | null): Promise<string | null> => {
+    let name = known;
+    let decoder: TextDecoder | null = null;
+    let rest = new Uint8Array(0);
+    let start = rest;
+    let hasOthers = false;
+    const decode = (bytes: Uint8Array, isLast: boolean): string | null => {
+      try {
+        const text = decoder!.decode(bytes, { stream: !isLast });
+        if (!name) {
+          hasOthers ||= text.length < bytes.length;
+          if (hasEscapes(text)) return 'iso-2022-jp';
+        }
+        if (text) add(text);
+        return null;
+      } catch {
+        return hasOthers || mostlyUtf8(bytes) ? 'utf-8' : (declaredEncoding(start) ?? guessOldEncoding(bytes));
+      }
+    };
+    for await (const piece of pieces()) {
+      const more = new Uint8Array(piece);
+      const bytes = rest.length ? new Uint8Array(rest.length + more.length) : more;
+      if (rest.length) {
+        bytes.set(rest);
+        bytes.set(more, rest.length);
+      }
+      if (!decoder) {
+        start = bytes.slice(0, 2048);
+        name ??= wideEncoding(bytes);
+        decoder = new TextDecoder(name ?? 'utf-8', { fatal: !name });
+      }
+      const end = lineEnd(bytes, name ?? 'utf-8');
+      const better = decode(bytes.subarray(0, end), false);
+      if (better) return better;
+      rest = bytes.slice(end);
+    }
+    decoder ??= new TextDecoder();
+    const better = decode(rest, true);
+    if (better) return better;
+    found = name ?? 'utf-8';
+    return null;
+  };
+  let found = '';
+  const better = await attempt(null);
+  if (better) {
+    restart();
+    await attempt(better);
+  }
+  return NAMES[found] ?? found;
 }

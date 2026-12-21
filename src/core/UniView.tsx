@@ -10,6 +10,7 @@ import {
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
+import { MOST_BYTES, tooLarge } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
@@ -125,6 +126,16 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
+/** Web pages larger than this are shown as their source. */
+const LARGEST_PAGE = 256 * 1024 * 1024;
+
+/** The viewer that reads a large file in pieces, if one does. */
+function largeFamily(format: SupportedFormat, size: number): FormatFamily | null {
+  const family = formatFamily(format);
+  if (family === 'html') return size > LARGEST_PAGE ? 'text' : null;
+  if (format === 'csv' || format === 'tsv') return size > MOST_BYTES ? 'text' : family;
+  return family === 'model' || (family === 'text' && format !== 'rtf') ? family : null;
+}
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -206,7 +217,12 @@ export function UniView({
         if (controller.signal.aborted) return;
         const known = recall.found;
         let format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
-        if (source.large && !(format && formatFamily(format) === 'model')) {
+        if (source.large && !(format && largeFamily(format, source.large.size))) {
+          const { size } = source.large;
+          if (size > MOST_BYTES) {
+            fail({ code: 'PARSE_FAILED', message: tooLarge(size), format: format ?? undefined }, source);
+            return;
+          }
           const data = await source.large.whole((progress) => setState({ phase: 'loading', progress }));
           if (controller.signal.aborted) return;
           source = { ...source, data, large: undefined };
@@ -226,7 +242,7 @@ export function UniView({
         // The worker reads while the viewer is set up and shown.
         const read = READS[formatFamily(format)];
         const { clientWidth: width = 0, clientHeight: height = 0 } = bodyRef.current ?? {};
-        read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
+        if (!source.large) read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
         dropRead = () => read?.drop(source.data);
         if (known) keepModelRead(source.data, known.scene);
         else if (formatFamily(format) === 'model') {
@@ -245,7 +261,8 @@ export function UniView({
         // Awaited here rather than with Suspense, which holds back content that
         // arrives soon after its fallback was shown.
         try {
-          const { default: Renderer } = await RENDERERS[formatFamily(format)]();
+          const family = (source.large && largeFamily(format, source.large.size)) || formatFamily(format);
+          const { default: Renderer } = await RENDERERS[family]();
           if (controller.signal.aborted) return;
           if (drawing) keepCadRead(source.data, drawing);
           drawing = null; // the viewer closes it from here on
