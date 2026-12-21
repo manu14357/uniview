@@ -4,15 +4,16 @@
 use std::cmp::Reverse;
 use std::ops::Range;
 
-use uniview_brep::{limits, Extent, Limits, Mesher, Shape, Wire};
+use uniview_brep::{largest_first, limits, Extent, Limits, Mesher, Shape, Wire};
 use uniview_model::{Mesh, Node, Placement, Scene};
 
 use crate::tree::compose;
 
 /// Shares with less work than this, counted as in [`work`], are not worth the way.
 const LEAST_WORK: usize = 4_000;
-/// So many shares for each helper: the model then grows on the screen.
-const SHARES_EACH: usize = 4;
+/// So many shares for each helper, one after the other: the model then grows on
+/// the screen. The largest bodies are in the first ones.
+const ROUNDS: usize = 4;
 
 /// Where the triangles of a mesh come from.
 pub enum Source {
@@ -54,11 +55,22 @@ impl Plan {
         &mut self.scene
     }
 
+    fn size(&self, source: &Source) -> f64 {
+        match source {
+            Source::Body(solid) => self.shape.extent(solid.body).size(),
+            Source::Stored(_) => f64::INFINITY,
+        }
+    }
+
     /// Makes the meshes that were not given away.
     pub fn finish(mut self) -> Scene {
+        // Those that are ready come first, then the largest bodies.
+        let order = largest_first(&self.sources.iter().map(|source| self.size(source)).collect::<Vec<_>>());
+        self.scene.reorder_meshes(&order);
+        let mut sources: Vec<Option<Source>> = self.sources.into_iter().map(Some).collect();
         let mut mesher = Mesher::new(&self.shape);
         let (mut drawn, mut refused) = (0, self.lost);
-        for source in self.sources {
+        for source in order.into_iter().filter_map(|i| sources[i].take()) {
             let mesh = match source {
                 Source::Stored(mesh) => mesh,
                 Source::Body(Solid { body, faceted, shells }) => {
@@ -104,17 +116,29 @@ impl Plan {
         if helpers == 0 || !self.shape.can_split() {
             return Vec::new();
         }
-        // The largest first, each to the one that has the least to do.
-        let mut order: Vec<usize> = (0..work.len()).collect();
-        order.sort_by_key(|i| Reverse(work[*i]));
-        let mut load = vec![0; (helpers * SHARES_EACH).min(most) + 1];
-        // The own share is as large as all of one helper.
-        let own = (load.len() - 1) / helpers;
+        // The largest bodies in the first round.
+        let sizes: Vec<f64> = self.sources.iter().map(|source| self.size(source)).collect();
+        let order: Vec<usize> = largest_first(&sizes).into_iter().filter(|i| work[*i] > 0).collect();
+        let rounds = (most / helpers).min(ROUNDS);
+        let all: usize = work.iter().sum();
+        // What the own share, and after it each helper, has to do in all rounds.
+        let mut load = vec![0; helpers + 1];
         let mut owner = vec![0; work.len()];
-        for i in order.into_iter().filter(|i| work[*i] > 0) {
-            let least = (0..load.len()).min_by_key(|k| if *k == 0 { load[0] / own } else { load[*k] }).expect("there is at least one");
-            load[least] += work[i];
-            owner[i] = least;
+        let (mut from, mut done) = (0, 0);
+        for round in 0..rounds {
+            let start = from;
+            while from < order.len() && done * rounds < all * (round + 1) {
+                done += work[order[from]];
+                from += 1;
+            }
+            // Those with the most work first, each to the one that has the least to do.
+            let mut bodies = order[start..from].to_vec();
+            bodies.sort_by_key(|i| Reverse(work[*i]));
+            for i in bodies {
+                let least = (0..=helpers).min_by_key(|k| load[*k]).expect("there is at least one");
+                load[least] += work[i];
+                owner[i] = if least == 0 { 0 } else { round * helpers + least };
+            }
         }
         // What is hidden and where things are is known only here.
         self.scene.show_hidden_model(|_| true);
@@ -123,7 +147,7 @@ impl Plan {
         // The viewer gets the parts before the shares, which only have numbers for them.
         self.scene.pack_early();
         self.scene.look_now();
-        let shares = (1..load.len()).filter(|share| load[*share] > 0).map(|share| self.write(share, &owner, &placed)).collect();
+        let shares = (1..=helpers * rounds).filter(|share| owner.contains(share)).map(|share| self.write(share, &owner, &placed)).collect();
         self.keep(&owner);
         shares
     }

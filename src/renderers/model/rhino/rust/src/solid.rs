@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use uniview_brep::{limits, Coedge, Curve, Edge, Mesher, Shape, Surface};
+use uniview_brep::{largest_first, limits, Coedge, Curve, Edge, Mesher, Shape, Surface};
 use uniview_model::{Mesh, DEFAULT_COLOR};
 
 use crate::archive::{Object, Reader};
@@ -52,7 +52,10 @@ pub fn mesh(document: &Document, records: &[usize], mut found: impl FnMut(usize,
         bodies.push((body, closed));
         placed.push(*record);
     }
-    left_out += mesh_bodies(&shape, &bodies, |i, mesh| found(placed[i], mesh));
+    let sizes: Vec<f64> = bodies.iter().map(|(body, _)| shape.extent(*body).size()).collect();
+    let order = largest_first(&sizes);
+    let bodies: Vec<_> = order.iter().map(|i| bodies[*i]).collect();
+    left_out += mesh_bodies(&shape, &bodies, |i, mesh| found(placed[order[i]], mesh));
     (left_out > 0).then(|| format!("{left_out} of {faces} faces of solids could not be drawn."))
 }
 

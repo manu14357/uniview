@@ -17,7 +17,7 @@ mod zip;
 
 use std::collections::{HashMap, HashSet};
 
-use uniview_brep::{limits, Mesher};
+use uniview_brep::{largest_first, limits, Mesher};
 use uniview_model::{Mesh, Node, PackedModel, Placement, Scene};
 use wasm_bindgen::prelude::*;
 
@@ -108,9 +108,14 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     // The meshes get their numbers here, and are made at the end.
     let mut first = 0;
     let mut meshes: HashMap<usize, (u32, &[shape::Part])> = HashMap::new();
+    // Of each mesh the size, and its object and part.
+    let mut sizes = Vec::new();
+    let mut parts = Vec::new();
     for i in &wanted {
         if let Some(b) = built.get(i) {
             meshes.insert(*i, (first, &b.parts));
+            sizes.extend(b.parts.iter().map(|part| b.shape.extent(part.body).size()));
+            parts.extend(b.parts.iter().map(|part| (*i, part)));
             first += b.parts.len() as u32;
         }
     }
@@ -133,19 +138,19 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         }
     }
 
+    let order = largest_first(&sizes);
+    scene.reorder_meshes(&order);
     scene.pack_early();
-    let (mut faces, mut refused) = (0, 0);
-    for b in wanted.iter().filter_map(|i| built.get(i)) {
-        faces += b.faces;
-        refused += b.lost;
-        let mut mesher = Mesher::new(&b.shape);
-        for part in &b.parts {
-            let size = b.shape.extent(part.body).size();
-            let made = mesher.body(part.body, limits(model.max(size), size));
-            refused += made.refused.len();
-            scene.add_mesh(finished(made, b.stored.get(&part.body)));
-            scene.look();
-        }
+    let faces: usize = built.values().map(|b| b.faces).sum();
+    let mut refused: usize = built.values().map(|b| b.lost).sum();
+    let mut meshers: HashMap<usize, Mesher> = built.iter().map(|(i, b)| (*i, Mesher::new(&b.shape))).collect();
+    for number in order {
+        let ((object, part), size) = (parts[number], sizes[number]);
+        let mesher = meshers.get_mut(&object).expect("one for each object");
+        let made = mesher.body(part.body, limits(model.max(size), size));
+        refused += made.refused.len();
+        scene.add_mesh(finished(made, built[&object].stored.get(&part.body)));
+        scene.look();
     }
     if !(0..scene.mesh_count() as u32).any(|mesh| scene.shows(mesh)) {
         return Err(NO_SHAPE);

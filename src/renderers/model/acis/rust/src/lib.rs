@@ -77,6 +77,13 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         });
         scene.add_node(Node { meshes: vec![i as u32], ..Node::new(name, root) });
     }
+    let mut order = Vec::with_capacity(scene.nodes.len());
+    for (model, _) in &models {
+        let held: Vec<usize> = (0..model.bodies.len()).filter(|body| holds(model, *body)).collect();
+        let first = order.len();
+        order.extend(mesh::order_of(model, |body| holds(model, body)).iter().map(|body| first + held.partition_point(|other| other < body)));
+    }
+    scene.reorder_meshes(&order);
     scene.pack_early();
     let (mut faces, mut missing) = (0, 0);
     for (model, unit) in &models {

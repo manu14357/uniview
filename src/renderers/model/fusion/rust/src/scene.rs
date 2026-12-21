@@ -3,9 +3,10 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use uniview_brep::largest_first;
 use uniview_model::{Mesh, Node, Placement, Scene, IDENTITY};
 
-use crate::document::{compose, inverse, Document};
+use crate::document::{compose, inverse, Bodies, Document};
 use crate::{links, zip};
 
 /// Parts in parts; a file that goes deeper leads in circles.
@@ -220,15 +221,27 @@ impl<'m> Builder<'m> {
                 scene.look();
             }
         };
-        let (mut faces, mut missing) = (0, 0);
-        for (number, document) in documents.iter_mut().enumerate() {
+        documents.iter_mut().for_each(Document::paint);
+        let mut files = Vec::new();
+        for (number, document) in documents.iter().enumerate() {
             let mut records: Vec<u64> = shown.iter().filter(|(_, body)| body.document == number && !body.is_mesh).map(|(_, body)| body.record).collect();
             records.sort_unstable();
             records.dedup();
-            document.paint();
-            let counts = document.mesh(&records, whole, |record, mesh| show(Body { document: number, record, is_mesh: false }, mesh));
-            (faces, missing) = (faces + counts[0], missing + counts[1]);
+            files.extend(document.files(&records, whole).into_iter().map(|file| (number, file)));
         }
+        // The largest bodies of all files first: the model soon looks like the whole.
+        let bodies: Vec<_> = files.iter().enumerate().flat_map(|(file, (_, found))| (0..found.bodies.len()).map(move |body| (file, body))).collect();
+        let sizes: Vec<f64> = bodies.iter().map(|(file, body)| files[*file].1.bodies[*body].1 * files[*file].1.unit).collect();
+        for (file, body) in largest_first(&sizes).into_iter().map(|i| bodies[i]) {
+            let (document, Bodies { meshing, bodies, .. }) = &mut files[file];
+            let (number, size, records) = &bodies[body];
+            let mesh = meshing.body(*number, *size);
+            for record in records {
+                show(Body { document: *document, record: *record, is_mesh: false }, mesh.clone());
+            }
+        }
+        let faces: usize = files.iter().map(|(_, file)| file.meshing.faces).sum();
+        let missing: usize = files.iter().map(|(_, file)| file.meshing.missing).sum();
         for (_, body) in shown.iter().filter(|(_, body)| body.is_mesh) {
             if let Some(mesh) = documents[body.document].mesh_body(body.record) {
                 show(*body, mesh);

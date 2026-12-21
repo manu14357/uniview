@@ -10,7 +10,7 @@ mod topology;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use uniview_brep::{limits, Extent, Mesher};
+use uniview_brep::{largest_first, limits, Extent, Mesher};
 #[cfg(feature = "engine")]
 use uniview_model::PackedModel;
 use uniview_model::{Mesh, Node, Placement, Scene};
@@ -85,10 +85,12 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let meshes: Vec<Option<u32>> = (0..sizes.len() as u32).map(|body| Some(body).filter(holds).and_then(|_| numbers.next())).collect();
     let tree = Tree { iges: &iges, geometry: &geometry, groups: &groups, meshes: &meshes, unit };
     tree.add(&top, root, &mut scene, 0);
+    let order: Vec<usize> = largest_first(&sizes).into_iter().filter(|body| meshes[*body].is_some()).collect();
+    scene.reorder_meshes(&order.iter().filter_map(|body| Some(meshes[*body]? as usize)).collect::<Vec<_>>());
     scene.pack_early();
     let mut refused = built.lost;
-    for (body, size) in sizes.iter().enumerate().filter(|(body, _)| meshes[*body].is_some()) {
-        let mut made = mesher.body(body as u32, limits(model, *size));
+    for body in order {
+        let mut made = mesher.body(body as u32, limits(model, sizes[body]));
         if !built.shells[body].is_empty() {
             made.turn_shells(&built.shells[body]);
         }

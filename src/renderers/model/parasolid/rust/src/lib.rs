@@ -17,7 +17,7 @@ mod tests;
 
 use std::collections::HashMap;
 
-use uniview_brep::{limits, Mesher};
+use uniview_brep::{largest_first, limits, Mesher};
 #[cfg(feature = "engine")]
 use uniview_model::PackedModel;
 use uniview_model::{Mesh, Node, Placement, Scene};
@@ -83,12 +83,13 @@ pub fn add_to(bytes: &[u8], scene: &mut Scene, parent: Option<u32>) -> Result<Ve
         scene.add_node(Node::new("Part", None))
     });
     let first = scene.mesh_count() as u32;
-    let meshes = found.bodies.iter().zip(first..).map(|(body, mesh)| (*body, mesh)).collect();
+    let order = largest_first(&sizes);
+    let meshes = order.iter().zip(first..).map(|(body, mesh)| (found.bodies[*body], mesh)).collect();
     Parts { nodes: &nodes, looks: &looks, meshes: &meshes }.add_to(scene, root);
     let is_single = found.bodies.len() == 1;
     let mut faces = Vec::new();
     let mut refused = found.lost.len();
-    for i in 0..found.bodies.len() {
+    for i in order {
         let made = mesher.body(i as u32, limits(model, sizes[i]));
         refused += made.refused.len();
         let mut mesh = Mesh {
