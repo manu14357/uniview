@@ -745,6 +745,252 @@
   width: 160px;
 }
 
+.uv-model-host:focus-visible {
+  outline: 2px solid var(--uv-accent);
+  outline-offset: -2px;
+}
+
+/* The point that the model turns around. */
+.uv-model-pivot {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--uv-accent-text);
+  border-radius: 50%;
+  background: var(--uv-accent);
+  box-shadow: 0 0 0 1px var(--uv-accent);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.uv-view-cube {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  width: 116px;
+  height: 116px;
+  user-select: none;
+}
+
+.uv-view-cube-stage {
+  position: absolute;
+  inset: 16px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.uv-view-cube-box {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-style: preserve-3d;
+}
+
+.uv-view-cube-side {
+  position: absolute;
+  top: -26px;
+  left: -26px;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--uv-border-strong);
+  background: color-mix(in srgb, var(--uv-surface) 92%, transparent);
+  color: var(--uv-text);
+  font: 600 11px/1 var(--uv-font);
+  cursor: pointer;
+  backface-visibility: hidden;
+}
+
+.uv-view-cube-side:focus-visible {
+  outline: 2px solid var(--uv-accent);
+  outline-offset: -2px;
+}
+
+.uv-view-cube-near {
+  position: absolute;
+  background: var(--uv-accent);
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.uv-view-cube-arrow,
+.uv-view-cube-home {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--uv-muted);
+  cursor: pointer;
+}
+
+.uv-view-cube-arrow:hover,
+.uv-view-cube-home:hover {
+  background: var(--uv-hover);
+  color: var(--uv-text);
+}
+
+.uv-view-cube-up {
+  top: -4px;
+  left: 47px;
+  transform: rotate(-90deg);
+}
+
+.uv-view-cube-down {
+  bottom: -4px;
+  left: 47px;
+  transform: rotate(90deg);
+}
+
+.uv-view-cube-left {
+  top: 47px;
+  left: -4px;
+  transform: rotate(180deg);
+}
+
+.uv-view-cube-right {
+  top: 47px;
+  right: -4px;
+}
+
+.uv-view-cube-home {
+  top: -4px;
+  left: -4px;
+}
+
+/* ---------- Two panels with an edge to drag ---------- */
+
+.uv-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.uv-split-stacked {
+  flex-direction: column;
+}
+
+.uv-split-pane {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.uv-split-edge {
+  position: relative;
+  z-index: 7;
+  flex: none;
+  width: 1px;
+  background: var(--uv-border-strong);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* Easier to catch than it looks. */
+.uv-split-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+
+.uv-split-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 -1px;
+  transition: background-color 0.12s;
+}
+
+.uv-split-edge:hover::before,
+.uv-split-edge:focus-visible::before,
+.uv-split-dragged .uv-split-edge::before {
+  background: var(--uv-accent);
+}
+
+.uv-split-edge:focus-visible {
+  outline: none;
+}
+
+.uv-split-stacked > .uv-split-edge {
+  width: auto;
+  height: 1px;
+  cursor: row-resize;
+}
+
+.uv-split-stacked > .uv-split-edge::after {
+  inset: -4px 0;
+}
+
+.uv-split-stacked > .uv-split-edge::before {
+  inset: -1px 0;
+}
+
+.uv-split-dragged {
+  user-select: none;
+}
+
+.uv-part-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.uv-part-view-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  min-height: 36px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--uv-border);
+  background: var(--uv-surface);
+}
+
+.uv-part-view-name,
+.uv-part-view-size {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uv-part-view-name {
+  min-width: 40px;
+  font-weight: 600;
+}
+
+.uv-part-view-size {
+  flex: 0 1000 auto;
+  color: var(--uv-muted);
+  font-family: var(--uv-mono);
+  font-size: 12px;
+}
+
+.uv-part-view-tools {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.uv-part-view-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .uv-model-wanted {
   position: absolute;
   inset: 0;
