@@ -139,8 +139,8 @@ export type WorkerResponse =
   | { type: 'look'; id: number; scene: ModelScene }
   /** The model, or what is new since the last look. `memory` is what the engine holds from now on, in bytes. */
   | { type: 'model'; id: number; scene: ModelScene; readMs: number; memory: number }
-  /** Work for other workers; the rest follows as a `model`. */
-  | { type: 'shares'; id: number; shares: ArrayBuffer[] }
+  /** Work for another worker; the rest follows as a `model`. */
+  | { type: 'share'; id: number; share: ArrayBuffer }
   | { type: 'ready'; id: number }
   | { type: 'digest'; id: number; bytes: ArrayBuffer }
   | { type: 'simple'; id: number; simple: SimpleBlock }

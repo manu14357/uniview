@@ -1,6 +1,6 @@
 //! Colours, and what the file hides.
 
-use std::collections::{HashMap, HashSet};
+use uniview_brep::{QuickMap, QuickSet};
 
 use crate::file::{Entity, File};
 use crate::kind::Kind;
@@ -10,12 +10,12 @@ pub type Color = [u8; 4];
 
 #[derive(Default)]
 pub struct Styles {
-    colors: HashMap<Entity, Color>,
-    hidden: HashSet<Entity>,
+    colors: QuickMap<Entity, Color>,
+    hidden: QuickSet<Entity>,
     /// Colours that hold only for one placement of a part. The key is how the
     /// file names the placement.
-    placed: HashMap<Entity, Color>,
-    placed_hidden: HashSet<Entity>,
+    placed: QuickMap<Entity, Color>,
+    placed_hidden: QuickSet<Entity>,
 }
 
 /// What a style says about faces.
@@ -28,7 +28,7 @@ struct Look {
 impl Styles {
     pub fn new(file: &File) -> Self {
         let mut styles = Self::default();
-        let mut looks = HashMap::new();
+        let mut looks = QuickMap::default();
         let mut overrides = Vec::new();
         for (entity, kind) in file.all() {
             match kind {
@@ -101,7 +101,7 @@ impl Styles {
     }
 }
 
-fn color_of(file: &File, styles: &[Entity], looks: &mut HashMap<Entity, Look>) -> Option<Color> {
+fn color_of(file: &File, styles: &[Entity], looks: &mut QuickMap<Entity, Look>) -> Option<Color> {
     let mut look = Look::default();
     for style in styles {
         let found = *looks.entry(*style).or_insert_with(|| {

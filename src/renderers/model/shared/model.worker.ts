@@ -109,8 +109,8 @@ async function open(engine: Engine, message: WorkerRequest) {
     if (!helpers || !engine.begin) return engine.open(whole);
     file = engine.begin(whole);
   }
-  const shares = file.shareOut(helpers ?? 0).map((share) => share.buffer as ArrayBuffer);
-  if (shares.length > 0) post({ type: 'shares', id, shares }, shares);
+  // Each at once: the others begin while the next one is made.
+  file.shareOut(helpers ?? 0, ({ buffer }) => post({ type: 'share', id, share: buffer as ArrayBuffer }, [buffer]));
   return file.finish();
 }
 

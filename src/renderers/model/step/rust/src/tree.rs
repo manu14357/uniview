@@ -1,7 +1,6 @@
 //! Products, what they look like, and where assemblies place them.
 
-use std::collections::{HashMap, HashSet};
-
+use uniview_brep::{QuickMap, QuickSet};
 use uniview_model::{Node, Placement, Scene, IDENTITY};
 
 use crate::file::{Entity, File};
@@ -54,11 +53,11 @@ struct Look {
 #[derive(Default)]
 struct Links {
     /// Representations of the same shape.
-    same: HashMap<Entity, Vec<Entity>>,
+    same: QuickMap<Entity, Vec<Entity>>,
     /// For a representation those that are placed in it.
-    placed: HashMap<Entity, Vec<(Entity, Entity)>>,
+    placed: QuickMap<Entity, Vec<(Entity, Entity)>>,
     /// The definition whose shape a representation is.
-    owner: HashMap<Entity, usize>,
+    owner: QuickMap<Entity, usize>,
 }
 
 pub struct Builder<'a> {
@@ -69,8 +68,8 @@ pub struct Builder<'a> {
     links: Links,
     sources: Vec<Source>,
     /// Mesh of each shape, or `None` for a shape without anything to show.
-    meshes: HashMap<Entity, Option<u32>>,
-    units: HashMap<Entity, Units>,
+    meshes: QuickMap<Entity, Option<u32>>,
+    units: QuickMap<Entity, Units>,
     /// Solids of kinds that are not read.
     unread: usize,
     scene: Scene,
@@ -94,8 +93,8 @@ impl<'a> Builder<'a> {
             definitions: Vec::new(),
             links: Links::default(),
             sources: Vec::new(),
-            meshes: HashMap::new(),
-            units: HashMap::new(),
+            meshes: QuickMap::default(),
+            units: QuickMap::default(),
             unread: 0,
             scene: Scene::default(),
         }
@@ -127,8 +126,8 @@ impl<'a> Builder<'a> {
 
     fn read_products(&mut self) {
         let file = self.file;
-        let mut number: HashMap<Entity, usize> = HashMap::new();
-        let mut documents: HashMap<Entity, String> = HashMap::new();
+        let mut number: QuickMap<Entity, usize> = QuickMap::default();
+        let mut documents: QuickMap<Entity, String> = QuickMap::default();
         let (mut usages, mut shapes, mut contexts, mut relations, mut references) = (vec![], vec![], vec![], vec![], vec![]);
         for (entity, kind) in file.all() {
             match kind {
@@ -160,7 +159,7 @@ impl<'a> Builder<'a> {
             }
         }
         // The relation and the two representations of each placement.
-        let mut placed: HashMap<Entity, (Entity, Entity)> = HashMap::new();
+        let mut placed: QuickMap<Entity, (Entity, Entity)> = QuickMap::default();
         for context in contexts {
             let mut args = file.args(context);
             let (Some(relation), Some(shape)) = (args.entity(), args.entity()) else { continue };
@@ -168,7 +167,7 @@ impl<'a> Builder<'a> {
                 placed.insert(usage, (relation, context));
             }
         }
-        let used_by_usage: HashSet<Entity> = placed.values().map(|p| p.0).collect();
+        let used_by_usage: QuickSet<Entity> = placed.values().map(|p| p.0).collect();
         for relation in relations {
             let Some((a, b)) = self.ends(relation) else { continue };
             if file.part(relation, Kind::TransformedRelationship).is_none() {
@@ -292,14 +291,14 @@ impl<'a> Builder<'a> {
     /// The representations of a definition and those that show the same.
     fn all_shapes(&self, definition: usize) -> Vec<Entity> {
         let mut found: Vec<Entity> = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = QuickSet::default();
         for shape in &self.definitions[definition].shapes {
             self.same_shapes(*shape, Some(definition), &mut seen, &mut found);
         }
         found
     }
 
-    fn same_shapes(&self, rep: Entity, owner: Option<usize>, seen: &mut HashSet<Entity>, found: &mut Vec<Entity>) {
+    fn same_shapes(&self, rep: Entity, owner: Option<usize>, seen: &mut QuickSet<Entity>, found: &mut Vec<Entity>) {
         let mut todo = vec![rep];
         while let Some(rep) = todo.pop() {
             // The shape of another product is not part of this one.
@@ -353,7 +352,7 @@ impl<'a> Builder<'a> {
         }
         for (other, relation) in self.links.placed.get(&rep).cloned().unwrap_or_default() {
             if let Some(placement) = self.relative(relation) {
-                let mut seen = HashSet::new();
+                let mut seen = QuickSet::default();
                 let mut shapes = Vec::new();
                 self.same_shapes(other, None, &mut seen, &mut shapes);
                 for shape in shapes.into_iter().filter(|s| *s != rep) {
@@ -375,7 +374,7 @@ impl<'a> Builder<'a> {
         }
         let first = looks.len();
         let mut shapes = Vec::new();
-        self.same_shapes(rep, None, &mut HashSet::new(), &mut shapes);
+        self.same_shapes(rep, None, &mut QuickSet::default(), &mut shapes);
         for shape in shapes {
             self.representation(shape, &compose(at, &placement), None, depth + 1, looks);
         }

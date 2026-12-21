@@ -13,10 +13,10 @@ export class Opened {
      */
     finish(): PackedModel;
     /**
-     * Gives shares of the work away to at most so many other workers, as bytes
-     * for `openShare`. A small file has none to give.
+     * Gives shares of the work away to at most so many other workers: calls
+     * `give` with the bytes for `openShare` of each. A small file has none.
      */
-    shareOut(helpers: number): Uint8Array[];
+    shareOut(helpers: number, give: Function): void;
 }
 
 /**
@@ -107,7 +107,7 @@ export interface InitOutput {
     readonly open: (a: number, b: number) => [number, number, number];
     readonly openShare: (a: number, b: number) => [number, number, number];
     readonly opened_finish: (a: number) => number;
-    readonly opened_shareOut: (a: number, b: number) => [number, number];
+    readonly opened_shareOut: (a: number, b: number, c: any) => void;
     readonly pieces_add: (a: number, b: number, c: number, d: number) => void;
     readonly pieces_addNext: (a: number, b: number, c: number) => void;
     readonly pieces_begin: (a: number) => [number, number, number];
@@ -126,7 +126,6 @@ export interface InitOutput {
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

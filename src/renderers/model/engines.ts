@@ -1,7 +1,7 @@
 import type { PackedModel } from './step/engine/step';
 
 interface OpenedFile {
-  shareOut: (helpers: number) => Uint8Array[];
+  shareOut: (helpers: number, give: (share: Uint8Array) => void) => void;
   finish: () => PackedModel;
 }
 

@@ -82,11 +82,13 @@ pub struct Opened {
 #[cfg(feature = "engine")]
 #[wasm_bindgen]
 impl Opened {
-    /// Gives shares of the work away to at most so many other workers, as bytes
-    /// for `openShare`. A small file has none to give.
+    /// Gives shares of the work away to at most so many other workers: calls
+    /// `give` with the bytes for `openShare` of each. A small file has none.
     #[wasm_bindgen(js_name = shareOut)]
-    pub fn share_out(&mut self, helpers: usize) -> Vec<js_sys::Uint8Array> {
-        self.plan.share_out(helpers).iter().map(|share| js_sys::Uint8Array::from(share.as_slice())).collect()
+    pub fn share_out(&mut self, helpers: usize, give: &js_sys::Function) {
+        self.plan.share_out(helpers, |share| {
+            let _ = give.call1(&JsValue::NULL, &js_sys::Uint8Array::from(share.as_slice()));
+        });
     }
 
     /// Draws what was not given away.
@@ -326,7 +328,8 @@ mod tests {
         let text = file(&format!("{bodies}#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#200,#201,#202,#203,#61),#60);"));
         let whole = read(text.as_bytes()).unwrap();
         let mut plan = super::plan(text.as_bytes()).unwrap();
-        let shares = plan.share_out_by(2, 1);
+        let mut shares = Vec::new();
+        plan.share_out_by(2, 1, |share| shares.push(share));
         assert_eq!(shares.len(), 3);
         let mut found = Vec::new();
         let mut collect = |scene: &uniview_model::Scene, numbers: &dyn Fn(usize) -> u32| {

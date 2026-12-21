@@ -17,7 +17,7 @@ import {
 import type { SimpleBlock } from './simplify';
 
 /** Gets what comes before the answer. */
-type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'shares' }>) => void;
+type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'share' }>) => void;
 /** `cost` is the size of the file it has to read. */
 type Pending = { cost: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void; onPart?: OnPart };
 
@@ -68,7 +68,7 @@ function start(): Reader {
   const reader: Reader = { worker, pending: new Map(), engines: new Set(), memory: 0 };
   worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
     const entry = reader.pending.get(message.id);
-    if (message.type === 'look' || message.type === 'shares') {
+    if (message.type === 'look' || message.type === 'share') {
       entry?.onPart?.(message);
       return;
     }
@@ -287,14 +287,12 @@ export async function openModel(
       tell();
       return;
     }
-    for (const bytes of message.shares) {
-      const share = sceneOf(send(pick(), { type: 'share', engine, fileName, bytes })).then(({ scene }) => {
-        growing.addShare(scene);
-        tell();
-      });
-      share.catch(() => undefined); // reported below
-      shares.push(share);
-    }
+    const share = sceneOf(send(pick(), { type: 'share', engine, fileName, bytes: message.share })).then(({ scene }) => {
+      growing.addShare(scene);
+      tell();
+    });
+    share.catch(() => undefined); // reported below
+    shares.push(share);
   };
   const read = async (isRaw = false) => {
     if (!inPieces) return sceneOf(send(reader, request, onPart));
