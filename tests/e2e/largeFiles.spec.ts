@@ -1,0 +1,66 @@
+import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+
+/** From 64 MB on, files are read in pieces of 32 MB. */
+const SIZE = 80 << 20;
+const OPENED = { timeout: 45_000 };
+
+/** Writes numbered lines up to {@link SIZE}, between a start and an end; gives how many there are. */
+function write(path: string, start: string, line: (n: number) => string, end = ''): number {
+  const file = openSync(path, 'w');
+  let size = writeSync(file, start);
+  let count = 0;
+  while (size < SIZE) {
+    let text = '';
+    for (let i = 0; i < 100_000; i++) text += line(count++);
+    size += writeSync(file, text);
+  }
+  writeSync(file, end);
+  closeSync(file);
+  return count;
+}
+
+test('a large STEP file is read in pieces and shows the same model', async ({ page }, testInfo) => {
+  const sample = readFileSync(join(import.meta.dirname, '../../demo/public/samples/nist-ctc-01.stp'), 'latin1');
+  await page.goto('./?file=nist-ctc-01.stp');
+  const size = page.locator('.uv-coords');
+  await expect(size).toHaveText(/mm$/, OPENED);
+  const expected = (await size.textContent())!;
+
+  // Half of the model comes before the points that nothing uses, and half of it after them.
+  const path = testInfo.outputPath('large.stp');
+  const middle = sample.indexOf(';', sample.indexOf('DATA;') + sample.length / 2) + 1;
+  write(path, sample.slice(0, middle) + '\n', (n) => `#${n + 5_000_000}=CARTESIAN_POINT('',(${n}.,0.,1.5));\n`, sample.slice(middle));
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles(path);
+  await expect(size).toHaveText(expected, OPENED);
+  await expect(page.locator('.uv-model-notes')).not.toContainText('Loading', OPENED);
+  await expect(page.locator('.uv-load-time')).toHaveText(/^[\d,]+ ms$/);
+});
+
+test('a large text file is read in pieces, up to its last line', async ({ page }, testInfo) => {
+  const path = testInfo.outputPath('large.log');
+  const count = write(path, 'Größe\n', (n) => `Zeile ${n} für Müller\n`, 'the end');
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles(path);
+  await expect(page.getByText('Zeile 3 für Müller', { exact: true })).toBeVisible(OPENED);
+  await expect(page.locator('.info')).toContainText('UTF-8');
+  await page.locator('.uv-text-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.getByText('the end', { exact: true })).toBeInViewport();
+  await page.getByRole('searchbox', { name: 'Find in text' }).fill(`zeile ${count - 1} `);
+  await expect(page.locator('.uv-mark-active')).toBeInViewport(OPENED);
+});
+
+test('a CSV file can have more rows than a spreadsheet', async ({ page }, testInfo) => {
+  const path = testInfo.outputPath('large.csv');
+  const count = write(path, 'number,town\n', (n) => `${n},Town ${n % 100}\n`);
+  expect(count).toBeGreaterThan(1_048_576);
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles(path);
+  await expect(page.locator('.uv-sheet-size')).toHaveText(`${(count + 1).toLocaleString('en')} rows × 2 columns`, OPENED);
+  const grid = page.getByRole('grid');
+  await grid.click({ position: { x: 80, y: 60 } });
+  await grid.press('Control+End');
+  await expect(page.locator('.uv-sheet-value')).toHaveText(`Town ${(count - 1) % 100}`);
+});
