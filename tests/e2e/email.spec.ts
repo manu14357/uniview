@@ -6,7 +6,7 @@ const OPENED = { timeout: 45_000 };
 
 async function open(page: Page, name: string, content: string | Buffer) {
   await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
-  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible(OPENED);
 }
 
 /** What the page asked of other computers, and what went wrong in it. */
@@ -164,7 +164,7 @@ test('says what is wrong with a file that is no email', async ({ page }) => {
   await open(page, 'empty.eml', '');
   await expect(page.locator('.uv-error, .uv-panel').first()).toContainText(/empty/i);
   await open(page, 'picture.msg', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 1, 2, 3]));
-  await expect(page.locator('.error-text')).toBeVisible();
+  await expect(page.locator('.uv-problem')).toBeVisible();
 });
 
 test('survives files picked faster than they open', async ({ page }) => {

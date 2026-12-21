@@ -108,6 +108,11 @@ export interface UniViewProps {
   toolbar?: boolean;
   /** Show the download button in the toolbar. Default `true`. */
   allowDownload?: boolean;
+  /**
+   * Offer a link to report a problem to UniView when a file cannot be shown. It opens a new issue on
+   * GitHub in a new tab, without the name or content of the file. Default `true`.
+   */
+  allowReport?: boolean;
   /** First page to show for paged documents (1-based). */
   initialPage?: number;
   /** Called once the document is displayed. */

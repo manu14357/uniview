@@ -10,7 +10,7 @@ import {
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
-import { MOST_BYTES, tooLarge } from './largeFile';
+import { MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
@@ -153,6 +153,7 @@ export function UniView({
   theme = 'light',
   toolbar = true,
   allowDownload = true,
+  allowReport = true,
   initialPage = 1,
   onLoad,
   onError,
@@ -166,6 +167,8 @@ export function UniView({
   // JavaScript can pass any word here. One that names no format is left out.
   const explicitFormat = (wantedFormat && formatNamed(wantedFormat)) || undefined;
   const [state, setState] = useState<State>({ phase: 'idle' });
+  /** Counts up to open the file again. */
+  const [attempt, setAttempt] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -220,7 +223,8 @@ export function UniView({
         if (source.large && !(format && largeFamily(format, source.large.size))) {
           const { size } = source.large;
           if (size > MOST_BYTES) {
-            fail({ code: 'PARSE_FAILED', message: tooLarge(size), format: format ?? undefined }, source);
+            const cause = new TooLargeError(size);
+            fail({ code: 'PARSE_FAILED', message: cause.message, format: format ?? undefined, cause }, source);
             return;
           }
           const data = await source.large.whole((progress) => setState({ phase: 'loading', progress }));
@@ -283,7 +287,7 @@ export function UniView({
       drawing = null;
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, fail, firstPage, clock]);
+  }, [file, fileName, explicitFormat, attempt, fail, firstPage, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -382,20 +386,34 @@ export function UniView({
     [fail, ready],
   );
 
+  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
+  const problem = (error: ViewerError, of?: LoadedSource) => {
+    const size = of && (of.large?.size ?? (state.phase === 'ready' ? state.size : of.data.byteLength));
+    return (
+      <ErrorPanel
+        error={error}
+        file={{ name: of?.name ?? displayName, size }}
+        onRetry={() => setAttempt((n) => n + 1)}
+        onDownload={allowDownload && of && size ? download : undefined}
+        canReport={allowReport}
+      />
+    );
+  };
+
   let body;
   if (state.phase === 'idle') {
     body = <div className="uv-panel uv-muted">No file selected</div>;
   } else if (state.phase === 'loading') {
     body = <LoadingPanel label="Opening file…" progress={state.progress} />;
   } else if (state.phase === 'error') {
-    body = <ErrorPanel error={state.error} onDownload={allowDownload && state.source ? download : undefined} />;
+    body = problem(state.error, state.source);
   } else {
     const { Renderer } = state;
     body = (
       <RendererBoundary
         key={state.loadId}
         onError={onFail}
-        fallback={(error) => <ErrorPanel error={error} onDownload={allowDownload ? download : undefined} />}
+        fallback={(error) => problem(error, state.source)}
       >
         <Renderer
           data={state.source.data}
@@ -413,7 +431,6 @@ export function UniView({
   }
 
   const narrow = useIsNarrow(rootRef, 640);
-  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
   return (
     <ControlsContext.Provider value={store}>
       <div

@@ -311,8 +311,132 @@
   overflow-wrap: anywhere;
 }
 
-.uv-panel-icon-error {
+/* What went wrong with a file. */
+.uv-problem-panel {
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+}
+
+.uv-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 440px;
+  margin: auto;
+  padding: 28px 28px 20px;
+  border: 1px solid var(--uv-border);
+  border-radius: 14px;
+  background: var(--uv-surface);
+  box-shadow: var(--uv-shadow);
+}
+
+.uv-problem-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--uv-danger) 12%, transparent);
   color: var(--uv-danger);
+}
+
+.uv-problem[data-tone='limit'] .uv-problem-icon {
+  background: var(--uv-accent-soft);
+  color: var(--uv-accent);
+}
+
+.uv-problem-title {
+  margin-bottom: 6px;
+  font-size: 17px;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.uv-root .uv-problem-text {
+  margin: 0 0 4px;
+  color: var(--uv-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.uv-problem-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 14px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--uv-surface-2);
+  font-size: 13px;
+}
+
+.uv-problem-file > svg {
+  flex: none;
+  color: var(--uv-muted);
+}
+
+.uv-problem-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uv-problem-size {
+  flex: none;
+  color: var(--uv-muted);
+}
+
+.uv-problem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.uv-problem-detail {
+  width: 100%;
+  margin-top: 16px;
+  color: var(--uv-muted);
+  font-size: 12px;
+}
+
+.uv-problem-detail summary {
+  cursor: pointer;
+}
+
+.uv-problem-detail code {
+  display: block;
+  max-height: 120px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--uv-surface-2);
+  font-family: var(--uv-mono);
+  text-align: left;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.uv-root .uv-problem-report {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 18px;
+  color: var(--uv-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.uv-root .uv-problem-report:hover {
+  color: var(--uv-accent);
+  text-decoration: underline;
 }
 
 .uv-spinner {
@@ -371,6 +495,17 @@
 
 .uv-button:hover {
   filter: brightness(1.08);
+}
+
+.uv-root .uv-button-quiet {
+  border: 1px solid var(--uv-border-strong);
+  background: transparent;
+  color: var(--uv-text);
+}
+
+.uv-button-quiet:hover {
+  background: var(--uv-hover);
+  filter: none;
 }
 
 .uv-link {

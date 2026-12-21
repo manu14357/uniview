@@ -21,7 +21,7 @@ for (const [file, format] of MODELS) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await page.goto(`./?file=${file}`);
-    await expect(page.locator('.info, .error-text').first()).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator('.info, .uv-problem').first()).toBeVisible({ timeout: 45_000 });
     await expect(page.locator('.info')).toContainText(format);
 
     await page.getByRole('button', { name: 'Parts', exact: true }).click();
@@ -38,7 +38,7 @@ for (const [file, format] of MODELS) {
     await page.getByRole('button', { name: 'Edges', exact: true }).click();
     await page.getByRole('button', { name: 'Close parts' }).click();
 
-    await expect(page.locator('.error-text')).toHaveCount(0);
+    await expect(page.locator('.uv-problem')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }

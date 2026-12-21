@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import type { ViewerError } from '../core/types';
-import { AlertIcon, DownloadIcon } from './icons';
+import { AlertIcon, DownloadIcon, FileIcon, FlagIcon, RetryIcon } from './icons';
+import { explain, formatSize, reportUrl, type ProblemFile } from './problem';
 
 export function LoadingPanel({ label, progress, detail }: { label: string; progress?: number; detail?: string }) {
   const percent = progress !== undefined ? Math.round(progress * 100) : undefined;
@@ -24,34 +25,67 @@ export function LoadingPanel({ label, progress, detail }: { label: string; progr
   );
 }
 
-export function ErrorPanel({ error, onDownload }: { error: ViewerError; onDownload?: () => void }) {
-  return (
-    <div className="uv-panel" role="alert">
-      <AlertIcon size={32} className="uv-panel-icon-error" />
-      <div className="uv-panel-title">{errorTitle(error)}</div>
-      <div className="uv-panel-detail">{error.message}</div>
-      {onDownload && (
-        <button type="button" className="uv-button" onClick={onDownload}>
-          <DownloadIcon /> Download file
-        </button>
-      )}
-    </div>
-  );
+interface ErrorPanelProps {
+  error: ViewerError;
+  file?: ProblemFile;
+  onRetry?: () => void;
+  onDownload?: () => void;
+  /** Offer to report it to UniView. */
+  canReport?: boolean;
 }
 
-function errorTitle(error: ViewerError): string {
-  switch (error.code) {
-    case 'FETCH_FAILED':
-      return 'Could not load the file';
-    case 'UNKNOWN_FORMAT':
-      return 'Unknown file type';
-    case 'UNSUPPORTED_FORMAT':
-      return 'Preview not available';
-    case 'WEBGL_UNAVAILABLE':
-      return 'Graphics not available';
-    default:
-      return 'This file could not be displayed';
-  }
+/** What went wrong, in plain words, and what can be done about it. */
+export function ErrorPanel({ error, file, onRetry, onDownload, canReport }: ErrorPanelProps) {
+  const { tone, title, text, advice, detail, canRetry } = explain(error);
+  const retry = canRetry ? onRetry : undefined;
+  return (
+    <div className="uv-panel uv-problem-panel">
+      <div className="uv-problem" role="alert" data-tone={tone}>
+        <div className="uv-problem-icon">{tone === 'fault' ? <AlertIcon size={24} /> : <FileIcon size={24} />}</div>
+        <div className="uv-problem-title">{title}</div>
+        <p className="uv-problem-text">{text}</p>
+        {advice && <p className="uv-problem-text">{advice}</p>}
+        {file?.name && (
+          <div className="uv-problem-file" title={file.name}>
+            <FileIcon size={14} />
+            <span className="uv-problem-name">{file.name}</span>
+            {!!file.size && <span className="uv-problem-size">{formatSize(file.size)}</span>}
+          </div>
+        )}
+        {(retry || onDownload) && (
+          <div className="uv-problem-actions">
+            {retry && (
+              <button type="button" className="uv-button" onClick={retry}>
+                <RetryIcon /> Try again
+              </button>
+            )}
+            {onDownload && (
+              <button type="button" className={retry ? 'uv-button uv-button-quiet' : 'uv-button'} onClick={onDownload}>
+                <DownloadIcon /> Download file
+              </button>
+            )}
+          </div>
+        )}
+        {detail && (
+          <details className="uv-problem-detail">
+            <summary>Technical details</summary>
+            <code>{detail}</code>
+          </details>
+        )}
+        {canReport && (
+          <a
+            className="uv-problem-report"
+            href={reportUrl(error, file)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Opens a new issue on GitHub. The name and content of the file are not sent."
+          >
+            <FlagIcon size={14} /> Report this problem
+          </a>
+        )}
+      </div>
+    </div>
+  );
 }
 
 interface BoundaryProps {

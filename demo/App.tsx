@@ -309,9 +309,7 @@ export default function App() {
             <>
               <div className="file-bar">
                 {error ? (
-                  <p className="error-text" role="alert">
-                    <code>{error.code}</code> {error.message}
-                  </p>
+                  <span className="file-status">Not opened</span>
                 ) : info ? (
                   <dl className="info">
                     <div>

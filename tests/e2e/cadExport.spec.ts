@@ -18,7 +18,7 @@ const DRAWING = [
 test('exports a drawing as a PDF whose text can be searched, without hidden layers', async ({ page }) => {
   await page.goto('./');
   await page.locator('input[type=file]').setInputFiles({ name: 'plan.dxf', mimeType: '', buffer: Buffer.from(DRAWING) });
-  await expect(page.locator('.info, .error-text').first()).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible({ timeout: 45_000 });
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await page.getByRole('complementary', { name: 'Layers' }).getByText('HIDDEN').click();
 

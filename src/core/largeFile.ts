@@ -10,8 +10,12 @@ const AHEAD = 4;
 export const MOST_BYTES = 2 ** 31 - 1;
 
 /** For kinds of files whose reader needs all of it in one block. */
-export const tooLarge = (size: number) =>
-  `This file has ${(size / 1e9).toFixed(1)} GB. In a browser, files of its kind can have up to 2.1 GB.`;
+export class TooLargeError extends Error {
+  constructor(size: number) {
+    super(`This file has ${(size / 1e9).toFixed(1)} GB. In a browser, files of its kind can have up to 2.1 GB.`);
+    this.name = 'TooLargeError';
+  }
+}
 
 export type OnProgress = (fraction: number) => void;
 /** A piece that is in memory, or one that is still in its file. */

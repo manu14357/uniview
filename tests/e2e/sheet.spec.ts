@@ -6,7 +6,7 @@ const OPENED = { timeout: 45_000 };
 
 async function open(page: Page, name: string, content: string) {
   await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
-  await expect(page.locator('.info, .error-text').first()).toBeVisible(OPENED);
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible(OPENED);
 }
 
 /** Click a cell of the usual size, counted from 0, in a sheet without frozen parts. */
@@ -71,9 +71,9 @@ test('shows the start of a large file before all of it is read', async ({ page }
 test('says why a file cannot be shown, and opens the next one', async ({ page }) => {
   await page.goto('./');
   await open(page, 'empty.csv', '');
-  await expect(page.locator('.error-text')).toContainText('empty');
+  await expect(page.locator('.uv-problem')).toContainText('empty');
   await open(page, 'broken.xlsx', 'PK\u0003\u0004 nothing');
-  await expect(page.locator('.error-text')).toContainText('damaged');
+  await expect(page.locator('.uv-problem')).toContainText('damaged');
   await open(page, 'good.csv', 'a;b\n1;2\n');
   await expect(page.locator('.uv-sheet-size')).toHaveText('2 rows × 2 columns');
 });
