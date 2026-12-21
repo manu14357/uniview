@@ -1,7 +1,16 @@
 import { engineUrl } from '../engineUrls';
 import { Growing } from './assembly';
 import type { ModelFormat } from './format';
-import type { EngineMessage, ModelScene, WorkerRequest, WorkerResponse } from './protocol';
+import type {
+  EngineMessage,
+  MeshRange,
+  ModelBlock,
+  ModelScene,
+  SimplifyRequest,
+  WorkerRequest,
+  WorkerResponse,
+} from './protocol';
+import type { SimpleBlock } from './simplify';
 
 /** Gets what comes before the answer. */
 type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'shares' }>) => void;
@@ -13,6 +22,8 @@ interface Reader {
   pending: Map<number, Pending>;
   /** Engines it has, or is about to get. */
   engines: Set<string>;
+  /** Bytes its engines held after the last file. */
+  memory: number;
   retire?: ReturnType<typeof setTimeout>;
 }
 
@@ -46,7 +57,7 @@ function stop(reader: Reader, reason: Error) {
 
 function start(): Reader {
   const worker = new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module', name: 'uniview-model' });
-  const reader: Reader = { worker, pending: new Map(), engines: new Set() };
+  const reader: Reader = { worker, pending: new Map(), engines: new Set(), memory: 0 };
   worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
     const entry = reader.pending.get(message.id);
     if (message.type === 'look' || message.type === 'shares') {
@@ -59,8 +70,9 @@ function start(): Reader {
       entry?.reject(new Error(message.message));
       if (message.fatal) stop(reader, new Error('The 3D engine stopped and was restarted.'));
     }
-    if (reader.pending.size === 0 && message.type === 'model' && message.memory > MOST_IDLE_MEMORY) {
-      const isLast = readers.length === 1;
+    if (message.type === 'model') reader.memory = message.memory;
+    if (reader.pending.size === 0 && reader.memory > MOST_IDLE_MEMORY) {
+      const isLast = readers.length === 1 && readers[0] === reader;
       stop(reader, new Error('The 3D engine was stopped.'));
       if (isLast) reader.engines.forEach((engine) => equip(readers[0] ?? start(), engine));
     } else if (reader.pending.size === 0 && readers.indexOf(reader) > 0) {
@@ -120,16 +132,36 @@ function pick(): Reader {
 }
 
 function send(reader: Reader, request: Omit<WorkerRequest, 'id'>, onPart?: OnPart): Promise<WorkerResponse> {
-  const id = nextId++;
   const size = request.bytes?.byteLength ?? 0;
   const cost = request.type === 'share' ? size * SHARE_COST : size;
+  const answer = ask(reader, cost, onPart, (id) =>
+    reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, request.bytes ? [request.bytes] : []),
+  );
+  if (request.engine) equip(reader, request.engine);
+  return answer;
+}
+
+function ask(reader: Reader, cost: number, onPart: OnPart | undefined, post: (id: number) => void): Promise<WorkerResponse> {
+  const id = nextId++;
   clearTimeout(reader.retire);
   const answer = new Promise<WorkerResponse>((resolve, reject) =>
     reader.pending.set(id, { cost, resolve, reject, onPart }),
   );
-  reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, request.bytes ? [request.bytes] : []);
-  if (request.engine) equip(reader, request.engine);
+  post(id);
   return answer;
+}
+
+/** Makes simple versions of the meshes of a block in a worker, from a copy of it. */
+export async function simplifyModelBlock(block: ModelBlock, meshes: MeshRange[]): Promise<SimpleBlock> {
+  const copy = { vertices: block.vertices.slice(), indices: block.indices.slice(), edges: block.edges.slice() };
+  const buffers = [copy.vertices.buffer, copy.indices.buffer, copy.edges.buffer];
+  const cost = buffers.reduce((sum, { byteLength }) => sum + byteLength, 0);
+  const reader = pick();
+  const response = await ask(reader, cost, undefined, (id) =>
+    reader.worker.postMessage({ type: 'simplify', id, block: copy, meshes } satisfies SimplifyRequest, buffers),
+  );
+  if (response.type !== 'simple') throw new Error('Unexpected 3D engine response.');
+  return response.simple;
 }
 
 /** Counts the workers with nothing to do besides `reader`, up to `most`. New ones are started and get the engine. */

@@ -6,13 +6,17 @@ import {
   type ModelBlock,
   type ModelInfo,
   type ModelScene,
+  type SimplifyRequest,
   type WorkerRequest,
   type WorkerResponse,
 } from './protocol';
+import { simplifyBlock } from './simplify';
 
 declare const self: DedicatedWorkerGlobalScope;
 
 const ready = new Map<string, Promise<Engine>>();
+/** Sent by the page. Kept: it sends each once, which can be before a file needs it. */
+const modules = new Map<string, WebAssembly.Module>();
 /** Asked for before the page has sent them. */
 const expected = new Map<string, (message: EngineMessage) => void>();
 const warm = new Set<string>();
@@ -22,15 +26,20 @@ function post(message: WorkerResponse, transfer: Transferable[] = []) {
   self.postMessage(message, transfer);
 }
 
+/** The module that the page has sent, or is about to send. */
+function moduleOf(name: string): Promise<WebAssembly.Module> {
+  const module = modules.get(name);
+  if (module) return Promise.resolve(module);
+  return new Promise((resolve, reject) =>
+    expected.set(name, ({ module, error }) => (module ? resolve(module) : reject(new Error(error)))),
+  );
+}
+
 /** The engine, from `wasmUrl` or else from the module that the page sends. */
 function load(name: string, wasmUrl?: string): Promise<Engine> {
   let engine = ready.get(name);
   if (!engine) {
-    const source = wasmUrl
-      ? Promise.resolve(wasmUrl)
-      : new Promise<WebAssembly.Module>((resolve, reject) =>
-          expected.set(name, ({ module, error }) => (module ? resolve(module) : reject(new Error(error)))),
-        );
+    const source = wasmUrl ? Promise.resolve(wasmUrl) : moduleOf(name);
     engine = Promise.all([ENGINES[name](), source]).then(async ([loaded, module_or_path]) => {
       memories.push((await loaded.default({ module_or_path })).memory);
       return loaded;
@@ -109,14 +118,20 @@ async function read(message: WorkerRequest): Promise<ModelScene> {
   return sceneOf(model);
 }
 
-self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | EngineMessage>) => {
+self.onmessage = async ({ data: message }: MessageEvent<WorkerRequest | SimplifyRequest | EngineMessage>) => {
   if (message.type === 'engine') {
+    if (message.module) modules.set(message.engine, message.module);
     expected.get(message.engine)?.(message);
     expected.delete(message.engine);
     return;
   }
   const { id } = message;
   try {
+    if (message.type === 'simplify') {
+      const simple = simplifyBlock(message.block, message.meshes);
+      post({ type: 'simple', id, simple }, [simple.indices.buffer, simple.edges.buffer]);
+      return;
+    }
     if (message.type === 'prepare') {
       if (message.engine) warmUp(message.engine, await load(message.engine));
       post({ type: 'ready', id });
