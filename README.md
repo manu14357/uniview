@@ -147,6 +147,24 @@ A large model opens at once the second time; see
 [Large models open faster the second time](#large-models-open-faster-the-second-time).
 In our tests a 435 MB STEP file took 3 seconds, and then 0.3.
 
+The toolbar shows how long the file took to open. For a 3D model, the time runs
+until all of it is there.
+
+### Very large files
+
+UniView has no size limit of its own. Files from 64 MB on are read in pieces where
+the format allows it, so the page does not need to hold them. What a browser can
+take is the limit:
+
+| Files | Largest file | In our tests |
+| --- | --- | --- |
+| STEP | what fits into 4 GB once it is packed; we expect about 5 GB | 2.2 GB: first parts after 11 s, complete after 17 s |
+| Text, logs, JSON, XML | the memory of the device | 2.2 GB: 11 s |
+| CSV and TSV | 2.1 GB as a table with up to 100 million rows; larger ones are shown as text | 2 GB: 5 s |
+| All other formats | 2.1 GB, if the engine's 4 GB are enough for what is in it | |
+
+A file that is too large says so instead of a preview, and can still be downloaded.
+
 ## Install
 
 ```bash
