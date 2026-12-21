@@ -23,13 +23,15 @@ fn object(fields: &[(&str, JsValue)]) -> JsValue {
 pub struct Engine {
     fonts: Fonts,
     documents: HashMap<u32, Document>,
+    /// A large file that is on its way.
+    added: Vec<u8>,
 }
 
 #[wasm_bindgen]
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new(measurer: JsMeasurer) -> Engine {
-        Engine { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), documents: HashMap::new() }
+        Engine { fonts: Fonts::new(Box::new(BrowserFonts(measurer))), documents: HashMap::new(), added: Vec::new() }
     }
 
     /// Open a file as the document with the number `doc`, which must be closed
@@ -39,6 +41,22 @@ impl Engine {
         let document = Document::new(book, source, now, &mut self.fonts);
         self.documents.insert(doc, document);
         Ok(())
+    }
+
+    /// A file of so many bytes comes piece by piece; 0 when it does not come after all.
+    pub fn expect(&mut self, size: usize) -> Result<(), String> {
+        self.added = Vec::new();
+        self.added.try_reserve_exact(size).map_err(|_| "There is not enough memory for this file.".into())
+    }
+
+    pub fn add(&mut self, piece: &[u8]) {
+        self.added.extend_from_slice(piece);
+    }
+
+    /// Open the file that was added.
+    pub fn open_added(&mut self, doc: u32, kind: &str, now: f64) -> Result<(), String> {
+        let data = std::mem::take(&mut self.added);
+        self.open(doc, data, kind, None, now)
     }
 
     pub fn close(&mut self, doc: u32) {

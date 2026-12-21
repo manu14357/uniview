@@ -4,6 +4,7 @@
 export class Engine {
     free(): void;
     [Symbol.dispose](): void;
+    add(piece: Uint8Array): void;
     /**
      * The complete text of a cell.
      */
@@ -18,6 +19,10 @@ export class Engine {
      * pixels at 100 %: `{ words, text }`.
      */
     drawing(doc: number, sheet: number, number: number, width: number, height: number): any;
+    /**
+     * A file of so many bytes comes piece by piece; 0 when it does not come after all.
+     */
+    expect(size: number): void;
     /**
      * The sheet to show first when `wanted` is asked for.
      */
@@ -44,6 +49,10 @@ export class Engine {
      * one day. `now` is the time as a serial number.
      */
     open(doc: number, data: Uint8Array, kind: string, password: string | null | undefined, now: number): void;
+    /**
+     * Open the file that was added.
+     */
+    open_added(doc: number, kind: string, now: number): void;
     /**
      * A picture that a display list names: `{ type, bytes, width, height }`,
      * or `null` if it cannot be shown.
@@ -73,10 +82,12 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_engine_free: (a: number, b: number) => void;
+    readonly engine_add: (a: number, b: number, c: number) => void;
     readonly engine_cell: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_close: (a: number, b: number) => void;
     readonly engine_copy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly engine_drawing: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
+    readonly engine_expect: (a: number, b: number) => [number, number];
     readonly engine_first: (a: number, b: number, c: number) => number;
     readonly engine_head: (a: number, b: number, c: number) => [number, number];
     readonly engine_heights: (a: number, b: number, c: number) => [number, number];
@@ -84,6 +95,7 @@ export interface InitOutput {
     readonly engine_more: (a: number, b: number, c: number) => number;
     readonly engine_new: (a: any) => number;
     readonly engine_open: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+    readonly engine_open_added: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_picture: (a: number, b: number, c: number) => any;
     readonly engine_place: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_read_rows: (a: number, b: number, c: number) => number;

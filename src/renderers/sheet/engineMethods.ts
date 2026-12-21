@@ -1,3 +1,4 @@
+import { largeBlob } from '../../core/largeFile';
 import type { DisplayList, PictureFile } from '../office/painter';
 import { moving } from '../shared/engineServe';
 import { axesOf } from './axis';
@@ -61,12 +62,29 @@ export function engineMethods(engine: () => Engine): SheetApi {
 
   const buffers = (tiles: TileData[]) => tiles.map((tile) => tile.data.buffer);
 
+  /** What a file that was just opened shows first. */
+  const begin = (doc: number, wanted: number, view: ViewSize) => {
+    open.add(doc);
+    const opened = sheet(doc, engine().first(doc, wanted), 0, view);
+    return moving(opened, buffers(opened.tiles));
+  };
+
   return {
     open(doc, data, kind, wanted, view, password) {
       engine().open(doc, new Uint8Array(data), kind, password, now());
-      open.add(doc);
-      const opened = sheet(doc, engine().first(doc, wanted), 0, view);
-      return moving(opened, buffers(opened.tiles));
+      return begin(doc, wanted, view);
+    },
+    async openLarge(doc, file, kind, wanted, view) {
+      engine().expect(file.size);
+      const large = await largeBlob(file, new AbortController().signal);
+      try {
+        for await (const bytes of large.buffers()) engine().add(new Uint8Array(bytes));
+      } catch (error) {
+        engine().expect(0);
+        throw error;
+      }
+      engine().open_added(doc, kind, now());
+      return begin(doc, wanted, view);
     },
     close(doc) {
       if (open.delete(doc)) engine().close(doc);

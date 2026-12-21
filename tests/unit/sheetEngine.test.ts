@@ -197,3 +197,14 @@ describe('blocks that the page keeps', () => {
     expect(store.row(0, 33, 50).map((c) => c.col)).toEqual([31, 40]);
   });
 });
+
+it('reads a large file in pieces', async () => {
+  const rows = Array.from({ length: 4_000_000 }, (_, i) => `${i},town ${i % 7}`).join('\n');
+  const doc = next++;
+  const opened = await api.openLarge(doc, new Blob([rows]), 'csv', 0, VIEW);
+  expect(readTile(opened.tiles[0], []).rows.get(3)?.map((cell) => cell.text)).toEqual(['3', 'town 3']);
+  const { page } = readAll(doc, 0);
+  expect(page).toMatchObject({ head: { rows: 4_000_000, cols: 2, complete: true } });
+  expect(api.cell(doc, 0, 3_999_999, 0)).toBe('3999999');
+  api.close(doc);
+});
