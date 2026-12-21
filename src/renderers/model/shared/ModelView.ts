@@ -1,6 +1,21 @@
 import { createProgram, parseColor, uniforms, type Uniforms } from '../../../utils/webgl';
-import { cameraBasis, fitModelScale, STANDARD_VIEWS, type Camera, type StandardView, type Vec3 } from './camera';
-import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type ModelBlock, type ModelScene } from './protocol';
+import {
+  cameraBasis,
+  dot,
+  fitModelScale,
+  nearestAngle,
+  STANDARD_VIEWS,
+  targetAround,
+  type Camera,
+  type StandardView,
+  type Vec3,
+} from './camera';
+import { glassMeshes, isGlass } from './glass';
+import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type MeshRange, type ModelBlock, type ModelScene } from './protocol';
+import { Pace } from './pace';
+import { boxOf } from './partScene';
+import { SimpleVersions, type Uploaded, type Version } from './simpleVersions';
+import { DRAW_COST, SlowPicture, type Drawing } from './slowPicture';
 
 export interface ModelPalette {
   background: string;
@@ -18,6 +33,13 @@ const TEXTURE_WIDTH = 2048;
 const HIDDEN = 0;
 const SHOWN = 1;
 const SELECTED = 2;
+
+/** What is drawn of the faces. */
+const SOLID = 0;
+const GLASS = 1;
+/** The selected parts where others hide them, and then again where they are seen. */
+const THROUGH = 2;
+const IN_FRONT = 3;
 
 const PLACE = `#version 300 es
 precision highp float;
@@ -56,10 +78,12 @@ layout(location=2) in vec4 aColor;
 uniform vec3 uPart;
 uniform vec3 uAccent;
 uniform float uPixel;
+uniform highp int uPass;
 out vec3 vNormal;
 out vec4 vColor;
 void main() {
   gl_Position = place();
+  if (uPass >= ${THROUGH} && state != ${SELECTED}u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // Cofactors turn normals correctly under mirroring and uneven scaling.
   mat3 normals = mat3(cross(turn[1], turn[2]), cross(turn[2], turn[0]), cross(turn[0], turn[1]));
   vNormal = (normals * aNormal.xyz) * uAxes;
@@ -76,11 +100,16 @@ const FACE_FS = `#version 300 es
 precision highp float;
 in vec3 vNormal;
 in vec4 vColor;
-uniform int uPass;
+uniform highp int uPass;
+uniform vec3 uAccent;
 out vec4 outColor;
 void main() {
+  if (uPass == ${THROUGH}) {
+    outColor = vec4(uAccent, 0.3);
+    return;
+  }
   bool solid = vColor.a > 0.99;
-  if (solid != (uPass == 0)) discard;
+  if (solid != (uPass != ${GLASS})) discard;
   vec3 n = normalize(vNormal);
   if (n.z < 0.0) n = -n;
   float key = max(dot(n, normalize(vec3(-0.35, 0.55, 0.76))), 0.0);
@@ -117,10 +146,24 @@ const PICK_FS = `#version 300 es
 precision highp float;
 precision highp int;
 flat in uint vInstance;
-out vec4 outColor;
+layout(location=0) out vec4 outInstance;
+layout(location=1) out vec4 outDepth;
+vec4 bytes(uint v) { return vec4(v & 255u, (v >> 8) & 255u, (v >> 16) & 255u, v >> 24) / 255.0; }
 void main() {
-  outColor = vec4(vInstance & 255u, (vInstance >> 8) & 255u, (vInstance >> 16) & 255u, vInstance >> 24) / 255.0;
+  outInstance = bytes(vInstance);
+  outDepth = bytes(uint(gl_FragCoord.z * 16777214.0));
 }`;
+
+/** Puts a finished picture on the screen. */
+const COPY_VS = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }`;
+
+const COPY_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uPicture;
+uniform highp ivec2 uCorner;
+out vec4 outColor;
+void main() { outColor = texelFetch(uPicture, ivec2(gl_FragCoord.xy) - uCorner, 0); }`;
 
 const PLACE_UNIFORMS = ['uInstances', 'uStates', 'uFirst', 'uAxes', 'uTarget', 'uScale'];
 
@@ -131,6 +174,8 @@ interface Programs {
   edgeU: Uniforms;
   pick: WebGLProgram;
   pickU: Uniforms;
+  copy: WebGLProgram;
+  copyU: Uniforms;
 }
 
 interface Surface {
@@ -143,8 +188,8 @@ function createPrograms(gl: WebGL2RenderingContext): Programs {
   const face = createProgram(gl, FACE_VS, FACE_FS);
   const edge = createProgram(gl, EDGE_VS, EDGE_FS);
   const pick = createProgram(gl, PICK_VS, PICK_FS);
+  const copy = createProgram(gl, COPY_VS, COPY_FS);
   gl.enable(gl.DEPTH_TEST);
-  gl.depthFunc(gl.LEQUAL);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   return {
     face,
@@ -153,6 +198,8 @@ function createPrograms(gl: WebGL2RenderingContext): Programs {
     edgeU: uniforms(gl, edge, [...PLACE_UNIFORMS, 'uEdge', 'uAccent']),
     pick,
     pickU: uniforms(gl, pick, PLACE_UNIFORMS),
+    copy,
+    copyU: uniforms(gl, copy, ['uPicture', 'uCorner']),
   };
 }
 
@@ -166,6 +213,7 @@ function createSurface(): Surface {
     alpha: false,
     depth: true,
     stencil: false,
+    preserveDrawingBuffer: true, // other views draw beside this one, see `room`
     powerPreference: 'high-performance',
   });
   if (!gl) throw new Error('WebGL2 is not available in this browser.');
@@ -194,10 +242,19 @@ const MAX_ZOOM = 2000;
 /** Radians per CSS pixel. */
 const TURN_SPEED = 0.008;
 const CLICK_DISTANCE = 4;
+/** How long the camera takes to another view, so that one sees which way it goes. */
+const GLIDE_MS = 260;
+
+const prefersNoMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+/** Upside down, the model still turns the way the pointer goes. */
+const sideOf = (pitch: number) => (Math.cos(pitch) < -1e-9 ? -1 : 1);
 
 /** Placed meshes sorted by mesh, so that each mesh is drawn once for all. */
 interface Batch {
   mesh: number;
+  /** Which one it is of those in its block. */
+  inBlock: number;
   first: number;
   count: number;
   /** Diagonal of the largest one. */
@@ -205,13 +262,14 @@ interface Batch {
   /** The box around all of them, in the scene. */
   center: Vec3;
   half: Vec3;
+  /** One can see through some of it. */
+  isGlass: boolean;
 }
 
-/** A block of geometry on the GPU. */
-interface Uploaded {
-  faces: WebGLVertexArrayObject;
-  lines: WebGLVertexArrayObject;
-  buffers: WebGLBuffer[];
+/** What is at a point of the view: the node, and where in the model that point is. */
+interface Found {
+  node: number;
+  at: Vec3;
 }
 
 /** Parts below these sizes in pixels are left out. */
@@ -220,20 +278,19 @@ interface Detail {
   edge: number;
 }
 const FULL_DETAIL: Detail = { face: 0.5, edge: 12 };
-/** While a large model moves, so that it follows the pointer. */
-const MOVING_DETAIL: Detail = { face: 8, edge: 80 };
 /** Placed triangles that every GPU draws in time, whatever their size. */
-const LARGE_MODEL = 4e6;
-/** A model that has not moved for so long is drawn in full again. */
-const STILL_MS = 140;
-/** While a model moves, slower frames than this leave out more, and faster ones less. */
-const SLOW_FRAME_MS = 28;
-const FAST_FRAME_MS = 20;
-const MOST_COARSE = 6;
+const LARGE_MODEL = 1e6;
+/** Selected triangles that are drawn a second and a third time, to show them behind others. */
+const MOST_THROUGH = 2e6;
+/** How often the zoom is told while it changes. */
+const TELL_MS = 100;
 
 /**
  * WebGL2 view of a 3D model: shaded faces, edge lines, part visibility and
  * selection. Draws only when something changed.
+ *
+ * A view can be given another one, whose geometry it then shows: both use the
+ * same buffers on the GPU, so that a second view costs next to nothing.
  */
 export class ModelView {
   readonly canvas: HTMLCanvasElement;
@@ -246,21 +303,39 @@ export class ModelView {
   /** Node of each placed mesh, in drawing order. */
   private nodeOf: Uint32Array = new Uint32Array(0);
   private states = new Uint8Array(0);
-  private readonly uploaded = new Map<ModelBlock, Uploaded>();
+  /** Where each is, as in the texture. */
+  private places: Float32Array = new Float32Array(0);
+  private readonly uploaded: Map<ModelBlock, Uploaded>;
+  /** For the small parts of a large model while it moves. */
+  private readonly simple: SimpleVersions;
+  /** For the whole of a large model, once it is at rest. */
+  private readonly slow: SlowPicture;
+  /** For a view beside another one, whose canvas is the one that WebGL draws on. */
+  private readonly flat: CanvasRenderingContext2D | null;
+  /** Those with selected parts, if they are few enough to be drawn again. */
+  private selectedBatches: Batch[] = [];
+  /** Something was left out of the last picture, or drawn in a simple version. */
+  private isRough = false;
+  private isWhole = false;
   private isLarge = false;
-  private moving: ReturnType<typeof setTimeout> | undefined;
-  /** How many times larger a part has to be to be drawn while the model moves. */
-  private coarse = 1;
-  private lastMove = 0;
+  private readonly pace = new Pace();
+  private paceFrame = 0;
   /** The user has chosen what to look at. */
   private isCameraOwn = false;
   private instanceTexture: WebGLTexture | null = null;
   private stateTexture: WebGLTexture | null = null;
   private pickTarget: WebGLFramebuffer | null = null;
-  private pickTexture: WebGLTexture | null = null;
+  private pickTextures: WebGLTexture[] = [];
   private pickDepth: WebGLRenderbuffer | null = null;
   private colors!: { background: Vec3; part: Vec3; edge: Vec3; accent: Vec3 };
   private showEdges = true;
+  /** The camera on its way to another view. `end` is called when it is there. */
+  private glide: { from: Camera; to: Camera; started: number; end: () => void } | null = null;
+  private glideFrame = 0;
+  /** What the model turns around while it is dragged, and which way. */
+  private turning: { pivot: Vec3; side: number } | null = null;
+  /** The middle of the selected parts. */
+  private selectedAt: Vec3 | null = null;
   private camera: Camera = { yaw: 0, pitch: 0, target: [0, 0, 0], scale: 1 };
   private fitScale = 1;
   private cssWidth = 1;
@@ -270,16 +345,47 @@ export class ModelView {
   private contextLost = false;
   private destroyed = false;
   private readonly pointers = new Map<number, { x: number; y: number }>();
-  private pressed: { x: number; y: number } | null = null;
+  private pressed: { x: number; y: number; found: Found | null } | null = null;
+  /** The camera has changed since this was last told. */
+  private isUntold = false;
+  private toldZoom = 0;
+  private zoomTimer = 0;
 
   constructor(
     container: HTMLElement,
     palette: ModelPalette,
-    private readonly events: { onZoom?: (zoom: number) => void; onPick?: (node: number | null) => void } = {},
+    private readonly events: {
+      onZoom?: (zoom: number) => void;
+      onPick?: (node: number | null) => void;
+      /** The model is seen from another side. */
+      onTurn?: (yaw: number, pitch: number) => void;
+      /** The model starts to turn around this point of the view, in CSS pixels, or stops. */
+      onPivot?: (at: { x: number; y: number } | null) => void;
+    } = {},
+    private readonly main: ModelView | null = null,
   ) {
-    this.surface = takeSurface();
-    this.canvas = this.surface.canvas;
+    this.surface = main?.surface ?? takeSurface();
     this.gl = this.surface.gl;
+    this.canvas = this.surface.canvas;
+    this.flat = null;
+    if (main) {
+      this.canvas = document.createElement('canvas');
+      this.canvas.className = 'uv-model-canvas';
+      this.canvas.setAttribute('aria-hidden', 'true');
+      this.flat = this.canvas.getContext('2d', { alpha: false });
+    }
+    this.uploaded = main?.uploaded ?? new Map();
+    this.simple =
+      main?.simple ??
+      new SimpleVersions(
+        (block, indices, edges) => {
+          const [vertices] = this.uploaded.get(block)!.buffers;
+          const uploaded = this.arrays(vertices, indices, edges);
+          return { ...uploaded, buffers: uploaded.buffers.slice(1) }; // the vertices stay with the block
+        },
+        (uploaded) => this.releaseArrays(uploaded),
+      );
+    this.slow = new SlowPicture(this.gl);
     container.appendChild(this.canvas);
     this.setPalette(palette);
     this.bindInput();
@@ -291,25 +397,51 @@ export class ModelView {
 
   // ── Scene ────────────────────────────────────────────────────────────────
 
-  setScene(scene: ModelScene): void {
+  /** `from` is the yaw and pitch to look from. */
+  setScene(scene: ModelScene, from: readonly [number, number] = STANDARD_VIEWS.Isometric): void {
+    this.finishGlide();
     this.scene = scene;
+    this.isWhole = false;
+    this.selectedAt = null;
     this.upload();
-    this.setView('Isometric');
+    [this.camera.yaw, this.camera.pitch] = from;
+    this.fit();
     this.renderNow();
   }
 
   /** The same scene with more parts in it. What the user looks at stays in place. */
   growScene(scene: ModelScene): void {
+    this.finishGlide();
     const centerOf = (b: number[]) => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
     const before = centerOf(this.scene?.info.bounds ?? scene.info.bounds);
     const after = centerOf(scene.info.bounds);
     this.scene = scene;
+    this.isWhole = false;
     this.upload();
     if (this.isCameraOwn) {
-      this.camera.target = this.camera.target.map((v, k) => v + before[k] - after[k]) as Vec3;
+      const move = (at: Vec3) => at.map((v, k) => v + before[k] - after[k]) as Vec3;
+      this.camera.target = move(this.camera.target);
+      if (this.turning) this.turning.pivot = move(this.turning.pivot);
+      if (this.pressed?.found) this.pressed.found.at = move(this.pressed.found.at);
       this.fitScale = fitModelScale(this.half(), this.basis(), this.cssWidth, this.cssHeight);
       this.changed();
     } else this.fit();
+  }
+
+  /** No more parts come: a large model can be made ready for being moved. */
+  finishScene(): void {
+    this.isWhole = true;
+    if (!this.scene || !this.isLarge || this.main || this.contextLost || this.destroyed) return;
+    const counts = new Map(this.batches.map(({ mesh, count }) => [mesh, count]));
+    this.simple.make(
+      this.scene,
+      (mesh) => counts.get(mesh) ?? 0,
+      () => {
+        // The GPU takes a while when it uses something for the first time: now, and not when the user turns the model.
+        this.probe(this.cssWidth / 2, this.cssHeight / 2);
+        this.requestRender();
+      },
+    );
   }
 
   setPalette(palette: ModelPalette): void {
@@ -333,8 +465,19 @@ export class ModelView {
       const node = this.nodeOf[i];
       this.states[i] = !shown(node) ? HIDDEN : selected(node) ? SELECTED : SHOWN;
     }
+    const isSelected = this.scene?.info.nodes.map((_, node) => selected(node)) ?? [];
+    const box = isSelected.includes(true) ? boxOf(this.scene!, isSelected) : null;
+    this.selectedAt = box && ([0, 1, 2].map((k) => (box[k] + box[k + 3]) / 2) as Vec3);
+    this.findSelected();
     this.uploadStates();
     this.requestRender();
+  }
+
+  private findSelected() {
+    const isSelected = ({ first, count }: Batch) => this.states.subarray(first, first + count).includes(SELECTED);
+    const found = this.selectedAt ? this.batches.filter(isSelected) : [];
+    const triangles = found.reduce((sum, { mesh, count }) => sum + (this.scene!.info.meshes[mesh][1] / 3) * count, 0);
+    this.selectedBatches = triangles <= MOST_THROUGH ? found : [];
   }
 
   private releaseInstances() {
@@ -344,27 +487,39 @@ export class ModelView {
     this.instanceTexture = this.stateTexture = null;
   }
 
-  private releaseBlock(block: ModelBlock) {
-    const { faces, lines, buffers } = this.uploaded.get(block)!;
+  private releaseArrays({ faces, lines, buffers }: Uploaded) {
     this.gl.deleteVertexArray(faces);
     this.gl.deleteVertexArray(lines);
     for (const buffer of buffers) this.gl.deleteBuffer(buffer);
+  }
+
+  private releaseBlock(block: ModelBlock) {
+    this.releaseArrays(this.uploaded.get(block)!);
     this.uploaded.delete(block);
   }
 
   private releaseBuffers() {
     const gl = this.gl;
-    for (const block of [...this.uploaded.keys()]) this.releaseBlock(block);
+    if (!this.main) {
+      this.simple.keep(new Set());
+      for (const block of [...this.uploaded.keys()]) this.releaseBlock(block);
+    }
     this.releaseInstances();
+    this.slow.release();
     gl.deleteFramebuffer(this.pickTarget);
-    gl.deleteTexture(this.pickTexture);
+    for (const texture of this.pickTextures) gl.deleteTexture(texture);
     gl.deleteRenderbuffer(this.pickDepth);
     this.forgetBuffers();
   }
 
   private forgetBuffers() {
-    this.uploaded.clear();
-    this.instanceTexture = this.stateTexture = this.pickTexture = null;
+    if (!this.main) {
+      this.uploaded.clear();
+      this.simple.forget();
+    }
+    this.slow.forget();
+    this.pickTextures = [];
+    this.instanceTexture = this.stateTexture = null;
     this.pickTarget = null;
     this.pickDepth = null;
   }
@@ -377,10 +532,16 @@ export class ModelView {
   }
 
   private uploadBlock({ vertices, indices, edges }: ModelBlock): Uploaded {
+    return this.arrays(this.buffer(this.gl.ARRAY_BUFFER, vertices), indices, edges);
+  }
+
+  /** The arrays to draw faces, whose corners are in a buffer, and edges. */
+  private arrays(vertices: WebGLBuffer, indices: AllowSharedBufferSource, edges: AllowSharedBufferSource): Uploaded {
     const gl = this.gl;
     const faces = gl.createVertexArray()!;
     gl.bindVertexArray(faces);
-    const buffers = [this.buffer(gl.ARRAY_BUFFER, vertices)];
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+    const buffers = [vertices];
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE, 0);
     gl.enableVertexAttribArray(1);
@@ -399,12 +560,14 @@ export class ModelView {
 
   private upload() {
     const scene = this.scene;
-    const blocks = new Set(scene?.blocks);
-    for (const block of [...this.uploaded.keys()]) if (!blocks.has(block)) this.releaseBlock(block);
+    if (!this.main) {
+      const blocks = new Set(scene?.blocks);
+      this.simple.keep(blocks);
+      for (const block of [...this.uploaded.keys()]) if (!blocks.has(block)) this.releaseBlock(block);
+      for (const block of blocks) if (!this.uploaded.has(block)) this.uploaded.set(block, this.uploadBlock(block));
+    }
     this.releaseInstances();
-    if (!scene) return;
-    for (const block of blocks) if (!this.uploaded.has(block)) this.uploaded.set(block, this.uploadBlock(block));
-    this.uploadInstances(scene);
+    if (scene) this.uploadInstances(scene);
   }
 
   private texture(internal: number, format: number, type: number, texels: number, data: ArrayBufferView) {
@@ -419,7 +582,8 @@ export class ModelView {
     return texture;
   }
 
-  private uploadInstances({ matrices, links, info }: ModelScene) {
+  private uploadInstances(scene: ModelScene) {
+    const { matrices, links, info } = scene;
     const count = links.length / LINK_SIZE;
     // A counting sort by mesh.
     const starts = new Uint32Array(info.meshes.length + 1);
@@ -442,16 +606,22 @@ export class ModelView {
       }
       sizes[mesh] = Math.max(sizes[mesh], Math.sqrt(size));
     }
+    const glass = this.glassOf(scene);
+    const inBlocks = new Map<number, number>();
     this.batches = info.meshes
-      .map((_, mesh) => {
+      .map(({ 7: block }, mesh) => {
+        const inBlock = inBlocks.get(block) ?? 0;
+        inBlocks.set(block, inBlock + 1);
         const ends = [0, 1, 2].map((k) => [low[mesh * 3 + k], high[mesh * 3 + k]]);
         return {
           mesh,
+          inBlock,
           first: starts[mesh],
           count: starts[mesh + 1] - starts[mesh],
           size: sizes[mesh],
           center: ends.map(([a, b]) => (a + b) / 2) as Vec3,
           half: ends.map(([a, b]) => (b - a) / 2) as Vec3,
+          isGlass: glass[mesh] === 1,
         };
       })
       .filter((batch) => batch.count > 0);
@@ -472,10 +642,27 @@ export class ModelView {
       this.nodeOf[slot] = links[i * LINK_SIZE + 1];
       this.states[slot] = SHOWN;
     }
+    this.places = data;
     if (keep) this.states.set(previous.subarray(0, count));
+    this.findSelected();
     const gl = this.gl;
     this.instanceTexture = this.texture(gl.RGBA32F, gl.RGBA, gl.FLOAT, count * INSTANCE_TEXELS, data);
     this.stateTexture = this.texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, count, this.states);
+  }
+
+  /** Per mesh 1 if one can see through a part with it. Only those are drawn a second time. */
+  private glassOf({ links, info, blocks }: ModelScene): Uint8Array {
+    const glass = new Uint8Array(info.meshes.length);
+    if (!info.transparent) return glass;
+    const inBlocks = blocks.map((): MeshRange[] => []);
+    for (const mesh of info.meshes) inBlocks[mesh[7]].push(mesh);
+    const found = blocks.map((block, i) => glassMeshes(block, inBlocks[i]));
+    for (let i = 0; i < links.length; i += LINK_SIZE) {
+      const alpha = links[i + 2] >>> 24;
+      const { 0: first, 7: block } = info.meshes[links[i]];
+      if (isGlass(alpha) || (alpha === 0 && found[block].has(first))) glass[links[i]] = 1;
+    }
+    return glass;
   }
 
   private uploadStates() {
@@ -494,17 +681,105 @@ export class ModelView {
     return [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2];
   }
 
-  private basis() {
-    return cameraBasis(this.camera.yaw, this.camera.pitch, this.scene?.info.yUp ?? false);
+  private basis({ yaw, pitch }: Camera = this.camera) {
+    return cameraBasis(yaw, pitch, this.scene?.info.yUp ?? false);
   }
 
   get zoom(): number {
     return this.camera.scale / this.fitScale;
   }
 
+  /** The yaw and pitch the model is seen from. */
+  get direction(): [number, number] {
+    const { yaw, pitch } = this.glide?.to ?? this.camera;
+    return [yaw, pitch];
+  }
+
   setView(view: StandardView): void {
-    [this.camera.yaw, this.camera.pitch] = STANDARD_VIEWS[view];
-    this.fit();
+    const [yaw, pitch] = STANDARD_VIEWS[view];
+    this.lookFrom(yaw, pitch);
+  }
+
+  /** Turns to a view and shows the whole model. */
+  lookFrom(yaw: number, pitch: number): void {
+    const { camera } = this;
+    const to: Camera = {
+      yaw: nearestAngle(camera.yaw, yaw),
+      pitch: nearestAngle(camera.pitch, pitch),
+      target: [0, 0, 0],
+      scale: 1,
+    };
+    to.scale = fitModelScale(this.half(), this.basis(to), this.cssWidth, this.cssHeight);
+    this.glideTo(to, () => this.fit());
+  }
+
+  /** Moves smoothly to the whole model, from the same side. */
+  showAll(): void {
+    this.lookFrom(...this.direction);
+  }
+
+  /** Brings some nodes to the middle, with what is around them. */
+  showNodes(isWanted: readonly boolean[]): void {
+    const box = this.scene && boxOf(this.scene, isWanted);
+    if (!box) return;
+    const half = [0, 1, 2].map((k) => (box[k + 3] - box[k]) / 2) as Vec3;
+    const [yaw, pitch] = this.direction;
+    const to: Camera = { yaw, pitch, target: [0, 1, 2].map((k) => (box[k] + box[k + 3]) / 2) as Vec3, scale: 1 };
+    const scale = fitModelScale(half, this.basis(to), this.cssWidth, this.cssHeight, 0.25);
+    to.scale = Math.min(Math.max(scale, this.fitScale), this.fitScale * MAX_ZOOM);
+    this.glideTo(to);
+  }
+
+  /** Turns by an angle in radians, as with a key. */
+  turnTo(right: number, up: number): void {
+    const { yaw, pitch, target, scale } = this.glide?.to ?? this.camera;
+    const to: Camera = { yaw: yaw + right * sideOf(pitch), pitch: pitch + up, target, scale };
+    const pivot = this.selectedAt ?? target;
+    to.target = targetAround(pivot, target, this.basis({ ...to, yaw, pitch }), this.basis(to));
+    this.glideTo(to);
+  }
+
+  private glideTo(to: Camera, end: () => void = () => undefined) {
+    this.glide = { from: { ...this.camera }, to, started: performance.now(), end };
+    cancelAnimationFrame(this.glideFrame);
+    if (prefersNoMotion()) this.finishGlide();
+    else this.glideFrame = requestAnimationFrame(this.keepGliding);
+  }
+
+  private keepGliding = () => {
+    if (!this.glide) return;
+    const { from, to, started } = this.glide;
+    const share = Math.min((performance.now() - started) / GLIDE_MS, 1);
+    if (share === 1) {
+      this.finishGlide();
+      return;
+    }
+    const eased = share * share * (3 - 2 * share);
+    const between = (a: number, b: number) => a + (b - a) * eased;
+    this.camera = {
+      yaw: between(from.yaw, to.yaw),
+      pitch: between(from.pitch, to.pitch),
+      target: from.target.map((v, k) => between(v, to.target[k])) as Vec3,
+      scale: from.scale * (to.scale / from.scale) ** eased,
+    };
+    this.moved();
+    this.glideFrame = requestAnimationFrame(this.keepGliding);
+  };
+
+  /** The camera is at once where it was going to. */
+  private finishGlide() {
+    const { glide } = this;
+    if (!glide) return;
+    this.stopGlide();
+    this.camera = glide.to;
+    this.moved();
+    glide.end();
+  }
+
+  /** The user takes over. */
+  private stopGlide() {
+    cancelAnimationFrame(this.glideFrame);
+    this.glide = null;
   }
 
   fit(): void {
@@ -516,6 +791,7 @@ export class ModelView {
   }
 
   zoomBy(factor: number, px = this.cssWidth / 2, py = this.cssHeight / 2): void {
+    this.stopGlide();
     const scale = Math.min(Math.max(this.camera.scale * factor, this.fitScale * MIN_ZOOM), this.fitScale * MAX_ZOOM);
     // The point under the pointer stays where it is.
     const shift = 1 / this.camera.scale - 1 / scale;
@@ -525,15 +801,43 @@ export class ModelView {
   }
 
   panBy(dx: number, dy: number): void {
+    this.stopGlide();
     this.moveTarget(-dx / this.camera.scale, dy / this.camera.scale);
     this.moved();
   }
 
+  /** Turns as far as the pointer moved, around the point that {@link startTurn} found. */
   turnBy(dx: number, dy: number): void {
-    const limit = Math.PI / 2;
-    this.camera.yaw -= dx * TURN_SPEED;
-    this.camera.pitch = Math.min(Math.max(this.camera.pitch + dy * TURN_SPEED, -limit), limit);
+    this.stopGlide();
+    const { camera, turning } = this;
+    const before = this.basis();
+    camera.yaw -= dx * TURN_SPEED * (turning?.side ?? sideOf(camera.pitch));
+    camera.pitch += dy * TURN_SPEED;
+    if (turning) camera.target = targetAround(turning.pivot, camera.target, before, this.basis());
     this.moved();
+  }
+
+  /**
+   * From now on the model turns around the point of it that was pressed, else
+   * around the selected part, else around the middle of the view.
+   */
+  private startTurn(pressed: Found | null) {
+    this.stopGlide();
+    const pivot = pressed?.at ?? this.selectedAt ?? this.camera.target;
+    this.turning = { pivot, side: sideOf(this.camera.pitch) };
+    const { right, up } = this.basis();
+    const offset = pivot.map((v, k) => v - this.camera.target[k]) as Vec3;
+    const { scale } = this.camera;
+    this.events.onPivot?.({
+      x: this.cssWidth / 2 + dot(offset, right) * scale,
+      y: this.cssHeight / 2 - dot(offset, up) * scale,
+    });
+  }
+
+  private endTurn() {
+    if (!this.turning) return;
+    this.turning = null;
+    this.events.onPivot?.(null);
   }
 
   private moveTarget(right: number, up: number) {
@@ -544,19 +848,40 @@ export class ModelView {
   /** The user moves the model. */
   private moved() {
     this.isCameraOwn = true;
-    if (this.isLarge) {
-      clearTimeout(this.moving);
-      this.moving = setTimeout(() => {
-        this.moving = undefined;
-        this.requestRender();
-      }, STILL_MS);
-    }
+    this.hurry();
     this.changed();
   }
 
+  /** The next pictures come one after the other: a large model is drawn in a simpler way. */
+  private hurry() {
+    if (this.isLarge && this.pace.move(performance.now())) this.paceFrame = requestAnimationFrame(this.keepPace);
+  }
+
+  /** Runs in each frame of a movement. */
+  private keepPace = () => {
+    if (this.pace.frame(performance.now())) this.paceFrame = requestAnimationFrame(this.keepPace);
+    else if (this.isRough) this.drawAll(); // at rest: with all there is
+  };
+
   private changed() {
-    this.events.onZoom?.(this.zoom);
+    this.isUntold = true;
     this.requestRender();
+  }
+
+  /** Once per picture at most: a mouse can move more often. */
+  private tell() {
+    if (!this.isUntold) return;
+    this.isUntold = false;
+    this.events.onTurn?.(this.camera.yaw, this.camera.pitch);
+    if (this.zoomTimer) return;
+    const tellZoom = () => {
+      this.zoomTimer = 0;
+      this.toldZoom = performance.now();
+      this.events.onZoom?.(this.zoom);
+    };
+    const wait = this.toldZoom + TELL_MS - performance.now();
+    if (wait > 0) this.zoomTimer = window.setTimeout(tellZoom, wait);
+    else tellZoom();
   }
 
   // ── Rendering ────────────────────────────────────────────────────────────
@@ -564,15 +889,18 @@ export class ModelView {
   private resize() {
     const rect = this.canvas.parentElement?.getBoundingClientRect();
     if (!rect) return;
+    this.finishGlide();
+    const isNew = rect.width !== this.cssWidth || rect.height !== this.cssHeight;
     const zoom = this.zoom;
     this.cssWidth = Math.max(1, rect.width);
     this.cssHeight = Math.max(1, rect.height);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (this.scene) {
+      if (isNew) this.hurry(); // such as while the edge between two panels is dragged
       this.sizeCanvas();
       this.fitScale = fitModelScale(this.half(), this.basis(), this.cssWidth, this.cssHeight);
       this.camera.scale = this.fitScale * zoom;
-      this.events.onZoom?.(zoom);
+      this.isUntold = true;
     }
     this.renderNow();
   }
@@ -592,6 +920,26 @@ export class ModelView {
     canvas.style.height = `${canvas.height / dpr}px`;
   }
 
+  /** The size of the view in pixels of the screen. */
+  private pixels(): [number, number] {
+    return [Math.max(1, Math.round(this.cssWidth * this.dpr)), Math.max(1, Math.round(this.cssHeight * this.dpr))];
+  }
+
+  /** Where another view of this size can draw on the canvas of this one, from the top left: beside what is seen of it. */
+  private room(width: number, height: number): [number, number] {
+    const { canvas, dpr } = this;
+    const [ownWidth, ownHeight] = this.pixels();
+    if (ownWidth + width <= canvas.width && height <= canvas.height) return [ownWidth, 0];
+    if (ownHeight + height > canvas.height || width > canvas.width) {
+      canvas.width = Math.max(canvas.width, width);
+      canvas.height = Math.max(canvas.height, ownHeight + height);
+      canvas.style.width = `${canvas.width / dpr}px`;
+      canvas.style.height = `${canvas.height / dpr}px`;
+      this.renderNow(); // a new size empties it
+    }
+    return [0, ownHeight];
+  }
+
   requestRender(): void {
     if (this.frame || this.destroyed) return;
     this.frame = requestAnimationFrame(() => {
@@ -604,7 +952,6 @@ export class ModelView {
     const gl = this.gl;
     const { right, up, back } = this.basis();
     const { scale, target } = this.camera;
-    const radius = Math.max(Math.hypot(...this.half()), 1e-6);
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.instanceTexture);
@@ -616,14 +963,18 @@ export class ModelView {
     gl.uniformMatrix3fv(u.uAxes, false, [...right, ...up, ...back]);
     gl.uniform3fv(u.uTarget, target);
     // Parts the file hides can lie outside the model's bounds: leave room.
-    gl.uniform3f(u.uScale, (2 * scale) / this.cssWidth, (2 * scale) / this.cssHeight, 1 / (radius * 4));
+    gl.uniform3f(u.uScale, (2 * scale) / this.cssWidth, (2 * scale) / this.cssHeight, 1 / (this.radius() * 4));
+  }
+
+  private radius(): number {
+    return Math.max(Math.hypot(...this.half()), 1e-6);
   }
 
   /**
    * The batches that can be seen: of at least `least` pixels and, at least in
    * part, inside a box of the view. That is given in CSS pixels around its centre.
    */
-  private *visible(least: number, [x0, y0, x1, y1]: readonly number[]): Generator<Batch> {
+  private *visible(batches: readonly Batch[], least: number, [x0, y0, x1, y1]: readonly number[]): Generator<Batch> {
     const { right, up } = this.basis();
     const { scale, target } = this.camera;
     const smallest = least / (scale * this.dpr);
@@ -632,7 +983,7 @@ export class ModelView {
       const reach = half[0] * Math.abs(axis[0]) + half[1] * Math.abs(axis[1]) + half[2] * Math.abs(axis[2]);
       return (at + reach) * scale < from - 1 || (at - reach) * scale > to + 1;
     };
-    for (const batch of this.batches) {
+    for (const batch of batches) {
       if (batch.size < smallest || isOutside(batch, right, x0, x1) || isOutside(batch, up, y0, y1)) continue;
       yield batch;
     }
@@ -642,113 +993,233 @@ export class ModelView {
     return [-this.cssWidth / 2, -this.cssHeight / 2, this.cssWidth / 2, this.cssHeight / 2];
   }
 
-  private drawFaces(u: Uniforms, least: number, view = this.wholeView()) {
-    const gl = this.gl;
-    const { blocks, info } = this.scene!;
-    let bound = -1;
-    for (const { mesh, first, count } of this.visible(least, view)) {
-      const [start, size, , , , , , block] = info.meshes[mesh];
-      if (!size) continue;
-      if (block !== bound) gl.bindVertexArray(this.uploaded.get(blocks[block])!.faces);
-      bound = block;
-      gl.uniform1i(u.uFirst, first);
-      gl.drawElementsInstanced(gl.TRIANGLES, size, gl.UNSIGNED_INT, start * 4, count);
-    }
-  }
-
-  private drawEdges(u: Uniforms, least: number) {
-    const gl = this.gl;
-    const { blocks, info } = this.scene!;
-    let bound = -1;
-    for (const { mesh, first, count } of this.visible(least, this.wholeView())) {
-      const [, , start, size, , , , block] = info.meshes[mesh];
-      if (!size) continue;
-      if (block !== bound) gl.bindVertexArray(this.uploaded.get(blocks[block])!.lines);
-      bound = block;
-      gl.uniform1i(u.uFirst, first);
-      gl.drawArraysInstanced(gl.LINES, start, size, count);
-    }
-  }
-
   private detail(): Detail {
-    if (this.moving === undefined) return FULL_DETAIL;
-    const now = performance.now();
-    const frame = now - this.lastMove;
-    this.lastMove = now;
-    // Longer than that, and the user paused.
-    if (frame > SLOW_FRAME_MS && frame < STILL_MS) this.coarse = Math.min(this.coarse * 1.5, MOST_COARSE);
-    else if (frame < FAST_FRAME_MS) this.coarse = Math.max(this.coarse / 1.05, 1);
-    return { face: MOVING_DETAIL.face * this.coarse, edge: MOVING_DETAIL.edge * this.coarse };
+    const { coarse } = this.pace;
+    return { face: FULL_DETAIL.face * coarse, edge: FULL_DETAIL.edge * coarse };
   }
 
-  renderNow(): void {
-    if (this.contextLost || this.destroyed) return;
+  /** Sets the GPU up for one kind of thing to draw. */
+  private startPass(pass: 'edges' | 'probe' | number): Uniforms {
     const gl = this.gl;
-    const { face, faceU, edge, edgeU } = this.surface.programs;
-    const { background, part, accent, edge: edgeColor } = this.colors;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const height = Math.round(this.cssHeight * this.dpr);
-    gl.viewport(0, this.canvas.height - height, Math.round(this.cssWidth * this.dpr), height);
-    gl.clearColor(...background, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!this.scene || !this.instanceTexture) return;
-    const detail = this.detail();
-
+    const { face, faceU, edge, edgeU, pick, pickU } = this.surface.programs;
+    const { part, accent, edge: edgeColor } = this.colors;
+    const isOver = pass === GLASS || pass === THROUGH;
+    if (isOver) gl.enable(gl.BLEND);
+    else gl.disable(gl.BLEND);
+    gl.depthMask(!isOver);
+    gl.depthFunc(pass === THROUGH ? gl.GREATER : gl.LEQUAL);
+    if (pass === 'probe') {
+      this.use(pick, pickU);
+      return pickU;
+    }
+    if (pass === 'edges') {
+      this.use(edge, edgeU);
+      gl.uniform3fv(edgeU.uEdge, edgeColor);
+      gl.uniform3fv(edgeU.uAccent, accent);
+      return edgeU;
+    }
     this.use(face, faceU);
     gl.uniform3fv(faceU.uPart, part);
     gl.uniform1f(faceU.uPixel, 1 / this.camera.scale);
     gl.uniform3fv(faceU.uAccent, accent);
-    gl.uniform1i(faceU.uPass, 0);
-    this.drawFaces(faceU, detail.face);
-    if (this.showEdges) {
-      this.use(edge, edgeU);
-      gl.uniform3fv(edgeU.uEdge, edgeColor);
-      gl.uniform3fv(edgeU.uAccent, accent);
-      this.drawEdges(edgeU, detail.edge);
-    }
-    if (this.scene.info.transparent) {
-      this.use(face, faceU);
-      gl.uniform1i(faceU.uPass, 1);
-      gl.enable(gl.BLEND);
-      gl.depthMask(false);
-      this.drawFaces(faceU, detail.face);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-    }
-    gl.bindVertexArray(null);
+    gl.uniform1i(faceU.uPass, pass as number);
+    return faceU;
   }
 
-  /** The node whose part is at this point of the canvas, in CSS pixels. */
-  private pick(x: number, y: number): number | null {
+  /** What to draw of a mesh: its faces (0) or its edges (2). */
+  private versionOf(batch: Batch, part: 0 | 2, isRough: boolean): Version | null {
+    const { blocks, info } = this.scene!;
+    const mesh = info.meshes[batch.mesh];
+    const block = blocks[mesh[7]];
+    const uploaded = this.uploaded.get(block); // not there if the other view already shows another model
+    if (!uploaded || !mesh[part + 1]) return null;
+    const pixels = batch.size * this.camera.scale * this.dpr;
+    const version = (isRough && this.simple.find(block, batch.inBlock, pixels, part)) || null;
+    if (version) return version[1] ? version : null;
+    return [mesh[part], mesh[part + 1], part ? uploaded.lines : uploaded.faces];
+  }
+
+  private *drawPass(
+    pass: 'edges' | number,
+    batches: readonly Batch[],
+    least: number,
+    isRough: boolean,
+  ): Drawing {
+    const gl = this.gl;
+    const part = pass === 'edges' ? 2 : 0;
+    let u = this.startPass(pass);
+    let bound: WebGLVertexArrayObject | null = null;
+    for (const batch of this.visible(batches, least, this.wholeView())) {
+      const version = this.versionOf(batch, part, isRough);
+      if (!version) continue;
+      const [first, count, array] = version;
+      if (array !== bound) gl.bindVertexArray(array);
+      bound = array;
+      gl.uniform1i(u.uFirst, batch.first);
+      if (part) gl.drawArraysInstanced(gl.LINES, first, count, batch.count);
+      else gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4, batch.count);
+      if (yield DRAW_COST + (count / 3) * batch.count) {
+        u = this.startPass(pass);
+        bound = null;
+      }
+    }
+  }
+
+  /** The whole picture. */
+  private *drawing({ face, edge }: Detail, isRough: boolean): Drawing {
+    const { batches, selectedBatches } = this;
+    yield* this.drawPass(SOLID, batches, face, isRough);
+    if (this.showEdges) yield* this.drawPass('edges', batches, edge, isRough);
+    if (selectedBatches.length > 0) {
+      yield* this.drawPass(THROUGH, selectedBatches, face, isRough);
+      yield* this.drawPass(IN_FRONT, selectedBatches, face, isRough);
+    }
+    const glass = batches.filter((batch) => batch.isGlass);
+    if (glass.length > 0) yield* this.drawPass(GLASS, glass, face, isRough);
+  }
+
+  /** Draws to the part of the canvas that this view has, and shows it. */
+  private onScreen(draw: (corner: [number, number]) => void) {
+    const gl = this.gl;
+    const { canvas } = this.surface;
+    const [width, height] = this.pixels();
+    const [left, top] = this.main?.room(width, height) ?? [0, 0];
+    const corner: [number, number] = [left, canvas.height - top - height];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(...corner, width, height);
+    gl.viewport(...corner, width, height);
+    draw(corner);
+    gl.bindVertexArray(null);
+    this.flat?.drawImage(canvas, left, top, width, height, 0, 0, width, height);
+  }
+
+  renderNow(): void {
+    if (this.contextLost || this.destroyed || this.main?.destroyed) return;
+    const gl = this.gl;
+    const { scene } = this;
+    this.slow.stop();
+    this.tell();
+    const isMoving = this.pace.isMoving;
+    const isReady = this.isLarge && scene !== null && this.simple.areReady(scene.blocks);
+    if (!isMoving && this.isLarge && this.isWhole && !isReady) {
+      this.drawAll();
+      return;
+    }
+    this.isRough = isMoving || isReady;
+    this.onScreen(() => {
+      gl.depthMask(true);
+      gl.clearColor(...this.colors.background, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (!scene || !this.instanceTexture) return;
+      const drawing = this.drawing(this.isRough ? this.detail() : FULL_DETAIL, this.isRough);
+      while (!drawing.next(false).done);
+    });
+    if (!isMoving && isReady) this.drawAll();
+  }
+
+  /** Draws a large model with all there is. Until that is done, the last picture stays. */
+  private drawAll() {
+    if (this.contextLost || this.destroyed || !this.instanceTexture) return;
+    this.isRough = true; // until it is there
+    this.slow.start(...this.pixels(), this.colors.background, this.drawing(FULL_DETAIL, false), (picture) => {
+      const gl = this.gl;
+      const { copy, copyU } = this.surface.programs;
+      this.isRough = false;
+      this.onScreen((corner) => {
+        gl.useProgram(copy);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, picture);
+        gl.uniform1i(copyU.uPicture, 0);
+        gl.uniform2i(copyU.uCorner, ...corner);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.enable(gl.DEPTH_TEST);
+      });
+    });
+  }
+
+  /** Tells whether the box around a placed mesh is at a point of the view, in CSS pixels from its centre. */
+  private near(x: number, y: number): (slot: number, mesh: number) => boolean {
+    const { right, up } = this.basis();
+    const { scale, target } = this.camera;
+    const { places, states } = this;
+    const { meshes } = this.scene!.info;
+    const isAt = (at: number, half: MeshRange, axis: Vec3, wanted: number) => {
+      let middle = 0;
+      let reach = 0;
+      for (let k = 0; k < 3; k++) middle += (places[at + 4 * k + 3] - target[k]) * axis[k];
+      for (let j = 0; j < 3; j++) {
+        let along = 0;
+        for (let k = 0; k < 3; k++) along += places[at + 4 * k + j] * axis[k];
+        reach += Math.abs(along) * half[4 + j];
+      }
+      return Math.abs(middle * scale - wanted) <= reach * scale + 2;
+    };
+    return (slot, mesh) => {
+      const at = slot * INSTANCE_TEXELS * 4;
+      return states[slot] !== HIDDEN && isAt(at, meshes[mesh], right, x) && isAt(at, meshes[mesh], up, y);
+    };
+  }
+
+  /** Draws one point of the view, given in CSS pixels, and reads what is there. */
+  private probe(x: number, y: number): Found | null {
     if (!this.scene || !this.instanceTexture || this.contextLost) return null;
     const gl = this.gl;
+    const places = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1];
     if (!this.pickTarget) {
       this.pickTarget = gl.createFramebuffer();
-      this.pickTexture = this.gl.createTexture();
       this.pickDepth = gl.createRenderbuffer();
-      gl.bindTexture(gl.TEXTURE_2D, this.pickTexture);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickTarget);
+      this.pickTextures = places.map((place) => {
+        const texture = gl.createTexture()!;
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, place, gl.TEXTURE_2D, texture, 0);
+        return texture;
+      });
       gl.bindRenderbuffer(gl.RENDERBUFFER, this.pickDepth);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, 1, 1);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickTarget);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.pickTexture, 0);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.pickDepth);
+      gl.drawBuffers(places);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickTarget);
+    gl.disable(gl.SCISSOR_TEST);
     // A viewport moved so that the one pixel of the target is the one asked for.
     gl.viewport(-Math.floor(x), -Math.floor(this.cssHeight - 1 - y), Math.round(this.cssWidth), Math.round(this.cssHeight));
+    gl.depthMask(true);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const { pick, pickU } = this.surface.programs;
-    this.use(pick, pickU);
     const [px, py] = [Math.floor(x) - this.cssWidth / 2, this.cssHeight / 2 - Math.floor(y)];
-    this.drawFaces(pickU, FULL_DETAIL.face, [px - 1, py - 2, px + 2, py + 1]);
+    const { uFirst } = this.startPass('probe');
+    const isNear = this.near(px + 0.5, py - 0.5);
+    for (const batch of this.visible(this.batches, FULL_DETAIL.face, [px - 1, py - 2, px + 2, py + 1])) {
+      const version = this.versionOf(batch, 0, true); // off by a pixel at most
+      if (!version) continue;
+      gl.bindVertexArray(version[2]);
+      for (let slot = batch.first; slot < batch.first + batch.count; slot++) {
+        if (!isNear(slot, batch.mesh)) continue;
+        gl.uniform1i(uFirst, slot);
+        gl.drawElementsInstanced(gl.TRIANGLES, version[1], gl.UNSIGNED_INT, version[0] * 4, 1);
+      }
+    }
     gl.bindVertexArray(null);
-    const pixel = new Uint8Array(4);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const instance = pixel[0] + pixel[1] * 256 + pixel[2] * 65536 + pixel[3] * 16777216 - 1;
-    return instance >= 0 ? this.nodeOf[instance] : null;
+    const [instance, depth] = places.map((place) => {
+      const pixel = new Uint8Array(4);
+      gl.readBuffer(place);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return pixel[0] + pixel[1] * 256 + pixel[2] * 65536 + pixel[3] * 16777216;
+    });
+    if (instance === 0) return null;
+    const { right, up, back } = this.basis();
+    const { scale, target } = this.camera;
+    const [across, above] = [(x - this.cssWidth / 2) / scale, (this.cssHeight / 2 - y) / scale];
+    const behind = (1 - (2 * depth) / 16777214) * this.radius() * 4 - dot(target, back);
+    return {
+      node: this.nodeOf[instance - 1],
+      at: target.map((v, k) => v + right[k] * across + up[k] * above + back[k] * behind) as Vec3,
+    };
   }
 
   // ── Input ────────────────────────────────────────────────────────────────
@@ -761,14 +1232,14 @@ export class ModelView {
   private bindInput() {
     const { signal } = this.listening;
     const canvas = this.canvas;
-    canvas.addEventListener('webglcontextlost', this.onContextLost, { signal });
-    canvas.addEventListener('webglcontextrestored', this.onContextRestored, { signal });
+    this.surface.canvas.addEventListener('webglcontextlost', this.onContextLost, { signal });
+    this.surface.canvas.addEventListener('webglcontextrestored', this.onContextRestored, { signal });
     canvas.addEventListener('wheel', this.onWheel, { passive: false, signal });
     canvas.addEventListener('pointerdown', this.onPointerDown, { signal });
     canvas.addEventListener('pointermove', this.onPointerMove, { signal });
     canvas.addEventListener('pointerup', this.onPointerUp, { signal });
     canvas.addEventListener('pointercancel', this.onPointerUp, { signal });
-    canvas.addEventListener('dblclick', () => this.fit(), { signal });
+    canvas.addEventListener('dblclick', () => this.showAll(), { signal });
     canvas.addEventListener('contextmenu', (event) => event.preventDefault(), { signal });
   }
 
@@ -785,7 +1256,7 @@ export class ModelView {
     this.canvas.setPointerCapture(event.pointerId);
     const point = this.localPoint(event);
     this.pointers.set(event.pointerId, point);
-    this.pressed = this.pointers.size === 1 && event.button === 0 ? point : null;
+    this.pressed = this.pointers.size === 1 && event.button === 0 ? { ...point, found: this.probe(point.x, point.y) } : null;
     this.canvas.classList.add('uv-dragging');
   };
 
@@ -801,9 +1272,11 @@ export class ModelView {
     const point = this.localPoint(event);
     if (this.pressed) {
       if (Math.hypot(point.x - this.pressed.x, point.y - this.pressed.y) < CLICK_DISTANCE) return;
+      if (event.buttons === 1 && !event.shiftKey) this.startTurn(this.pressed.found);
       this.pressed = null;
     }
     if (this.pointers.size === 2) {
+      this.endTurn();
       const before = this.pinch();
       this.pointers.set(event.pointerId, point);
       const after = this.pinch();
@@ -819,8 +1292,9 @@ export class ModelView {
 
   private onPointerUp = (event: PointerEvent) => {
     this.pointers.delete(event.pointerId);
+    this.endTurn();
     if (this.pointers.size === 0) this.canvas.classList.remove('uv-dragging');
-    if (this.pressed && event.type === 'pointerup') this.events.onPick?.(this.pick(this.pressed.x, this.pressed.y));
+    if (this.pressed && event.type === 'pointerup') this.events.onPick?.(this.pressed.found?.node ?? null);
     this.pressed = null;
   };
 
@@ -832,20 +1306,23 @@ export class ModelView {
 
   private onContextRestored = () => {
     this.contextLost = false;
-    this.surface.programs = createPrograms(this.gl);
+    if (!this.main) this.surface.programs = createPrograms(this.gl);
     this.upload();
     this.renderNow();
+    if (this.isWhole) this.finishScene();
   };
 
   destroy(): void {
     this.destroyed = true;
     if (this.frame) cancelAnimationFrame(this.frame);
-    clearTimeout(this.moving);
+    cancelAnimationFrame(this.paceFrame);
+    clearTimeout(this.zoomTimer);
+    this.stopGlide();
     this.resizeObserver.disconnect();
     this.releaseBuffers();
     this.listening.abort();
     this.canvas.classList.remove('uv-dragging');
     this.canvas.remove();
-    returnSurface(this.surface);
+    if (!this.main) returnSurface(this.surface);
   }
 }

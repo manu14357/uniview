@@ -34,6 +34,8 @@ interface StartedRead {
   /** What there was to see before the viewer took over. */
   soFar?: Parameters<OnLook>[0];
   onLook?: OnLook;
+  /** There are no bytes to read it from again. */
+  isKept?: boolean;
 }
 
 /** Reads started before the 3D viewer was shown, by the file's bytes. */
@@ -44,8 +46,12 @@ const started = new WeakMap<ArrayBuffer, StartedRead>();
  * while the page shows the viewer. The viewer takes the result with
  * {@link takeModelRead}. `data` itself is kept; the worker gets a copy.
  */
-export function startModelRead(format: SupportedFormat, fileName: string, data: ArrayBuffer): void {
-  if (typeof Worker === 'undefined') return;
+export function startModelRead(
+  format: SupportedFormat,
+  fileName: string,
+  data: ArrayBuffer,
+): StartedRead['reading'] | undefined {
+  if (typeof Worker === 'undefined') return undefined;
   const read: StartedRead = {
     reading: openModel(engineFor(format, data), fileName, data.slice(0), (soFar) => {
       read.soFar = soFar;
@@ -54,13 +60,19 @@ export function startModelRead(format: SupportedFormat, fileName: string, data: 
   };
   read.reading.catch(() => undefined); // reported by the viewer, if it is still shown
   started.set(data, read);
+  return read.reading;
+}
+
+/** Gives the viewer a model that is already read, in place of the bytes in `data`. */
+export function keepModelRead(data: ArrayBuffer, scene: ModelScene): void {
+  started.set(data, { reading: Promise.resolve({ scene, readMs: 0 }), isKept: true });
 }
 
 /** The read that {@link startModelRead} started for these bytes, once. `onLook` is as for {@link openModel}. */
 export function takeModelRead(data: ArrayBuffer, onLook: OnLook): StartedRead['reading'] | undefined {
   const read = started.get(data);
   if (!read) return undefined;
-  started.delete(data);
+  if (!read.isKept) started.delete(data);
   read.onLook = onLook;
   if (read.soFar) onLook(read.soFar);
   return read.reading;

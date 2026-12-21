@@ -43,6 +43,104 @@ for (const [file, format] of MODELS) {
   });
 }
 
+test('a selected part opens in a panel of its own, which can be resized and closed', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('./?file=nist-mtc-assembly.jt');
+  await expect(page.locator('.uv-coords')).toHaveText('152.4 × 101.6 × 107.7 mm', { timeout: 45_000 });
+  const model = page.getByRole('group', { name: /^3D model/ });
+  const part = page.locator('.uv-part-view');
+  const width = async (at: typeof part) => (await at.boundingBox())!.width;
+  const clickMiddle = async () => {
+    const box = (await model.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  const whole = await width(model);
+  await clickMiddle();
+  await expect(part.locator('.uv-part-view-name')).toHaveText('NIST mtc crada cover_23751');
+  await expect(part.locator('.uv-part-view-size')).toHaveText('152.4 × 101.6 × 25.05 mm');
+  expect(await width(part)).toBeCloseTo(whole / 2, -1);
+
+  const edge = page.getByRole('separator');
+  const at = (await edge.boundingBox())!;
+  await page.mouse.move(at.x, at.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 150, at.y + 200, { steps: 3 });
+  await page.mouse.up();
+  expect(await width(part)).toBeCloseTo(whole / 2 + 150, -1);
+  await edge.press('ArrowRight');
+  expect(await width(part)).toBeCloseTo(whole * 0.45 + 150, -1);
+  await edge.dblclick();
+  expect(await width(part)).toBeCloseTo(whole / 2, -1);
+
+  // Both are drawn, each in its own colours.
+  await expect(page.locator('.uv-model-canvas')).toHaveCount(2);
+  // A small part, chosen by its name.
+  await page.getByRole('button', { name: 'Parts', exact: true }).click();
+  await page.getByRole('button', { name: '91274A118 SHCS', exact: true }).first().click();
+  await expect(part.locator('.uv-part-view-name')).toHaveText('91274A118 SHCS');
+  await part.getByRole('button', { name: 'Find it in the model' }).click();
+  await expect(page.locator('.uv-zoom-readout')).not.toHaveText('100%');
+  await page.getByRole('button', { name: 'Close parts' }).click();
+  // The level above it holds only the screw again: the next one is the assembly.
+  await part.getByRole('button', { name: 'Show the assembly it is in' }).click();
+  await expect(part.locator('.uv-part-view-name')).toHaveText('NIST mtc crada assembly');
+  await expect(part.locator('.uv-part-view-size')).toHaveText('152.4 × 101.6 × 107.7 mm');
+  // That is in nothing but the model.
+  await part.getByRole('button', { name: 'Show the assembly it is in' }).click();
+  await expect(page.locator('.uv-zoom-readout')).toHaveText('100%');
+
+  // Closed, it comes back with the next click, or with the button.
+  await part.getByRole('button', { name: 'Close part' }).click();
+  await expect(part).toHaveCount(0);
+  expect(await width(model)).toBe(whole);
+  const button = page.getByRole('button', { name: 'Show the selected part on its own' });
+  await button.click();
+  await expect(part).toHaveCount(1);
+  await button.click();
+  await expect(part).toHaveCount(0);
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await button.click();
+  await model.press('Escape');
+  await expect(part).toHaveCount(0);
+  await expect(page.locator('.uv-model-notes')).toHaveText('');
+  expect(errors).toEqual([]);
+});
+
+test('a model turns with the cube, the keys and the mouse, also over the top', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // each view at once
+  await page.goto('./?file=nist-mtc-assembly.jt');
+  await expect(page.locator('.uv-coords')).toHaveText(/mm$/, { timeout: 45_000 });
+  const model = page.getByRole('group', { name: /^3D model/ });
+  /** The middle column says where the up axis goes, the last one how far the top shows to the viewer. */
+  const cube = () =>
+    page.locator('.uv-view-cube-box').evaluate((box) => {
+      const m = new DOMMatrix((box as HTMLElement).style.transform);
+      return [m.m11, m.m32, m.m33].map((v) => Math.round(v * 100) / 100 + 0);
+    });
+  const isometric = await cube();
+  await page.getByRole('button', { name: 'Front view' }).press('Enter');
+  await expect.poll(cube).toEqual([1, -1, 0]);
+  await page.getByRole('button', { name: 'Turn left' }).click();
+  await model.press('ArrowRight');
+  await expect.poll(cube).toEqual([1, -1, 0]);
+  await model.press('Home');
+  await expect.poll(cube).toEqual(isometric);
+
+  const box = (await model.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2 + 20, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 200, { steps: 4 });
+  // The mark is where the pointer took the model.
+  const mark = (await page.locator('.uv-model-pivot').boundingBox())!;
+  expect(Math.abs(mark.x + mark.width / 2 - x)).toBeLessThan(2);
+  expect(Math.abs(mark.y + mark.height / 2 - y)).toBeLessThan(2);
+  await page.mouse.up();
+  await expect(page.locator('.uv-model-pivot')).toBeHidden();
+  await expect.poll(async () => (await cube())[1]).toBeGreaterThan(0); // upside down
+});
+
 /** A STEP file of small pyramids in a row, or of an assembly of other files. */
 function step(name: string, pyramids: number, parts: string[] = []): string {
   const lines = [
@@ -132,4 +230,168 @@ test('an assembly gets its parts from the files it was opened with', async ({ pa
     ]);
   await expect(page.locator('.uv-coords')).toHaveText('90 × 10 × 10 mm');
   await expect(page.locator('.uv-model-notes')).toHaveText('1 part is in files that are not loaded.');
+});
+
+test('more models open after one that left its worker with much memory', async ({ page }) => {
+  // The page then replaces the worker, as it does after a file of some hundred megabytes.
+  await page.addInitScript(() => {
+    const workers: string[] = [];
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name !== 'uniview-model') return;
+        workers.push(options.name);
+        this.addEventListener('message', ({ data }) => {
+          if (data.type === 'model') data.memory = 1e9;
+        });
+      }
+    };
+    Object.assign(window, { workers });
+  });
+  const count = () => page.evaluate(() => (window as unknown as { workers: string[] }).workers.length);
+  await page.goto('./');
+  for (const parts of [3, 4, 5]) {
+    const before = await count();
+    await page.setInputFiles('input[type=file]', upload(`model-${parts}.step`, step('after', parts)));
+    await expect(page.locator('.uv-coords')).toHaveText(`${20 * parts - 10} × 10 × 10 mm`, { timeout: 45_000 });
+    await expect.poll(count).toBeGreaterThan(before);
+  }
+});
+
+/** A glTF file with a wavy plate of 20,000 triangles that is there `count` times. */
+function plates(count: number): string {
+  const [steps, row] = [100, 101];
+  const positions = new Float32Array(row * row * 3);
+  const indices = new Uint32Array(steps * steps * 6);
+  for (let i = 0; i < row * row; i++) {
+    const [x, y] = [i % row, Math.floor(i / row)];
+    positions.set([x / steps, y / steps, Math.sin(x / 9) / 20], i * 3);
+    if (x < steps && y < steps) indices.set([i, i + 1, i + row, i + row, i + 1, i + row + 1], (y * steps + x) * 6);
+  }
+  const data = Buffer.concat([Buffer.from(positions.buffer), Buffer.from(indices.buffer)]);
+  const across = Math.ceil(Math.sqrt(count));
+  const nodes = Array.from({ length: count }, (_, i) => ({ mesh: 0, translation: [(i % across) * 1.2, Math.floor(i / across) * 1.2, 0] }));
+  return JSON.stringify({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: nodes.map((_, i) => i) }],
+    nodes,
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: row * row, type: 'VEC3', min: [0, 0, -0.05], max: [1, 1, 0.05] },
+      { bufferView: 1, componentType: 5125, count: indices.length, type: 'SCALAR' },
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: positions.byteLength },
+      { buffer: 0, byteOffset: positions.byteLength, byteLength: indices.byteLength },
+    ],
+    buffers: [{ byteLength: data.length, uri: `data:application/octet-stream;base64,${data.toString('base64')}` }],
+  });
+}
+
+test('a large model keeps all parts while it moves, with fewer triangles', async ({ page }) => {
+  await page.addInitScript(() => {
+    /** Placed meshes and triangles of each picture. */
+    const pictures: [number, number][] = [];
+    let isReady = false;
+    const { clear, drawElementsInstanced } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.clear = function (mask) {
+      // The view of drawings, which gets ready meanwhile, has no depth.
+      if (mask & WebGL2RenderingContext.DEPTH_BUFFER_BIT) pictures.push([0, 0]);
+      clear.call(this, mask);
+    };
+    WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
+      const picture = pictures.at(-1)!;
+      picture[0] += instances;
+      picture[1] += (count / 3) * instances;
+      drawElementsInstanced.call(this, mode, count, type, offset, instances);
+    };
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }) => (isReady ||= data.type === 'simple'));
+      }
+    };
+    Object.assign(window, { pictures, isReady: () => isReady });
+  });
+  type Page = { pictures: [number, number][]; isReady: () => boolean };
+  const last = () => page.evaluate(() => (window as unknown as Page).pictures.at(-1));
+  await page.goto('./');
+  await page.setInputFiles('input[type=file]', { name: 'plates.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from(plates(225)) });
+  await expect(page.locator('.uv-coords')).toHaveText(/mm$/, { timeout: 45_000 });
+  await expect.poll(() => page.evaluate(() => (window as unknown as Page).isReady()), { timeout: 45_000 }).toBe(true);
+  await expect.poll(last).toEqual([225, 4_500_000]);
+
+  const box = (await page.locator('.uv-model-canvas').locator('..').boundingBox())!;
+  await page.evaluate(() => ((window as unknown as Page).pictures.length = 0));
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
+  // At rest, all of it is drawn again.
+  await expect.poll(last, { timeout: 20_000 }).toEqual([225, 4_500_000]);
+  await page.mouse.up();
+  const moving = await page.evaluate(() => (window as unknown as Page).pictures.slice(0, -1));
+  // What is under the pointer is looked for in the parts that are there, and not in all.
+  expect(moving.shift()![0]).toBe(1);
+  expect(moving.length).toBeGreaterThan(0);
+  for (const [parts, triangles] of moving) {
+    expect(parts).toBe(225);
+    expect(triangles).toBeLessThan(2_300_000);
+  }
+});
+
+test('a model that was opened before opens without its file', async ({ page }) => {
+  const text = step('kept', 9000);
+  const requests: string[] = [];
+  await page.route('**/samples/nist-ctc-01.stp', (route) => {
+    requests.push(route.request().method());
+    return route.fulfill({ body: text, headers: { etag: '"1"', 'content-type': 'model/step', 'content-length': String(text.length) } });
+  });
+  const size = '179,990 × 10 × 10 mm';
+  const entries = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const open = indexedDB.open('uniview-models', 1);
+          open.onupgradeneeded = () => ['entries', 'scenes', 'blocks'].forEach((name) => open.result.createObjectStore(name));
+          open.onsuccess = () => {
+            const count = open.result.transaction('entries').objectStore('entries').count();
+            count.onsuccess = () => {
+              open.result.close();
+              resolve(count.result);
+            };
+          };
+        }),
+    );
+  // Which files the 3D workers are given.
+  await page.addInitScript(() => {
+    const read: string[] = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const { type, fileName } = (args[0] ?? {}) as { type?: string; fileName?: string };
+      if (type === 'open' && fileName) read.push(fileName);
+      Reflect.apply(post, this, args);
+    };
+    Object.assign(window, { read });
+  });
+  const read = () => page.evaluate(() => (window as unknown as { read: string[] }).read);
+
+  await page.goto('./?file=nist-ctc-01.stp');
+  await expect(page.locator('.uv-coords')).toHaveText(size, { timeout: 45_000 });
+  expect(await read()).toEqual(['nist-ctc-01.stp']);
+  await expect.poll(entries, { timeout: 20_000 }).toBe(1);
+
+  await page.reload();
+  await expect(page.locator('.uv-coords')).toHaveText(size, { timeout: 45_000 });
+  await expect(page.locator('.info')).toContainText('STEP');
+  expect(await read()).toEqual([]);
+  // Its parts are there, and the file itself when it is asked for.
+  await page.getByRole('button', { name: 'Parts', exact: true }).click();
+  await expect(page.locator('.uv-part').first()).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download original file' }).click();
+  const saved = await (await download).createReadStream();
+  let bytes = 0;
+  for await (const chunk of saved) bytes += (chunk as Buffer).length;
+  expect(bytes).toBe(text.length);
+  expect(requests).toHaveLength(3);
 });

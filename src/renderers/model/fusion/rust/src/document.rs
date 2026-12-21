@@ -4,7 +4,9 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use uniview_acis::topology::{self, Model};
-use uniview_acis::{mesh, Stream};
+use uniview_acis::mesh::{self, Meshing};
+use uniview_acis::Stream;
+use uniview_brep::Extent;
 use uniview_model::{Mesh, Placement, DEFAULT_COLOR};
 
 use crate::design::{self, Design, Look};
@@ -122,11 +124,9 @@ impl<'a> Document<'a> {
         (found.size() > 0.0).then(|| [found.low.map(|p| p * shapes.unit), found.high.map(|p| p * shapes.unit)])
     }
 
-    /// Meshes the bodies that `wanted` lists, for a model of the size `whole`,
-    /// and gives each to `found` as soon as it is made. Counts the faces there
-    /// are and those that are missing.
-    pub fn mesh(&self, wanted: &[u64], whole: f64, mut found: impl FnMut(u64, Mesh)) -> [usize; 2] {
-        let mut faces = [0; 2];
+    /// The files with the bodies that `wanted` lists, for a model of the size
+    /// `whole`.
+    pub fn files(&self, wanted: &[u64], whole: f64) -> Vec<Bodies<'_>> {
         let mut places: Vec<(&str, usize, u64)> = Vec::new();
         for body in wanted {
             if let Some((_, number)) = self.find(*body) {
@@ -134,17 +134,20 @@ impl<'a> Document<'a> {
             }
         }
         places.sort_unstable();
+        let mut files = Vec::new();
         for group in places.chunk_by(|a, b| a.0 == b.0) {
             let Some(Some(shapes)) = self.shapes.get(group[0].0) else { continue };
-            let is_wanted = |number: usize| group.binary_search_by_key(&number, |one| one.1).is_ok();
-            let [all, missing] = mesh::mesh_each(&shapes.model, shapes.unit, whole / shapes.unit, is_wanted, |number, mesh| {
-                for (.., body) in group.iter().filter(|one| one.1 == number) {
-                    found(*body, mesh.clone());
-                }
-            });
-            faces = [faces[0] + all, faces[1] + missing];
+            let mut all = Extent::NONE;
+            let mut bodies = Vec::new();
+            for same in group.chunk_by(|a, b| a.1 == b.1) {
+                let extent = mesh::extent(&shapes.model, same[0].1);
+                all.join(&extent);
+                bodies.push((same[0].1, extent.size(), same.iter().map(|one| one.2).collect()));
+            }
+            let meshing = Meshing::new(&shapes.model, shapes.unit, (whole / shapes.unit).max(all.size()));
+            files.push(Bodies { meshing, unit: shapes.unit, bodies });
         }
-        faces
+        files
     }
 
     /// The mesh of a body that is one by itself.
@@ -176,6 +179,15 @@ impl<'a> Document<'a> {
             }
         }
     }
+}
+
+/// The bodies of a file that a design shows.
+pub struct Bodies<'a> {
+    pub meshing: Meshing<'a>,
+    /// In millimetres.
+    pub unit: f64,
+    /// Of each the number in the file, the size in its unit, and the records.
+    pub bodies: Vec<(usize, f64, Vec<u64>)>,
 }
 
 impl Shapes {

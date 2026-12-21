@@ -4,8 +4,9 @@ import { useLatest } from '../../../core/hooks';
 import { detectFormat } from '../../../core/formats';
 import { loadSource } from '../../../core/loadSource';
 import type { RendererProps, ResolveFile } from '../../../core/types';
-import { CubeIcon, EdgesIcon, PartsIcon } from '../../../ui/icons';
+import { CubeIcon, EdgesIcon, PartsIcon, SplitIcon } from '../../../ui/icons';
 import { LoadingPanel } from '../../../ui/Panels';
+import { SplitPane } from '../../../ui/SplitPane';
 import { ToolButton } from '../../../ui/Toolbar';
 import { engineFor } from '../formats';
 import { STANDARD_VIEWS, type StandardView } from './camera';
@@ -23,11 +24,15 @@ import {
 } from './folder';
 import { openModel, READERS } from './modelClient';
 import { takeModelRead } from './preload';
+import { ModelStage, type StageHandle } from './ModelStage';
 import { ModelView } from './ModelView';
+import { outerOf, partScene } from './partScene';
+import { recallPart } from './recall';
 import { formatLength } from './lengths';
 import { modelPalette } from './palette';
-import { selectedNodes, shownNodes } from './parts';
+import { pathTo, selectedNodes, shownNodes } from './parts';
 import { PartsPanel } from './PartsPanel';
+import { PartView } from './PartView';
 import type { ModelInfo, ModelScene } from './protocol';
 
 /** Files downloaded at the same time. The workers read them one after the other, so that none waits for the network. */
@@ -85,11 +90,15 @@ async function withParts(
     try {
       const source = await resolveFile(file, { path });
       if (!source) return null;
-      const { data, mime } = await loadSource(source, { fileName: file, signal });
+      const recall = recallPart(file);
+      const { data, mime, identity } = await loadSource(source, { fileName: file, signal, isKnown: recall.isKnown });
+      if (recall.found) return recall.found.scene;
       const format = detectFormat({ data, name: file, mime });
       if (!format) return null;
-      const part = await openModel(engineFor(format, data), file, data);
-      return part.scene;
+      const fileSize = data.byteLength; // before the worker takes it
+      const { scene: part, readMs } = await openModel(engineFor(format, data), file, data);
+      recall.remember(identity, { format, fileSize, scene: part }, readMs, typeof source === 'string');
+      return part;
     } catch (cause) {
       assembly.note(`${file}: ${cause instanceof Error ? cause.message : 'The file could not be read.'}`);
       return null;
@@ -117,17 +126,31 @@ export default function ModelRenderer({
 }: RendererProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
+  const stageRef = useRef<StageHandle>(null);
   const [info, setInfo] = useState<ModelInfo | null>(null);
+  const [scene, setScene] = useState<ModelScene | null>(null);
   const [zoom, setZoom] = useState(1);
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   const [selected, setSelected] = useState<number | null>(null);
+  /** Shows the selected part in a panel of its own, except the one whose panel was closed. */
+  const [hasPartView, setHasPartView] = useState(true);
+  const [closedPart, setClosedPart] = useState<number | null>(null);
+  /** The part from which the user went to the assembly that is selected now. */
+  const [inner, setInner] = useState<number | null>(null);
   const [edges, setEdges] = useState(true);
   const [partsOpen, setPartsOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const select = useCallback((node: number | null) => {
+    setSelected(node);
+    setInner(null);
+    setClosedPart(null);
+  }, []);
   const [progress, setProgress] = useState<string | null>(null);
   const callbacks = useLatest({ onReady, onFail, resolveFile });
   const themeRef = useLatest(theme);
-  const stateRef = useLatest({ hidden, selected });
+  /** In an assembly that was reached from a part, the part stays marked. */
+  const marked = inner ?? selected;
+  const stateRef = useLatest({ hidden, marked });
   /** The model as its own file holds it, before parts from other files. */
   const baseRef = useRef<ModelScene | null>(null);
   const signalRef = useRef<AbortSignal | null>(null);
@@ -141,10 +164,12 @@ export default function ModelRenderer({
         const view = viewRef.current;
         if (signal.aborted || !view) return;
         const { nodes } = scene.info;
-        const known = before && before.blocks[0] === scene.blocks[0] ? before.info.nodes : [];
-        const isFirst = known.length === 0;
+        const isFirst = before?.blocks[0] !== scene.blocks[0] || before === null;
+        // Those of a draft are not the ones that come after it.
+        const known = !isFirst && before!.info.draft === scene.info.draft ? before!.info.nodes : [];
+        const isKnown = known.length > 0;
         // The user may have hidden parts since the last time, and the file shows others.
-        const now = new Set(isFirst ? [] : stateRef.current.hidden);
+        const now = new Set(isKnown ? stateRef.current.hidden : []);
         nodes.forEach(({ hidden = false }, i) => {
           if (hidden === (known[i]?.hidden ?? false)) return;
           if (hidden) now.add(i);
@@ -155,18 +180,19 @@ export default function ModelRenderer({
         if (isFirst) view.setScene(scene);
         else view.growScene(scene);
         const shown = shownNodes(nodes, now);
-        const marked = selectedNodes(nodes, isFirst ? null : stateRef.current.selected);
+        const isMarked = selectedNodes(nodes, isKnown ? stateRef.current.marked : null);
         view.setParts(
           (node) => shown[node],
-          (node) => marked[node],
+          (node) => isMarked[node],
         );
-        if (isFirst) setSelected(null);
+        if (!isKnown) select(null);
         setHidden(now);
         setInfo(scene.info);
+        setScene(scene);
         if (isStart) onFirst?.(scene);
       };
     },
-    [stateRef],
+    [stateRef, select],
   );
 
   useEffect(() => {
@@ -213,7 +239,9 @@ export default function ModelRenderer({
       try {
         view = new ModelView(host, modelPalette(themeRef.current), {
           onZoom: setZoom,
-          onPick: setSelected,
+          onPick: select,
+          onTurn: (yaw, pitch) => stageRef.current?.turn(yaw, pitch),
+          onPivot: (at) => stageRef.current?.pivot(at),
         });
       } catch (cause) {
         opening.catch(() => undefined);
@@ -227,7 +255,10 @@ export default function ModelRenderer({
       }
       viewRef.current = view;
       opening.then(
-        show,
+        (scene) => {
+          show(scene);
+          if (!controller.signal.aborted) view?.finishScene();
+        },
         (cause) => {
           if (controller.signal.aborted) return;
           const message = cause instanceof Error ? cause.message : 'The model could not be read.';
@@ -242,7 +273,7 @@ export default function ModelRenderer({
       view?.destroy();
       viewRef.current = null;
     };
-  }, [data, fileName, format, callbacks, themeRef, shows]);
+  }, [data, fileName, format, callbacks, themeRef, shows, select]);
 
   useEffect(() => {
     viewRef.current?.setPalette(modelPalette(theme));
@@ -253,12 +284,12 @@ export default function ModelRenderer({
   useEffect(() => {
     if (!info) return;
     const shown = shownNodes(info.nodes, hidden);
-    const marked = selectedNodes(info.nodes, selected);
+    const isMarked = selectedNodes(info.nodes, marked);
     viewRef.current?.setParts(
       (node) => shown[node],
-      (node) => marked[node],
+      (node) => isMarked[node],
     );
-  }, [info, hidden, selected]);
+  }, [info, hidden, marked]);
 
   /** Reads the parts again, with the folders the user has given since, and shows the result. */
   const reread = () => {
@@ -278,6 +309,7 @@ export default function ModelRenderer({
         (scene) => {
           if (signal.aborted) return;
           show(scene);
+          view.finishScene();
           setProgress(null);
         },
         () => {
@@ -317,18 +349,47 @@ export default function ModelRenderer({
       ),
     );
 
+  const isPartClosed = closedPart !== null && closedPart === selected;
+  const part = useMemo(
+    () => (hasPartView && !isPartClosed && scene && selected !== null ? partScene(scene, selected) : null),
+    [hasPartView, isPartClosed, scene, selected],
+  );
+  const togglePartView = () => {
+    // After a part was closed, the button brings it back.
+    if (!isPartClosed) setHasPartView((v) => !v);
+    setClosedPart(null);
+  };
+  const outer = useMemo(() => (part && selected !== null ? outerOf(scene!, selected) : null), [part, scene, selected]);
+  const showOuter = () => {
+    if (outer === null) {
+      viewRef.current?.showAll(); // it is the whole model
+      return;
+    }
+    select(outer);
+    setInner(inner ?? selected);
+  };
+  const findSelected = () => {
+    if (!info || selected === null) return;
+    const path = pathTo(info.nodes, selected);
+    if (path.some((node) => hidden.has(node))) setHidden(new Set([...hidden].filter((node) => !path.includes(node))));
+    viewRef.current?.showNodes(selectedNodes(info.nodes, selected));
+  };
+
   usePublishControls(
     info
       ? {
           zoom,
           zoomIn: () => viewRef.current?.zoomBy(1.25),
           zoomOut: () => viewRef.current?.zoomBy(0.8),
-          fit: () => viewRef.current?.fit(),
+          fit: () => viewRef.current?.showAll(),
           fitLabel: 'Fit model',
           tools: (
             <>
               <ToolButton label="Parts" active={partsOpen} onClick={() => setPartsOpen((v) => !v)}>
                 <PartsIcon />
+              </ToolButton>
+              <ToolButton label="Show the selected part on its own" active={hasPartView} onClick={togglePartView}>
+                <SplitIcon />
               </ToolButton>
               <ToolButton label="Edges" active={edges} onClick={() => setEdges((v) => !v)}>
                 <EdgesIcon />
@@ -386,89 +447,119 @@ export default function ModelRenderer({
   return (
     <div className="uv-cad">
       <div className="uv-cad-main">
-        <div ref={hostRef} className="uv-cad-host" />
-        <input
-          ref={(input) => {
-            folderInput.current = input;
-            input?.setAttribute('webkitdirectory', ''); // a whole folder, where there is no folder picker
-          }}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => {
-            const files = event.target.files;
-            if (files?.length) addFolder(pickedFiles(Array.from(files)));
-            event.target.value = '';
-          }}
-        />
-        {!info && (
-          <div className="uv-overlay">
-            <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
-          </div>
-        )}
-        {wanted.length > 0 && (
-          <div className="uv-model-wanted">
-            <div>
-              <p>
-                <strong>The parts of this assembly are in other files.</strong>
-              </p>
-              <p>
-                A web page may read only the files you give it. Open the assembly together with its parts, or
-                allow their folder once.
-              </p>
-              <p className="uv-model-wanted-action">
-                {toAllow.length > 0 ? (
-                  <>
-                    <button type="button" className="uv-button" onClick={allow}>
-                      Allow access to “{toAllow[0]}”{toAllow.length > 1 ? ` and ${toAllow.length - 1} more` : ''}
-                    </button>{' '}
-                    <button type="button" className="uv-link" onClick={chooseFolder}>
-                      or choose another folder
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="uv-button" onClick={chooseFolder}>
-                    Choose the assembly's folder
-                  </button>
-                )}
-              </p>
-              <p className="uv-model-wanted-tip">
-                Choose a folder above your projects, such as the whole drive's work folder, and every assembly in
-                it opens with its parts. Chrome and Edge remember it.
-              </p>
-              <p>It needs these files:</p>
-              <ul>
-                {wanted.slice(0, 8).map((file) => (
-                  <li key={file}>{file}</li>
-                ))}
-                {wanted.length > 8 && <li>and {(wanted.length - 8).toLocaleString()} more</li>}
-              </ul>
-            </div>
-          </div>
-        )}
-        {viewsOpen && info && (
-          <div className="uv-popover uv-model-views" role="dialog" aria-label="Standard views">
-            {(Object.keys(STANDARD_VIEWS) as StandardView[]).map((name) => (
-              <button
-                key={name}
-                type="button"
-                className="uv-menu-item"
-                onClick={() => {
-                  viewRef.current?.setView(name);
-                  setViewsOpen(false);
+        <SplitPane
+          label="Width of the model beside the selected part"
+          first={
+            <ModelStage
+              hostRef={hostRef}
+              viewRef={viewRef}
+              stageRef={stageRef}
+              label="3D model"
+              hasCube={info !== null && wanted.length === 0}
+              onEscape={() => select(null)}
+              onFind={findSelected}
+            >
+              <input
+                ref={(input) => {
+                  folderInput.current = input;
+                  input?.setAttribute('webkitdirectory', ''); // a whole folder, where there is no folder picker
                 }}
-              >
-                <span className="uv-menu-label">{name}</span>
-              </button>
-            ))}
-          </div>
-        )}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  const files = event.target.files;
+                  if (files?.length) addFolder(pickedFiles(Array.from(files)));
+                  event.target.value = '';
+                }}
+              />
+              {!info && (
+                <div className="uv-overlay">
+                  <LoadingPanel label="Reading model…" detail={progress ?? fileName} />
+                </div>
+              )}
+              {wanted.length > 0 && (
+                <div className="uv-model-wanted">
+                  <div>
+                    <p>
+                      <strong>The parts of this assembly are in other files.</strong>
+                    </p>
+                    <p>
+                      A web page may read only the files you give it. Open the assembly together with its parts, or
+                      allow their folder once.
+                    </p>
+                    <p className="uv-model-wanted-action">
+                      {toAllow.length > 0 ? (
+                        <>
+                          <button type="button" className="uv-button" onClick={allow}>
+                            Allow access to “{toAllow[0]}”{toAllow.length > 1 ? ` and ${toAllow.length - 1} more` : ''}
+                          </button>{' '}
+                          <button type="button" className="uv-link" onClick={chooseFolder}>
+                            or choose another folder
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="uv-button" onClick={chooseFolder}>
+                          Choose the assembly's folder
+                        </button>
+                      )}
+                    </p>
+                    <p className="uv-model-wanted-tip">
+                      Choose a folder above your projects, such as the whole drive's work folder, and every assembly in
+                      it opens with its parts. Chrome and Edge remember it.
+                    </p>
+                    <p>It needs these files:</p>
+                    <ul>
+                      {wanted.slice(0, 8).map((file) => (
+                        <li key={file}>{file}</li>
+                      ))}
+                      {wanted.length > 8 && <li>and {(wanted.length - 8).toLocaleString()} more</li>}
+                    </ul>
+                  </div>
+                </div>
+              )}
+              {viewsOpen && info && (
+                <div className="uv-popover uv-model-views" role="dialog" aria-label="Standard views">
+                  {(Object.keys(STANDARD_VIEWS) as StandardView[]).map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className="uv-menu-item"
+                      onClick={() => {
+                        viewRef.current?.setView(name);
+                        setViewsOpen(false);
+                      }}
+                    >
+                      <span className="uv-menu-label">{name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </ModelStage>
+          }
+          second={
+            part && (
+              <PartView
+                mainRef={viewRef}
+                scene={part}
+                node={selected!}
+                inner={inner}
+                theme={theme}
+                edges={edges}
+                onPick={select}
+                onOuter={showOuter}
+                onFind={findSelected}
+                onClose={() => setClosedPart(selected)}
+              />
+            )
+          }
+        />
         {partsOpen && info && (
           <PartsPanel
             nodes={info.nodes}
             hidden={hidden}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={select}
             onToggle={toggle}
             onAll={showAll}
             onClose={() => setPartsOpen(false)}

@@ -200,6 +200,55 @@ fn shows_the_parts_an_assembly_keeps_and_names_the_others() {
     assert_eq!(names, ["Assembly", "Bolt-1", "Bolt-2", "Nut-1"]);
 }
 
+/// An assembly of SolidWorks 2019 with this display data.
+fn assembly(data: &Bytes) -> Scene {
+    let streams: [(&str, &[u8]); 4] = [
+        ("ModelStamps", &[]),
+        ("_DL_VERSION_12000/Stamp", &[0]),
+        ("Contents/DisplayLists", &data.0),
+        ("swXmlContents/COMPINSTANCETREE", TREE.as_bytes()),
+    ];
+    read(&block_file(&streams)).unwrap()
+}
+
+#[test]
+fn a_wrong_count_of_bodies_does_not_take_those_of_the_next_part() {
+    let part = |data: Bytes, count, x| data.first_body(count, 1).square(x).after_face(|b| b.u16(0)).after_body("Body", |b| b.u16(0)).zeros(16);
+    let data = part(Bytes::default().use_of("Bolt-1@Top", [0.0; 3], "C:\\w\\Bolt.SLDPRT"), 3, 0.0);
+    let scene = assembly(&part(data.use_of("Nut-1@Top", [0.0; 3], "C:\\w\\Nut.SLDPRT"), 1, 1.0));
+    assert_eq!((&scene.nodes[1].meshes, &scene.nodes[3].meshes), (&vec![0], &vec![1]));
+    assert_eq!((scene.meshes[0].positions[0][0], scene.meshes[1].positions[0][0]), (0.0, 1000.0));
+}
+
+#[test]
+fn reads_a_large_part_in_several_steps() {
+    // The last table of a face is not used, so it can have any size.
+    let filled = |data: Bytes, x| {
+        let mut data = data.square(x);
+        data.0.truncate(data.0.len() - 16);
+        data.table(1, 8, &vec![0; 20 << 20])
+    };
+    for color in [Some(RED), None] {
+        let first = |b: Bytes| color.map_or_else(|| b.clone().u16(0), |color| b.clone().class("moVisualProperties_c").appearance(color));
+        let data = Bytes::default().use_of("Bolt-1@Top", [0.0; 3], "C:\\w\\Bolt.SLDPRT").first_body(4, 1);
+        let mut data = filled(data, 0.0).after_face(|b| b.u16(0)).after_body("Body", first);
+        for x in [1.0, 2.0, 3.0] {
+            data = filled(data.u16(0x8004).u16(1).u16(0x8006), x).after_face(|b| b.u16(0)).after_body("Body", |b| b.u16(0));
+        }
+        // The colour of the part comes after the last body.
+        data.0.truncate(data.0.len() - 2);
+        let data = data.class("moVisualProperties_c").appearance(BLUE).zeros(16);
+        let scene = assembly(&data.use_of("Bolt-2@Top", [0.0; 3], "C:\\w\\Bolt.SLDPRT").zeros(9000));
+        assert_eq!((&scene.nodes[1].meshes, &scene.nodes[2].meshes), (&vec![0, 1, 2, 3], &vec![0, 1, 2, 3]));
+        assert!(scene.meshes.iter().zip([0.0, 1000.0, 2000.0, 3000.0]).all(|(mesh, x)| mesh.positions[0][0] == x));
+        let colors: Vec<_> = scene.meshes.iter().map(|mesh| mesh.colors.first().copied()).collect();
+        match color {
+            Some(color) => assert_eq!((colors, scene.nodes[1].color), (vec![Some(color), Some(BLUE), Some(BLUE), Some(BLUE)], None)),
+            None => assert_eq!((colors, scene.nodes[1].color), (vec![None; 4], Some(BLUE))),
+        }
+    }
+}
+
 #[test]
 fn reads_triangles_from_streams_of_their_own() {
     let key = [7, 7, 7, 7, 1, 0, 0, 0];

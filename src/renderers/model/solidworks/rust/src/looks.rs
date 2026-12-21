@@ -25,6 +25,8 @@ const NO_TEXT: [u8; 8] = [0xff, 0xfe, 0xff, 0, 0, 0, 0, 0];
 /// Kinds of surfaces, such as 4001 for a plane.
 const SURFACES: std::ops::Range<u32> = 4001..4030;
 const MOST_STATES: u32 = 1000;
+/// More ends of edges than a surface has. A number that is larger is something else.
+const MOST_ENDS: u32 = 1 << 15;
 /// An empty text and a flag. One more flag says whether a picture follows.
 const BEFORE_PICTURE: [u8; 8] = [0xff, 0xfe, 0xff, 0, 1, 0, 0, 0];
 
@@ -55,7 +57,7 @@ pub struct Looks {
 }
 
 /// The appearances so far, with the numbers of their objects.
-#[derive(Default, Clone)]
+#[derive(Default)]
 pub struct Objects {
     /// The number of the last object, if that is known.
     last: Option<u32>,
@@ -70,7 +72,27 @@ pub struct Objects {
     ends_in_appearance: bool,
 }
 
+/// What [`Objects`] were at some time.
+pub struct Before {
+    last: Option<u32>,
+    appearances: usize,
+    tags: [Option<u16>; 3],
+    ends_in_appearance: bool,
+}
+
 impl Objects {
+    pub fn now(&self) -> Before {
+        let Self { last, body_class, property_tag, part_tag, ends_in_appearance, .. } = *self;
+        Before { last, appearances: self.appearances.len(), tags: [body_class, property_tag, part_tag], ends_in_appearance }
+    }
+
+    /// Forgets all that came since then.
+    pub fn go_back(&mut self, before: Before) {
+        self.appearances.truncate(before.appearances);
+        (self.last, self.ends_in_appearance) = (before.last, before.ends_in_appearance);
+        [self.body_class, self.property_tag, self.part_tag] = before.tags;
+    }
+
     fn skip(&mut self, count: u32) {
         self.last = self.last.map(|last| last.saturating_add(count));
     }
@@ -251,29 +273,42 @@ fn picture(reader: &Reader) -> Option<(usize, [u8; 3])> {
 }
 
 /// Reads the colours and names of the bodies, and the colour of their part.
-/// `bodies` has their faces, and `class` whether the classes are new here.
+/// `bodies` has their faces. `is_new_class` tells whether the classes are new here.
 pub fn read(data: &[u8], bodies: &[Vec<Face>], version: u32, objects: &mut Objects, mut is_new_class: bool) -> (Vec<Looks>, Option<Color>) {
+    read_first(data, bodies, bodies.len(), version, objects, &mut is_new_class)
+}
+
+/// The same for the first `count` of the bodies, where the part has more. Its
+/// colour comes after the last one.
+pub fn read_first(
+    data: &[u8],
+    bodies: &[Vec<Face>],
+    count: usize,
+    version: u32,
+    objects: &mut Objects,
+    is_new_class: &mut bool,
+) -> (Vec<Looks>, Option<Color>) {
     // A tag of a class has the number of that class, which is an object as well.
     let later_face = bodies.iter().flatten().nth(1).and_then(|face| u16_at(data, face.start.checked_sub(2)?));
-    if let Some(tag) = later_face.filter(|tag| is_new_class && tag & NEW_OBJECT != 0 && *tag != NEW_CLASS) {
+    if let Some(tag) = later_face.filter(|tag| *is_new_class && tag & NEW_OBJECT != 0 && *tag != NEW_CLASS) {
         objects.start(tag);
     }
     let mut part = None;
-    let mut all = Vec::with_capacity(bodies.len());
-    for (i, faces) in bodies.iter().enumerate() {
-        objects.skip(if is_new_class { 2 } else { 1 });
+    let mut all = Vec::with_capacity(count);
+    for (i, faces) in bodies.iter().enumerate().take(count) {
+        objects.skip(if *is_new_class { 2 } else { 1 });
         let mut looks = Looks { faces: Vec::with_capacity(faces.len()), ..Looks::default() };
         let mut reader = Reader::new(data, 0);
         let mut is_clear = true;
         for face in faces {
-            objects.skip(if is_new_class { 2 } else { 1 });
-            is_new_class = false;
+            objects.skip(if *is_new_class { 2 } else { 1 });
+            *is_new_class = false;
             reader.at = face.end;
             let slot = face_slot(&mut reader, version, objects);
             is_clear = slot.is_some();
             looks.faces.push(slot.and_then(Slot::color));
         }
-        let next = bodies.get(i + 1).and_then(|faces| faces.first()).map_or(data.len(), |face| face.start);
+        let next = bodies.get(i + 1).and_then(|faces| faces.first()).map_or(usize::MAX, |face| face.start);
         let mut rest = || if version < DISPLAY_STATES { old_body(&mut reader, objects) } else { body(&mut reader, next, objects) };
         if let Some((name, slot)) = is_clear.then(|| rest()).flatten() {
             looks.name = name;
@@ -476,9 +511,11 @@ fn surface(reader: &mut Reader) -> Option<()> {
     // The ends of the edges, which newer versions put more around.
     let start = reader.at;
     for (before, after) in [(0, 0), (2, 0), (2, 16)] {
-        let count = u32_at(data, start + before)? as usize;
-        let end = count.checked_mul(28).and_then(|size| size.checked_add(start + before + 8 + after));
-        let Some(end) = end.filter(|_| u32_at(data, start + before + 4) == Some(0)) else { continue };
+        let count = u32_at(data, start + before)?;
+        if count > MOST_ENDS || u32_at(data, start + before + 4) != Some(0) {
+            continue;
+        }
+        let end = start + before + 8 + count as usize * 28 + after;
         if is_list(data, end) {
             reader.at = end;
             return Some(());

@@ -246,7 +246,7 @@ mod tests {
         let whole = read(text.as_bytes()).unwrap();
         let mut plan = super::plan(text.as_bytes()).unwrap();
         let shares = plan.share_out_by(2, 1);
-        assert_eq!(shares.len(), 4);
+        assert_eq!(shares.len(), 3);
         let mut found = Vec::new();
         let mut collect = |scene: &uniview_model::Scene, numbers: &dyn Fn(usize) -> u32| {
             for (i, node) in scene.nodes.iter().enumerate() {

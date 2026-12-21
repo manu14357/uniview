@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -41,6 +42,20 @@ export function engineAssets(): Plugin {
       return null;
     },
   };
+}
+
+/**
+ * A short name for the present state of the 3D engines. Models that the browser
+ * remembers are read again once it changes.
+ */
+export function modelEngineStamp(): string {
+  const hash = createHash('sha256');
+  const models = resolve(import.meta.dirname, '../src/renderers/model');
+  for (const name of readdirSync(models).sort()) {
+    const engine = resolve(models, name, `engine/${name}_bg.wasm`);
+    if (existsSync(engine)) hash.update(readFileSync(engine));
+  }
+  return JSON.stringify(hash.digest('hex').slice(0, 16));
 }
 
 const RELATIVE_IMPORT = /\bimport\s*\(\s*["'`]\.|\b(?:from|import)\s*["']\./;

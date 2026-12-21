@@ -9,6 +9,7 @@ export { preloadEmail } from './renderers/email/preload';
 export { preloadImage } from './renderers/image/preload';
 export { setModelEngineBase } from './renderers/model/engineUrls';
 export { preloadModel } from './renderers/model/shared/preload';
+export { clearModelCache, setModelCacheLimit } from './renderers/model/shared/remembered';
 export { preloadPdf } from './renderers/pdf/preload';
 export { preloadSheet } from './renderers/sheet/preload';
 export { preloadWord } from './renderers/word/preload';

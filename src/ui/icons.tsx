@@ -82,6 +82,27 @@ export const PartsIcon = (p: IconProps) => (
     <path d="M14 6h6v5h-6zM14 16h6v5h-6z" />
   </Icon>
 );
+export const HomeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 11l8-7 8 7M6 9.5V20h12V9.5" />
+  </Icon>
+);
+export const LocateIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="6" />
+    <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
+  </Icon>
+);
+export const OuterIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 20V6M6 12l6-6 6 6M5 3h14" />
+  </Icon>
+);
+export const SplitIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 4v16" />
+  </Icon>
+);
 export const CubeIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />

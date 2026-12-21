@@ -88,6 +88,9 @@ pub struct Scene {
     pub early: Option<Packer>,
     /// Set by [`Scene::drop_found_edges`].
     pub without_edges: bool,
+    /// The nodes only stand in for others until all is read; see
+    /// [`Scene::start_nodes_again`].
+    pub is_draft: bool,
 }
 
 impl Scene {
@@ -131,6 +134,27 @@ impl Scene {
         }
     }
 
+    /// Takes away the nodes of a draft. The meshes stay, for the final ones.
+    pub fn start_nodes_again(&mut self) {
+        self.nodes.clear();
+        self.is_draft = false;
+        self.early.iter_mut().for_each(Packer::start_nodes_again);
+    }
+
+    /// Gives meshes that are still to come other numbers: `order` has the old
+    /// one of each, in the order in which they are going to be added.
+    pub fn reorder_meshes(&mut self, order: &[usize]) {
+        let mut numbers = vec![0; order.len()];
+        for (new, old) in order.iter().enumerate() {
+            numbers[*old] = new as u32;
+        }
+        for node in &mut self.nodes {
+            node.meshes.iter_mut().for_each(|mesh| *mesh = numbers[*mesh as usize]);
+            // A look shows those at the start that are made already.
+            node.meshes.sort_unstable();
+        }
+    }
+
     pub fn mesh_count(&self) -> usize {
         self.early.as_ref().map_or(self.meshes.len(), Packer::len)
     }
@@ -142,6 +166,16 @@ impl Scene {
 
     pub fn has_colors(&self, mesh: u32) -> bool {
         self.early.as_ref().map_or_else(|| !self.meshes[mesh as usize].colors.is_empty(), |packer| packer.has_colors(mesh))
+    }
+
+    /// Gives a mesh this colour where it has none. The viewer must not have it yet.
+    pub fn fill_colors(&mut self, mesh: u32, color: [u8; 4]) {
+        if let Some(packer) = &mut self.early {
+            return packer.fill_colors(mesh, color);
+        }
+        let mesh = &mut self.meshes[mesh as usize];
+        mesh.colors.resize(mesh.positions.len(), DEFAULT_COLOR);
+        mesh.colors.iter_mut().filter(|own| own[3] == 0).for_each(|own| *own = color);
     }
 
     /// Draws no edges but those that the file has, for a model with so many
@@ -234,6 +268,17 @@ mod tests {
         assert_eq!((both.meshes.len(), both.nodes.len()), (2, 4));
         assert_eq!((both.nodes[2].parent, both.nodes[3].parent), (None, Some(2)));
         assert_eq!(both.nodes[3].meshes, [1]);
+    }
+
+    #[test]
+    fn meshes_can_come_in_another_order() {
+        let mut scene = Scene::default();
+        scene.add_node(Node { meshes: vec![0, 2], ..Node::new("A", None) });
+        scene.add_node(Node { meshes: vec![1], ..Node::new("B", None) });
+        scene.reorder_meshes(&[2, 1, 0]);
+        assert_eq!((&scene.nodes[0].meshes[..], &scene.nodes[1].meshes[..]), (&[0, 2][..], &[1][..]));
+        scene.reorder_meshes(&[1, 2, 0]);
+        assert_eq!((&scene.nodes[0].meshes[..], &scene.nodes[1].meshes[..]), (&[1, 2][..], &[0][..]));
     }
 
     #[test]

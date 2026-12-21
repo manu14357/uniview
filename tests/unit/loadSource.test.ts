@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FetchError, loadSource, nameFromDisposition, nameFromUrl } from '../../src/core/loadSource';
+import { FetchError, identityOfResponse, loadSource, nameFromDisposition, nameFromUrl } from '../../src/core/loadSource';
 
 const signal = () => new AbortController().signal;
 
@@ -26,6 +26,34 @@ describe('nameFromDisposition', () => {
   });
 });
 
+describe('identityOfResponse', () => {
+  const answer = (headers: Record<string, string>) => new Response('', { headers });
+  const etag = { etag: '"v1"', 'content-length': '5' };
+  const url = 'https://example.com/a.step';
+
+  it('tells versions of a file apart', () => {
+    const first = identityOfResponse(url, answer(etag));
+    expect(first).toBeDefined();
+    expect(identityOfResponse(`${url}#part`, answer(etag))).toBe(first);
+    expect(identityOfResponse(url, answer({ ...etag, etag: '"v2"' }))).not.toBe(first);
+    expect(identityOfResponse(`${url}?id=2`, answer(etag))).not.toBe(first);
+    expect(identityOfResponse(url, answer({ 'last-modified': 'Mon, 21 Dec 2026 10:00:00 GMT' }))).toBeDefined();
+  });
+
+  it('knows a file whose address is signed anew', () => {
+    const signed = (query: string) => identityOfResponse(`${url}?id=1&${query}`, answer(etag));
+    expect(signed('X-Amz-Date=1&X-Amz-Signature=aa')).toBe(signed('X-Amz-Date=2&X-Amz-Signature=bb'));
+    expect(signed('se=1&sig=aa')).toBe(signed('se=2&sig=bb'));
+    expect(signed('se=1')).not.toBe(signed('se=2')); // not a signature by itself
+  });
+
+  it('says nothing when the server does not tell the version, or wants nothing kept', () => {
+    expect(identityOfResponse(url, answer({ 'content-length': '5' }))).toBeUndefined();
+    expect(identityOfResponse(url, answer({ ...etag, 'cache-control': 'private, no-store' }))).toBeUndefined();
+    expect(identityOfResponse('blob:https://example.com/1-2', answer(etag))).toBeUndefined();
+  });
+});
+
 describe('loadSource', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -44,6 +72,30 @@ describe('loadSource', () => {
     expect(loaded.name).toBe('notes.txt');
     expect(loaded.mime).toBe('text/plain');
     expect(new TextDecoder().decode(loaded.data)).toBe('hello');
+  });
+
+  it('does not read a file that is known', async () => {
+    const old = new File(['hello'], 'a.step', { lastModified: 1_700_000_000_000 });
+    const asked: [string, number][] = [];
+    const isKnown = (answer: boolean) => (identity: string, size: number) => {
+      asked.push([identity, size]);
+      return Promise.resolve(answer);
+    };
+    const known = await loadSource(old, { signal: signal(), isKnown: isKnown(true) });
+    expect([known.data.byteLength, known.name, known.identity]).toEqual([0, 'a.step', asked[0][0]]);
+    expect(asked[0][1]).toBe(5);
+    const other = await loadSource(old, { signal: signal(), isKnown: isKnown(false) });
+    expect(other.data.byteLength).toBe(5);
+
+    // Files that the page makes have the time of that as their date.
+    const made = await loadSource(new File(['hello'], 'a.step'), { signal: signal(), isKnown: isKnown(true) });
+    expect([made.data.byteLength, made.identity, asked.length]).toEqual([5, undefined, 2]);
+
+    let cancelled = false;
+    const body = new ReadableStream({ cancel: () => void (cancelled = true) });
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(body, { headers: { etag: '"1"', 'content-length': '9' } })));
+    const far = await loadSource('https://example.com/a.step', { signal: signal(), isKnown: isKnown(true) });
+    expect([far.data.byteLength, far.name, cancelled]).toEqual([0, 'a.step', true]);
   });
 
   it('fetches URLs, naming them from the response headers', async () => {

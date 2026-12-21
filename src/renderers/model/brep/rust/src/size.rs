@@ -54,6 +54,14 @@ impl Extent {
     }
 }
 
+/// The numbers of things of these sizes, the largest first and equal ones as
+/// they come. A model drawn in this order soon looks like the whole.
+pub fn largest_first(sizes: &[f64]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    order.sort_by(|a, b| sizes[*b].total_cmp(&sizes[*a]));
+    order
+}
+
 impl Shape {
     /// About how large a body is: the box around its edges, or around its
     /// surfaces if it has no edges.

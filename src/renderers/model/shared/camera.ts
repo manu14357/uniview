@@ -5,7 +5,7 @@ export type Vec3 = [number, number, number];
 export interface Camera {
   /** Angle around the up axis, in radians. */
   yaw: number;
-  /** Angle above the ground, -90 to 90 degrees in radians. */
+  /** Angle above the ground, in radians. Past 90 degrees the model is upside down. */
   pitch: number;
   /** The point in the middle of the screen. */
   target: Vec3;
@@ -47,6 +47,25 @@ export function cameraBasis(yaw: number, pitch: number, yUp: boolean): Basis {
     up: turn([-sp * cy, -sp * sy, cp]),
     back: turn([cp * cy, cp * sy, sp]),
   };
+}
+
+/** The angle nearest to `from` that is `to` or full turns away from it. */
+export function nearestAngle(from: number, to: number): number {
+  return to + Math.round((from - to) / (2 * Math.PI)) * 2 * Math.PI;
+}
+
+/** The yaw and pitch from which one looks at the model from `direction`, given with Z up. */
+export function viewFrom([x, y, z]: Vec3): [yaw: number, pitch: number] {
+  const across = Math.hypot(x, y);
+  // From right above or below, the front stays at the bottom.
+  return [across < 1e-6 ? -90 * DEGREE : Math.atan2(y, x), Math.atan2(z, across)];
+}
+
+/** The target with which `pivot` stays at its place on the screen when the axes change. */
+export function targetAround(pivot: Vec3, target: Vec3, before: Basis, after: Basis): Vec3 {
+  const offset = pivot.map((v, k) => v - target[k]) as Vec3;
+  const [x, y, z] = [dot(offset, before.right), dot(offset, before.up), dot(offset, before.back)];
+  return pivot.map((v, k) => v - after.right[k] * x - after.up[k] * y - after.back[k] * z) as Vec3;
 }
 
 /** Pixels per millimetre at which a box of this half size fits the screen. */

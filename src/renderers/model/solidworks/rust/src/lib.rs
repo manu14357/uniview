@@ -11,12 +11,16 @@ mod container;
 mod display;
 mod exact;
 mod faces;
+mod inflate;
 mod looks;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod window;
+
+use std::borrow::Cow;
 
 use uniview_model::{Mesh, Node, PackedModel, Scene, DEFAULT_COLOR};
 use wasm_bindgen::prelude::*;
@@ -24,6 +28,7 @@ use wasm_bindgen::prelude::*;
 use container::Container;
 use faces::Face;
 use looks::{Color, Looks};
+use window::Window;
 
 /// Why a file cannot be shown, as a sentence for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,9 +65,17 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
 
 /// The scene from the display mesh.
 fn shown(file: &Container, version: u32) -> Result<Scene, ReadError> {
-    let data = file.stream("Contents", "DisplayLists");
-    if let Some(scene) = assembly::read(file, data.as_deref(), version)? {
-        return Ok(scene);
+    const DATA: (&str, &str) = ("Contents", "DisplayLists");
+    if let Some(tree) = assembly::tree(file) {
+        // That of a large assembly does not fit into the memory as a whole.
+        let data = file.packed(DATA.0, DATA.1).map_or_else(|| Window::whole(Cow::default()), Window::new);
+        return assembly::read(file, Some(tree), data, version);
+    }
+    // Growing the memory in one go is a lot faster than bit by bit.
+    drop(Vec::<u8>::new().try_reserve_exact(file.size().saturating_mul(8).min(1 << 29)));
+    let data = file.stream(DATA.0, DATA.1);
+    if data.as_deref().is_some_and(assembly::is_assembly) {
+        return assembly::read(file, None, Window::whole(data.unwrap_or_default()), version);
     }
     let data = data.ok_or(NO_MESH)?;
     let at = faces::first_bodies(&data).ok_or(NO_BODY)?;
@@ -132,7 +145,5 @@ pub fn warm_up() {
 
 #[wasm_bindgen]
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
-    // Growing the memory in one go is a lot faster than bit by bit.
-    drop(Vec::<u8>::new().try_reserve_exact(bytes.len().saturating_mul(8).min(1 << 29)));
     Ok(read(bytes)?.pack())
 }

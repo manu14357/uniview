@@ -56,6 +56,7 @@ struct Range {
 #[derive(Debug, Clone)]
 struct PackedMesh {
     block: usize,
+    vertices: Range,
     indices: Range,
     edges: Range,
     bounds: Bounds,
@@ -105,6 +106,8 @@ struct Sent {
     meshes: usize,
     /// Of each node how many of its meshes, and whether it is visible.
     nodes: Vec<(usize, bool)>,
+    /// The nodes it has are taken back.
+    has_old_nodes: bool,
 }
 
 impl Packer {
@@ -143,6 +146,35 @@ impl Packer {
         let packed = pack_mesh(mesh, self.sent.blocks + self.closed.len(), &mut self.open);
         self.meshes.push(packed);
         (self.meshes.len() - 1) as u32
+    }
+
+    pub(crate) fn start_nodes_again(&mut self) {
+        self.sent.has_old_nodes |= !self.sent.nodes.is_empty();
+        self.sent.nodes.clear();
+    }
+
+    pub(crate) fn fill_colors(&mut self, mesh: u32, color: [u8; 4]) {
+        let PackedMesh { block, vertices: Range { start, count }, transparent, has_colors, .. } = &mut self.meshes[mesh as usize];
+        let range = *start * VERTEX_STRIDE..(*start + *count) * VERTEX_STRIDE;
+        let fill = |vertices: &mut [u8]| {
+            let colors = vertices.chunks_exact_mut(VERTEX_STRIDE).filter_map(|vertex| vertex.last_chunk_mut::<4>());
+            colors.filter(|own| own[3] == 0).for_each(|own| *own = color);
+        };
+        *has_colors = true;
+        *transparent |= color[3] > 0 && color[3] < 253;
+        let Some(closed) = block.checked_sub(self.sent.blocks) else { return };
+        match self.closed.get_mut(closed) {
+            None => fill(&mut self.open.vertices[range]),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(block) => fill(&mut block.vertices[range]),
+            #[cfg(target_arch = "wasm32")]
+            Some([vertices, ..]) => {
+                let vertices = vertices.unchecked_ref::<Uint8Array>().subarray(range.start as u32, range.end as u32);
+                let mut own = vertices.to_vec();
+                fill(&mut own);
+                vertices.copy_from(&own);
+            }
+        }
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -291,6 +323,7 @@ impl Scene {
         let info = self.info(meshes, sent, &std::mem::take(bare), &world, &bounds);
         sent.blocks += blocks.len();
         sent.meshes = meshes.len();
+        sent.has_old_nodes = false;
         sent.nodes = self.nodes.iter().zip(there).map(|(node, there)| (there, node.visible)).collect();
         PackedModel { info, blocks, matrices, links }
     }
@@ -317,8 +350,11 @@ impl Scene {
             out.push_str(",\"surfaces\":");
             json::list(&mut out, [refused, drawn], |out, n| json::number(out, n as f64));
         }
+        if self.is_draft {
+            out.push_str(",\"draft\":true");
+        }
         let known = sent.nodes.len();
-        if known > 0 {
+        if known > 0 || sent.has_old_nodes {
             out.push_str(",\"after\":");
             json::number(&mut out, known as f64);
             let turned = self.nodes.iter().zip(&sent.nodes).enumerate().filter(|(_, (node, (_, visible)))| node.visible != *visible);
@@ -377,6 +413,8 @@ fn pack_mesh(mut mesh: Mesh, block: usize, Block { vertices, indices, edges }: &
     if mesh.normals.len() != count {
         mesh.normals = smooth(&mut mesh.positions, &mut mesh.colors, &mut mesh.triangles);
     }
+    // Smoothing gives sharp corners more than one vertex.
+    let count = mesh.positions.len();
     let mut bounds = Bounds::EMPTY;
     mesh.positions.iter().for_each(|p| bounds.add(*p));
     lines.iter().flatten().for_each(|p| bounds.add(*p));
@@ -406,6 +444,7 @@ fn pack_mesh(mut mesh: Mesh, block: usize, Block { vertices, indices, edges }: &
     }
     PackedMesh {
         block,
+        vertices: Range { start: base as usize, count },
         indices: Range { start: first_index, count: indices.len() - first_index },
         edges: Range { start: first_edge, count: edges.len() / 3 - first_edge },
         bounds,
@@ -506,6 +545,46 @@ mod tests {
 
         let part = scene.part(&mut packer);
         assert!(part.links.is_empty() && part.blocks.is_empty() && part.info.contains("\"turned\":[],\"meshes\":[],\"nodes\":[]"));
+    }
+
+    #[test]
+    fn the_nodes_of_a_draft_are_replaced() {
+        let (positions, triangles) = crate::edges::tests::cube();
+        let mut scene = Scene { early: Some(Packer::default()), is_draft: true, ..Scene::default() };
+        let mesh = scene.add_mesh(Mesh { positions, triangles, ..Mesh::default() });
+        let with_mesh = |name: &str| Node { meshes: vec![mesh], ..Node::new(name, None) };
+        scene.add_node(with_mesh("for now"));
+        let mut packer = scene.early.take().unwrap();
+        let draft = scene.part(&mut packer);
+        assert!(draft.info.contains("\"draft\":true") && !draft.info.contains("after"), "{}", draft.info);
+        scene.early = Some(packer);
+        scene.start_nodes_again();
+        scene.add_node(Node::new("first", None));
+        scene.add_node(with_mesh("second"));
+        let whole = scene.pack();
+        assert!(whole.info.contains("\"after\":0,\"turned\":[],\"meshes\":[],") && !whole.info.contains("draft"), "{}", whole.info);
+        assert_eq!((whole.links, whole.blocks.len()), (vec![0, 1, 0], 0));
+    }
+
+    #[test]
+    fn colors_can_be_filled_later() {
+        let (positions, triangles) = crate::edges::tests::cube();
+        let mut colors = vec![[0; 4]; positions.len()];
+        colors[1] = [1, 2, 3, 255];
+        let own = colors[1];
+        let mut packer = Packer::default();
+        packer.add(Mesh { positions: positions.clone(), triangles: triangles.clone(), ..Mesh::default() });
+        let mesh = packer.add(Mesh { colors, positions, triangles, ..Mesh::default() });
+        let before = packer.open.vertices.clone();
+        packer.fill_colors(mesh, [9, 9, 9, 100]);
+        let color = |vertices: &[u8], i: usize| vertices[(i + 1) * VERTEX_STRIDE - 4..][..4].to_vec();
+        let start = packer.meshes[mesh as usize].vertices.start;
+        assert!(start > 0 && packer.meshes[mesh as usize].transparent);
+        assert_eq!(before[..start * VERTEX_STRIDE], packer.open.vertices[..start * VERTEX_STRIDE]);
+        for i in start..packer.open.vertices.len() / VERTEX_STRIDE {
+            let had = color(&before, i);
+            assert_eq!(color(&packer.open.vertices, i), if had == own { own.to_vec() } else { vec![9, 9, 9, 100] });
+        }
     }
 
     #[test]

@@ -1,48 +1,42 @@
 //! Puts the components of an assembly together with what it keeps of its parts
 //! for its own display. The viewer asks for the files of the other parts.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use uniview_model::{Node, Placement, Scene, IDENTITY};
 
 use crate::container::Container;
-use crate::display::{file_name, stream_names, Display, Use, OWN_STREAMS};
-use crate::looks::Color;
-use crate::tree::{self, Component};
-use crate::{faces, mesh, new_scene, ReadError, NO_BODY};
+use crate::display::{file_name, Display, Use};
+use crate::tree::{self, Component, Tree};
+use crate::window::Window;
+use crate::{faces, new_scene, ReadError, NO_BODY};
 
-/// The scene of an assembly, or `None` when the file is a part.
-pub fn read(file: &Container, data: Option<&[u8]>, version: u32) -> Result<Option<Scene>, ReadError> {
-    let tree = file.stream("swXmlContents", "COMPINSTANCETREE").and_then(|text| tree::read(&text));
-    if tree.is_none() && !data.is_some_and(is_assembly) {
-        return Ok(None);
-    }
-    let mut directory = Cow::default();
-    let mut streams = Vec::new();
-    if version >= OWN_STREAMS {
-        const FOLDER: &str = "FaceTessellations";
-        directory = file.stream(FOLDER, "Directory").unwrap_or_default();
-        streams = stream_names(&directory).iter().filter_map(|name| file.stream(FOLDER, name)).collect();
-    }
-    let display = Display::read(data.unwrap_or_default(), version, &directory, &streams);
+/// The components of an assembly, where the file lists them.
+pub fn tree(file: &Container) -> Option<Tree> {
+    tree::read(&file.stream("swXmlContents", "COMPINSTANCETREE")?)
+}
+
+/// The scene of an assembly from its display data.
+pub fn read(file: &Container, tree: Option<Tree>, data: Window, version: u32) -> Result<Scene, ReadError> {
+    let mut scene = new_scene(version);
+    scene.pack_early();
+    let shown = tree.as_ref().map(|tree| visible(&tree.components));
+    let display = Display::read(file, data, version, &mut scene, shown.as_ref());
     let (name, components) = match tree {
         Some(tree) if !is_outdated(&tree.components, &display) => (tree.name, tree.components),
         Some(tree) => (tree.name, components(&display, true)),
         None => (String::new(), components(&display, false)),
     };
-    if components.is_empty() && display.own.is_none_or(|own| display.parts[own].bodies.is_empty()) {
+    if components.is_empty() && display.own.is_none_or(|own| !display.parts[own].has_bodies) {
         return Err(NO_BODY);
     }
     let name = if name.is_empty() { "Assembly".into() } else { name };
-    let mut scene = new_scene(version);
-    scene.pack_early();
     let root = scene.add_node(Node::new(name, None));
     add(&mut scene, root, &components, &display);
-    Ok(Some(scene))
+    Ok(scene)
 }
 
-fn is_assembly(data: &[u8]) -> bool {
+pub fn is_assembly(data: &[u8]) -> bool {
     let end = faces::first_bodies(data).unwrap_or(data.len());
     crate::bytes::find(data, b"uoTempAssemblySHDData_c", 0, end).is_some()
 }
@@ -50,8 +44,6 @@ fn is_assembly(data: &[u8]) -> bool {
 fn add(scene: &mut Scene, root: u32, components: &[Component], display: &Display) {
     let uses: HashMap<&str, &Use> = display.uses.iter().rev().map(|one| (&*one.path, one)).collect();
     let files: HashMap<(&str, &str), usize> = display.uses.iter().filter_map(|one| Some(((&*one.file.0, &*one.file.1), one.part?))).collect();
-    // The meshes of a part are made for its first use.
-    let mut made: HashMap<usize, Option<Vec<Placed>>> = HashMap::new();
     let mut whole: Vec<Placement> = Vec::with_capacity(components.len());
     let mut lost = 0;
     for component in components {
@@ -71,7 +63,7 @@ fn add(scene: &mut Scene, root: u32, components: &[Component], display: &Display
             let file = file_name(&component.file);
             let by_file = || files.get(&(&*file.to_lowercase(), &*component.configuration)).copied();
             let part = one.and_then(|one| one.part).or_else(by_file);
-            let meshes = part.and_then(|part| made.entry(part).or_insert_with(|| meshes(scene, display, part)).as_ref());
+            let meshes = part.and_then(|part| display.parts[part].meshes.as_ref());
             match meshes {
                 Some(meshes) if !meshes.is_empty() => {
                     node.meshes = meshes.iter().map(|(mesh, _)| *mesh).collect();
@@ -84,11 +76,10 @@ fn add(scene: &mut Scene, root: u32, components: &[Component], display: &Display
             }
         }
         scene.add_node(node);
-        scene.look();
     }
     if let Some(own) = display.own {
-        let meshes = meshes(scene, display, own).unwrap_or_default();
-        scene.nodes[root as usize].meshes = meshes.into_iter().map(|(mesh, _)| mesh).collect();
+        let meshes = display.parts[own].meshes.iter().flatten();
+        scene.nodes[root as usize].meshes = meshes.map(|(mesh, _)| *mesh).collect();
     }
     match lost {
         0 => {}
@@ -97,24 +88,13 @@ fn add(scene: &mut Scene, root: u32, components: &[Component], display: &Display
     }
 }
 
-/// A mesh in the scene, and its colour where it does not have that itself.
-type Placed = (u32, Option<Color>);
-
-/// The meshes of the bodies of a part. `None` when they cannot be read.
-fn meshes(scene: &mut Scene, display: &Display, part: usize) -> Option<Vec<Placed>> {
-    let part = &display.parts[part];
-    let bodies = part.bodies.iter().zip(&part.looks).filter(|(faces, _)| !faces.is_empty());
-    let mut bodies: Vec<_> = bodies.map(|(faces, looks)| mesh(faces, looks, part.color)).collect::<Option<_>>()?;
-    let color = bodies.first().and_then(|(_, color)| *color);
-    // A component has one colour; with others, the meshes have them.
-    if bodies.iter().any(|(mesh, own)| !mesh.colors.is_empty() || *own != color) {
-        for (mesh, own) in &mut bodies {
-            if let Some(color) = own.take() {
-                mesh.colors = vec![color; mesh.positions.len()];
-            }
-        }
+/// The paths of the components that are not hidden, nor in one that is.
+fn visible(components: &[Component]) -> HashSet<&str> {
+    let mut is_visible: Vec<bool> = Vec::with_capacity(components.len());
+    for component in components {
+        is_visible.push(component.is_visible && component.parent.is_none_or(|parent| is_visible[parent]));
     }
-    Some(bodies.into_iter().map(|(mesh, color)| (scene.add_mesh(mesh), color)).collect())
+    components.iter().zip(is_visible).filter(|(_, is_visible)| *is_visible).map(|(component, _)| &*component.path).collect()
 }
 
 /// Whether the display has the bodies of other components than the list, which

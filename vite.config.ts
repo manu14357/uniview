@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
 import { defineConfig } from 'vitest/config';
-import { completeWorkers, engineAssets } from './scripts/vite-engines';
+import { completeWorkers, engineAssets, modelEngineStamp } from './scripts/vite-engines';
 
 const root = import.meta.dirname;
 
@@ -25,6 +25,7 @@ export default defineConfig({
   // Workers and the engine are found relative to the chunk that loads them,
   // wherever the consumer's bundler puts the package.
   base: './',
+  define: { __MODEL_ENGINES__: modelEngineStamp() },
   build: {
     lib: {
       entry: resolve(root, 'src/index.ts'),

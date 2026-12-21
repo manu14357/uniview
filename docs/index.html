@@ -536,6 +536,15 @@ preloadModel(<span class="s">'sldprt'</span>);  <span class="m">// the 3D viewer
       </div>
 
       <div class="doc">
+        <h3>Large 3D models, faster the second time</h3>
+        <p>A 3D model that took a while to open is kept in the browser's storage on the user's device, 2 GB at most. The same file then opens without being read or downloaded again. For a URL, the server's <code>ETag</code> or <code>Last-Modified</code> header tells whether the file is still the same. A response with <code>Cache-Control: no-store</code> is never kept.</p>
+<pre><code><span class="k">import</span> { clearModelCache, setModelCacheLimit } <span class="k">from</span> <span class="s">'univiewer'</span>;
+
+setModelCacheLimit(500_000_000); <span class="m">// in bytes; 0 keeps nothing</span>
+<span class="k">await</span> clearModelCache();         <span class="m">// for example when the user signs out</span></code></pre>
+      </div>
+
+      <div class="doc">
         <h3>Host the engines yourself</h3>
         <p>The engines are <code>.wasm</code> files next to the package's chunks, found with <code>new URL(..., import.meta.url)</code>. To serve them from a CDN or another folder, copy them there and point UniView at them before the first file is opened.</p>
 <pre><code><span class="k">import</span> { setCadEngineUrl, setDocumentEngineBase, setModelEngineBase } <span class="k">from</span> <span class="s">'univiewer'</span>;

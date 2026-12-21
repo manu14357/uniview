@@ -79,8 +79,15 @@ plugin or conversion server.
   JT, glTF and OpenUSD, drawn with WebGL2.
 - **Assemblies.** A parts tree to find, select, hide and show parts. Parts kept
   in other files are found with [`resolveFile`](#3d-assemblies).
-- **3D tools.** Turn, pan and zoom, standard views, edges on or off, and the
+- **3D tools.** Turn any way around the point under the cursor, or with a view
+  cube and the arrow keys; pan and zoom, standard views, edges on or off, and the
   model's size in millimetres.
+- **A part on its own.** A selected part or subassembly opens in a second panel
+  beside the model, with its size. The edge between the two can be dragged, and
+  the panel can be closed or switched off. Its buttons go to the assembly that
+  the part is in, and bring the part to the middle of the model, where it shows
+  through whatever hides it. Both panels use the same memory on the graphics
+  card, so an assembly of any size opens in it at once.
 - **Models grow on the screen.** The first parts of a large model appear while
   the others are still being read. It can be turned and measured in the meantime.
 - **2D drawings.** DWG (AutoCAD 2000 to 2018 and later) and DXF, read by
@@ -124,8 +131,21 @@ A usual CAD part opens in about 20 to 40 ms once its engine is ready: Inventor
 
 Large models are drawn by several workers together. A 160 MB STEP file shows
 its first parts after about 1.1 seconds and is complete after 1.7; a 260 MB
-SolidWorks assembly of 10,000 components after about 3 and 4.5. While a heavy
-model turns, its smallest parts are left out.
+SolidWorks assembly of 10,000 components after about 0.4 and 4. A model keeps
+all its parts while you turn, move or zoom it. Only when the graphics card needs
+more than 250 ms per picture are the smallest ones left out until it is at rest.
+Models of more than a million triangles get simple versions of their parts after
+they are shown. While such a model moves, a small part is drawn with one of them,
+which looks the same to about a pixel. At rest, everything is drawn in full, a
+little per frame, so that the next movement never has to wait for it: with that
+assembly a turn starts after about 20 ms.
+
+Models made of exact solids, such as Fusion, STEP and Parasolid files, are drawn
+with their largest parts first, so that the whole can be recognised early.
+
+A large model opens at once the second time; see
+[Large models open faster the second time](#large-models-open-faster-the-second-time).
+In our tests a 435 MB STEP file took 3 seconds, and then 0.3.
 
 ## Install
 
@@ -416,6 +436,7 @@ interface ViewerError {
 | `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
 | `setDocumentEngineBase(url)` | The same for the document engines (`pdf_bg.wasm`, `word_bg.wasm`, `sheet_bg.wasm`, `slides_bg.wasm`, `email_bg.wasm`, `tiff_bg.wasm`) |
+| `setModelCacheLimit(bytes)`, `clearModelCache()` | How much of the opened 3D models stays on the user's device, and removing it; see [Large models open faster the second time](#large-models-open-faster-the-second-time) |
 | `setCadFonts(fonts)` | Draw DWG and DXF text with your own AutoCAD `.shx` fonts; see [CAD text and fonts](#cad-text-and-fonts) |
 | `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN. `slddrw_bg.wasm` is then loaded from the same folder |
 | `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
@@ -429,9 +450,12 @@ interface ViewerError {
 | `Page Up` / `Page Down` | Previous / next page |
 | `Ctrl+F` | Find in text files |
 | Wheel | Zoom at the cursor (CAD, 3D, images); `Ctrl`+wheel in PDF |
-| Drag | Turn (3D); pan (2D CAD, images) |
+| Drag | Turn around the point under the cursor (3D); pan (2D CAD, images) |
 | Right or middle drag, `Shift`+drag | Pan (3D) |
-| Click | Select a part (3D) |
+| Click | Select a part, and show it in a panel of its own (3D) |
+| View cube | Click a side, edge or corner to look from there; drag it to turn (3D) |
+| Arrow keys, `Shift`+arrow keys | Turn, pan (3D) |
+| `F` / `Home` / `Esc` | Go to the selected part / first view / close the part (3D) |
 | Double-click | Fit the drawing or model (CAD, 3D) |
 | Arrow keys, `Tab`, `Enter` | Move the cell selection (spreadsheets) |
 | Arrow keys | Move over a zoomed image |
@@ -479,6 +503,32 @@ Each of them warms its engine up in a worker, so the first file opens about as
 fast as the next ones. Load only what your users open: each engine is a
 download of its own. `preloadModel()` with no extension loads only the 3D viewer.
 They return promises and do nothing during server rendering.
+
+### Large models open faster the second time
+
+UniView keeps 3D models that took a while to open in the browser's storage on
+the user's device (IndexedDB). When the same file is opened again, it is neither
+read nor downloaded. This needs no setup, and also works for the parts of an
+assembly.
+
+- **A file the user picks** is recognised by its name, size and date.
+- **A URL** is asked for as usual, and the download stops when the server's
+  `ETag` or `Last-Modified` header names the version that is kept. A server on
+  another domain has to list `ETag` in `Access-Control-Expose-Headers`.
+  Without these headers nothing is kept.
+- **Bytes** (`ArrayBuffer`, `Uint8Array`, `Blob`) are not kept.
+- A response with `Cache-Control: no-store` is never kept. Use it for models that
+  may not stay on the device.
+
+At most 2 GB are kept, and the models that were not opened for the longest time go
+first.
+
+```tsx
+import { clearModelCache, setModelCacheLimit } from 'univiewer';
+
+setModelCacheLimit(500_000_000); // in bytes; 0 keeps nothing
+await clearModelCache(); // for example when the user signs out
+```
 
 ### Hosting the engines yourself
 
