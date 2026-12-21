@@ -3,6 +3,7 @@
 macro_rules! kinds {
     ($($kind:ident = $name:literal),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[repr(u8)]
         pub enum Kind {
             /// A type that nothing here reads.
             Other,
@@ -12,6 +13,9 @@ macro_rules! kinds {
         }
 
         const NAMES: &[(&str, Kind)] = &[$(($name, Kind::$kind),)*];
+
+        /// Every kind at the place of its number.
+        pub const KINDS: &[Kind] = &[Kind::Other, Kind::Complex, $(Kind::$kind,)*];
     };
 }
 
@@ -139,6 +143,9 @@ kinds! {
     RevolvedSolid = "REVOLVED_AREA_SOLID",
     SweptDiskSolid = "SWEPT_DISK_SOLID",
 }
+
+// A digest has one more bit beside the kind.
+const _: () = assert!(KINDS.len() <= 128);
 
 /// The short names that ISO 10303 gives long ones. Siemens NX writes files with
 /// only these when asked for small ones.

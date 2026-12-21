@@ -45,9 +45,32 @@ export class PackedModel {
 }
 
 /**
+ * The pieces of a file that is too large to be in the memory as a whole.
+ */
+export class Pieces {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Takes what [`digest_piece`] made of the piece with this number.
+     */
+    add(number: number, digest: Uint8Array): void;
+    /**
+     * Takes the next piece as it is in the file.
+     */
+    addNext(piece: Uint8Array): void;
+    /**
+     * The first half of `open` for them, which uses them up.
+     */
+    begin(): Opened;
+    constructor();
+}
+
+/**
  * The first half of `open`.
  */
 export function begin(bytes: Uint8Array): Opened;
+
+export function digest(piece: Uint8Array, is_first: boolean): Uint8Array;
 
 /**
  * From now on `callback` gets what there is of a scene now and then, each time
@@ -78,11 +101,17 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_opened_free: (a: number, b: number) => void;
+    readonly __wbg_pieces_free: (a: number, b: number) => void;
     readonly begin: (a: number, b: number) => [number, number, number];
+    readonly digest: (a: number, b: number, c: number) => [number, number, number, number];
     readonly open: (a: number, b: number) => [number, number, number];
     readonly openShare: (a: number, b: number) => [number, number, number];
     readonly opened_finish: (a: number) => number;
     readonly opened_shareOut: (a: number, b: number) => [number, number];
+    readonly pieces_add: (a: number, b: number, c: number, d: number) => void;
+    readonly pieces_addNext: (a: number, b: number, c: number) => void;
+    readonly pieces_begin: (a: number) => [number, number, number];
+    readonly pieces_new: () => number;
     readonly warmUp: () => void;
     readonly __wbg_packedmodel_free: (a: number, b: number) => void;
     readonly onLook: (a: number) => void;
@@ -96,8 +125,8 @@ export interface InitOutput {
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
-    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

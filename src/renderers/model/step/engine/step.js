@@ -108,6 +108,59 @@ export class PackedModel {
 if (Symbol.dispose) PackedModel.prototype[Symbol.dispose] = PackedModel.prototype.free;
 
 /**
+ * The pieces of a file that is too large to be in the memory as a whole.
+ */
+export class Pieces {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        PiecesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_pieces_free(ptr, 0);
+    }
+    /**
+     * Takes what [`digest_piece`] made of the piece with this number.
+     * @param {number} number
+     * @param {Uint8Array} digest
+     */
+    add(number, digest) {
+        const ptr0 = passArray8ToWasm0(digest, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.pieces_add(this.__wbg_ptr, number, ptr0, len0);
+    }
+    /**
+     * Takes the next piece as it is in the file.
+     * @param {Uint8Array} piece
+     */
+    addNext(piece) {
+        const ptr0 = passArray8ToWasm0(piece, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.pieces_addNext(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * The first half of `open` for them, which uses them up.
+     * @returns {Opened}
+     */
+    begin() {
+        const ret = wasm.pieces_begin(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Opened.__wrap(ret[0]);
+    }
+    constructor() {
+        const ret = wasm.pieces_new();
+        this.__wbg_ptr = ret;
+        PiecesFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+}
+if (Symbol.dispose) Pieces.prototype[Symbol.dispose] = Pieces.prototype.free;
+
+/**
  * The first half of `open`.
  * @param {Uint8Array} bytes
  * @returns {Opened}
@@ -120,6 +173,23 @@ export function begin(bytes) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return Opened.__wrap(ret[0]);
+}
+
+/**
+ * @param {Uint8Array} piece
+ * @param {boolean} is_first
+ * @returns {Uint8Array}
+ */
+export function digest(piece, is_first) {
+    const ptr0 = passArray8ToWasm0(piece, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.digest(ptr0, len0, is_first);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
 }
 
 /**
@@ -241,6 +311,9 @@ const OpenedFinalization = (typeof FinalizationRegistry === 'undefined')
 const PackedModelFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_packedmodel_free(ptr, 1));
+const PiecesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_pieces_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();
