@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { modelEngineStamp } from './scripts/vite-engines';
 import { localFiles } from './scripts/vite-local-files';
 
 const root = import.meta.dirname;
@@ -12,6 +13,7 @@ export default defineConfig({
 
   root: resolve(root, 'demo'),
   base: process.env.DEMO_BASE ?? './',
+  define: { __MODEL_ENGINES__: modelEngineStamp() },
   publicDir: resolve(root, 'demo/public'),
   server: {
     port: 3000,

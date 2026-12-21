@@ -19,7 +19,8 @@ import type { CadKind } from '../renderers/cad/protocol';
 import { preloadCad } from '../renderers/cad/preload';
 import { dropEmailRead, preloadEmail, startEmailRead } from '../renderers/email/preload';
 import { dropImageRead, preloadImage, startImageRead } from '../renderers/image/preload';
-import { preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { keepModelRead, preloadModel, startModelRead } from '../renderers/model/shared/preload';
+import { recallPart } from '../renderers/model/shared/recall';
 import { pixelRatio } from '../renderers/pages/layout';
 import type { ViewSize } from '../renderers/pages/types';
 import { dropPdfRead, preloadPdf, startPdfRead } from '../renderers/pdf/preload';
@@ -104,6 +105,8 @@ type State =
       Renderer: Renderer;
       startedAt: number;
       loadId: number;
+      /** Bytes of the file. */
+      size: number;
     }
   | { phase: 'error'; error: ViewerError; source?: LoadedSource };
 
@@ -182,9 +185,13 @@ export function UniView({
     let drawing = startPickedDrawing(file, expected);
     let dropRead: (() => void) | undefined;
     preloadRenderer(expected);
+    // A 3D model that was opened before needs neither the file nor an engine.
+    const recall = recallPart(fileName, explicitFormat);
+    const mayBeModel = !expected || formatFamily(expected) === 'model';
     loadSource(file, {
       fileName,
       signal: controller.signal,
+      isKnown: mayBeModel ? recall.isKnown : undefined,
       // Only a slow download is worth a progress bar; each one costs a render.
       onProgress: (progress) => {
         if (performance.now() - startedAt > 150) setState({ phase: 'loading', progress });
@@ -192,8 +199,10 @@ export function UniView({
     })
       .then(async (source) => {
         if (controller.signal.aborted) return;
-        const format = detectFormat({ ...source, explicit: explicitFormat });
-        if (!source.data.byteLength && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
+        const known = recall.found;
+        const format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
+        const size = known?.fileSize ?? source.data.byteLength;
+        if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
           fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
         }
@@ -208,7 +217,14 @@ export function UniView({
         const { clientWidth: width = 0, clientHeight: height = 0 } = bodyRef.current ?? {};
         read?.start(source.data, format, firstPage.current, { width, height, dpr: pixelRatio() });
         dropRead = () => read?.drop(source.data);
-        if (formatFamily(format) === 'model') startModelRead(format, source.name, source.data);
+        if (known) keepModelRead(source.data, known.scene);
+        else if (formatFamily(format) === 'model') {
+          startModelRead(format, source.name, source.data)?.then(
+            ({ scene, readMs }) =>
+              recall.remember(source.identity, { format, fileSize: size, scene }, readMs, typeof file === 'string'),
+            () => undefined, // reported by the viewer
+          );
+        }
         if (formatFamily(format) === 'cad') {
           drawing ??= startCadRead(source.data.slice(0), format as CadKind);
         } else if (drawing) {
@@ -222,7 +238,7 @@ export function UniView({
           if (controller.signal.aborted) return;
           if (drawing) keepCadRead(source.data, drawing);
           drawing = null; // the viewer closes it from here on
-          setState({ phase: 'ready', source, format, Renderer, startedAt, loadId: ++loadCounter.current });
+          setState({ phase: 'ready', source, format, Renderer, startedAt, loadId: ++loadCounter.current, size });
         } catch (cause) {
           if (controller.signal.aborted) return;
           const message = cause instanceof Error ? cause.message : 'The viewer could not be loaded.';
@@ -265,9 +281,19 @@ export function UniView({
   }, []);
 
   const source = state.phase === 'ready' || state.phase === 'error' ? state.source : undefined;
+  const isRemembered = state.phase === 'ready' && state.size > 0 && state.source.data.byteLength === 0;
   const download = useCallback(() => {
-    if (source) downloadBlob(new Blob([source.data], { type: source.mime ?? undefined }), source.name);
-  }, [source]);
+    if (!source) return;
+    const save = ({ data, mime }: LoadedSource) => downloadBlob(new Blob([data], { type: mime ?? undefined }), source.name);
+    if (!isRemembered || !file) {
+      save(source);
+      return;
+    }
+    // The model was shown without its file: get it now.
+    loadSource(file, { fileName, signal: new AbortController().signal }).then(save, (cause) =>
+      callbacks.current.onError?.(toViewerError(cause)),
+    );
+  }, [source, isRemembered, file, fileName, callbacks]);
 
   const toggleFullscreen = useCallback(() => {
     const root = rootRef.current;
@@ -310,7 +336,7 @@ export function UniView({
         ...info,
         format: ready.format,
         fileName: ready.source.name,
-        fileSize: ready.source.data.byteLength,
+        fileSize: ready.size,
         loadTimeMs: Math.round(performance.now() - ready.startedAt),
       });
     },

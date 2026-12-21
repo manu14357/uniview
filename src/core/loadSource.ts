@@ -4,7 +4,12 @@ export interface LoadedSource {
   data: ArrayBuffer;
   name: string;
   mime: string | null;
+  /** Tells this version of the file from all others, if something does. */
+  identity?: string;
 }
+
+/** Asked before a file is read, with its {@link LoadedSource.identity} and size. True leaves `data` empty. */
+export type IsKnown = (identity: string, size: number) => Promise<boolean>;
 
 export class FetchError extends Error {
   constructor(
@@ -49,11 +54,44 @@ export function nameFromDisposition(header: string | null): string | null {
   return plain ? plain[2].trim() : null;
 }
 
+/** A file with a younger date was probably made by the page, which dates each one anew. */
+const JUST_MADE_MS = 10_000;
+
+/** What tells a picked file from all others: its content is not read for it. */
+function identityOfFile(file: Blob): string | undefined {
+  if (!(file instanceof File) || Math.abs(Date.now() - file.lastModified) < JUST_MADE_MS) return undefined;
+  return JSON.stringify(['file', file.name, file.size, file.lastModified]);
+}
+
+/** Parts of a signed address, which are others each time it is signed. */
+const SIGNED = /^(x-amz-|x-goog-|signature$|expires$|key-pair-id$|awsaccesskeyid$|googleaccessid$)/i;
+/** The same for Azure, whose names are too short to be taken alone. */
+const SIGNED_AZURE = /^(sig|se|st|sp|sv|sr|spr|sip|ske|skt|sks|skv|skoid|sktid)$/i;
+
+/** The same for a download, from what its server says of the version. */
+export function identityOfResponse(url: string, { headers }: Response): string | undefined {
+  const version = headers.get('etag') ?? headers.get('last-modified');
+  if (!version || /no-store/i.test(headers.get('cache-control') ?? '')) return undefined;
+  const address = new URL(url, globalThis.location?.href);
+  if (!/^https?:$/.test(address.protocol)) return undefined;
+  const isAzure = address.searchParams.has('sig');
+  for (const name of [...address.searchParams.keys()]) {
+    if (SIGNED.test(name) || (isAzure && SIGNED_AZURE.test(name))) address.searchParams.delete(name);
+  }
+  address.hash = '';
+  return JSON.stringify(['url', address.href, version, headers.get('content-length')]);
+}
+
 /** Below this size a download is read in one piece, without progress. */
 const SMALL_DOWNLOAD = 4 * 1024 * 1024;
 
 /** Fetch and read a file, with errors that a person understands: each browser has its own words. */
-async function download(url: string, onProgress: ((fraction: number) => void) | undefined, signal: AbortSignal) {
+async function download(
+  url: string,
+  onProgress: ((fraction: number) => void) | undefined,
+  signal: AbortSignal,
+  isKnown?: IsKnown,
+) {
   const explain = (message: string) => (cause: unknown) => {
     throw signal.aborted ? cause : new FetchError(message, undefined, { cause });
   };
@@ -63,10 +101,16 @@ async function download(url: string, onProgress: ((fraction: number) => void) | 
   if (!response.ok) {
     throw new FetchError(`Could not download the file (HTTP ${response.status}).`, response.status);
   }
+  const identity = identityOfResponse(url, response);
+  const size = Number(response.headers.get('content-length')) || 0;
+  if (identity && (await isKnown?.(identity, size))) {
+    response.body?.cancel().catch(() => undefined);
+    return { response, identity, data: new ArrayBuffer(0) };
+  }
   const data = await readWithProgress(response, onProgress, signal).catch(
     explain('The download of the file broke off. Check the connection, then open the file again.'),
   );
-  return { response, data };
+  return { response, identity, data };
 }
 
 async function readWithProgress(
@@ -103,19 +147,21 @@ async function readWithProgress(
  */
 export async function loadSource(
   source: FileSource,
-  options: { fileName?: string; signal: AbortSignal; onProgress?: (fraction: number) => void },
+  options: { fileName?: string; signal: AbortSignal; onProgress?: (fraction: number) => void; isKnown?: IsKnown },
 ): Promise<LoadedSource> {
-  const { fileName, signal, onProgress } = options;
+  const { fileName, signal, onProgress, isKnown } = options;
   if (typeof source === 'string') {
-    const { response, data } = await download(source, onProgress, signal);
+    const { response, identity, data } = await download(source, onProgress, signal, isKnown);
     const name =
       fileName ?? nameFromDisposition(response.headers.get('content-disposition')) ?? nameFromUrl(source);
-    return { data, name, mime: response.headers.get('content-type') };
+    return { data, name, mime: response.headers.get('content-type'), identity };
   }
   if (source instanceof Blob) {
-    const data = await source.arrayBuffer();
+    const identity = identityOfFile(source);
+    const isHere = identity !== undefined && (await isKnown?.(identity, source.size));
+    const data = isHere ? new ArrayBuffer(0) : await source.arrayBuffer();
     const name = fileName ?? (source instanceof File ? source.name : 'document');
-    return { data, name, mime: source.type || null };
+    return { data, name, mime: source.type || null, identity };
   }
   if (source instanceof ArrayBuffer) {
     return { data: source.slice(0), name: fileName ?? 'document', mime: null };
