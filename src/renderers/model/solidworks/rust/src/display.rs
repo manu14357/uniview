@@ -2,28 +2,59 @@
 //! is there with its place and colour. The triangles of a part follow its first
 //! use; since SolidWorks 2024 they are in streams of their own.
 
-use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use uniview_model::Placement;
+use uniview_model::{Node, Placement, Scene};
 
-use crate::bytes::{f64_at, u16_at, u32_at, utf16, Reader};
-use crate::faces::{self, Face};
+use crate::bytes::{self, f64_at, u16_at, u32_at, utf16, Reader};
+use crate::container::Container;
+use crate::faces::{self, Bodies, Face};
 use crate::looks::{self, Color, Looks, Objects};
+use crate::window::Window;
 
 const METRE: f64 = 1000.0;
 /// The first version with the triangles in streams of their own.
-pub const OWN_STREAMS: u32 = 16000;
+const OWN_STREAMS: u32 = 16000;
 const TEXT: [u8; 3] = [0xff, 0xfe, 0xff];
 /// Longer texts are not the names of components.
 const LONGEST_PATH: usize = 8192;
+/// Parts whose data is larger are read in several steps.
+const LARGE_PART: usize = 32 << 20;
 
-/// The faces of one part, body by body, and its colours.
+/// A mesh in the scene, and its colour where it does not have that itself.
+pub type Placed = (u32, Option<Color>);
+
+/// What an assembly has of one part.
 #[derive(Default)]
-pub struct Part<'a> {
-    pub bodies: Vec<Vec<Face<'a>>>,
-    pub looks: Vec<Looks>,
-    pub color: Option<Color>,
+pub struct Part {
+    pub has_bodies: bool,
+    /// Those of its bodies. `None` when they cannot be read.
+    pub meshes: Option<Vec<Placed>>,
+    /// Kept for the triangles, where those are in streams of their own.
+    looks: Vec<Looks>,
+    color: Option<Color>,
+}
+
+impl Part {
+    /// Makes the meshes of the bodies, so that the data of their faces can go.
+    fn new(scene: &mut Scene, bodies: &[Vec<Face>], looks: &[Looks], color: Option<Color>) -> Self {
+        Self { has_bodies: !bodies.is_empty(), meshes: meshes(scene, bodies, looks, color), looks: Vec::new(), color }
+    }
+}
+
+fn meshes(scene: &mut Scene, bodies: &[Vec<Face>], looks: &[Looks], color: Option<Color>) -> Option<Vec<Placed>> {
+    let bodies = bodies.iter().zip(looks).filter(|(faces, _)| !faces.is_empty());
+    let mut bodies: Vec<_> = bodies.map(|(faces, looks)| crate::mesh(faces, looks, color)).collect::<Option<_>>()?;
+    let color = bodies.first().and_then(|(_, color)| *color);
+    // A component has one colour; with others, the meshes have them.
+    if bodies.iter().any(|(mesh, own)| !mesh.colors.is_empty() || *own != color) {
+        for (mesh, own) in &mut bodies {
+            if let Some(color) = own.take() {
+                mesh.colors = vec![color; mesh.positions.len()];
+            }
+        }
+    }
+    Some(bodies.into_iter().map(|(mesh, color)| (scene.add_mesh(mesh), color)).collect())
 }
 
 /// One use of a part or assembly.
@@ -41,127 +72,337 @@ pub struct Use {
 
 /// The uses in an assembly, and the parts with bodies.
 #[derive(Default)]
-pub struct Display<'a> {
+pub struct Display {
     pub uses: Vec<Use>,
-    pub parts: Vec<Part<'a>>,
+    pub parts: Vec<Part>,
     /// The bodies of the assembly itself, such as welds.
     pub own: Option<usize>,
+    /// The classes of bodies are only written out before the first ones.
+    knows_bodies: bool,
 }
 
-impl<'a> Display<'a> {
-    /// `streams` holds the triangles of newer versions.
-    pub fn read(data: &'a [u8], version: u32, directory: &[u8], streams: &'a [Cow<[u8]>]) -> Self {
+/// What is at one place of the data.
+enum Step<'a> {
+    Use(Use),
+    /// A part without bodies.
+    Empty,
+    Part(Vec<Vec<Face<'a>>>, Vec<Looks>, Option<Color>),
+    /// Some bodies of a part that is too large to be read at once.
+    Bodies(Vec<Vec<Face<'a>>>, Vec<Looks>, Open),
+    /// The last of them, and the colour of the part.
+    LastBodies(Vec<Vec<Face<'a>>>, Vec<Looks>, Option<Color>),
+    /// Nothing that is needed.
+    Other,
+    End,
+}
+
+/// A part of which some bodies are still to come.
+#[derive(Clone, Copy)]
+struct Open {
+    left: usize,
+    is_new_class: bool,
+}
+
+/// The bodies so far of a part that is read in several steps.
+#[derive(Default)]
+struct Large {
+    /// The meshes, their colours, and whether their faces have others.
+    bodies: Vec<(u32, Option<Color>, bool)>,
+    is_unreadable: bool,
+}
+
+impl Large {
+    fn add(&mut self, scene: &mut Scene, bodies: &[Vec<Face>], looks: &[Looks]) {
+        for (faces, looks) in bodies.iter().zip(looks).filter(|(faces, _)| !faces.is_empty()) {
+            let Some((mut mesh, own)) = crate::mesh(faces, looks, None) else {
+                self.is_unreadable = true;
+                continue;
+            };
+            let has_colors = !mesh.colors.is_empty();
+            // Other bodies can have other colours.
+            if let Some(color) = own {
+                mesh.colors = vec![color; mesh.positions.len()];
+            }
+            self.bodies.push((scene.add_mesh(mesh), own, has_colors));
+        }
+    }
+
+    /// `color` is that of the part, for all that has none of its own.
+    fn finish(self, scene: &mut Scene, color: Option<Color>) -> Part {
+        let first = self.bodies.first().and_then(|(_, own, _)| own.or(color));
+        let is_one_color = self.bodies.iter().all(|(_, own, has_colors)| !has_colors && own.or(color) == first);
+        if let Some(color) = color.filter(|_| !is_one_color) {
+            self.bodies.iter().filter(|(_, own, _)| own.is_none()).for_each(|(mesh, ..)| scene.fill_colors(*mesh, color));
+        }
+        let meshes = self.bodies.into_iter().map(|(mesh, ..)| (mesh, first.filter(|_| is_one_color))).collect();
+        Part { has_bodies: true, meshes: (!self.is_unreadable).then_some(meshes), ..Part::default() }
+    }
+}
+
+/// Shows the parts where they are used while the rest is read.
+struct Draft<'a> {
+    /// The paths of the uses that can be seen, if they are known.
+    shown: Option<&'a HashSet<&'a str>>,
+    /// The parts so far, by their files.
+    parts: HashMap<(String, String), usize>,
+}
+
+impl Draft<'_> {
+    /// Shows a use of a part that has bodies.
+    fn place(&mut self, scene: &mut Scene, one: &Use, part: usize, parts: &[Part]) {
+        let Some(meshes) = parts[part].meshes.as_ref().filter(|meshes| !meshes.is_empty()) else { return };
+        self.parts.entry(one.file.clone()).or_insert(part);
+        if self.shown.is_some_and(|shown| !shown.contains(&*one.path)) {
+            return;
+        }
+        let name = one.path.rsplit('/').next().unwrap_or_default();
+        scene.add_node(Node {
+            placement: one.placement,
+            meshes: meshes.iter().map(|(mesh, _)| *mesh).collect(),
+            color: one.color.or(meshes[0].1),
+            ..Node::new(name, None)
+        });
+        scene.look();
+    }
+}
+
+impl Display {
+    /// Reads the display data in `window` and adds the meshes of the parts to
+    /// `scene`. In newer versions, `file` has the triangles in other streams.
+    /// Until all is read, `scene` has the uses in `shown` as nodes.
+    pub fn read(file: &Container, window: Window, version: u32, scene: &mut Scene, shown: Option<&HashSet<&str>>) -> Self {
+        let mut draft = Draft { shown, parts: HashMap::new() };
+        scene.is_draft = true;
+        let display = Self::read_all(file, window, version, scene, &mut draft);
+        scene.start_nodes_again();
+        display
+    }
+
+    fn read_all(file: &Container, mut window: Window, version: u32, scene: &mut Scene, draft: &mut Draft) -> Self {
         let mut display = Self::default();
         let mut objects = Objects::default();
-        let mut reader = Reader::new(data, 0);
-        let mut is_first = true;
-        while let Some(found) = next(&mut reader, version, &objects) {
-            match found {
-                Found::Use => {
-                    let start = reader.at;
-                    match one_use(&mut reader, &mut objects) {
-                        Some(one) => display.uses.push(one),
-                        None => reader.at = start + TEXT.len(),
-                    }
+        let (mut at, mut text_end) = (0, 0);
+        let (mut open, mut large) = (None, Large::default());
+        loop {
+            let (before, text_before) = (objects.now(), text_end);
+            bytes::start();
+            let mut reader = Reader::new(window.data(), at);
+            let step = match open {
+                Some(open) => next_bodies(&mut reader, &window, open, version, &mut objects),
+                None => display.step(&mut reader, &window, &mut text_end, version, &mut objects),
+            };
+            let next = reader.at;
+            let is_end = matches!(step, Step::End);
+            if window.is_short() || !is_end && next > window.end() {
+                // It is read again when more of the data is there.
+                drop(step);
+                objects.go_back(before);
+                text_end = text_before.saturating_sub(window.go_on(&mut at));
+                continue;
+            }
+            at = next;
+            open = None;
+            match step {
+                Step::Bodies(bodies, looks, rest) => {
+                    display.knows_bodies = true;
+                    large.add(scene, &bodies, &looks);
+                    open = Some(rest);
                 }
-                Found::Nothing => objects.skip_part(false),
-                Found::NoBodies => {
-                    // After the bodies, other things look the same.
-                    let Some(one) = display.uses.last_mut().filter(|one| one.part.is_none()) else { continue };
-                    if looks::skip_empty(&mut reader, &mut objects).is_some() {
-                        one.part = Some(display.parts.len());
-                        display.parts.push(Part::default());
-                    }
+                Step::LastBodies(bodies, looks, color) => {
+                    large.add(scene, &bodies, &looks);
+                    let part = std::mem::take(&mut large).finish(scene, color);
+                    display.add(part, scene, draft);
                 }
-                Found::Bodies(at) => {
-                    let part = if version < OWN_STREAMS {
-                        let Some(bodies) = faces::read(data, at) else {
-                            reader.at += 1;
-                            continue;
-                        };
-                        objects.skip_part(is_first);
-                        reader.at = bodies.last().and_then(|faces| faces.last()).map_or(reader.at + 1, |face| face.end);
-                        let (looks, color) = looks::read(data, &bodies, version, &mut objects, is_first);
-                        Part { bodies, looks, color }
-                    } else {
-                        if display.uses.last().is_some_and(|one| one.part.is_some()) {
-                            reader.at += 1;
-                            continue;
-                        }
-                        let before = objects.clone();
-                        objects.skip_part(is_first);
-                        reader.at = at;
-                        let (looks, color) = looks::read_listed(&mut reader, &mut objects);
-                        if looks.is_empty() {
-                            // Other lists look the same at first.
-                            objects = before;
-                            continue;
-                        }
-                        Part { bodies: Vec::new(), looks, color }
+                Step::Use(one) => {
+                    // Most come without a part when that was there before.
+                    if let Some(part) = draft.parts.get(&one.file) {
+                        draft.place(scene, &one, *part, &display.parts);
+                    }
+                    display.uses.push(one);
+                }
+                Step::Empty => display.add(Part::default(), scene, draft),
+                Step::Part(bodies, looks, color) => {
+                    display.knows_bodies = true;
+                    let part = match version {
+                        ..OWN_STREAMS => Part::new(scene, &bodies, &looks, color),
+                        _ => Part { looks, color, ..Part::default() },
                     };
-                    objects.learn_part(data, at);
-                    is_first = false;
-                    match display.uses.last_mut() {
-                        Some(one) => one.part = Some(display.parts.len()),
-                        None => display.own = Some(display.parts.len()),
-                    }
-                    display.parts.push(part);
+                    display.add(part, scene, draft);
+                }
+                Step::Other => {}
+                Step::End if window.is_whole() => break,
+                Step::End => {
+                    text_end = text_end.saturating_sub(window.go_on(&mut at));
+                    continue;
                 }
             }
+            text_end = 0;
+        }
+        if window.is_damaged() {
+            return Self::default();
         }
         if version >= OWN_STREAMS {
-            display.fill(directory, streams);
+            display.fill(file, scene, draft);
         }
         display.share();
         display
     }
 
+    fn step<'a>(&self, reader: &mut Reader<'a>, window: &Window, text_end: &mut usize, version: u32, objects: &mut Objects) -> Step<'a> {
+        let data = reader.data;
+        let is_first = !self.knows_bodies;
+        match next(reader, window.end(), text_end, version, objects) {
+            None => Step::End,
+            Some(Found::Use) => {
+                let start = reader.at;
+                one_use(reader, objects).map_or_else(
+                    || {
+                        reader.at = start + TEXT.len();
+                        Step::Other
+                    },
+                    Step::Use,
+                )
+            }
+            Some(Found::Nothing) => {
+                objects.skip_part(false);
+                Step::Other
+            }
+            Some(Found::NoBodies) => {
+                // After the bodies, other things look the same.
+                let is_wanted = self.uses.last().is_some_and(|one| one.part.is_none());
+                match is_wanted.then(|| looks::skip_empty(reader, objects)).flatten() {
+                    Some(()) => Step::Empty,
+                    None => Step::Other,
+                }
+            }
+            Some(Found::Bodies(at)) if version < OWN_STREAMS => {
+                let Bodies { faces: bodies, is_all, .. } = faces::read_from(data, at + 2, u16_at(data, at).unwrap_or(0).into());
+                // Where the count is wrong, the part has the bodies before the next use.
+                if !is_all && (window.is_short() || bodies.iter().all(Vec::is_empty)) {
+                    if window.is_short() && data.len() - at > LARGE_PART {
+                        reader.at = at + 2;
+                        let open = Open { left: u16_at(data, at).unwrap_or(0).into(), is_new_class: is_first };
+                        objects.skip_part(is_first);
+                        let step = next_bodies(reader, window, open, version, objects);
+                        objects.learn_part(data, at);
+                        return step;
+                    }
+                    reader.at += 1;
+                    return Step::Other;
+                }
+                objects.skip_part(is_first);
+                reader.at = bodies.last().and_then(|faces| faces.last()).map_or(reader.at + 1, |face| face.end);
+                let (looks, color) = looks::read(data, &bodies, version, objects, is_first);
+                objects.learn_part(data, at);
+                Step::Part(bodies, looks, color)
+            }
+            Some(Found::Bodies(at)) => {
+                if self.uses.last().is_some_and(|one| one.part.is_some()) {
+                    reader.at += 1;
+                    return Step::Other;
+                }
+                let before = objects.now();
+                objects.skip_part(is_first);
+                reader.at = at;
+                let (looks, color) = looks::read_listed(reader, objects);
+                if looks.is_empty() {
+                    // Other lists look the same at first.
+                    objects.go_back(before);
+                    return Step::Other;
+                }
+                objects.learn_part(data, at);
+                Step::Part(Vec::new(), looks, color)
+            }
+        }
+    }
+
+    /// Adds the part of the last use, or of the assembly itself.
+    fn add(&mut self, part: Part, scene: &mut Scene, draft: &mut Draft) {
+        let index = self.parts.len();
+        self.parts.push(part);
+        let Some(one) = self.uses.last_mut() else {
+            self.own = Some(index);
+            return;
+        };
+        one.part = Some(index);
+        // With another part for the same file, it is there already.
+        if !draft.parts.contains_key(&one.file) {
+            draft.place(scene, one, index, &self.parts);
+        }
+    }
+
     pub fn has_bodies(&self, one: &Use) -> bool {
-        one.part.is_some_and(|part| !self.parts[part].bodies.is_empty())
+        one.part.is_some_and(|part| self.parts[part].has_bodies)
     }
 
     /// Gives the parts their triangles from the streams of newer versions.
-    fn fill(&mut self, directory: &[u8], streams: &'a [Cow<[u8]>]) {
-        let keys = keys(directory);
-        let mut records: HashMap<[u8; 8], Vec<Face>> = HashMap::new();
-        for stream in streams {
-            faces::records(stream, &mut records);
+    fn fill(&mut self, file: &Container, scene: &mut Scene, draft: &mut Draft) {
+        const FOLDER: &str = "FaceTessellations";
+        let directory = file.stream(FOLDER, "Directory").unwrap_or_default();
+        let keys = keys(&directory);
+        let mut uses: HashMap<[u8; 8], Vec<usize>> = HashMap::new();
+        for (i, key) in self.uses.iter().enumerate().filter_map(|(i, one)| Some((i, keys.get(&*one.path)?))) {
+            uses.entry(*key).or_default().push(i);
         }
         let mut filled: HashMap<[u8; 8], usize> = HashMap::new();
-        for one in &mut self.uses {
-            let Some(key) = keys.get(&*one.path) else { continue };
-            if let Some(part) = filled.get(key) {
-                one.part = Some(*part);
-                continue;
-            }
-            let Some(mut all) = records.remove(key) else { continue };
-            let index = *one.part.get_or_insert(self.parts.len());
-            if index == self.parts.len() {
-                self.parts.push(Part::default());
-            }
-            let part = &mut self.parts[index];
-            let counts = part.looks.iter().map(|looks| looks.faces.len());
-            if counts.clone().sum::<usize>() == all.len() {
-                for count in counts {
-                    let rest = all.split_off(count);
-                    part.bodies.push(std::mem::replace(&mut all, rest));
+        // What is there twice is the same or newer in the later stream.
+        for name in stream_names(&directory).iter().rev() {
+            let Some(mut window) = file.packed(FOLDER, name).map(Window::new) else { continue };
+            let mut at = 0;
+            loop {
+                bytes::start();
+                let record = faces::record(window.data(), at);
+                if window.is_short() {
+                    drop(record);
+                    window.go_on(&mut at);
+                    continue;
                 }
-            } else {
-                part.looks = vec![Looks::default()];
-                part.bodies = vec![all];
+                let Some((key, faces)) = record else { break };
+                at = faces.last().map_or(at, |face| face.end);
+                if let Some(uses) = uses.get(&key).filter(|_| !filled.contains_key(&key)) {
+                    let part = self.fill_part(uses[0], faces, scene);
+                    filled.insert(key, part);
+                    uses.iter().for_each(|one| draft.place(scene, &self.uses[*one], part, &self.parts));
+                }
             }
-            filled.insert(*key, index);
         }
+        for one in &mut self.uses {
+            if let Some(part) = keys.get(&*one.path).and_then(|key| filled.get(key)) {
+                one.part = Some(*part);
+            }
+        }
+    }
+
+    /// Makes the meshes of the part of a use, and gives its number.
+    fn fill_part(&mut self, one: usize, mut all: Vec<Face>, scene: &mut Scene) -> usize {
+        let index = self.uses[one].part.unwrap_or(self.parts.len());
+        if index == self.parts.len() {
+            self.parts.push(Part::default());
+        }
+        let Part { looks, color, .. } = std::mem::take(&mut self.parts[index]);
+        let counts = looks.iter().map(|looks| looks.faces.len());
+        self.parts[index] = if counts.clone().sum::<usize>() == all.len() {
+            let bodies: Vec<_> = counts
+                .map(|count| {
+                    let rest = all.split_off(count);
+                    std::mem::replace(&mut all, rest)
+                })
+                .collect();
+            Part::new(scene, &bodies, &looks, color)
+        } else {
+            Part::new(scene, &[all], &[Looks::default()], color)
+        };
+        index
     }
 
     /// Later uses of a part do not have its bodies again.
     fn share(&mut self) {
         let parts = &self.parts;
-        let has_bodies = |one: &&Use| one.part.is_some_and(|part| !parts[part].bodies.is_empty());
+        let has_bodies = |one: &&Use| one.part.is_some_and(|part| parts[part].has_bodies);
         let known: HashMap<_, _> = self.uses.iter().rev().filter(has_bodies).map(|one| (one.file.clone(), one.part)).collect();
         for one in &mut self.uses {
             match one.part.map(|part| &parts[part]) {
-                Some(part) if !part.bodies.is_empty() => {}
+                Some(part) if part.has_bodies => {}
                 part => {
                     // Without looks, it is known to have no bodies.
                     let own = one.part.filter(|_| part.is_some_and(|part| part.looks.is_empty()));
@@ -170,6 +411,28 @@ impl<'a> Display<'a> {
             }
         }
     }
+}
+
+/// Reads bodies of a large part up to one that is only there in part, or to the
+/// last one. The reader is after their count or at the start of a body.
+fn next_bodies<'a>(reader: &mut Reader<'a>, window: &Window, open: Open, version: u32, objects: &mut Objects) -> Step<'a> {
+    let data = reader.data;
+    let Bodies { faces: mut bodies, starts, is_all } = faces::read_from(data, reader.at, open.left);
+    let mut is_new_class = open.is_new_class;
+    // Where the count is wrong, the part has those that are there.
+    if is_all || !window.is_short() {
+        reader.at = bodies.last().and_then(|faces| faces.last()).map_or(reader.at, |face| face.end);
+        let (looks, color) = looks::read_first(data, &bodies, bodies.len(), version, objects, &mut is_new_class);
+        return Step::LastBodies(bodies, looks, color);
+    }
+    let Some((count, start)) = starts.into_iter().rev().find(|(index, start)| *index > 0 && *start <= window.end()) else {
+        return Step::Other; // with more data
+    };
+    bytes::start(); // what is used of it was all there
+    let (looks, _) = looks::read_first(data, &bodies, count, version, objects, &mut is_new_class);
+    bodies.truncate(count);
+    reader.at = start;
+    Step::Bodies(bodies, looks, Open { left: open.left - count, is_new_class })
 }
 
 enum Found {
@@ -183,11 +446,11 @@ enum Found {
     Nothing,
 }
 
-fn next(reader: &mut Reader, version: u32, objects: &Objects) -> Option<Found> {
+/// What comes next, if it starts before `end`. `text_end` is where the last text
+/// ended that was passed on the way.
+fn next(reader: &mut Reader, end: usize, text_end: &mut usize, version: u32, objects: &Objects) -> Option<Found> {
     let data = reader.data;
-    // The tag of a part comes after zeros or the name of a display state.
-    let mut text_end = 0;
-    while let Some(&byte) = data.get(reader.at) {
+    while let Some(&byte) = data[..end].get(reader.at) {
         let at = reader.at;
         if byte == 0xff && data[at..].starts_with(&TEXT) {
             match reader.raw_text() {
@@ -196,7 +459,7 @@ fn next(reader: &mut Reader, version: u32, objects: &Objects) -> Option<Found> {
                     return Some(Found::Use);
                 }
                 Some(_) => {
-                    text_end = reader.at;
+                    *text_end = reader.at;
                     continue;
                 }
                 None => reader.at = at,
@@ -206,7 +469,8 @@ fn next(reader: &mut Reader, version: u32, objects: &Objects) -> Option<Found> {
         } else if byte & 0x80 != 0
             && objects.is_part(data, at + 1)
             && looks::is_empty_part(data, at + 1)
-            && (at == text_end + 1 || data[..at - 1].ends_with(&[0; 8]))
+            // The tag of a part comes after zeros or the name of a display state.
+            && (at == *text_end + 1 || data[..at - 1].ends_with(&[0; 8]))
         {
             reader.at += 1;
             return Some(Found::NoBodies);
@@ -234,6 +498,19 @@ fn one_use(reader: &mut Reader, objects: &mut Objects) -> Option<Use> {
     let color = objects.use_color(reader);
     let file = file_after(reader)?;
     Some(Use { path, placement, color, file, part: None })
+}
+
+/// The first place from `at` on, but before `end`, where a use of a part starts.
+pub fn find_use(data: &[u8], mut at: usize, end: usize) -> Option<usize> {
+    loop {
+        at = bytes::find(data, &TEXT, at, end)?;
+        let mut reader = Reader::new(data, at);
+        let is_use = reader.raw_text().is_some_and(|text| is_path(text) && path(&utf16(text)).is_some()) && placement(&mut reader).is_some();
+        if is_use {
+            return Some(at);
+        }
+        at += 1;
+    }
 }
 
 /// The file of a use and its configuration, after an appearance that has texts
@@ -326,7 +603,7 @@ fn keys(directory: &[u8]) -> HashMap<String, [u8; 8]> {
 }
 
 /// The numbers of the streams that the directory names.
-pub fn stream_names(directory: &[u8]) -> Vec<String> {
+fn stream_names(directory: &[u8]) -> Vec<String> {
     let mut names = Vec::new();
     let mut reader = Reader::new(directory, 0);
     while let Some(at) = crate::bytes::find(directory, &TEXT, reader.at, directory.len()) {

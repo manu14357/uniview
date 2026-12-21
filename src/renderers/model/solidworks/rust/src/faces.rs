@@ -4,11 +4,10 @@
 //! strips, positions in metres, normals, and for every side of every triangle
 //! the number of the model edge it lies on, or 0.
 
-use std::collections::HashMap;
-
 use uniview_model::Mesh;
 
 use crate::bytes::{u16_at, u32_at, vector, Reader};
+use crate::display::find_use;
 
 pub const BODY_CLASS: &[u8] = b"\xff\xff\x01\x00\x14\x00uoTempBodyTessData_c";
 pub const FACE_CLASS: &[u8] = b"\xff\xff\x01\x00\x14\x00uoTempFaceTessData_c";
@@ -56,54 +55,81 @@ fn body_tag(data: &[u8], face: &Face) -> Option<(usize, u16)> {
     (is_tag(tag) && is_tag(face.start - 2) || before.ends_with(FACE_CLASS) && is_tag(tag)).then_some((tag, count))
 }
 
-/// Reads a stream with the faces of parts one after the other. Before the first
-/// face is the key of the part, and how many faces it has.
-pub fn records<'a>(data: &'a [u8], records: &mut HashMap<[u8; 8], Vec<Face<'a>>>) {
-    let mut at = 0;
-    while let Some(first) = next_face(data, at) {
+/// The next part in a stream with the faces of parts one after the other: its
+/// key and its faces. Before the first face are the key and how many there are.
+pub fn record(data: &[u8], mut at: usize) -> Option<([u8; 8], Vec<Face<'_>>)> {
+    loop {
+        let first = next_face(data, at)?;
         at = first.end;
         let Some((key, count)) = first.start.checked_sub(12).and_then(|at| Some((*data[at..].first_chunk()?, u32_at(data, at + 8)?))) else {
             continue;
         };
         let mut faces = vec![first];
         for _ in 1..count {
-            let Some(face) = next_face(data, at) else { return };
+            let face = next_face(data, at)?;
             at = face.end;
             faces.push(face);
         }
-        records.insert(key, faces);
+        return Some((key, faces));
     }
 }
 
-/// The faces of every body, when all that are counted are there. A body without
-/// any has no display mesh.
+/// Bodies that follow each other, as far as they are there.
+#[derive(Default)]
+pub struct Bodies<'a> {
+    /// The faces of each. A body without any has no display mesh.
+    pub faces: Vec<Vec<Face<'a>>>,
+    /// Which of them have faces, and where these bodies start.
+    pub starts: Vec<(usize, usize)>,
+    /// Whether these are all that were counted.
+    pub is_all: bool,
+}
+
+/// The faces of every body, when all that are counted at `at` are there.
 pub fn read(data: &[u8], at: usize) -> Option<Vec<Vec<Face<'_>>>> {
-    let count = u16_at(data, at)?;
-    let mut bodies = Vec::new();
-    let mut at = at + 2;
-    while bodies.len() < count.into() {
+    let bodies = read_from(data, at + 2, u16_at(data, at)?.into());
+    bodies.is_all.then_some(bodies.faces)
+}
+
+/// The next `count` bodies of a part, after their count or another body.
+pub fn read_from(data: &[u8], at: usize, count: usize) -> Bodies<'_> {
+    let mut bodies = Bodies::default();
+    bodies.is_all = add(data, at, count, &mut bodies).is_some();
+    bodies
+}
+
+fn add<'a>(data: &'a [u8], mut at: usize, count: usize, bodies: &mut Bodies<'a>) -> Option<()> {
+    while bodies.faces.len() < count {
         let next = next_face(data, at);
         let next = next.and_then(|face| Some((body_tag(data, &face)?, face)));
-        // Bodies that are not shown are only named.
+        // Bodies that are not shown are only named. What comes after the next use
+        // of a part is not of this one.
         let end = next.as_ref().map_or(data.len(), |((tag, _), _)| *tag);
-        let body_tag = next.as_ref().and_then(|((tag, _), _)| u16_at(data, *tag));
-        let left = usize::from(count) - bodies.len();
-        bodies.extend((at..end).filter(|at| is_hidden(data, *at, body_tag)).take(left).map(|_| Vec::new()));
-        if bodies.len() == usize::from(count) {
+        let next_use = find_use(data, at, end);
+        let end = next_use.unwrap_or(end);
+        let known = next.as_ref().and_then(|((tag, _), _)| u16_at(data, *tag));
+        let left = count - bodies.faces.len();
+        bodies.faces.extend((at..end).filter(|at| is_hidden(data, *at, known)).take(left).map(|_| Vec::new()));
+        if bodies.faces.len() == count {
             break;
         }
-        let ((_, faces), first) = next?;
+        let ((start, faces), first) = next.filter(|_| next_use.is_none())?;
         let mut body = Vec::with_capacity(faces.into());
         at = first.end;
         body.push(first);
         for _ in 1..faces {
             let face = next_face(data, at)?;
+            // A wrong count would go on through all parts that follow.
+            if body_tag(data, &face).is_some() && find_use(data, at, face.start).is_some() {
+                return None;
+            }
             at = face.end;
             body.push(face);
         }
-        bodies.push(body);
+        bodies.starts.push((bodies.faces.len(), start));
+        bodies.faces.push(body);
     }
-    Some(bodies)
+    Some(())
 }
 
 /// Whether the body here has a count of faces, but none of them.
@@ -119,7 +145,7 @@ fn is_hidden(data: &[u8], at: usize, tag: Option<u16>) -> bool {
 
 fn next_face(data: &[u8], mut at: usize) -> Option<Face<'_>> {
     loop {
-        at = crate::bytes::find(data, &FIRST_TABLE, at, data.len())?;
+        at = crate::bytes::find(data, &FIRST_TABLE, at, usize::MAX)?;
         if let Some(face) = face_at(data, at) {
             return Some(face);
         }

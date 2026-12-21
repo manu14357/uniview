@@ -16,7 +16,7 @@ const CENTRAL_ENTRY: usize = 46;
 const END_ENTRY: usize = 22;
 const DEFLATE: u16 = 8;
 /// Deflate cannot make data more than this many times smaller.
-const MOST_PACKED: usize = 1032;
+pub const MOST_PACKED: usize = 1032;
 const ZLIB_HEADER: usize = 2;
 const LARGEST: usize = 1 << 30;
 /// What the packed streams of compound files start with.
@@ -30,6 +30,15 @@ pub struct Container<'a> {
 enum Streams<'a> {
     Compound(Compound<'a>),
     Archive(Vec<Member>),
+}
+
+/// A stream as it is in the file.
+pub enum Packed<'a> {
+    Not(Cow<'a, [u8]>),
+    /// See [`frame`].
+    Frames(Cow<'a, [u8]>),
+    /// With its size after unpacking.
+    Deflate(&'a [u8], usize),
 }
 
 struct Member {
@@ -60,6 +69,11 @@ impl<'a> Container<'a> {
         }
     }
 
+    /// Bytes in the file.
+    pub fn size(&self) -> usize {
+        self.data.len()
+    }
+
     /// Whether this is a drawing, which has streams of its own.
     pub fn is_drawing(&self) -> bool {
         self.names().any(|name| name.starts_with("DrawingViews") || name.starts_with("SheetPreview"))
@@ -72,11 +86,26 @@ impl<'a> Container<'a> {
     }
 
     pub fn stream(&self, folder: &str, name: &str) -> Option<Cow<'a, [u8]>> {
+        match self.packed(folder, name)? {
+            Packed::Not(data) => Some(data),
+            Packed::Frames(packed) => unpack_frames(&packed).map(Cow::Owned),
+            Packed::Deflate(packed, size) => unpack(packed, size).map(Cow::Owned),
+        }
+    }
+
+    pub fn packed(&self, folder: &str, name: &str) -> Option<Packed<'a>> {
         match &self.streams {
             Streams::Compound(file) => {
                 let packed = file.entry_in(folder, &format!("{name}__ZLB"));
-                let Some(entry) = packed else { return file.stream(file.entry_in(folder, name)?) };
-                unpack_frames(file.stream(entry)?.strip_prefix(&PACKED)?).map(Cow::Owned)
+                let Some(entry) = packed else { return file.stream(file.entry_in(folder, name)?).map(Packed::Not) };
+                Some(Packed::Frames(match file.stream(entry)? {
+                    Cow::Borrowed(data) => data.strip_prefix(&PACKED)?.into(),
+                    Cow::Owned(mut data) if data.starts_with(&PACKED) => {
+                        data.drain(..PACKED.len());
+                        data.into()
+                    }
+                    Cow::Owned(_) => return None,
+                }))
             }
             Streams::Archive(members) => {
                 let is_wanted = |member: &&Member| member.name.split_once('/') == Some((folder, name));
@@ -84,9 +113,9 @@ impl<'a> Container<'a> {
                 let packed = self.data.get(member.start..)?;
                 let packed = &packed[..member.packed.min(packed.len())];
                 if member.method != DEFLATE {
-                    return Some(Cow::Borrowed(packed));
+                    return Some(Packed::Not(packed.into()));
                 }
-                unpack(packed, member.size).map(Cow::Owned)
+                Some(Packed::Deflate(packed, member.size))
             }
         }
     }
@@ -103,24 +132,32 @@ fn unpack(packed: &[u8], size: usize) -> Option<Vec<u8>> {
     (data.len() <= size).then_some(data)
 }
 
-/// Unpacks what follows the mark of packed data: frames of up to a megabyte,
-/// each with its size before and after packing. The Parasolid data in a file
-/// is packed the same way.
-pub fn unpack_frames(mut rest: &[u8]) -> Option<Vec<u8>> {
+/// What follows the mark of packed data: frames of up to a megabyte, each with
+/// its size before and after packing. Gives the size and the packed data of the
+/// one at `at`, and where the next one is.
+pub fn frame(data: &[u8], at: usize) -> Option<(usize, &[u8], usize)> {
+    let (size, packed) = (u32_at(data, at)? as usize, u32_at(data, at + 4)? as usize);
+    let end = (at + 8).checked_add(packed).filter(|_| packed > 0)?;
+    Some((size, data.get(at + 8..end)?, end))
+}
+
+pub fn unpack_frame(packed: &[u8], size: usize) -> Option<Vec<u8>> {
+    // The checksum is not looked at: what it would find shows up in the data.
+    unpack(packed.get(ZLIB_HEADER..)?, size)
+}
+
+/// Unpacks all frames. The Parasolid data in a file is packed the same way.
+pub fn unpack_frames(packed: &[u8]) -> Option<Vec<u8>> {
     let mut data = Vec::new();
-    while let (Some(size), Some(packed)) = (u32_at(rest, 0), u32_at(rest, 4)) {
-        let Some((frame, next)) = rest[8..].split_at_checked(packed as usize) else { break };
-        if packed == 0 || data.len() > LARGEST {
-            break;
-        }
-        // The checksum is not looked at: what it would find shows up in the data.
-        let frame = unpack(frame.get(ZLIB_HEADER..)?, size as usize)?;
+    let mut at = 0;
+    while let Some((size, packed, next)) = frame(packed, at).filter(|_| data.len() <= LARGEST) {
+        let frame = unpack_frame(packed, size)?;
         if data.is_empty() {
             data = frame;
         } else {
             data.extend_from_slice(&frame);
         }
-        rest = next;
+        at = next;
     }
     Some(data)
 }

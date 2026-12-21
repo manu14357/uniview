@@ -578,6 +578,7 @@ dependencies = [
 name = "uniview-solidworks"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide",
  "uniview-model",
  "uniview-parasolid",
  "wasm-bindgen",

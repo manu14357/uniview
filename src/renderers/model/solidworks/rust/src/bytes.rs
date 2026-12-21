@@ -1,15 +1,51 @@
 //! Bounds-checked numbers and text at a place in the data.
 
+use std::cell::Cell;
+
+/// Nothing in a file is larger: that of one face with millions of points is not.
+const LARGEST: usize = 1 << 26;
+
+thread_local! {
+    static NEEDED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// From here on it is known how much data was asked for; see [`needed`].
+pub fn start() {
+    NEEDED.set(0);
+}
+
+/// The size of the data with which everything that was asked for since
+/// [`start`] would have been there.
+pub fn needed() -> usize {
+    NEEDED.get()
+}
+
+/// Tells that something ends at `end`, after the end of the data. When that is
+/// too far, a number was read as a size that is something else.
+fn need<T>(data: &[u8], end: usize) -> Option<T> {
+    if end - data.len() <= LARGEST {
+        NEEDED.set(NEEDED.get().max(end));
+    }
+    None
+}
+
+fn chunk<const N: usize>(data: &[u8], at: usize) -> Option<[u8; N]> {
+    match data.get(at..).and_then(|rest| rest.first_chunk()) {
+        Some(bytes) => Some(*bytes),
+        None => need(data, at.saturating_add(N)),
+    }
+}
+
 pub fn u16_at(data: &[u8], at: usize) -> Option<u16> {
-    data.get(at..)?.first_chunk().map(|b| u16::from_le_bytes(*b))
+    chunk(data, at).map(u16::from_le_bytes)
 }
 
 pub fn u32_at(data: &[u8], at: usize) -> Option<u32> {
-    data.get(at..)?.first_chunk().map(|b| u32::from_le_bytes(*b))
+    chunk(data, at).map(u32::from_le_bytes)
 }
 
 pub fn f64_at(data: &[u8], at: usize) -> Option<f64> {
-    data.get(at..)?.first_chunk().map(|b| f64::from_le_bytes(*b))
+    chunk(data, at).map(f64::from_le_bytes)
 }
 
 /// A direction or a point of three 32-bit numbers.
@@ -26,17 +62,20 @@ pub fn utf16(data: &[u8]) -> String {
 
 /// The first place from `from` on, but before `end`, with these bytes.
 pub fn find(data: &[u8], what: &[u8], from: usize, end: usize) -> Option<usize> {
-    let first = *what.first()?;
+    let (first, stop) = (*what.first()?, end.min(data.len()));
     let mut at = from;
-    loop {
+    let found = loop {
         // Looking for one byte is a lot faster than for all of them.
-        at += data.get(at..end.min(data.len()))?.iter().position(|byte| *byte == first)?;
-        let found = data[at..end.min(data.len())].get(..what.len())?;
-        if found == what {
-            return Some(at);
+        let Some(next) = data.get(at..stop).and_then(|rest| rest.iter().position(|byte| *byte == first)) else { break None };
+        at += next;
+        match data[at..stop].get(..what.len()) {
+            Some(found) if found == what => break Some(at),
+            Some(_) => at += 1,
+            None => break None,
         }
-        at += 1;
-    }
+    };
+    // It could be in what comes next.
+    found.or_else(|| if end > data.len() { need(data, data.len() + 1) } else { None })
 }
 
 /// Takes one value after the other.
@@ -52,8 +91,9 @@ impl<'a> Reader<'a> {
     }
 
     pub fn take(&mut self, length: usize) -> Option<&'a [u8]> {
-        let bytes = self.data.get(self.at..self.at.checked_add(length)?)?;
-        self.at += length;
+        let end = self.at.checked_add(length).filter(|_| length <= LARGEST)?;
+        let Some(bytes) = self.data.get(self.at..end) else { return need(self.data, end) };
+        self.at = end;
         Some(bytes)
     }
 
