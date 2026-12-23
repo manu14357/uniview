@@ -959,19 +959,23 @@
   pointer-events: none;
 }
 
+/* As large as suits the view it is in: smaller in a card or a dialog, larger on a full screen. */
 .uv-view-cube {
+  --uv-cube: max(min(116px, 34cqmin), min(148px, 13cqmin));
+  --uv-cube-side: calc(var(--uv-cube) * 0.45);
+  --uv-cube-button: calc(var(--uv-cube) * 0.19);
   position: absolute;
   top: 8px;
   right: 8px;
   z-index: 3;
-  width: 116px;
-  height: 116px;
+  width: var(--uv-cube);
+  height: var(--uv-cube);
   user-select: none;
 }
 
 .uv-view-cube-stage {
   position: absolute;
-  inset: 16px;
+  inset: calc(var(--uv-cube) * 0.14);
   cursor: grab;
   touch-action: none;
 }
@@ -985,17 +989,20 @@
 
 .uv-view-cube-side {
   position: absolute;
-  top: -26px;
-  left: -26px;
-  width: 52px;
-  height: 52px;
+  top: calc(var(--uv-cube-side) / -2);
+  left: calc(var(--uv-cube-side) / -2);
+  width: var(--uv-cube-side);
+  height: var(--uv-cube-side);
   padding: 0;
   border: 1px solid var(--uv-border-strong);
   background: color-mix(in srgb, var(--uv-surface) 92%, transparent);
   color: var(--uv-text);
-  font: 600 11px/1 var(--uv-font);
   cursor: pointer;
   backface-visibility: hidden;
+}
+
+.uv-view-cube .uv-view-cube-side {
+  font: 600 calc(var(--uv-cube-side) * 0.24) / 1 var(--uv-font);
 }
 
 .uv-view-cube-side:focus-visible {
@@ -1016,14 +1023,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--uv-cube-button);
+  height: var(--uv-cube-button);
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--uv-muted);
   cursor: pointer;
+}
+
+.uv-view-cube svg {
+  width: 64%;
+  height: 64%;
 }
 
 .uv-view-cube-arrow:hover,
@@ -1034,30 +1046,56 @@
 
 .uv-view-cube-up {
   top: -4px;
-  left: 47px;
+  left: calc(50% - var(--uv-cube-button) / 2);
   transform: rotate(-90deg);
 }
 
 .uv-view-cube-down {
   bottom: -4px;
-  left: 47px;
+  left: calc(50% - var(--uv-cube-button) / 2);
   transform: rotate(90deg);
 }
 
 .uv-view-cube-left {
-  top: 47px;
+  top: calc(50% - var(--uv-cube-button) / 2);
   left: -4px;
   transform: rotate(180deg);
 }
 
 .uv-view-cube-right {
-  top: 47px;
+  top: calc(50% - var(--uv-cube-button) / 2);
   right: -4px;
 }
 
 .uv-view-cube-home {
   top: -4px;
   left: -4px;
+}
+
+/* In a card there is only room for the cube itself, which also turns the model when it is dragged. */
+@container uv-stage (width < 300px) or (height < 300px) {
+  .uv-view-cube {
+    --uv-cube: clamp(64px, 26cqmin, 78px);
+    --uv-cube-side: calc(var(--uv-cube) * 0.6);
+    top: 4px;
+    right: 4px;
+  }
+
+  .uv-view-cube-stage {
+    inset: 0;
+  }
+
+  .uv-view-cube-arrow,
+  .uv-view-cube-home {
+    display: none;
+  }
+}
+
+/* Here it would hide the model. */
+@container uv-stage (width < 150px) or (height < 150px) {
+  .uv-view-cube {
+    display: none;
+  }
 }
 
 /* ---------- Two panels with an edge to drag ---------- */
@@ -1074,6 +1112,7 @@
 }
 
 .uv-split-pane {
+  container: uv-stage / size;
   position: relative;
   display: flex;
   min-width: 0;
@@ -1178,6 +1217,7 @@
 }
 
 .uv-part-view-main {
+  container: uv-stage / size;
   position: relative;
   display: flex;
   flex: 1;
