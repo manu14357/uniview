@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cargoEnv, noteSources, sourcesOf } from './engine-sources.mjs';
 
 const renderers = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src/renderers');
 const toolchain = process.env.UNIVIEW_RUST_TOOLCHAIN;
@@ -31,13 +32,13 @@ const wanted = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(ENG
 function run(command, args, cwd) {
   console.log(`> ${command} ${args.join(' ')}`);
   // Every browser UniView supports has the 128-bit vector instructions.
-  const env = { ...process.env, CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '-C target-feature=+simd128' };
-  execFileSync(command, args, { cwd, stdio: 'inherit', env });
+  execFileSync(command, args, { cwd, stdio: 'inherit', env: cargoEnv(['-Ctarget-feature=+simd128']) });
 }
 
 for (const name of wanted) {
   const engine = ENGINES[name];
   if (!engine) throw new Error(`No engine "${name}". Known: ${Object.keys(ENGINES).join(', ')}`);
+  const sources = sourcesOf(name);
   const workspace = resolve(renderers, engine.workspace ?? '.');
   run(
     'cargo',
@@ -58,6 +59,7 @@ for (const name of wanted) {
     ],
     workspace,
   );
+  noteSources(name, sources);
   const size = statSync(resolve(out, `${name}_bg.wasm`)).size;
   console.log(`${name}: ${(size / 1024 / 1024).toFixed(2)} MB`);
 }

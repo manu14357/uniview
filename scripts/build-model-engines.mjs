@@ -12,40 +12,36 @@
  * UNIVIEW_RUST_TOOLCHAIN. CARGO_BUILD_JOBS limits the memory it uses.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cargoEnv, ENGINES, noteSources, sourcesOf } from './engine-sources.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src/renderers/model');
 const target = process.env.CARGO_TARGET_DIR ?? resolve(root, 'target');
 const toolchain = process.env.UNIVIEW_RUST_TOOLCHAIN;
-/** The folder of each format. */
-const folders = new Map([
-  ...readdirSync(root)
-    .filter((name) => name !== 'shared' && existsSync(resolve(root, name, 'rust/Cargo.toml')))
-    .map((name) => [name, resolve(root, name)]),
-  ['slddrw', resolve(root, '../cad/solidworks')],
-]);
-const wanted = process.argv.length > 2 ? process.argv.slice(2) : [...folders.keys()];
+const formats = Object.keys(ENGINES).filter((name) => name === 'slddrw' || dirname(dirname(ENGINES[name].out)) === root);
+const wanted = process.argv.length > 2 ? process.argv.slice(2) : formats;
 
 function run(command, args) {
   console.log(`> ${command} ${args.join(' ')}`);
-  execFileSync(command, args, { cwd: root, stdio: 'inherit' });
+  execFileSync(command, args, { cwd: root, stdio: 'inherit', env: cargoEnv() });
 }
 
 for (const name of wanted) {
-  const folder = folders.get(name);
-  if (!folder) throw new Error(`No format "${name}". Known: ${[...folders.keys()].join(', ')}`);
+  if (!formats.includes(name)) throw new Error(`No format "${name}". Known: ${formats.join(', ')}`);
+  const sources = sourcesOf(name);
   run('cargo', [
     ...(toolchain ? [`+${toolchain}`] : []),
     ...['build', '--release', '--target', 'wasm32-unknown-unknown', '-p', `uniview-${name}`],
   ]);
-  const out = resolve(folder, 'engine');
+  const { out } = ENGINES[name];
   run('wasm-bindgen', [
     ...['--target', 'web', '--out-dir', out, '--out-name', name],
     ...['--remove-name-section', '--remove-producers-section'],
     resolve(target, `wasm32-unknown-unknown/release/uniview_${name}.wasm`),
   ]);
+  noteSources(name, sources);
   const size = statSync(resolve(out, `${name}_bg.wasm`)).size;
   console.log(`${name}: ${(size / 1024 / 1024).toFixed(2)} MB`);
 }

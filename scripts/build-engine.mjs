@@ -14,15 +14,18 @@ import { execFileSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cargoEnv, noteSources, sourcesOf } from './engine-sources.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const crate = resolve(root, 'cad-engine');
 const outDir = resolve(root, 'src/renderers/cad/engine');
 const toolchain = process.env.UNIVIEW_RUST_TOOLCHAIN;
 
+const sources = sourcesOf('cad_engine');
+
 function run(command, args, cwd) {
   console.log(`> ${command} ${args.join(' ')}`);
-  execFileSync(command, args, { cwd, stdio: 'inherit' });
+  execFileSync(command, args, { cwd, stdio: 'inherit', env: cargoEnv() });
 }
 
 run(
@@ -42,6 +45,8 @@ run(
   ],
   root,
 );
+
+noteSources('cad_engine', sources);
 
 const size = statSync(resolve(outDir, 'cad_engine_bg.wasm')).size;
 console.log(`CAD engine built: ${(size / 1024 / 1024).toFixed(2)} MB`);
