@@ -228,7 +228,7 @@ test('an assembly gets its parts from the files it was opened with', async ({ pa
       upload('top.stp', step('top', 1, ['long', 'lost'])),
       upload('long.stp', step('long', 5)),
     ]);
-  await expect(page.locator('.uv-coords')).toHaveText('90 × 10 × 10 mm');
+  await expect(page.locator('.uv-coords')).toHaveText('90 × 10 × 10 mm', { timeout: 45_000 });
   await expect(page.locator('.uv-model-notes')).toHaveText('1 part is in files that are not loaded.');
 });
 

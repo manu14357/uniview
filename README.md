@@ -723,7 +723,9 @@ tests/         unit (Vitest) and e2e (Playwright) tests
 
 ## Browser support
 
-Current Chrome, Edge, Firefox and Safari. 3D models and CAD drawings need
+Current Chrome, Edge, Firefox and Safari; the tests run in Chromium, Firefox
+and WebKit. Safari has to be 16.4 and Firefox 114 or later, the first ones with
+all that the engines need in their workers. 3D models and CAD drawings need
 WebGL2; the viewer reports `WEBGL_UNAVAILABLE` where it is turned off.
 
 ## License

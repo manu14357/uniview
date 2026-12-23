@@ -68,7 +68,7 @@ jobs:
       - name: End-to-end tests
         run: |
           npx playwright install --with-deps chromium
-          npm run test:e2e
+          npm run test:e2e -- --project=chromium
       - run: npm pack --ignore-scripts
       - uses: actions/upload-artifact@v7
         with:

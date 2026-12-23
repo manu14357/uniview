@@ -238,7 +238,8 @@ docs: add the onZoomChange prop to the props table
 1. Ensure your code passes type checking, linting and the tests:
    ```bash
    npm run check      # typecheck, lint, unit tests
-   npm run test:e2e   # opens every demo sample in Chromium
+   npm run test:e2e   # opens every demo sample in Chromium, Firefox and WebKit;
+                      # for one of them, add: -- --project=chromium
    ```
 2. Add or update tests for your changes
 3. Update documentation if you changed the public API

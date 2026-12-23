@@ -134,14 +134,18 @@ test('links go to a place in the page, or to a new tab, but not to the site arou
   );
   const frame = page.frameLocator('iframe');
   const address = page.url();
+  const asked: string[] = [];
+  context.on('request', (request) => asked.push(request.url()));
   await frame.getByText('Relative').click();
   await frame.getByText('Contents').click();
   await expect(frame.getByText('The end')).toBeInViewport();
-  expect(context.pages().map((tab) => tab.url()).filter((url) => url !== 'about:blank')).toEqual([address]);
+  const nowhere = ['about:blank', '']; // WebKit has no address at all for a tab that led nowhere
+  expect(context.pages().map((tab) => tab.url()).filter((url) => !nowhere.includes(url))).toEqual([address]);
   const opened = context.waitForEvent('page');
   await frame.getByText('Outside').click();
   await opened;
   await expect(frame.getByText('The end')).toBeAttached();
+  expect(asked.filter((url) => url.includes('secret'))).toEqual([]);
 });
 
 test('a hostile page reaches nobody until asked', async ({ page }) => {
@@ -162,6 +166,7 @@ test('a hostile page reaches nobody until asked', async ({ page }) => {
       `<link rel=preconnect href="${at}"><link rel=prefetch href="${at}/p"><link rel=stylesheet href="${at}/s.css">
 <html><body onload="parent.document.title='owned'"><script src="${at}/x.js"></script><script>top.document.title='owned'</script>
 <style>@import "${at}/i.css"; p{background:url(${at}/bg.png)}</style><img src="${at}/a.png" srcset="${at}/b.png 2x">
+<img srcset="${at}/c.png 1x"><picture><source srcset="${at}/d.png"><img alt="<" src="&#104;ttp:${at.slice(5)}/g.png"></picture>
 <iframe src="${at}/f"></iframe><object data="${at}/o"></object><embed src="${at}/e"><video src="${at}/v" poster="${at}/poster"></video>
 <svg><image href="${at}/svg.png"/></svg><a href="${at}/ping" ping="${at}/ping">link</a>
 <form action="${at}/form"><button>Send</button></form><p>Read me</p></body></html>`,
