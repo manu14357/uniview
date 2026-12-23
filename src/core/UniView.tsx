@@ -13,8 +13,10 @@ import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
 import { MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
+import { previewModel, type ModelPreview } from '../preview/readPreview';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { createLoadClock } from '../ui/LoadTime';
+import { SavedPicture } from '../ui/SavedPicture';
 import { Toolbar } from '../ui/Toolbar';
 import { dropCadRead, keepCadRead, startCadRead, type CadRead } from '../renderers/cad/cadClient';
 import type { CadKind } from '../renderers/cad/protocol';
@@ -100,6 +102,7 @@ function startPickedDrawing(file: unknown, format: SupportedFormat | null): CadR
 type State =
   | { phase: 'idle' }
   | { phase: 'loading'; progress?: number }
+  | { phase: 'preview'; preview: ModelPreview; startedAt: number; loadId: number }
   | {
       phase: 'ready';
       source: LoadedSource;
@@ -154,6 +157,7 @@ export function UniView({
   toolbar = true,
   allowDownload = true,
   allowReport = true,
+  previewImg = false,
   initialPage = 1,
   onLoad,
   onError,
@@ -166,9 +170,13 @@ export function UniView({
   const resolvedTheme = useResolvedTheme(theme);
   // JavaScript can pass any word here. One that names no format is left out.
   const explicitFormat = (wantedFormat && formatNamed(wantedFormat)) || undefined;
-  const [state, setState] = useState<State>({ phase: 'idle' });
+  const [state, setState] = useState<State>({ phase: file ? 'loading' : 'idle' });
   /** Counts up to open the file again. */
   const [attempt, setAttempt] = useState(0);
+  /** Which file is opened in full although `previewImg` asks for its picture. */
+  const [opened, setOpened] = useState<{ file: typeof file; picture: ModelPreview['picture'] }>();
+  if (opened && (opened.file !== file || !previewImg)) setOpened(undefined);
+  const wantsPicture = previewImg && !opened;
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -198,15 +206,36 @@ export function UniView({
     }
     const controller = new AbortController();
     const startedAt = performance.now();
-    setState({ phase: 'loading' });
-    clock.set({ startedAt });
+    const showLoading = () => {
+      setState({ phase: 'loading' });
+      clock.set({ startedAt });
+    };
     const expected = explicitFormat ?? expectedFormat(file, fileName);
+    const mayBeModel = !expected || formatFamily(expected) === 'model';
+    if (wantsPicture && mayBeModel) {
+      // Most pictures are there sooner than this takes to be drawn.
+      const slow = setTimeout(showLoading, 100);
+      previewModel(file, { fileName, explicit: explicitFormat, signal: controller.signal })
+        .then((preview) => {
+          if (controller.signal.aborted) return;
+          if (preview) setState({ phase: 'preview', preview, startedAt, loadId: ++loadCounter.current });
+          else setOpened({ file, picture: null }); // not a 3D model
+        })
+        .catch((cause) => {
+          if (!controller.signal.aborted) fail(toViewerError(cause));
+        })
+        .finally(() => clearTimeout(slow));
+      return () => {
+        clearTimeout(slow);
+        controller.abort();
+      };
+    }
+    showLoading();
     let drawing = startPickedDrawing(file, expected);
     let dropRead: (() => void) | undefined;
     preloadRenderer(expected);
     // A 3D model that was opened before needs neither the file nor an engine.
     const recall = recallPart(fileName, explicitFormat);
-    const mayBeModel = !expected || formatFamily(expected) === 'model';
     loadSource(file, {
       fileName,
       signal: controller.signal,
@@ -285,7 +314,7 @@ export function UniView({
       if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, attempt, fail, firstPage, clock]);
+  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -311,20 +340,23 @@ export function UniView({
   }, []);
 
   const source = state.phase === 'ready' || state.phase === 'error' ? state.source : undefined;
+  const preview = state.phase === 'preview' ? state.preview : undefined;
   const isRemembered = state.phase === 'ready' && state.size > 0 && state.source.data.byteLength === 0;
   const download = useCallback(() => {
-    if (!source) return;
+    const name = source?.name ?? preview?.name;
+    if (!name) return;
     const save = async ({ data, large, mime }: LoadedSource) =>
-      downloadBlob(new Blob([large ? await large.toBlob() : data], { type: mime ?? undefined }), source.name);
-    if ((!isRemembered && !source.large) || !file) {
+      downloadBlob(new Blob([large ? await large.toBlob() : data], { type: mime ?? undefined }), name);
+    if (source && ((!isRemembered && !source.large) || !file)) {
       void save(source);
       return;
     }
+    if (!file) return;
     // The model was shown without its file, or without keeping it: get it now.
     loadSource(file, { fileName, signal: new AbortController().signal }).then(save, (cause) =>
       callbacks.current.onError?.(toViewerError(cause)),
     );
-  }, [source, isRemembered, file, fileName, callbacks]);
+  }, [source, preview, isRemembered, file, fileName, callbacks]);
 
   const toggleFullscreen = useCallback(() => {
     const root = rootRef.current;
@@ -357,7 +389,8 @@ export function UniView({
   );
 
   const ready = state.phase === 'ready' ? state : null;
-  if (ready && told.current.loadId !== ready.loadId) told.current = { loadId: ready.loadId, ready: false, failed: false };
+  const loadId = state.phase === 'ready' || state.phase === 'preview' ? state.loadId : undefined;
+  if (loadId && told.current.loadId !== loadId) told.current = { loadId, ready: false, failed: false };
   const onReady = useCallback(
     (info: Omit<DocumentInfo, 'fileName' | 'fileSize' | 'format'>) => {
       const { loadId, ready: isKnown, failed } = told.current;
@@ -375,6 +408,21 @@ export function UniView({
     },
     [ready, callbacks, clock],
   );
+  const onPreviewShown = useCallback(() => {
+    if (state.phase !== 'preview' || told.current.loadId !== state.loadId || told.current.ready) return;
+    told.current.ready = true;
+    const { preview, startedAt } = state;
+    const shownAt = performance.now();
+    clock.set({ startedAt, shownAt });
+    callbacks.current.onLoad?.({
+      format: preview.format,
+      fileName: preview.name,
+      fileSize: preview.size,
+      pageCount: 1,
+      preview: preview.picture ? 'picture' : 'none',
+      loadTimeMs: Math.round(shownAt - startedAt),
+    });
+  }, [state, callbacks, clock]);
   const onFail = useCallback(
     (error: ViewerError) => {
       if (!ready || told.current.loadId !== ready.loadId || told.current.failed) return;
@@ -384,7 +432,7 @@ export function UniView({
     [fail, ready],
   );
 
-  const displayName = source?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
+  const displayName = source?.name ?? preview?.name ?? fileName ?? (typeof file === 'string' && file ? nameFromUrl(file) : '');
   const problem = (error: ViewerError, of?: LoadedSource) => {
     const size = of && (of.large?.size ?? (state.phase === 'ready' ? state.size : of.data.byteLength));
     return (
@@ -402,7 +450,25 @@ export function UniView({
   if (state.phase === 'idle') {
     body = <div className="uv-panel uv-muted">No file selected</div>;
   } else if (state.phase === 'loading') {
-    body = <LoadingPanel label="Opening file…" progress={state.progress} />;
+    const panel = <LoadingPanel label="Opening file…" progress={state.progress} />;
+    body = opened?.picture ? (
+      <>
+        <SavedPicture picture={opened.picture} />
+        <div className="uv-overlay">{panel}</div>
+      </>
+    ) : (
+      panel
+    );
+  } else if (state.phase === 'preview') {
+    const { picture, format } = state.preview;
+    body = (
+      <SavedPicture
+        picture={picture}
+        onShown={onPreviewShown}
+        onOpen={() => setOpened({ file, picture })}
+        onIntent={() => preloadRenderer(format)}
+      />
+    );
   } else if (state.phase === 'error') {
     body = problem(state.error, state.source);
   } else {
@@ -446,8 +512,8 @@ export function UniView({
             store={store}
             clock={clock}
             fileName={displayName}
-            formatLabel={ready ? ready.format.toUpperCase() : ''}
-            onDownload={allowDownload && source ? download : undefined}
+            formatLabel={(ready?.format ?? preview?.format ?? '').toUpperCase()}
+            onDownload={allowDownload && (source || preview) ? download : undefined}
             onFullscreen={toggleFullscreen}
             fullscreen={fullscreen}
           />

@@ -94,6 +94,7 @@ export default function App() {
   const [error, setError] = useState<ViewerError | null>(null);
   const [url, setUrl] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [previewImg, setPreviewImg] = useState(() => new URLSearchParams(window.location.search).get('preview_img') === 'true');
   const [menuOpen, setMenuOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const dark = useDarkPreference(theme);
@@ -141,9 +142,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (source?.sample) params.set('file', source.sample);
     else params.delete('file');
+    if (previewImg) params.set('preview_img', 'true');
+    else params.delete('preview_img');
     const query = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
-  }, [source]);
+  }, [source, previewImg]);
 
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
@@ -263,6 +266,10 @@ export default function App() {
                 Open
               </button>
             </form>
+            <label className="check">
+              <input type="checkbox" checked={previewImg} onChange={(e) => setPreviewImg(e.target.checked)} />
+              3D files: show the saved picture first
+            </label>
             <p className="privacy-note">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="5" y="11" width="14" height="10" rx="2" />
@@ -283,8 +290,8 @@ export default function App() {
                       <button
                         className={`sample${source?.sample === sample.file ? ' sample-active' : ''}`}
                         aria-current={source?.sample === sample.file || undefined}
-                        onPointerEnter={() => prepareSample(sample)}
-                        onFocus={() => prepareSample(sample)}
+                        onPointerEnter={() => previewImg || prepareSample(sample)}
+                        onFocus={() => previewImg || prepareSample(sample)}
                         onClick={() => open(sampleSource(sample.file), sample.file, sample.file)}
                       >
                         <Badge sample={sample} />
@@ -354,6 +361,7 @@ export default function App() {
                 file={source.file}
                 fileName={source.name}
                 theme={theme}
+                previewImg={previewImg}
                 onLoad={onLoad}
                 onError={onError}
                 resolveFile={(name, { path }) => source.parts?.get(name.toLowerCase()) ?? localPart(path, source.file, source.name)}

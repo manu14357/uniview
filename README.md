@@ -88,6 +88,9 @@ plugin or conversion server.
   the part is in, and bring the part to the middle of the model, where it shows
   through whatever hides it. Both panels use the same memory on the graphics
   card, so an assembly of any size opens in it at once.
+- **A picture first.** CAD programs save a small picture in their files.
+  [`previewImg`](#a-picture-instead-of-the-3d-model) shows it without loading the
+  model, which opens with a click.
 - **Models grow on the screen.** The first parts of a large model appear while
   the others are still being read. It can be turned and measured in the meantime.
 - **2D drawings.** DWG (AutoCAD 2000 to 2018 and later) and DXF, read by
@@ -398,6 +401,46 @@ setFileHandle(handle);
 setFile(await handle.getFile());
 ```
 
+### A picture instead of the 3D model
+
+Most CAD programs save a small picture of a part or assembly in its file. For a
+list of files or a first look, show that picture instead of the model:
+
+```tsx
+<UniView file={fileOrUrl} previewImg />
+```
+
+A button on the picture opens the 3D model. Until then neither the whole file
+nor an engine is loaded: the picture is found by reading a few small parts of
+the file, so its size makes little difference. For a file on the user's computer
+that takes about 5 to 10 ms.
+
+For your own cards or search results, `readPreview` gives you only the picture:
+
+```tsx
+import { readPreview } from 'univiewer';
+
+const preview = await readPreview(fileOrUrl); // { blob, width, height } or null
+if (preview) image.src = URL.createObjectURL(preview.blob);
+```
+
+It also works in Node.js, for example in a route of your server. Nothing is
+stored, neither in the browser nor by `readPreview`.
+
+| | |
+|---|---|
+| With a picture, if the program saved one | SolidWorks, Inventor, NX, Creo, CATIA V5, Solid Edge, Fusion 360, Rhino, FreeCAD, eDrawings |
+| Never with a picture | STEP, IGES, JT, Parasolid, ACIS, glTF, OpenUSD, Onshape bundles, CGR |
+
+- Not every file has one; NX files often have none, or an empty white one. The
+  viewer then says so, with the same button, and `readPreview` returns `null`.
+  Node.js cannot look at the picture, so there it also returns white ones.
+- The picture is as large as the program made it, from about 130 × 110 (CATIA)
+  to 640 × 480 (SolidWorks), and shows the model as it was last saved.
+- For a URL, only parts are downloaded if the server answers `Range` requests.
+  Otherwise the download stops as soon as the picture is there.
+- Drawings and documents are not affected by `previewImg`.
+
 ## Supported formats
 
 | Family | Formats | Built on |
@@ -436,6 +479,7 @@ file's first bytes. Pass `format` to override it.
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
+| `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, with a button that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
@@ -457,6 +501,7 @@ interface DocumentInfo {
   pages?: string[];       // sheet or layout names
   layers?: CADLayer[];    // CAD: { name, color, visible }
   version?: string;       // CAD: for example "AC1032"
+  preview?: 'picture' | 'none'; // with previewImg, until the 3D model is opened
   loadTimeMs?: number;
 }
 ```
@@ -479,6 +524,7 @@ interface ViewerError {
 | `detectFormat({ name, mime?, data, explicit? })` | The format UniView would pick, or `null` |
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
 | `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'slides'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
+| `readPreview(file, { signal? })` | The picture saved in a 3D part or assembly as `{ blob, width, height }`, or `null`; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `FILE_PICKER_TYPES` | The same for `showOpenFilePicker({ types: FILE_PICKER_TYPES })`. Chrome takes no extension with `_` there, so Parasolid files (`.x_t`) are found under "All files" |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |

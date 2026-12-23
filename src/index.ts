@@ -15,6 +15,7 @@ export { preloadSheet } from './renderers/sheet/preload';
 export { preloadWord } from './renderers/word/preload';
 export { preloadSlides } from './renderers/slides/preload';
 export { setDocumentEngineBase } from './renderers/shared/engineBase';
+export { readPreview, type FilePreview } from './preview/readPreview';
 export { setFileHandle } from './renderers/model/shared/folder';
 
 export type {

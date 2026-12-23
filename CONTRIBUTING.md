@@ -38,6 +38,7 @@ an engine; see below.
 - `src/renderers/` — one renderer per format family: `model` (3D), `cad` (2D), `pdf`, `word`, `slides`, `sheet`, `image`, `email`, `text`
 - `src/renderers/office/` — Rust crates the Word, Excel and PowerPoint engines share
 - `src/renderers/model/<format>/` — one folder per 3D format: `index.ts` (extensions, MIME types, detection), `rust/` (the engine's source) and `engine/` (its build output)
+- `src/preview/` — finds the picture a CAD program saved in a 3D file, for `previewImg` and `readPreview`; plain TypeScript, no engine
 - `src/ui/` — toolbar, loading and error panels, icons
 - `src/utils/` — text decoding, downloads
 - `cad-engine/` — the Rust bridge to caddyrust, built to WebAssembly with `npm run build:engine`

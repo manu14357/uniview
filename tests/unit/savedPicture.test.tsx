@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { Blob as NodeBlob } from 'node:buffer';
+import { StrictMode } from 'react';
+import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UniView } from '../../src/core/UniView';
+import { png, solidWorks } from './savedFiles';
+
+const drawn = vi.fn();
+/** What the canvas of the test shows: a picture, or only white. */
+let isWhite = false;
+
+// The first test also loads the viewers, which takes a slow computer more than the usual second.
+configure({ asyncUtilTimeout: 4000 });
+
+beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('Blob', NodeBlob); // jsdom's has no stream()
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 640, height: 480, close: () => undefined }));
+  HTMLCanvasElement.prototype.getContext = (() => ({
+    fillRect: () => undefined,
+    drawImage: drawn,
+    getImageData: () => ({ data: isWhite ? [255, 255, 255, 255, 255, 255, 255, 255] : [255, 255, 255, 255, 0, 0, 0, 255] }),
+  })) as never;
+});
+beforeEach(() => {
+  drawn.mockClear();
+  isWhite = false;
+});
+afterEach(cleanup);
+
+const part = () => new Uint8Array(solidWorks([{ name: 'PreviewPNG', data: png(640, 480) }]));
+const bare = () => new Uint8Array(solidWorks([{ name: 'Contents', data: new Uint8Array(300) }]));
+const picture = async (container: HTMLElement) => {
+  await waitFor(() => expect(container.querySelector('.uv-saved canvas')).not.toBeNull());
+  return container.querySelector<HTMLCanvasElement>('.uv-saved canvas')!;
+};
+
+describe('previewImg', () => {
+  it('shows the saved picture and tells of it once', async () => {
+    const onLoad = vi.fn();
+    const file = part();
+    const { container } = render(
+      <StrictMode>
+        <UniView file={file} fileName="pump.sldasm" previewImg onLoad={onLoad} />
+      </StrictMode>,
+    );
+    const canvas = await picture(container);
+    expect([canvas.width, canvas.height]).toEqual([640, 480]);
+    expect(drawn).toHaveBeenCalled();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(onLoad.mock.calls[0][0]).toMatchObject({ format: 'sldasm', fileName: 'pump.sldasm', fileSize: file.length, pageCount: 1, preview: 'picture' });
+    expect(container.querySelector('.uv-load-time')?.textContent).toMatch(/ ms$/);
+    expect(screen.getByRole('button', { name: 'Download original file' })).not.toBeNull();
+  });
+
+  it.each([['there is none', bare, false], ['it is white', part, true]])('says so if %s, and still leads to the model', async (_, file, white) => {
+    isWhite = white;
+    const onLoad = vi.fn();
+    render(<UniView file={file()} fileName="pump.sldprt" previewImg onLoad={onLoad} />);
+    await screen.findByText('No preview picture in this file');
+    expect(onLoad.mock.calls[0][0]).toMatchObject({ preview: 'none' });
+    expect(screen.getByRole('button', { name: 'Open 3D model' })).not.toBeNull();
+  });
+
+  it('opens the model when asked to, and shows the picture of the next file', async () => {
+    const { container, rerender } = render(<UniView file={part()} fileName="a.sldprt" previewImg />);
+    await picture(container);
+    fireEvent.click(screen.getByRole('button', { name: 'Open 3D model' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open 3D model' })).toBeNull());
+    rerender(<UniView file={part()} fileName="b.sldprt" previewImg />);
+    await screen.findByRole('button', { name: 'Open 3D model' });
+  });
+
+  it('shows everything else as always', async () => {
+    const onLoad = vi.fn();
+    const text = new TextEncoder().encode('hello');
+    const { rerender } = render(<UniView file={text} fileName="a.txt" previewImg onLoad={onLoad} />);
+    await waitFor(() => expect(onLoad).toHaveBeenCalledTimes(1));
+    // Without a name only the content tells what it is.
+    rerender(<UniView file={new TextEncoder().encode('<!doctype html><html><p>hello</p></html>')} previewImg onLoad={onLoad} />);
+    await waitFor(() => expect(onLoad).toHaveBeenCalledTimes(2));
+    expect(onLoad.mock.calls.map(([info]) => [info.format, info.preview])).toEqual([['txt', undefined], ['html', undefined]]);
+  });
+
+  it('shows what went wrong with a download, and tries again', async () => {
+    const answers = [new Response('', { status: 404 }), new Response(part())];
+    vi.stubGlobal('fetch', async () => answers.shift());
+    const onError = vi.fn();
+    const { container } = render(<UniView file="https://example.com/a.sldprt" previewImg onError={onError} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(onError.mock.calls[0][0]).toMatchObject({ code: 'FETCH_FAILED' });
+    await picture(container);
+  });
+});
