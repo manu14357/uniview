@@ -87,27 +87,57 @@ function canvasOf(width: number, height: number) {
   return Object.assign(document.createElement('canvas'), { width, height });
 }
 
-/** Large enough that few pictures need a closer look. */
-const SMALL_SIDE = 64;
+export interface SavedImage {
+  image: ImageBitmap;
+  /** The part of it that shows something: programs leave much empty around a model. */
+  content: { x: number; y: number; width: number; height: number };
+  /** The colour around the model as in CSS, if it is a single one that can be told. */
+  background?: string;
+}
 
-/** Whether all of a picture has one colour when it is drawn in this size. */
-function hasOneColor(image: ImageBitmap, width: number, height: number): boolean {
+/** Kept around the content, for the soft edge of its lines. */
+const EDGE = 2;
+
+/** What there is to see on a picture; `null` if it is all of one colour: programs often save a white one. */
+export function contentOf(image: ImageBitmap): SavedImage | null {
+  const { width, height } = image;
+  const all = { image, content: { x: 0, y: 0, width, height } };
   const context = canvasOf(width, height).getContext('2d', { willReadFrequently: true }) as
     | CanvasRenderingContext2D
     | OffscreenCanvasRenderingContext2D
     | null;
-  if (!context) return false;
-  context.fillStyle = '#fff';
-  context.fillRect(0, 0, width, height);
-  context.drawImage(image, 0, 0, width, height);
+  if (!context) return all;
+  context.drawImage(image, 0, 0);
   const { data } = context.getImageData(0, 0, width, height);
-  for (let i = 4; i < data.length; i++) if (Math.abs(data[i] - data[i & 3]) > SAME) return false;
-  return true;
-}
-
-/** Whether there is nothing on a picture: programs often save a white one. */
-export function isBlank(image: ImageBitmap): boolean {
-  const { width, height } = image;
-  // Thin lines can be lost in the small one, but no colour can be added.
-  return hasOneColor(image, Math.min(width, SMALL_SIDE), Math.min(height, SMALL_SIDE)) && hasOneColor(image, width, height);
+  const [red, green, blue, alpha] = data;
+  const isEmpty = (x: number, y: number) => {
+    const at = (y * width + x) * 4;
+    return (
+      Math.abs(data[at] - red) <= SAME &&
+      Math.abs(data[at + 1] - green) <= SAME &&
+      Math.abs(data[at + 2] - blue) <= SAME &&
+      Math.abs(data[at + 3] - alpha) <= SAME
+    );
+  };
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++) {
+    let x = 0;
+    while (x < width && isEmpty(x, y)) x++;
+    if (x === width) continue;
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    bottom = y;
+    for (x = width - 1; x > right && isEmpty(x, y); x--);
+    right = Math.max(right, x);
+  }
+  if (bottom < 0) return null;
+  // Corners that differ are of a background with shades, which belongs to the picture.
+  const [endX, endY] = [width - 1, height - 1];
+  if (!isEmpty(endX, 0) || !isEmpty(0, endY) || !isEmpty(endX, endY)) return all;
+  const [x, y] = [Math.max(left - EDGE, 0), Math.max(top - EDGE, 0)];
+  return {
+    image,
+    content: { x, y, width: Math.min(right + 1 + EDGE, width) - x, height: Math.min(bottom + 1 + EDGE, height) - y },
+    background: alpha === 255 ? `rgb(${red} ${green} ${blue})` : undefined,
+  };
 }

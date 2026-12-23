@@ -3,7 +3,7 @@ import type { FileSource, SupportedFormat } from '../core/types';
 import { isSolidWorks, isZip } from './archive';
 import { isCompound } from './compound';
 import { openFile, type FileBytes, type OpenedFile } from './fileBytes';
-import { isBlank, startsWith, type Picture } from './picture';
+import { contentOf, startsWith, type Picture, type SavedImage } from './picture';
 import { fromArchive, fromCompound, READERS } from './programs';
 
 /** The picture that a CAD program saved in a file. */
@@ -30,7 +30,7 @@ const canDecode = () => typeof createImageBitmap !== 'undefined' && (typeof Offs
 interface Found {
   preview: FilePreview;
   /** The same, decoded. Left out where pictures cannot be decoded, as in Node.js. */
-  image?: ImageBitmap;
+  saved?: SavedImage;
 }
 
 async function previewIn(file: FileBytes, head: Uint8Array): Promise<Found | null> {
@@ -46,7 +46,8 @@ async function previewIn(file: FileBytes, head: Uint8Array): Promise<Found | nul
   const image = await createImageBitmap(blob).catch(() => null);
   // A picture that the browser cannot decode is as good as none.
   if (!image) return null;
-  if (!isBlank(image)) return { preview, image };
+  const saved = contentOf(image);
+  if (saved) return { preview, saved };
   image.close();
   return null;
 }
@@ -78,7 +79,7 @@ export interface ModelPreview {
   format: SupportedFormat;
   /** Bytes of the file. */
   size: number;
-  picture: ImageBitmap | null;
+  picture: SavedImage | null;
 }
 
 /** For the viewer: the picture of a 3D model, or `null` if the file is something else. */
@@ -90,7 +91,7 @@ export function previewModel(
     const name = fileName ?? ownName;
     const format = detectFormat({ name, mime, data: head.slice().buffer, explicit });
     if (!bytes.size || !format || formatFamily(format) !== 'model') return null;
-    return { name, format, size: bytes.size, picture: (await previewIn(bytes, head))?.image ?? null };
+    return { name, format, size: bytes.size, picture: (await previewIn(bytes, head))?.saved ?? null };
   });
 }
 
@@ -105,7 +106,7 @@ export function previewModel(
 export function readPreview(source: FileSource, { signal }: { signal?: AbortSignal } = {}): Promise<FilePreview | null> {
   return withFile(source, signal, async ({ bytes }, head) => {
     const found = await previewIn(bytes, head);
-    found?.image?.close();
+    found?.saved?.image.close();
     return found?.preview ?? null;
   });
 }
