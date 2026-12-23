@@ -269,7 +269,6 @@ export function UniView({
           const { default: Renderer } = await RENDERERS[family]();
           if (controller.signal.aborted) return;
           if (drawing) keepCadRead(source.data, drawing);
-          drawing = null; // the viewer closes it from here on
           setState({ phase: 'ready', source, format, Renderer, startedAt, loadId: ++loadCounter.current, size });
         } catch (cause) {
           if (controller.signal.aborted) return;
@@ -283,8 +282,7 @@ export function UniView({
       });
     return () => {
       controller.abort();
-      if (drawing) dropCadRead(drawing);
-      drawing = null;
+      if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
   }, [file, fileName, explicitFormat, attempt, fail, firstPage, clock]);

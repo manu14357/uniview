@@ -51,15 +51,17 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
+    const controller = new AbortController();
     // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
     // UniView has usually started that when the file was picked.
     const kind = format as CadKind;
-    const opening = takeCadRead(data, kind) ?? CadDocumentHandle.open(data.slice(0), kind);
+    const opening = takeCadRead(data, kind) ?? CadDocumentHandle.open(data.slice(0), kind, controller.signal);
     let announce: ReturnType<typeof setTimeout> | undefined;
     let cadView: CadView;
     try {
       cadView = new CadView(host, cadPalette(themeRef.current, false));
     } catch (cause) {
+      controller.abort();
       opening.then((doc) => doc.close(), () => undefined);
       callbacks.current.onFail({
         code: 'WEBGL_UNAVAILABLE',
@@ -132,6 +134,7 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
 
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(announce);
       cancelAnimationFrame(cursorFrame);
       offView();
@@ -167,6 +170,7 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
         setLayout(name);
         setScene(compiled);
       } catch (cause) {
+        if (viewRef.current !== cadView) return;
         setCompileError(cause instanceof Error ? cause.message : 'This layout could not be drawn.');
       } finally {
         setStage('ready');
