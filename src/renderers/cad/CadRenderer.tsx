@@ -29,6 +29,8 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<CadView | null>(null);
   const docRef = useRef<CadDocumentHandle | null>(null);
+  /** Opens the drawing again after the engine stopped, perhaps because of another viewer's drawing. */
+  const reopenRef = useRef<(() => Promise<CadDocumentHandle>) | null>(null);
   const [stage, setStage] = useState<Stage>('reading');
   const [info, setInfo] = useState<CadDrawingInfo | null>(null);
   const [layout, setLayout] = useState<string | null>(null);
@@ -55,7 +57,9 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
     // Before the GL view, which can wait for the GPU: the worker reads meanwhile.
     // UniView has usually started that when the file was picked.
     const kind = format as CadKind;
-    const opening = takeCadRead(data, kind) ?? CadDocumentHandle.open(data.slice(0), kind, controller.signal);
+    const open = () => CadDocumentHandle.open(data.slice(0), kind, controller.signal);
+    const opening = takeCadRead(data, kind) ?? open();
+    reopenRef.current = open;
     let announce: ReturnType<typeof setTimeout> | undefined;
     let cadView: CadView;
     try {
@@ -157,12 +161,20 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
 
   const switchLayout = useCallback(
     async (name: string) => {
-      const doc = docRef.current;
+      let doc = docRef.current;
       const cadView = viewRef.current;
       if (!doc || !cadView || name === layout) return;
       setStage('building');
       setCompileError(null);
       try {
+        if (doc.isGone && reopenRef.current) {
+          doc = await reopenRef.current();
+          if (viewRef.current !== cadView) {
+            doc.close();
+            return;
+          }
+          docRef.current = doc;
+        }
         const compiled = await doc.compile(name);
         if (viewRef.current !== cadView) return;
         cadView.setPalette(cadPalette(theme, !!compiled.paper));

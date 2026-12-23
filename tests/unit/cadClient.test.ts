@@ -127,6 +127,22 @@ describe('CAD worker', () => {
     expect(made()[0].isTerminated).toBe(true);
   });
 
+  it('does not mix up drawings after the engine crashed', async () => {
+    const shown = await open('shown');
+    const crashing = client.CadDocumentHandle.open(new ArrayBuffer(1), 'dwg');
+    await settled();
+    const [first] = made();
+    first.say({ type: 'error', id: first.of('open')[1].id, message: 'unreachable', fatal: true });
+    await expect(crashing).rejects.toThrow('unreachable');
+    expect(first.isTerminated).toBe(true);
+
+    const other = await open('other'); // number 1 in its worker, as `shown` was in the first
+    expect([shown.isGone, other.isGone]).toEqual([true, false]);
+    await expect(shown.compile('Layout1')).rejects.toThrow('restarted');
+    shown.close();
+    expect(made()[1].got.map(({ type }) => type)).toEqual(['open']);
+  });
+
   it('does not read a drawing that was closed before its turn', async () => {
     const controller = new AbortController();
     const opening = client.CadDocumentHandle.open(new ArrayBuffer(1), 'dwg', controller.signal);
