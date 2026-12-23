@@ -2,23 +2,22 @@ import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
 import { defineConfig } from 'vitest/config';
-import { completeWorkers, engineAssets, modelEngineStamp, packageVersion } from './scripts/vite-engines';
+import { completeWorkers, engineAssets, modelEngineStamp, packageVersion, workersInAnyApp } from './scripts/vite-engines';
 
 const root = import.meta.dirname;
 
 // Library build: dist/uniview.js (ESM), dist/uniview.cjs, dist/uniview.css,
 // with workers and the CAD engine emitted as separate files.
 export default defineConfig({
-
   plugins: [
     react(),
     engineAssets(),
     completeWorkers(),
+    workersInAnyApp(),
     dts({
       tsconfigPath: resolve(root, 'tsconfig.json'),
       include: ['src'],
       exclude: ['src/**/*.test.ts', 'src/renderers/**/engine/*.js'],
-      rollupTypes: false,
       entryRoot: 'src',
     }),
   ],
@@ -36,7 +35,11 @@ export default defineConfig({
     rollupOptions: {
       external: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client'],
       // require('univiewer') gives { UniView, default: UniView, ... }.
-      output: { exports: 'named' },
+      output: {
+        exports: 'named',
+        // The viewer runs in the browser: Next.js needs this to use it in a page.
+        banner: (chunk) => (chunk.isEntry ? "'use client';" : ''),
+      },
     },
     // Keep the engines and the workers as files, not base64.
     assetsInlineLimit: 0,

@@ -96,7 +96,7 @@ async function withParts(
       const format = detectFormat({ data, name: file, mime });
       if (!format) return null;
       const fileSize = large?.size ?? data.byteLength; // before the worker takes it
-      const { scene: part, readMs } = await openModel(engineFor(format, data), file, large ?? data);
+      const { scene: part, readMs } = await openModel(engineFor(format, data), file, large ?? data, undefined, undefined, signal);
       recall.remember(identity, { format, fileSize, scene: part }, readMs, typeof source === 'string');
       return part;
     } catch (cause) {
@@ -218,7 +218,7 @@ export default function ModelRenderer({
       };
       const read =
         takeModelRead(data, onLook, onRead) ??
-        openModel(engineFor(format, data), fileName, large ?? data.slice(0), onLook, onRead);
+        openModel(engineFor(format, data), fileName, large ?? data.slice(0), onLook, onRead, controller.signal);
       const opening = read.then(
         async ({ scene }) => {
           looks.stop();

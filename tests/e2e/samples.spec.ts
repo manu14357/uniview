@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { drawsInWorkers, NO_CANVAS } from './browser';
 
 const SAMPLES = [
   'floor-plan.dwg',
@@ -29,6 +30,7 @@ for (const sample of SAMPLES) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await page.goto(`./?file=${sample}`);
+    test.skip(sample.endsWith('.rtf') && !(await drawsInWorkers(page)), NO_CANVAS);
     await expect(page.locator('.info, .uv-problem').first()).toBeVisible({ timeout: 45_000 });
     await expect(page.locator('.uv-problem')).toHaveCount(0);
     await expect(page.locator('.info')).toContainText(sample.split('.').pop()!.toUpperCase());
@@ -97,7 +99,8 @@ test('says so when a picked drawing is damaged, and opens the next one', async (
 
 // Chrome and Edge open files through showOpenFilePicker; a handle from the
 // browser's own storage stands in for the file the user picks.
-test('opens a file from the open button', async ({ page }) => {
+test('opens a file from the open button', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chrome and Edge have this file window.');
   await page.goto('./');
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();

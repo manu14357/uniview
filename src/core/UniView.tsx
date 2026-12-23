@@ -250,7 +250,7 @@ export function UniView({
         dropRead = () => read?.drop(source.data);
         if (known) keepModelRead(source.data, known.scene);
         else if (formatFamily(format) === 'model') {
-          startModelRead(format, source.name, source.data, source.large)?.then(
+          startModelRead(format, source.name, source.data, source.large, controller.signal)?.then(
             ({ scene, readMs }) =>
               recall.remember(source.identity, { format, fileSize: size, scene }, readMs, typeof file === 'string'),
             () => undefined, // reported by the viewer
@@ -269,7 +269,6 @@ export function UniView({
           const { default: Renderer } = await RENDERERS[family]();
           if (controller.signal.aborted) return;
           if (drawing) keepCadRead(source.data, drawing);
-          drawing = null; // the viewer closes it from here on
           setState({ phase: 'ready', source, format, Renderer, startedAt, loadId: ++loadCounter.current, size });
         } catch (cause) {
           if (controller.signal.aborted) return;
@@ -283,8 +282,7 @@ export function UniView({
       });
     return () => {
       controller.abort();
-      if (drawing) dropCadRead(drawing);
-      drawing = null;
+      if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
   }, [file, fileName, explicitFormat, attempt, fail, firstPage, clock]);

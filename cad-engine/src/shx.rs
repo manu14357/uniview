@@ -136,7 +136,9 @@ fn codes(shape: &Shape, fine: u8) -> Vec<u8> {
         let longest = way[0].abs().max(way[1].abs());
         let steps = (longest + LONGEST - 1) / LONGEST;
         for step in 1..=steps {
-            let next = [0, 1].map(|i| to[i] - way[i] * (steps - step) / steps);
+            // A damaged font can have a line so long that this needs more than 32 bits.
+            let left = way.map(|v| (i64::from(v) * i64::from(steps - step) / i64::from(steps)) as i32);
+            let next = [0, 1].map(|i| to[i] - left[i]);
             codes.extend([8, (next[0] - pen[0]) as i8 as u8, (next[1] - pen[1]) as i8 as u8]);
             pen = next;
         }

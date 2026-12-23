@@ -57,7 +57,8 @@ export function serveEngine<Api extends EngineApi>(
     // Some browsers switch it off in their strictest mode.
     if (typeof WebAssembly === 'undefined') throw new Error('This browser does not allow WebAssembly, which is needed to show this file.');
     try {
-      await load(wasmUrl);
+      // Twice, as a download can break off.
+      await load(wasmUrl).catch(() => load(wasmUrl));
     } catch (error) {
       if (/unsafe-eval|Content.Security.Policy|\bCSP\b/i.test(describe(error).message)) {
         throw new Error("The security rules of this site (Content-Security-Policy) do not allow WebAssembly: script-src needs 'wasm-unsafe-eval'.");

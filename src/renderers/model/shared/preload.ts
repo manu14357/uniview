@@ -47,13 +47,15 @@ const started = new WeakMap<ArrayBuffer, StartedRead>();
  * Start reading a 3D file as soon as its bytes are there: the worker reads
  * while the page shows the viewer. The viewer takes the result with
  * {@link takeModelRead}. `data` itself is kept; the worker gets a copy, or
- * all of a `large` file of which `data` is the start.
+ * all of a `large` file of which `data` is the start. `signal` is aborted when
+ * the file is closed.
  */
 export function startModelRead(
   format: SupportedFormat,
   fileName: string,
   data: ArrayBuffer,
   large?: LargeFile,
+  signal?: AbortSignal,
 ): StartedRead['reading'] | undefined {
   if (typeof Worker === 'undefined') return undefined;
   const read: StartedRead = {
@@ -66,6 +68,7 @@ export function startModelRead(
         read.onLook?.(soFar);
       },
       (fraction) => read.onProgress?.(fraction),
+      signal,
     ),
   };
   read.reading.catch(() => undefined); // reported by the viewer, if it is still shown

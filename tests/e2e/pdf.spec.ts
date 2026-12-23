@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { drawsInWorkers, NO_CANVAS } from './browser';
 
 const OPENED = { timeout: 45_000 };
 
@@ -173,7 +174,7 @@ test('starts in the middle of the first page when a later page is wider', async 
     const [sheet, view] = [(await first.boundingBox())!, (await page.locator('.uv-pages').boundingBox())!];
     return Math.abs(sheet.x + sheet.width / 2 - (view.x + view.width / 2));
   };
-  await expect.poll(fromMiddle).toBeLessThan(12); // half a scrollbar
+  await expect.poll(fromMiddle, OPENED).toBeLessThan(12); // half a scrollbar
   await page.getByRole('button', { name: 'Zoom out' }).click();
   await expect.poll(fromMiddle).toBeLessThan(12);
   await page.setViewportSize({ width: 500, height: 700 });
@@ -191,6 +192,7 @@ test('draws Japanese text of a font that is not in the file', async ({ page }) =
     '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Ryumin-Light /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>',
   ]);
   await open(page, 'japanese.pdf', file);
+  test.skip(!(await drawsInWorkers(page)), NO_CANVAS);
   await expect(page.locator('.uv-page')).toContainText('日本', OPENED);
   const red = await page.locator('canvas.uv-page-canvas').evaluate((canvas: HTMLCanvasElement) => {
     const [x, y, width, height] = [100 / 600, 200 / 800, 400 / 600, 230 / 800];

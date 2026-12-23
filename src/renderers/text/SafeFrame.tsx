@@ -65,11 +65,50 @@ function withoutScripts(html: string): string {
 /**
  * The address that relative ones in the page start from: its own, if it names
  * one on the web. Without any they would mean the site around the viewer, where
- * a link could do something for the person who is logged in. From `about:blank`
- * they lead nowhere.
+ * a link could do something for the person who is logged in. From `about:invalid`
+ * they lead nowhere; Safari does not take `about:blank` for a start.
  */
 function baseOf(html: string): string {
-  return /<base\b[^<>]*\bhref\s*=[\s"']*(https?:\/\/[^\s"'<>]+)/i.exec(html)?.[1] ?? 'about:blank';
+  return /<base\b[^<>]*\bhref\s*=[\s"']*(https?:\/\/[^\s"'<>]+)/i.exec(html)?.[1] ?? 'about:invalid';
+}
+
+const HAS_PICTURES = /<(img|image|source)(?=[\s/>])/i;
+/** Addresses of pictures that are in the page itself. */
+const OWN_PICTURE = /^[\0-\x20]*(data|blob|cid):/i;
+const OWN_SET = /^\s*data:[^\s,]*,[^\s,]*(\s+[\d.]+[wx])?\s*$/i;
+
+/** Takes the pictures on the web out of a page. Tells whether there were any. */
+function dropRemotePictures(page: Document): boolean {
+  let found = false;
+  for (const element of page.querySelectorAll('img, source')) {
+    const src = element.getAttribute('src');
+    if (src !== null && !OWN_PICTURE.test(src)) {
+      element.setAttribute('src', 'data:,'); // still a picture that is missing, with its text and size
+      found = true;
+    }
+    const set = element.getAttribute('srcset');
+    if (set !== null && !OWN_SET.test(set)) {
+      element.removeAttribute('srcset');
+      found = true;
+    }
+  }
+  return found;
+}
+
+/**
+ * Firefox asks for the pictures of a page before it follows the page's policy.
+ * So their addresses must not be there. The browser's own parser finds them:
+ * there are too many ways to write one.
+ */
+function withoutRemotePictures(html: string): string {
+  if (!HAS_PICTURES.test(html) || typeof DOMParser === 'undefined') return html;
+  const parse = (text: string) => new DOMParser().parseFromString(text, 'text/html');
+  const page = parse(html);
+  if (!dropRemotePictures(page)) return html;
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '';
+  const safe = doctype + page.documentElement.outerHTML;
+  // A page can be made so that it reads differently once it was written out.
+  return dropRemotePictures(parse(safe)) ? safe.replace(new RegExp(HAS_PICTURES, 'gi'), '<meta') : safe;
 }
 
 /** Put untrusted HTML in a document of its own with a strict policy. */
@@ -95,7 +134,8 @@ export function wrapUntrustedHtml(html: string, allowRemote: boolean): string {
   const doctype = /^\s*<!doctype[^>]*>/i.exec(body)?.[0] ?? '';
   // The policy counts only in the head, so it comes before all of the page. The
   // parser adds the page's own `html`, `head` and `body` to the ones that are open.
-  return `${doctype || '<!DOCTYPE html>'}<html><head>${head}${body.slice(doctype.length)}`;
+  const page = `${doctype || '<!DOCTYPE html>'}<html><head>${head}${body.slice(doctype.length)}`;
+  return allowRemote ? page : withoutRemotePictures(page);
 }
 
 /**

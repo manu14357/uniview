@@ -173,7 +173,8 @@ npm install univiewer
 
 That is all you need. The engines ship prebuilt as WebAssembly, so there is no
 Rust toolchain or other build tool to install, and UniView installs no other
-package. Your app brings React 18 or later.
+package. Your app brings React 18 or later. If it uses Vite, add
+[one setting for the development server](#vites-development-server).
 
 ## Usage
 
@@ -252,6 +253,36 @@ export function PrivateReport({ token }: { token: string }) {
   );
 }
 ```
+
+### In Next.js
+
+UniView works in the App Router with no configuration. Import the styles in
+your root layout, `app/layout.tsx`:
+
+```tsx
+import 'univiewer/style.css';
+```
+
+A page can then show a file from the `public` folder or from a route of yours:
+
+```tsx
+// app/drawing/page.tsx
+import { UniView } from 'univiewer';
+
+export default function DrawingPage() {
+  return (
+    <div style={{ height: '80vh' }}>
+      <UniView file="/floor-plan.dwg" />
+    </div>
+  );
+}
+```
+
+UniView is a client component: the server sends its frame, and the file is read
+in the browser. To pass it functions such as `onReady`, or a file that the user
+picks, use it in a file of your own that starts with `'use client'`, as with
+any client component. The same goes for the package's other exports, such as
+`ACCEPTED_EXTENSIONS`.
 
 ### Options
 
@@ -482,9 +513,10 @@ interface ViewerError {
 ## Bundling notes
 
 The package ships workers and engines as separate files next to its chunks,
-loaded with `new URL(..., import.meta.url)`. Vite, webpack 5, Rollup and
-esbuild pick them up with no configuration. Each engine is fetched only when
-its format is opened:
+loaded with `new URL(..., import.meta.url)`. Vite, webpack 5, Rollup,
+esbuild and Next.js pick them up in a build with no configuration. Only
+[Vite's development server](#vites-development-server) needs one setting. Each
+engine is fetched only when its format is opened:
 
 | Engine | Size | Compressed |
 |---|---|---|
@@ -499,6 +531,24 @@ its format is opened:
 | Email | 0.3 MB | 0.1 MB |
 
 Serve `.wasm` files compressed (gzip or Brotli) and with a long cache lifetime.
+
+### Vite's development server
+
+While you develop, Vite bundles packages again, without the files next to them.
+The viewer then says that an engine failed to start. Tell Vite to leave the
+package as it is:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['univiewer'],
+    include: ['react-dom', 'react/jsx-runtime'],
+  },
+});
+```
+
+`vite build` does not need this.
 
 ### Faster first file
 
@@ -665,7 +715,7 @@ src/
   renderers/   model (3D, one folder per format), cad, pdf, word, slides, sheet, image, email, text;
                office (Rust shared by the Office engines), pages and shared (used by several viewers)
   ui/          toolbar, panels, icons
-  utils/       sanitising, text decoding, downloads
+  utils/       text decoding, downloads
 cad-engine/    Rust bridge to caddyrust, built to WebAssembly
 demo/          the demo site
 tests/         unit (Vitest) and e2e (Playwright) tests
@@ -673,7 +723,9 @@ tests/         unit (Vitest) and e2e (Playwright) tests
 
 ## Browser support
 
-Current Chrome, Edge, Firefox and Safari. 3D models and CAD drawings need
+Current Chrome, Edge, Firefox and Safari; the tests run in Chromium, Firefox
+and WebKit. Safari has to be 16.4 and Firefox 114 or later, the first ones with
+all that the engines need in their workers. 3D models and CAD drawings need
 WebGL2; the viewer reports `WEBGL_UNAVAILABLE` where it is turned off.
 
 ## License
