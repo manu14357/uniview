@@ -113,6 +113,12 @@ export interface UniViewProps {
    * GitHub in a new tab, without the name or content of the file. Default `true`.
    */
   allowReport?: boolean;
+  /**
+   * 3D parts and assemblies only: show the picture that the CAD program saved in the file, with a
+   * button that opens the model. Only the picture is read, not the whole file. Other files are
+   * shown as always. Default `false`.
+   */
+  previewImg?: boolean;
   /** First page to show for paged documents (1-based). */
   initialPage?: number;
   /** Called once the document is displayed. */
@@ -160,6 +166,8 @@ export interface DocumentInfo {
   layers?: CADLayer[];
   /** CAD only: file format version, for example `AC1032`. */
   version?: string;
+  /** With `previewImg`, until the model is opened: whether the file has a picture that is shown. */
+  preview?: 'picture' | 'none';
   /** Milliseconds from the start of loading until the document was shown. */
   loadTimeMs?: number;
 }
