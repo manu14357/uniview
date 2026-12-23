@@ -39,7 +39,7 @@ an engine; see below.
 - `src/renderers/office/` — Rust crates the Word, Excel and PowerPoint engines share
 - `src/renderers/model/<format>/` — one folder per 3D format: `index.ts` (extensions, MIME types, detection), `rust/` (the engine's source) and `engine/` (its build output)
 - `src/ui/` — toolbar, loading and error panels, icons
-- `src/utils/` — sanitising, text decoding, downloads
+- `src/utils/` — text decoding, downloads
 - `cad-engine/` — the Rust bridge to caddyrust, built to WebAssembly with `npm run build:engine`
 - `demo/` — the demo site
 - `tests/unit/` — Vitest tests; `tests/e2e/` — Playwright tests

@@ -715,7 +715,7 @@ src/
   renderers/   model (3D, one folder per format), cad, pdf, word, slides, sheet, image, email, text;
                office (Rust shared by the Office engines), pages and shared (used by several viewers)
   ui/          toolbar, panels, icons
-  utils/       sanitising, text decoding, downloads
+  utils/       text decoding, downloads
 cad-engine/    Rust bridge to caddyrust, built to WebAssembly
 demo/          the demo site
 tests/         unit (Vitest) and e2e (Playwright) tests
