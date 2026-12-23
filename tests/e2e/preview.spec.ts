@@ -27,11 +27,23 @@ test('opens the model from the picture', async ({ page }) => {
   await expect(page.locator('.uv-problem')).toHaveCount(0);
 });
 
-test('says when a file has no picture', async ({ page }) => {
-  await page.goto('./?file=nist-ctc-01.stp&preview_img=true');
-  await expect(page.getByText('No preview picture in this file')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open 3D model' })).toBeVisible();
-});
+for (const file of ['nist-ctc-01.stp', 'nist-mtc-assembly.jt']) {
+  test(`draws a picture for ${file}, which holds none`, async ({ page }) => {
+    await page.goto(`./?file=${file}&preview_img=true`);
+    const picture = page.locator('.uv-saved canvas');
+    await expect(picture).toBeVisible({ timeout: 45_000 });
+    // The model, and not only its background.
+    const colors = await picture.evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      return new Set(new Uint32Array(data.buffer)).size;
+    });
+    expect(colors).toBeGreaterThan(20);
+    await expect(page.locator('.uv-model-canvas')).toHaveCount(0);
+    await expect(page.locator('.uv-load-time')).toHaveText(/ (ms|s)$/);
+    await page.getByRole('button', { name: 'Open 3D model' }).click();
+    await expect(page.locator('.uv-coords')).toHaveText(/mm$/, { timeout: 45_000 });
+  });
+}
 
 test('shows drawings and documents as always', async ({ page }) => {
   await page.goto('./?file=plate.slddrw&preview_img=true');

@@ -102,7 +102,14 @@ function startPickedDrawing(file: unknown, format: SupportedFormat | null): CadR
 type State =
   | { phase: 'idle' }
   | { phase: 'loading'; progress?: number }
-  | { phase: 'preview'; preview: ModelPreview; startedAt: number; loadId: number }
+  | {
+      phase: 'preview';
+      preview: ModelPreview;
+      /** The file holds no picture: one is being drawn, or was. */
+      drawing?: 'under way' | 'done';
+      startedAt: number;
+      loadId: number;
+    }
   | {
       phase: 'ready';
       source: LoadedSource;
@@ -126,6 +133,9 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
     cause,
   };
 }
+
+/** Larger models without a picture are not read for one: the user decides whether to open them. */
+const LARGEST_DRAWN = 25e6;
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
@@ -187,6 +197,7 @@ export function UniView({
   /** What the host was told of a load already. React runs effects twice in strict mode. */
   const told = useRef({ loadId: 0, ready: false, failed: false });
   const firstPage = useLatest(initialPage);
+  const themeRef = useLatest(resolvedTheme);
 
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
@@ -218,8 +229,25 @@ export function UniView({
       previewModel(file, { fileName, explicit: explicitFormat, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
-          if (preview) setState({ phase: 'preview', preview, startedAt, loadId: ++loadCounter.current });
-          else setOpened({ file, picture: null }); // not a 3D model
+          if (!preview) {
+            setOpened({ file, picture: null }); // not a 3D model
+            return;
+          }
+          const shown = { phase: 'preview', preview, startedAt, loadId: ++loadCounter.current } as const;
+          if (preview.picture || preview.size > LARGEST_DRAWN || typeof Worker === 'undefined') {
+            setState(shown);
+            return;
+          }
+          setState({ ...shown, drawing: 'under way' });
+          clock.set({ startedAt });
+          const { signal } = controller;
+          import('../preview/drawnPicture')
+            .then(({ drawPicture }) => drawPicture(file, preview, { fileName, explicit: explicitFormat, theme: themeRef.current, signal }))
+            .catch(() => null) // opening the model tells what is wrong with it
+            .then((picture) => {
+              if (signal.aborted) picture?.image.close();
+              else setState({ ...shown, preview: { ...preview, picture }, drawing: 'done' });
+            });
         })
         .catch((cause) => {
           if (!controller.signal.aborted) fail(toViewerError(cause));
@@ -314,7 +342,7 @@ export function UniView({
       if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, clock]);
+  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -409,9 +437,9 @@ export function UniView({
     [ready, callbacks, clock],
   );
   const onPreviewShown = useCallback(() => {
-    if (state.phase !== 'preview' || told.current.loadId !== state.loadId || told.current.ready) return;
+    if (state.phase !== 'preview' || state.drawing === 'under way' || told.current.loadId !== state.loadId || told.current.ready) return;
     told.current.ready = true;
-    const { preview, startedAt } = state;
+    const { preview, drawing, startedAt } = state;
     const shownAt = performance.now();
     clock.set({ startedAt, shownAt });
     callbacks.current.onLoad?.({
@@ -419,7 +447,7 @@ export function UniView({
       fileName: preview.name,
       fileSize: preview.size,
       pageCount: 1,
-      preview: preview.picture ? 'picture' : 'none',
+      preview: !preview.picture ? 'none' : drawing ? 'drawn' : 'picture',
       loadTimeMs: Math.round(shownAt - startedAt),
     });
   }, [state, callbacks, clock]);
@@ -464,6 +492,7 @@ export function UniView({
     body = (
       <SavedPicture
         picture={picture}
+        isDrawing={state.drawing === 'under way'}
         hasToolbar={toolbar}
         onShown={onPreviewShown}
         onOpen={() => setOpened({ file, picture })}

@@ -1,9 +1,7 @@
-import { useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { ChevronRightIcon, HomeIcon } from '../../../ui/icons';
 import { cameraBasis, viewFrom, type Vec3 } from './camera';
 
-/** Half the length of a side, in CSS pixels. */
-const HALF = 26;
 /** One press of an arrow. */
 export const TURN_STEP = Math.PI / 8;
 const CLICK_DISTANCE = 3;
@@ -18,8 +16,9 @@ const SIDES: [name: string, normal: Vec3, right: Vec3, down: Vec3][] = [
   ['Bottom', [0, 0, -1], [1, 0, 0], [0, 1, 0]],
 ];
 
+/** The style sheet says how long a side is: that depends on the size of the view. */
 const placeOf = (normal: Vec3, right: Vec3, down: Vec3) =>
-  `matrix3d(${[...right, 0, ...down, 0, ...normal, 0, ...normal.map((v) => v * HALF), 1].join()})`;
+  `matrix3d(${[...right, 0, ...down, 0, ...normal, 0, 0, 0, 0, 1].join()}) translateZ(calc(var(--uv-cube-side) / 2))`;
 
 /** How the cube stands when the model is seen from there. */
 export function cubeTransform(yaw: number, pitch: number): string {
@@ -62,9 +61,9 @@ export function ViewCube({ boxRef, onLook, onHome, onDrag, onStep }: ViewCubePro
     setNear(null);
     onDrag(dx, dy);
   };
-  const placeIn = ({ nativeEvent: { offsetX, offsetY } }: { nativeEvent: MouseEvent }) => ({
-    x: third(offsetX / (2 * HALF)),
-    y: third(offsetY / (2 * HALF)),
+  const placeIn = ({ currentTarget, nativeEvent }: MouseEvent<HTMLElement>) => ({
+    x: third(nativeEvent.offsetX / currentTarget.offsetWidth),
+    y: third(nativeEvent.offsetY / currentTarget.offsetHeight),
   });
 
   const arrows: [name: string, right: number, up: number][] = [

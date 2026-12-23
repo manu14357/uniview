@@ -141,6 +141,32 @@ test('a model turns with the cube, the keys and the mouse, also over the top', a
   await expect.poll(async () => (await cube())[1]).toBeGreaterThan(0); // upside down
 });
 
+test('the cube is as large as suits the view', async ({ page, browserName }) => {
+  await page.goto('./?file=nist-ctc-01.stp');
+  await expect(page.locator('.uv-coords')).toHaveText(/mm$/, { timeout: 45_000 });
+  const cube = page.locator('.uv-view-cube');
+  const sizeIn = async (width: number, height: number) => {
+    await page.locator('.uv-split-pane').evaluate((pane, [w, h]) => {
+      Object.assign((pane as HTMLElement).style, { flex: 'none', width: `${w}px`, height: `${h}px` });
+    }, [width, height]);
+    return cube.evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  };
+  expect(await sizeIn(900, 600)).toBe(116);
+  expect(await sizeIn(320, 600)).toBe(109);
+  await expect(page.getByRole('button', { name: 'Turn left' })).toBeVisible();
+  // In a card only the cube itself is left, and still leads to the views.
+  expect(await sizeIn(320, 220)).toBe(64);
+  await expect(page.getByRole('button', { name: 'Turn left' })).toBeHidden();
+  const front = page.getByRole('button', { name: 'Front view' });
+  // Playwright's WebKit for Windows paints the cube flat, with its bottom over the other sides.
+  await (browserName === 'webkit' ? front.press('Enter') : front.click());
+  await expect
+    .poll(() => page.locator('.uv-view-cube-box').evaluate((box) => Math.round(new DOMMatrix((box as HTMLElement).style.transform).m11 * 100)))
+    .toBe(100);
+  await sizeIn(140, 120);
+  await expect(cube).toBeHidden();
+});
+
 /** A STEP file of small pyramids in a row, or of an assembly of other files. */
 function step(name: string, pyramids: number, parts: string[] = []): string {
   const lines = [

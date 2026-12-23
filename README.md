@@ -411,9 +411,14 @@ list of files or a first look, show that picture instead of the model:
 ```
 
 The cube icon in the toolbar opens the 3D model (without a toolbar it is on the
-picture). Until then neither the whole file nor an engine is loaded: the picture is found by reading a few small parts of
-the file, so its size makes little difference. For a file on the user's computer
-that takes about 5 to 10 ms.
+picture). Until then neither the whole file nor an engine is loaded: the picture
+is found by reading a few small parts of the file, so its size makes little
+difference. For a file on the user's computer that takes about 5 to 10 ms.
+
+Some formats, such as STEP and JT, never hold a picture. For a file without one
+that is not larger than 25 MB, the viewer reads the model and draws a picture of
+it, two files at a time. That takes as long as opening the model: well under a
+second for most files, a few seconds for the largest.
 
 For your own cards or search results, `readPreview` gives you only the picture:
 
@@ -433,7 +438,10 @@ stored, neither in the browser nor by `readPreview`.
 | Never with a picture | STEP, IGES, JT, Parasolid, ACIS, glTF, OpenUSD, Onshape bundles, CGR |
 
 - Not every file has one; NX files often have none, or an empty white one. The
-  viewer then says so, with the same button, and `readPreview` returns `null`.
+  viewer then draws one, as for STEP. If it cannot, because the file is larger
+  than 25 MB or its parts are in other files, it says that there is no picture,
+  with the same button.
+- `readPreview` never draws: it returns `null` for a file without a picture.
   Node.js cannot look at the picture, so there it also returns white ones.
 - The picture is as large as the program made it, from about 130 × 110 (CATIA)
   to 640 × 480 (SolidWorks), and shows the model as it was last saved.
@@ -479,7 +487,7 @@ file's first bytes. Pass `format` to override it.
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
-| `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
+| `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
@@ -501,7 +509,7 @@ interface DocumentInfo {
   pages?: string[];       // sheet or layout names
   layers?: CADLayer[];    // CAD: { name, color, visible }
   version?: string;       // CAD: for example "AC1032"
-  preview?: 'picture' | 'none'; // with previewImg, until the 3D model is opened
+  preview?: 'picture' | 'drawn' | 'none'; // with previewImg, until the 3D model is opened
   loadTimeMs?: number;
 }
 ```
