@@ -7,6 +7,8 @@ import { ToolButton } from './Toolbar';
 interface SavedPictureProps {
   /** `null` when the file holds none. */
   picture: SavedImage | null;
+  /** The file holds none, but one is on its way. */
+  isDrawing?: boolean;
   /** The button is in the toolbar, or else on the picture. */
   hasToolbar: boolean;
   /** The picture, or that there is none, is on screen. */
@@ -31,8 +33,8 @@ function Picture({ image, content }: SavedImage) {
   return <canvas ref={canvasRef} width={width} height={height} style={style} role="img" aria-label="Preview" />;
 }
 
-/** The picture that a CAD program saved in a part or assembly, and the way to the model itself. */
-export function SavedPicture({ picture, hasToolbar, onShown, onOpen, onIntent }: SavedPictureProps) {
+/** The picture that a CAD program saved in a part or assembly, or one drawn in its place, and the way to the model itself. */
+export function SavedPicture({ picture, isDrawing = false, hasToolbar, onShown, onOpen, onIntent }: SavedPictureProps) {
   useLayoutEffect(() => onShown?.(), [picture, onShown]);
   const button = onOpen && (
     <ToolButton label="Open 3D model" className="uv-open-model" onClick={onOpen} onPointerEnter={onIntent} onFocus={onIntent}>
@@ -45,9 +47,9 @@ export function SavedPicture({ picture, hasToolbar, onShown, onOpen, onIntent }:
       {picture ? (
         <Picture {...picture} />
       ) : (
-        <div className="uv-saved-none">
-          <CubeIcon size={40} />
-          <span>No preview picture in this file</span>
+        <div className="uv-saved-none" role="status">
+          {isDrawing ? <div className="uv-spinner" aria-hidden="true" /> : <CubeIcon size={40} />}
+          <span>{isDrawing ? 'Drawing a preview…' : 'No preview picture in this file'}</span>
         </div>
       )}
       {!hasToolbar && button}

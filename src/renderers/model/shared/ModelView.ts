@@ -1118,6 +1118,12 @@ export class ModelView {
     if (!isMoving && isReady) this.drawAll();
   }
 
+  /** What the view shows now, without what of the canvas is beside it. */
+  picture(): Promise<ImageBitmap> {
+    this.renderNow();
+    return createImageBitmap(this.canvas, 0, 0, ...this.pixels());
+  }
+
   /** Draws a large model with all there is. Until that is done, the last picture stays. */
   private drawAll() {
     if (this.contextLost || this.destroyed || !this.instanceTexture) return;
