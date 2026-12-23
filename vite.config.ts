@@ -18,7 +18,6 @@ export default defineConfig({
       tsconfigPath: resolve(root, 'tsconfig.json'),
       include: ['src'],
       exclude: ['src/**/*.test.ts', 'src/renderers/**/engine/*.js'],
-      rollupTypes: false,
       entryRoot: 'src',
     }),
   ],
