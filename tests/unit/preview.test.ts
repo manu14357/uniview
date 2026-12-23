@@ -98,6 +98,7 @@ describe('a file on a server', () => {
     let sent = 0;
     vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
       const [, from, to] = /bytes=(\d+)-(\d+)/.exec(new Headers(init.headers).get('range')!)!;
+      expect(init.cache).toBe('no-store'); // or a later download of all of it may fail
       const part = file.subarray(Number(from), Number(to) + 1);
       sent += part.length;
       const headers = { 'content-range': `bytes ${from}-${Number(from) + part.length - 1}/${file.length}` };

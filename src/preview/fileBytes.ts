@@ -114,7 +114,9 @@ async function openUrl(url: string, signal: AbortSignal): Promise<OpenedFile> {
     if (!response.ok) throw new FetchError(`Could not download the file (HTTP ${response.status}).`, response.status);
     return response;
   };
-  const range = (start: number, end: number) => ({ headers: { Range: `bytes=${start}-${end - 1}` } });
+  // Kept out of the browser's cache: it would put a later download of the whole file together from these
+  // parts and the missing ones, and that download can then fail.
+  const range = (start: number, end: number): RequestInit => ({ headers: { Range: `bytes=${start}-${end - 1}` }, cache: 'no-store' });
   let response = await get(range(0, BLOCK)).catch((cause: unknown) => {
     // Another site can refuse to be asked for a part (no answer at all), and an empty file has none.
     const { status } = cause as Partial<FetchError>;
