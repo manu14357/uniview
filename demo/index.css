@@ -297,6 +297,20 @@ a {
   cursor: default;
 }
 
+.check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .privacy-note {
   display: flex;
   align-items: center;
