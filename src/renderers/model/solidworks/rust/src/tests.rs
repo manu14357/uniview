@@ -302,3 +302,13 @@ fn survives_damaged_files() {
         damaged[at] = part[at];
     }
 }
+
+#[test]
+fn asks_for_the_parts_of_an_assembly_without_a_mesh() {
+    use crate::parts::tests::{assembly, FILES};
+    let scene = read(&compound(&[("Config-0", "Contents", &assembly(FILES))])).unwrap();
+    let nodes: Vec<_> = scene.nodes.iter().map(|node| (&*node.name, node.missing.as_deref())).collect();
+    assert_eq!(nodes, [("clamp", None), ("pin-1", Some("pin.sldprt")), ("pin-1", Some("pin.sldprt")), ("plate-1", Some("plate.sldprt"))]);
+    // Without that list there is nothing to show.
+    assert_eq!(read(&compound(&[("Config-0", "Contents", &assembly([0; 3]))])).err(), Some(NO_BODY));
+}
