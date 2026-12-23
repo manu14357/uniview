@@ -30,7 +30,8 @@ export function engineAssets(): Plugin {
           found++;
           const source = readFileSync(resolve(dirname(id), path));
           const ref = this.emitFile({ type: 'asset', fileName: basename(path), source });
-          return `new URL(import.meta.ROLLUP_FILE_URL_${ref})`;
+          // Some bundlers, such as those of Next.js, make a path of it, without the site.
+          return `new URL(import.meta.ROLLUP_FILE_URL_${ref}, location.href)`;
         });
         if (!found) this.error(`${basename(file)} no longer builds its engine URL as expected`);
         return { code: changed, map: null };
@@ -62,6 +63,33 @@ export function modelEngineStamp(): string {
 export function packageVersion(): string {
   const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')) as { version: string };
   return JSON.stringify(version);
+}
+
+/** A worker's address as Vite writes it: found relative to the chunk, and then once more. */
+const WORKER_URL = /(""\s*\+\s*new URL\("assets\/[\w.-]+\.js",\s*import\.meta\.url\)\.href,\s*)import\.meta\.url/g;
+
+/**
+ * Let the page find the workers in apps whose bundler gives them a path of
+ * its own and replaces `import.meta.url` with the `file:` address of the
+ * package, as Next.js does. Together the two made a `file:` address.
+ */
+export function workersInAnyApp(): Plugin {
+  return {
+    name: 'uniview:workers-in-any-app',
+    apply: 'build',
+    generateBundle({ format }, bundle) {
+      if (format !== 'es') return;
+      let found = 0;
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        chunk.code = chunk.code.replace(WORKER_URL, (_, start: string) => {
+          found++;
+          return `${start}location.href`;
+        });
+      }
+      if (!found) this.error('Vite no longer writes the addresses of workers as expected');
+    },
+  };
 }
 
 const RELATIVE_IMPORT = /\bimport\s*\(\s*["'`]\.|\b(?:from|import)\s*["']\./;
