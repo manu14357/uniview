@@ -1,6 +1,6 @@
 {
   "name": "univiewer",
-  "version": "2.4.3",
+  "version": "2.4.4",
   "description": "React component that previews 3D CAD (SolidWorks, Inventor, NX, Creo, CATIA, STEP and more), DWG, DXF, PDF, Word, Excel, PowerPoint, images and email in the browser, with no server.",
   "type": "module",
   "main": "dist/uniview.cjs",

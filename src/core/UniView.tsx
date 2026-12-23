@@ -453,7 +453,7 @@ export function UniView({
     const panel = <LoadingPanel label="Opening file…" progress={state.progress} />;
     body = opened?.picture ? (
       <>
-        <SavedPicture picture={opened.picture} />
+        <SavedPicture picture={opened.picture} hasToolbar={toolbar} />
         <div className="uv-overlay">{panel}</div>
       </>
     ) : (
@@ -464,6 +464,7 @@ export function UniView({
     body = (
       <SavedPicture
         picture={picture}
+        hasToolbar={toolbar}
         onShown={onPreviewShown}
         onOpen={() => setOpened({ file, picture })}
         onIntent={() => preloadRenderer(format)}

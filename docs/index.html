@@ -527,7 +527,7 @@
 
       <div class="doc" id="picture">
         <h3>A picture instead of the 3D model</h3>
-        <p>Most CAD programs save a small picture of a part or assembly in its file. <code>previewImg</code> shows that picture, with a button that opens the model. Until then only a few small parts of the file are read, and no engine is loaded.</p>
+        <p>Most CAD programs save a small picture of a part or assembly in its file. <code>previewImg</code> shows that picture as large as the view, with an icon in the toolbar that opens the model. Until then only a few small parts of the file are read, and no engine is loaded.</p>
 <pre><code>&lt;UniView file={fileOrUrl} previewImg /&gt;
 
 <span class="m">// or only the picture, for your own cards and search results; also in Node.js</span>
@@ -606,7 +606,7 @@ setCadFonts({
               <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
               <tr><td><code>allowReport</code></td><td><code>boolean</code></td><td>When a file cannot be shown, offer a link that opens a new issue on UniView's GitHub page, without the file's name or content. Default <code>true</code></td></tr>
-              <tr><td><code>previewImg</code></td><td><code>boolean</code></td><td>3D parts and assemblies: show the picture saved in the file, with a button that opens the model. Default <code>false</code></td></tr>
+              <tr><td><code>previewImg</code></td><td><code>boolean</code></td><td>3D parts and assemblies: show the picture saved in the file, with an icon in the toolbar that opens the model. Default <code>false</code></td></tr>
               <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word, PowerPoint and multi-page TIFF</td></tr>
               <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
               <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>

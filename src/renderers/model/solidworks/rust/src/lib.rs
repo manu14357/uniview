@@ -13,6 +13,7 @@ mod exact;
 mod faces;
 mod inflate;
 mod looks;
+mod parts;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -77,7 +78,10 @@ fn shown(file: &Container, version: u32) -> Result<Scene, ReadError> {
     if data.as_deref().is_some_and(assembly::is_assembly) {
         return assembly::read(file, None, Window::whole(data.unwrap_or_default()), version);
     }
-    let data = data.ok_or(NO_MESH)?;
+    let Some(data) = data else {
+        let tree = file.stream("Contents", "Config-0").and_then(|list| parts::read(&list)).ok_or(NO_MESH)?;
+        return assembly::read(file, Some(tree), Window::whole(Cow::default()), version);
+    };
     let at = faces::first_bodies(&data).ok_or(NO_BODY)?;
     let bodies = faces::read(&data, at).ok_or(NOT_WHOLE)?;
     let (looks, color) = looks::read(&data, &bodies, version, &mut looks::Objects::default(), true);

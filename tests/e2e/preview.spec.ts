@@ -2,18 +2,19 @@ import { expect, test } from '@playwright/test';
 
 const ENGINE = /\.wasm/;
 
-for (const [file, width] of [
-  ['nist-ftc-06.sldprt', 640],
-  ['nist-ctc-03.ipt', 180],
-  ['nist-ctc-05.prt', 247],
-  ['nist-ctc-01.prt', 256],
-  ['nist-ctc-03.catpart', 130],
-] as const) {
+for (const file of ['nist-ftc-06.sldprt', 'nist-ctc-03.ipt', 'nist-ctc-05.prt', 'nist-ctc-01.prt', 'nist-ctc-03.catpart']) {
   test(`shows the picture saved in ${file}`, async ({ page }) => {
     await page.goto(`./?file=${file}&preview_img=true`);
     const picture = page.locator('.uv-saved canvas');
     await expect(picture).toBeVisible();
-    expect(await picture.evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBe(width);
+    // It fills the view, or is four times as large as it was saved.
+    const { isLarge, isInside } = await picture.evaluate((canvas: HTMLCanvasElement) => {
+      const [box, view] = [canvas.getBoundingClientRect(), canvas.parentElement!.getBoundingClientRect()];
+      const [x, y] = [box.width / view.width, box.height / view.height];
+      return { isLarge: (x > 0.9 || box.width >= canvas.width * 4 - 1) && (y > 0.9 || box.height >= canvas.height * 4 - 1), isInside: x <= 1 && y <= 1 };
+    });
+    expect([isLarge, isInside]).toEqual([true, true]);
+    await expect(page.locator('.uv-toolbar').getByRole('button', { name: 'Open 3D model' })).toBeVisible();
     await expect(page.locator('.uv-load-time')).toHaveText(/ ms$/);
   });
 }

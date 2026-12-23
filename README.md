@@ -410,8 +410,8 @@ list of files or a first look, show that picture instead of the model:
 <UniView file={fileOrUrl} previewImg />
 ```
 
-A button on the picture opens the 3D model. Until then neither the whole file
-nor an engine is loaded: the picture is found by reading a few small parts of
+The cube icon in the toolbar opens the 3D model (without a toolbar it is on the
+picture). Until then neither the whole file nor an engine is loaded: the picture is found by reading a few small parts of
 the file, so its size makes little difference. For a file on the user's computer
 that takes about 5 to 10 ms.
 
@@ -479,7 +479,7 @@ file's first bytes. Pass `format` to override it.
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
-| `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, with a button that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
+| `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |

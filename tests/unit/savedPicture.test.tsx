@@ -19,9 +19,13 @@ beforeAll(() => {
   vi.stubGlobal('Blob', NodeBlob); // jsdom's has no stream()
   vi.stubGlobal('createImageBitmap', async () => ({ width: 640, height: 480, close: () => undefined }));
   HTMLCanvasElement.prototype.getContext = (() => ({
-    fillRect: () => undefined,
     drawImage: drawn,
-    getImageData: () => ({ data: isWhite ? [255, 255, 255, 255, 255, 255, 255, 255] : [255, 255, 255, 255, 0, 0, 0, 255] }),
+    // White, with a black model of 200 × 100 pixels at 300, 50.
+    getImageData: (_x: number, _y: number, width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4).fill(255);
+      for (let y = 50; y < 150 && !isWhite; y++) for (let x = 300; x < 500; x++) data.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      return { data };
+    },
   })) as never;
 });
 beforeEach(() => {
@@ -47,8 +51,10 @@ describe('previewImg', () => {
       </StrictMode>,
     );
     const canvas = await picture(container);
-    expect([canvas.width, canvas.height]).toEqual([640, 480]);
-    expect(drawn).toHaveBeenCalled();
+    // Without the empty space around the model, whose colour goes on around the picture.
+    expect([canvas.width, canvas.height]).toEqual([204, 104]);
+    expect(drawn.mock.lastCall!.slice(1)).toEqual([-298, -48]);
+    expect(container.querySelector<HTMLElement>('.uv-saved')!.style.background).toBe('rgb(255, 255, 255)');
     await new Promise((done) => setTimeout(done, 50));
     expect(onLoad).toHaveBeenCalledTimes(1);
     expect(onLoad.mock.calls[0][0]).toMatchObject({ format: 'sldasm', fileName: 'pump.sldasm', fileSize: file.length, pageCount: 1, preview: 'picture' });
@@ -72,6 +78,18 @@ describe('previewImg', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Open 3D model' })).toBeNull());
     rerender(<UniView file={part()} fileName="b.sldprt" previewImg />);
     await screen.findByRole('button', { name: 'Open 3D model' });
+  });
+
+  it('has an icon in the toolbar that opens the model, or on the picture if there is no toolbar', async () => {
+    const file = part();
+    const { container, rerender } = render(<UniView file={file} fileName="a.sldprt" previewImg />);
+    const buttons = () => ['.uv-toolbar', '.uv-saved'].map((place) => container.querySelectorAll(`${place} .uv-open-model`).length);
+    await picture(container);
+    await waitFor(() => expect(buttons()).toEqual([1, 0]));
+    const button = screen.getByRole('button', { name: 'Open 3D model' });
+    expect([button.title, button.textContent]).toEqual(['Open 3D model', '']);
+    rerender(<UniView file={file} fileName="a.sldprt" previewImg toolbar={false} />);
+    expect(buttons()).toEqual([0, 1]);
   });
 
   it('shows everything else as always', async () => {
