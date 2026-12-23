@@ -86,6 +86,40 @@ describe('untrusted HTML frame', () => {
     expect(wrapUntrustedHtml('\n<!doctype html public "x"><p>a</p>', false)).toMatch(/^\s*<!doctype html public "x"><html><head>/);
   });
 
+  // Firefox asks for the pictures of a page before it follows the policy.
+  it('leaves no address of a picture on the web, however it is written', () => {
+    const at = '//t.example/';
+    const remote = [
+      `<img src="https:${at}">`,
+      `<img srcset="https:${at} 1x">`,
+      `<picture><source srcset="${at}"><img></picture>`,
+      `<IMG alt="<>" SRC=' &#104;ttps:${at}'>`,
+      `<img/srcset=${at}>`,
+      `<image src="https:${at}">`,
+      `<img srcset="data:image/gif;base64,AAAA 1x, https:${at} 2x">`,
+      `<svg><title><img src="${at}"></title></svg><math><mtext><table><mglyph><style><img src="${at}">`,
+      `<noscript><p title="</noscript><img src=${at}>"></noscript>`,
+    ];
+    for (const html of remote) {
+      const page = new DOMParser().parseFromString(wrapUntrustedHtml(`<!doctype html><p>text</p>${html}`, false), 'text/html');
+      for (const picture of page.querySelectorAll('img, source')) {
+        const { src = '', srcset = '' } = Object.fromEntries(Array.from(picture.attributes, ({ name, value }) => [name, value]));
+        expect(`${src} ${srcset}`, html).not.toContain('t.example');
+      }
+      expect(page.head.querySelector('meta[http-equiv="Content-Security-Policy"]'), html).not.toBeNull();
+      expect(page.querySelector('p')?.textContent).toBe('text');
+      expect(wrapUntrustedHtml(html, true), html).toContain(at);
+    }
+  });
+
+  it('keeps the pictures that are in the page', () => {
+    const own = '<img src="data:image/gif;base64,AAAA" srcset="data:image/gif;base64,AAAA 2x"><img src="cid:a@b"><img src="blob:x">';
+    expect(wrapUntrustedHtml(own, false)).toContain(own);
+    expect(wrapUntrustedHtml(`${own}<img src="https://t.example/" alt="Logo" width="9">`, false)).toContain(
+      `${own}<img src="data:," alt="Logo" width="9">`,
+    );
+  });
+
   // Browsers connect for these links whatever the policy says.
   it('does not let a page look up or connect to addresses by itself', () => {
     const hint = '<LINK rel="dns-prefetch" href="//reader-1.t.example"><link/rel=preconnect href=https://t.example>';
@@ -101,8 +135,8 @@ describe('untrusted HTML frame', () => {
       const page = new DOMParser().parseFromString(wrapUntrustedHtml(html, true), 'text/html');
       return page.querySelector('base[href]')?.getAttribute('href');
     };
-    expect(base('<a href="/logout">Unsubscribe</a>')).toBe('about:blank');
-    expect(base('<base href="/admin/">')).toBe('about:blank');
+    expect(base('<a href="/logout">Unsubscribe</a>')).toBe('about:invalid');
+    expect(base('<base href="/admin/">')).toBe('about:invalid');
     expect(base("<head><base target=_top href='https://x.example/a/'>")).toBe('https://x.example/a/');
   });
 
