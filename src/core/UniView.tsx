@@ -250,7 +250,7 @@ export function UniView({
         dropRead = () => read?.drop(source.data);
         if (known) keepModelRead(source.data, known.scene);
         else if (formatFamily(format) === 'model') {
-          startModelRead(format, source.name, source.data, source.large)?.then(
+          startModelRead(format, source.name, source.data, source.large, controller.signal)?.then(
             ({ scene, readMs }) =>
               recall.remember(source.identity, { format, fileSize: size, scene }, readMs, typeof file === 'string'),
             () => undefined, // reported by the viewer

@@ -18,8 +18,15 @@ import type { SimpleBlock } from './simplify';
 
 /** Gets what comes before the answer. */
 type OnPart = (message: Extract<WorkerResponse, { type: 'look' | 'share' }>) => void;
-/** `cost` is the size of the file it has to read. */
-type Pending = { cost: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void; onPart?: OnPart };
+interface Pending {
+  /** The size of the file it has to read. */
+  cost: number;
+  resolve: (value: WorkerResponse) => void;
+  reject: (error: Error) => void;
+  onPart?: OnPart;
+  /** The model was closed: nobody waits for the answer. */
+  isGivenUp?: boolean;
+}
 
 interface Reader {
   worker: Worker;
@@ -40,6 +47,8 @@ export const READERS = Math.max(1, Math.min(8, (globalThis.navigator?.hardwareCo
 const WORTH_A_WORKER = 3e6;
 /** The first worker stays; the others, and the memory they hold, go when unused. */
 const IDLE_MS = 20_000;
+/** How long a worker may go on with a model that was closed. It cannot be interrupted, only stopped. */
+export const GRACE_MS = 100;
 /** An engine cannot give memory back. A worker that holds more than this is replaced by a new one. */
 const MOST_IDLE_MEMORY = 300e6;
 /** Engines that can give shares of a file to other workers, and how many bytes are worth another worker. */
@@ -51,6 +60,22 @@ const SHARE_COST = 20;
 
 const readers: Reader[] = [];
 let nextId = 1;
+let sweeping: ReturnType<typeof setTimeout> | undefined;
+
+const aborted = () => new DOMException('The model was closed.', 'AbortError');
+
+const hasGivenUp = ({ pending }: Reader) => [...pending.values()].some(({ isGivenUp }) => isGivenUp);
+const sweepSoon = () => (sweeping ??= setTimeout(sweep, GRACE_MS));
+
+/** Stops the workers that only work on models that were closed. */
+function sweep() {
+  clearTimeout(sweeping);
+  sweeping = undefined;
+  for (const reader of [...readers]) {
+    const waiting = [...reader.pending.values()];
+    if (waiting.length > 0 && waiting.every(({ isGivenUp }) => isGivenUp)) stop(reader, aborted());
+  }
+}
 
 function stop(reader: Reader, reason: Error) {
   clearTimeout(reader.retire);
@@ -67,7 +92,7 @@ function start(): Reader {
   worker.onmessage = ({ data: message }: MessageEvent<WorkerResponse>) => {
     const entry = reader.pending.get(message.id);
     if (message.type === 'look' || message.type === 'share') {
-      entry?.onPart?.(message);
+      if (!entry?.isGivenUp) entry?.onPart?.(message);
       return;
     }
     reader.pending.delete(message.id);
@@ -76,6 +101,7 @@ function start(): Reader {
       entry?.reject(new Error(message.message));
       if (message.fatal) stop(reader, new Error('The 3D engine stopped and was restarted.'));
     }
+    if (hasGivenUp(reader)) sweepSoon(); // it may have nothing else to do now
     if (message.type === 'model') reader.memory = message.memory;
     if (reader.pending.size === 0 && reader.memory > MOST_IDLE_MEMORY) {
       const isLast = readers.length === 1 && readers[0] === reader;
@@ -132,28 +158,57 @@ const load = (reader: Reader) => [...reader.pending.values()].reduce((sum, { cos
 
 /** The least busy worker, or a new one if that has much to read. */
 function pick(): Reader {
-  if (readers.length === 0) return start();
-  const least = readers.reduce((best, reader) => (load(reader) < load(best) ? reader : best));
+  // Not one that first has to finish with a closed model.
+  let ready = readers.filter((reader) => !hasGivenUp(reader));
+  if (ready.length === 0) {
+    if (readers.length >= READERS) sweep();
+    if (readers.length < READERS) return start();
+    ready = readers;
+  }
+  const least = ready.reduce((best, reader) => (load(reader) < load(best) ? reader : best));
   return load(least) > WORTH_A_WORKER && readers.length < READERS ? start() : least;
 }
 
-function send(reader: Reader, request: Omit<WorkerRequest, 'id'>, onPart?: OnPart): Promise<WorkerResponse> {
+function send(
+  reader: Reader,
+  request: Omit<WorkerRequest, 'id'>,
+  onPart?: OnPart,
+  signal?: AbortSignal,
+): Promise<WorkerResponse> {
   const { bytes } = request;
   const size = bytes instanceof Blob ? bytes.size : (bytes?.byteLength ?? 0);
   const cost = request.type === 'share' ? size * SHARE_COST : size;
-  const answer = ask(reader, cost, onPart, (id) =>
-    reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, bytes instanceof ArrayBuffer ? [bytes] : []),
-  );
+  const post = (id: number) =>
+    reader.worker.postMessage({ ...request, id } satisfies WorkerRequest, bytes instanceof ArrayBuffer ? [bytes] : []);
+  const answer = ask(reader, cost, onPart, post, signal);
   if (request.engine) equip(reader, request.engine);
   return answer;
 }
 
-function ask(reader: Reader, cost: number, onPart: OnPart | undefined, post: (id: number) => void): Promise<WorkerResponse> {
+function ask(
+  reader: Reader,
+  cost: number,
+  onPart: OnPart | undefined,
+  post: (id: number) => void,
+  signal?: AbortSignal,
+): Promise<WorkerResponse> {
+  if (signal?.aborted) return Promise.reject(aborted());
   const id = nextId++;
   clearTimeout(reader.retire);
-  const answer = new Promise<WorkerResponse>((resolve, reject) =>
-    reader.pending.set(id, { cost, resolve, reject, onPart }),
-  );
+  const answer = new Promise<WorkerResponse>((resolve, reject) => {
+    const entry: Pending = { cost, resolve, reject, onPart };
+    reader.pending.set(id, entry);
+    if (!signal) return;
+    const giveUp = () => {
+      entry.isGivenUp = true;
+      reject(aborted());
+      sweepSoon();
+    };
+    const done = () => signal.removeEventListener('abort', giveUp);
+    signal.addEventListener('abort', giveUp, { once: true });
+    entry.resolve = (value) => (done(), resolve(value));
+    entry.reject = (error) => (done(), reject(error));
+  });
   post(id);
   return answer;
 }
@@ -197,6 +252,7 @@ async function sendPieces(
   pieces: number,
   isRaw: boolean,
   onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
 ) {
   const post = (number: number, bytes: ArrayBuffer | Blob) =>
     reader.worker.postMessage(
@@ -209,6 +265,7 @@ async function sendPieces(
   let isDropped = true;
   try {
     for await (const piece of file.pieces()) {
+      signal?.throwIfAborted();
       const number = count++;
       if (isRaw) {
         post(number, piece);
@@ -216,7 +273,7 @@ async function sendPieces(
       }
       const size = piece instanceof Blob ? piece.size : piece.byteLength;
       const request = { type: 'digest', engine, fileName: '', bytes: piece, isFirst: number === 0 } as const;
-      const job = send(pickOther(reader), request).then((response) => {
+      const job = send(pickOther(reader), request, undefined, signal).then((response) => {
         if (response.type !== 'digest') throw new Error('Unexpected 3D engine response.');
         post(number, response.bytes);
         busy.delete(job);
@@ -245,7 +302,8 @@ async function sceneOf(answer: Promise<WorkerResponse>) {
  * Read a 3D file in a worker, and a large one in several where the engine can
  * do that. A buffer is transferred. While the file is still read, `onLook` is
  * told whenever there is more to see; the function it gets gives the model so
- * far. `onProgress` is told how much of a large file is read.
+ * far. `onProgress` is told how much of a large file is read. `signal` gives
+ * the read up, and stops the workers that are busy with nothing else.
  */
 export async function openModel(
   { engine, exact }: ModelFormat,
@@ -253,6 +311,7 @@ export async function openModel(
   file: ArrayBuffer | LargeFile,
   onLook?: (soFar: () => ModelScene) => void,
   onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
 ) {
   const started = performance.now();
   const request: Omit<WorkerRequest, 'id'> = { type: 'open', engine, fileName, looks: onLook !== undefined };
@@ -264,6 +323,7 @@ export async function openModel(
     if (size > MOST_BYTES) throw new TooLargeError(size);
     request.bytes = file.blob ?? (await file.whole(onProgress));
   }
+  if (signal?.aborted) throw aborted();
   if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };
   const reader = pick();
   const worth = engine in SHARED ? Math.floor(size / SHARED[engine]) : 0;
@@ -283,7 +343,8 @@ export async function openModel(
       tell();
       return;
     }
-    const share = sceneOf(send(pick(), { type: 'share', engine, fileName, bytes: message.share })).then(({ scene }) => {
+    const request = { type: 'share', engine, fileName, bytes: message.share } as const;
+    const share = sceneOf(send(pick(), request, undefined, signal)).then(({ scene }) => {
       growing.addShare(scene);
       tell();
     });
@@ -291,11 +352,11 @@ export async function openModel(
     shares.push(share);
   };
   const read = async (isRaw = false) => {
-    if (!inPieces) return sceneOf(send(reader, request, onPart));
+    if (!inPieces) return sceneOf(send(reader, request, onPart, signal));
     const pieces = nextId++;
-    const reading = sceneOf(send(reader, { ...request, pieces }, onPart));
+    const reading = sceneOf(send(reader, { ...request, pieces }, onPart, signal));
     reading.catch(() => undefined); // if the pieces fail, they say why
-    await sendPieces(reader, engine, file as LargeFile, pieces, isRaw, onProgress);
+    await sendPieces(reader, engine, file as LargeFile, pieces, isRaw, onProgress, signal);
     return reading;
   };
   const own = await read().catch((error: unknown) => {
