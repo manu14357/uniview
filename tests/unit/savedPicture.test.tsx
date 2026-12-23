@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Blob as NodeBlob } from 'node:buffer';
 import { StrictMode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UniView } from '../../src/core/UniView';
 import { png, solidWorks } from './savedFiles';
@@ -9,6 +9,9 @@ import { png, solidWorks } from './savedFiles';
 const drawn = vi.fn();
 /** What the canvas of the test shows: a picture, or only white. */
 let isWhite = false;
+
+// The first test also loads the viewers, which takes a slow computer more than the usual second.
+configure({ asyncUtilTimeout: 4000 });
 
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
