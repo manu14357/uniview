@@ -1,0 +1,62 @@
+name: Rust tests
+
+# The engines are committed prebuilt. The unit tests notice an engine that was
+# not built again after its Rust sources changed; here the sources are tested.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cad-engine/**'
+      - 'src/renderers/**/rust/**'
+      - 'src/renderers/pdf/pagerust/**'
+      - 'src/renderers/**/Cargo.*'
+      - 'demo/public/samples/**'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'cad-engine/**'
+      - 'src/renderers/**/rust/**'
+      - 'src/renderers/pdf/pagerust/**'
+      - 'src/renderers/**/Cargo.*'
+      - 'demo/public/samples/**'
+      - '.github/workflows/rust.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    # As on the computers where the engines are built: the pages that the PDF
+    # tests draw are compared exactly.
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 3D models, folder: src/renderers/model }
+          - { name: Documents, folder: src/renderers }
+          - { name: PDF library, folder: src/renderers/pdf/pagerust }
+          - { name: PDF engine, folder: src/renderers/pdf/rust }
+          - { name: CAD engine, folder: cad-engine }
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust version
+        id: rust
+        shell: bash
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ${{ matrix.folder }}/target
+          key: rust-${{ matrix.name }}-${{ steps.rust.outputs.version }}-${{ hashFiles(format('{0}/Cargo.lock', matrix.folder)) }}
+      - run: cargo test --workspace --locked

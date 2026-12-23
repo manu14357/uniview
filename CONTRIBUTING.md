@@ -137,6 +137,13 @@ Set `UNIVIEW_RUST_TOOLCHAIN` to pick a toolchain, for example
 `stable-x86_64-pc-windows-gnu` on Windows without Visual Studio. Commit the
 rebuilt files in `src/renderers/cad/engine/` with the Rust change.
 
+The build notes the Rust sources of the engine in `engine/sources.sha256`, as
+the builds of all engines do, and `npm test` compares them. When the test "was
+built from the present Rust sources" fails, build the engines it names again:
+some of them share code. The compiler replaces the folders of your computer
+in the engines with short names, and a test looks for any that are left.
+On GitHub, `rust.yml` runs the Rust tests of all engines.
+
 To move to a newer caddyrust, publish it, put its version in
 `cad-engine/Cargo.toml`, run `npm run build:engine`, and commit `Cargo.toml`,
 `Cargo.lock` and the rebuilt engine together.
