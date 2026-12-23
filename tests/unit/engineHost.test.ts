@@ -147,6 +147,13 @@ describe('engine host', () => {
     expect(await host.call('ok', [])).toBe(1);
   });
 
+  it('goes on when only the first download of the engine breaks off', async () => {
+    const load = vi.fn(() => Promise.resolve()).mockRejectedValueOnce(new Error('Response body loading was aborted'));
+    const { host } = fakeWorkers({ load, methods: { ok: () => 1 } as never });
+    expect(await host.call('ok', [])).toBe(1);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('warms up only until the first file', async () => {
     vi.stubGlobal('Worker', class {});
     let runs = 0;

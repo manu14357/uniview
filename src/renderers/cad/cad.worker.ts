@@ -41,7 +41,9 @@ function describe(error: unknown): string {
 }
 
 function load(engine: Engine, wasmUrl: string): Promise<unknown> {
-  engine.ready ??= engine.init({ module_or_path: wasmUrl }).catch((error: unknown) => {
+  const init = () => engine.init({ module_or_path: wasmUrl });
+  // Twice, as a download can break off.
+  engine.ready ??= init().catch(init).catch((error: unknown) => {
     engine.ready = null; // a later file may find the network back
     throw error;
   });

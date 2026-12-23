@@ -133,7 +133,7 @@ function compile(engine: string): Promise<WebAssembly.Module> {
         ? WebAssembly.compileStreaming(response)
         : WebAssembly.compile(await response.arrayBuffer());
     };
-    module = get();
+    module = get().catch(get); // twice, as a download can break off
     module.catch(() => modules.delete(engine)); // a later file may find the network back
     modules.set(engine, module);
   }
