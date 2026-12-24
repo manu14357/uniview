@@ -83,6 +83,17 @@ fn keeps_pens_dashes_and_curves() {
 }
 
 #[test]
+fn edges_of_shaded_views_stay_straight() {
+    let (line_styles, line_fonts) = Default::default();
+    let document = document::Document { line_styles, line_fonts, layers: Vec::new(), sheets: Vec::new(), views: Vec::new(), end: 0 };
+    let mut plot = plot::Plot::new(&document, &[], 0.0, 0.0);
+    // The top of a box as it is in an isometric view: two of its corners turn by 60 degrees.
+    let top = vec![[0.0, 0.0], [8.66, 5.0], [0.0, 10.0], [-8.66, 5.0], [0.0, 0.0]];
+    plot.shade(shading::Shaded { triangles: Vec::new(), lines: vec![top] });
+    assert_eq!(plot.segments.iter().map(|segment| segment.bend).collect::<Vec<_>>(), [0; 4]);
+}
+
+#[test]
 fn writes_texts_at_their_base_line() {
     let plate = open(&drawing(VERSION)).compile("Plate");
     let label = plate.labels.split('{').find(|label| label.contains("PLATE WITH RECESS")).unwrap();

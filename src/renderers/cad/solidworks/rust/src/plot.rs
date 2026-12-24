@@ -308,7 +308,9 @@ impl<'a> Plot<'a> {
         }));
         for line in shaded.lines {
             let points: Vec<P> = line.iter().map(|p| [p[0] - self.middle[0] * MM, p[1] - self.middle[1] * MM]).collect();
-            self.line(&points, Curve::Smooth, pen);
+            // A chain of edges goes around corners, and the triangles below are
+            // not round either.
+            self.line(&points, Curve::Straight, pen);
         }
     }
 
