@@ -6,6 +6,7 @@ export type SupportedFormat =
   | 'dwg'
   | 'dxf'
   | 'slddrw'
+  | 'idw'
   | 'step'
   | 'glb'
   | 'gltf'

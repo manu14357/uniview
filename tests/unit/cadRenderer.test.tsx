@@ -26,7 +26,10 @@ class CrashingWorker {
   postMessage(message: WorkerRequest) {
     const say = (data: WorkerResponse) => setTimeout(() => this.onmessage?.({ data }));
     const scene = (layout: string) =>
-      ({ layout, paper: null, segmentCount: 1, layerNames: [], patterns: new Float32Array(), pictures: [] }) as never;
+      ({
+        ...{ layout, paper: null, segmentCount: 1, layerNames: [], patterns: new Float32Array(), pictures: [] },
+        notes: layout === 'Layout1' ? ['1 object is not shown.', 'Another note.'] : [],
+      }) as never;
     if (message.type === 'open') {
       const info = { version: '', entityCount: 1, layouts: ['Model', 'Layout1', 'Crash'], layers: [] } as never;
       say({ type: 'opened', id: message.id, docId: 1, info, readMs: 1 });
@@ -61,5 +64,8 @@ describe('CadRenderer', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Layout1' }).getAttribute('aria-selected')).toBe('true'));
     expect(CrashingWorker.asked).toEqual(['Crash in worker 1', 'Layout1 in worker 2']);
     expect(props.onFail).not.toHaveBeenCalled();
+    // What the engine says is missing of a sheet.
+    expect(screen.getByRole('note').textContent).toBe('1 object is not shown.');
+    expect(screen.getByRole('note').title).toContain('Another note.');
   });
 });

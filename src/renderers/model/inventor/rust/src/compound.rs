@@ -19,6 +19,8 @@ const STORAGE: u8 = 1;
 const STREAM: u8 = 2;
 /// The only folder that belongs to the document itself.
 const FOLDER: &str = "RSeStorage";
+/// The folders in it, and in them, that have the pictures of a drawing.
+const PICTURES: [&str; 3] = ["RefdFiles", "RSeEmbeddings", "Embedding "];
 
 pub struct Compound<'a> {
     data: &'a [u8],
@@ -33,6 +35,9 @@ pub struct Compound<'a> {
 
 pub struct Entry {
     pub name: String,
+    /// The folder of a picture; empty for all others.
+    #[allow(dead_code)]
+    pub folder: String,
     start: u32,
     size: usize,
 }
@@ -61,18 +66,21 @@ impl<'a> Compound<'a> {
         // The entries of a folder are a tree: each names one to its left, one to
         // its right and, for a folder, one in it.
         let mut is_seen = vec![false; directory.len() / DIRECTORY_ENTRY];
-        let mut waiting = vec![(u32_at(root, 76)?, false)];
-        while let Some((index, in_folder)) = waiting.pop() {
+        let mut waiting = vec![(u32_at(root, 76)?, false, String::new())];
+        while let Some((index, in_folder, folder)) = waiting.pop() {
             let index = index as usize;
             let Some(false) = is_seen.get(index) else { continue };
             is_seen[index] = true;
             let raw = &directory[index * DIRECTORY_ENTRY..][..DIRECTORY_ENTRY];
-            waiting.extend([(u32_at(raw, 68)?, in_folder), (u32_at(raw, 72)?, in_folder)]);
+            waiting.extend([68, 72].map(|at| (u32_at(raw, at).unwrap_or(u32::MAX), in_folder, folder.clone())));
             let length = usize::from(u16_at(raw, 64)?).saturating_sub(2).min(64);
             let name = utf16(&raw[..length]);
             match raw[66] {
-                STREAM => file.entries.push(Entry { name, start: u32_at(raw, 116)?, size: u32_at(raw, 120)? as usize }),
-                STORAGE if !in_folder && name == FOLDER => waiting.push((u32_at(raw, 76)?, true)),
+                STREAM => file.entries.push(Entry { name, folder, start: u32_at(raw, 116)?, size: u32_at(raw, 120)? as usize }),
+                STORAGE if !in_folder && name == FOLDER => waiting.push((u32_at(raw, 76)?, true, folder)),
+                STORAGE if in_folder && PICTURES.iter().any(|start| name.starts_with(start)) => {
+                    waiting.push((u32_at(raw, 76)?, true, name));
+                }
                 _ => {}
             }
         }

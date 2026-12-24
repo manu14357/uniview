@@ -10,6 +10,7 @@ demo-1/
 docs/demo/
 cad-engine/.cargo/
 src/renderers/model/target/
+src/renderers/cad/inventor/rust/target/
 src/renderers/target/
 src/renderers/pdf/rust/target/
 src/renderers/pdf/pagerust/target/

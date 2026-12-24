@@ -1,0 +1,25 @@
+[package]
+name = "uniview-idw"
+version = "0.1.0"
+edition = "2021"
+description = "Opens Autodesk Inventor drawings for UniView's CAD viewer"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys = "=0.3.98"
+wasm-bindgen = "=0.2.121"
+# The same as those of the engine for parts, whose code is used here.
+zune-inflate = { version = "=0.2.54", default-features = false, features = ["zlib"] }
+ruzstd = { version = "=0.9.1", default-features = false }
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 8
+panic = "abort"

@@ -5,6 +5,7 @@ const SAMPLES = [
   'floor-plan.dwg',
   'floor-plan.dxf',
   'plate.slddrw',
+  'bracket.idw',
   'product-brief.pdf',
   'kickoff-notes.docx',
   'garden-plan.doc',
@@ -41,11 +42,11 @@ for (const sample of SAMPLES) {
 test('reports formats it cannot show', async ({ page }) => {
   await page.goto('./');
   await page.setInputFiles('input[type=file]', {
-    name: 'drawing.idw',
+    name: 'photo.heic',
     mimeType: '',
-    buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]),
+    buffer: Buffer.from([0, 0, 0, 0x18]),
   });
-  await expect(page.locator('.uv-problem')).toContainText(/Inventor/);
+  await expect(page.locator('.uv-problem')).toContainText(/HEIC/);
 });
 
 // The build drops the stylesheet import in src/index.ts, as nothing marks that

@@ -17,6 +17,7 @@ const FIRST_SCENE: CadScene = {
   patternCount: 1,
   labels: [],
   pictures: [],
+  notes: [],
   layerNames: ['0'],
   stats: { strokes: 1, fills: 1, skipped: 0, truncated: false },
   compileMs: 0,
@@ -28,8 +29,9 @@ const engines = new Set<CadKind>();
 /**
  * Get ready to show a drawing: load the CAD viewer and the engine for DWG and
  * DXF files (about 2 MB compressed), and let the engine warm up on a small
- * built-in drawing. With `'slddrw'` it is the one for SolidWorks drawings. Call it when a CAD file is likely to be opened next, for example
- * once your page is idle. UniView does the same by itself when it is given a
+ * built-in drawing. With `'slddrw'` or `'idw'` it is the one for SolidWorks or
+ * Inventor drawings. Call it when a CAD file is likely to be opened next, for
+ * example once your page is idle. UniView does the same by itself when it is given a
  * CAD file, at the same time as it loads the file.
  */
 export function preloadCad(kind: CadKind = 'dwg'): Promise<void> {

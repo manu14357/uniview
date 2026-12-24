@@ -193,7 +193,29 @@ node scripts/build-model-engines.mjs slddrw   # in the root folder
 The tests write a drawing of their own (`src/sample.rs`), which is also the demo
 sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
 `src/letters.txt` has the strokes of the letters that stand in for SHX fonts;
-the DWG engine uses them, too.
+the engines for DWG files and Inventor drawings use them, too.
+
+### The Inventor drawing engine
+
+`src/renderers/cad/inventor/rust/` reads `.idw` files for the 2D viewer. It is a
+workspace of its own, and takes the files that read the container and its
+segments from the reader for Inventor parts (`src/renderers/model/inventor/rust`)
+and the letters from the SolidWorks drawing engine: after a change to one of
+these, build this engine as well. The build output in
+`src/renderers/cad/inventor/engine/` is committed:
+
+```bash
+cd src/renderers/cad/inventor/rust && cargo test
+node scripts/build-model-engines.mjs idw   # in the root folder
+```
+
+A sheet has three segments. `...SMSegment` lists the objects on it in the order
+they are drawn, each with its place and a group of nodes; the groups of views and
+of the title block are in `...DLSegment`. The nodes are lines, curves, texts and
+triangles, and lists beside them say the layer, the weight, the dashes and whether
+they are visible. Whatever is not known is counted and shown as a note, never
+left out in silence. The tests write a drawing of their own (`src/sample.rs`),
+which is also the demo sample `bracket.idw`; `WRITE_SAMPLE=1` writes it again.
 
 ### Samples
 
