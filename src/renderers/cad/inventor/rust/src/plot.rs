@@ -136,8 +136,8 @@ impl<'a> Plot<'a> {
         if !is_visible || look.is_hidden {
             return Some(());
         }
-        if kind == VIEW {
-            self.shading(segment, record, &place);
+        if kind == VIEW && self.shading(segment, record, &place).is_none() {
+            self.skipped += 1;
         }
         match group {
             0 => Some(()),
@@ -383,10 +383,19 @@ impl<'a> Plot<'a> {
 
     /// The shading of a view, which lies under its lines.
     fn shading(&mut self, segment: &Segment, record: &[u8], place: &Matrix) -> Option<()> {
-        // The end of the record: which picture, how the view is drawn, the
-        // corners of its content, and an identifier.
-        let start = record.len().checked_sub(4 + 4 + 48 + 16)?;
-        let (_, picture) = segment.record(u32_at(record, start)?).filter(|(kind, _)| *kind == SHADING)?;
+        /// After this version (2021) an identifier follows.
+        const NO_IDENTIFIER: u8 = 25;
+        // The end of the record: which picture, how the view is drawn, and the
+        // corners of its content.
+        let identifier = if segment.version > NO_IDENTIFIER { 16 } else { 0 };
+        let start = record.len().checked_sub(4 + 4 + 48 + identifier)?;
+        let picture = match u32_at(record, start)? {
+            0 => return Some(()), // only lines
+            number => segment.record(number).filter(|(kind, _)| *kind == SHADING)?.1,
+        };
+        if !is_upright(place) {
+            return None;
+        }
         let mut reader = Reader::new(record, start + 8);
         let mut corner = || Some(place.apply([reader.f64()?, reader.f64()?, reader.f64()?]));
         let (a, b) = (corner()?, corner()?);
@@ -403,8 +412,7 @@ impl<'a> Plot<'a> {
         reader.take(5)?;
         let file = (self.files)(reader.u32()?);
         let corners = [[0.0; 3], [width, -height, 0.0]].map(|corner| self.place(place.apply(corner)));
-        let is_upright = place.0[0][1].abs() < 1e-6 && place.0[0][0] > 0.0 && place.0[1][1] > 0.0;
-        match file.filter(|file| is_upright && pictures::is_known(file)) {
+        match file.filter(|file| is_upright(&place) && pictures::is_known(file)) {
             Some(file) => self.show(corners, file),
             None => self.skipped += 1,
         }
@@ -440,6 +448,12 @@ fn place_of(mut reader: Reader, end: usize) -> (Matrix, bool) {
     };
     let is_visible = reader.take(number).and_then(|_| reader.u8()) != Some(0);
     (Matrix::NONE, is_visible)
+}
+
+/// The viewer cannot turn pictures.
+fn is_upright(place: &Matrix) -> bool {
+    let [x, y, _] = place.0;
+    x[0] > 0.0 && y[1] > 0.0 && x[1].abs() < 1e-6 * x[0]
 }
 
 fn turned(at: P, angle: f64, [x, y]: P) -> P {

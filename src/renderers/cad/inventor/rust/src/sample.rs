@@ -226,13 +226,14 @@ pub struct Page {
     pub views: Nodes,
     listed: Vec<u32>,
     size: [f64; 2],
+    version: u8,
 }
 
 impl Page {
     pub fn new(names: [&'static str; 2], version: u8, size: [f64; 2]) -> Self {
         let [objects, mut views] = names.map(|name| Nodes::new(name, version));
         views.0.id = VIEWS;
-        Self { objects, views, listed: Vec::new(), size }
+        Self { objects, views, listed: Vec::new(), size, version }
     }
 
     /// An object that shows a group: one of its own, or one of the views.
@@ -277,7 +278,9 @@ impl Page {
         let corners = [half[0], half[1], 1.0].map(|v| [-v, v]);
         let corners = [0, 1].map(|i| corners.map(|side| side[i])).concat();
         let end = [&u32s(&[1, 0])[..], &list(0, Vec::new()), &list(0, Vec::new()), &text(name)].concat();
-        let end = [end, u32s(&[shading, 2]), f64s(&corners), vec![7; 16]].concat();
+        // Newer files have an identifier as well.
+        let identifier = vec![7; if self.version > 25 { 16 } else { 0 }];
+        let end = [end, u32s(&[shading, 2]), f64s(&corners), identifier].concat();
         self.object(VIEW, Err(group), Some(moved(x, y, scale)), true, end);
     }
 
