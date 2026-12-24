@@ -2,19 +2,10 @@
 //!
 //! SolidWorks keeps what it shows of every sheet: the lines, texts and
 //! dimensions as drawing commands, and the outlines of the parts as edges.
-//! Nothing is computed from the models, which a drawing only refers to. Old
-//! files keep it in a way that is not known; of them the preview is shown.
+//! Nothing is computed from the models, which a drawing only refers to. This is
+//! known for files since SolidWorks 2008; of older ones the preview is shown.
 
-#[allow(dead_code)]
-#[path = "../../../../model/solidworks/rust/src/bytes.rs"]
-mod bytes;
 mod commands;
-#[allow(dead_code)]
-#[path = "../../../../model/solidworks/rust/src/compound.rs"]
-mod compound;
-#[allow(dead_code)]
-#[path = "../../../../model/solidworks/rust/src/container.rs"]
-mod container;
 mod curves;
 mod document;
 mod fill;
@@ -24,6 +15,7 @@ mod letters;
 mod outlines;
 mod pictures;
 mod plot;
+mod shading;
 mod sheets;
 mod symbols;
 #[cfg(test)]
@@ -34,11 +26,9 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
-use std::ops::Range;
-
+use uniview_solidworks::container::{self, Container};
 use wasm_bindgen::prelude::*;
 
-use container::Container;
 use json::Json;
 use plot::{Label, Plot, Segment, Vertex, Width};
 use sheets::Sheets;
@@ -55,8 +45,6 @@ const PREVIEW: &str = "Preview";
 const PREVIEW_DOT: f64 = 25.4 / 96.0;
 /// Millimetres, as the header of a DWG file says it.
 const UNITS: u32 = 4;
-/// The versions that are a year times 1000, starting with 2007.
-const YEARLY: Range<u32> = 9000..40000;
 
 /// An opened drawing.
 #[wasm_bindgen]
@@ -79,18 +67,14 @@ impl SolidWorksDrawing {
             return Err(A_MODEL);
         }
         let version = file.display_version().unwrap_or_default();
-        let content = match Sheets::read(&file, version) {
-            Some(sheets) => Content::Sheets(Box::new(sheets)),
-            None => Content::Previews(previews(&file).ok_or(NOTHING_SAVED)?),
+        let sheets = Sheets::read(&file, version);
+        // The right picture is better than a drawing without some of its lines.
+        let is_whole = sheets.as_ref().is_some_and(|sheets| sheets.is_whole);
+        let content = match previews(&file).filter(|_| !is_whole) {
+            Some(files) => Content::Previews(files),
+            None => Content::Sheets(Box::new(sheets.ok_or(NOTHING_SAVED)?)),
         };
         Ok(Self { version, content })
-    }
-
-    fn version_name(&self) -> String {
-        match self.version {
-            version if YEARLY.contains(&version) => format!("SolidWorks {}", version / 1000 + 2007),
-            _ => "SolidWorks".into(),
-        }
     }
 }
 
@@ -104,7 +88,7 @@ impl SolidWorksDrawing {
     /// What is in the file, as the JSON of `CadDrawingInfo`.
     pub fn info(&self) -> String {
         let mut json = Json::object();
-        json.key("version").string(&self.version_name()).key("units").value(UNITS);
+        json.key("version").string(&container::version_name(self.version)).key("units").value(UNITS);
         let (mut names, mut layers, mut count) = (Vec::new(), Vec::new(), 0);
         match &self.content {
             Content::Sheets(sheets) => {

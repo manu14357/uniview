@@ -3,12 +3,17 @@
 //! Every list starts with the number of its commands, and every command with
 //! its size in the memory of SolidWorks (which is of no use here) and its kind.
 
-use crate::bytes::Reader;
+use uniview_solidworks::bytes::Reader;
 
 pub type Point = [f64; 3];
 
+/// The mark a text starts with.
+pub const TEXT: [u8; 3] = [0xff, 0xfe, 0xff];
+
 /// SolidWorks 2022. Since then a symbol comes with its own strokes.
 pub const WITH_SYMBOL_STROKES: u32 = 15000;
+/// SolidWorks 2009. Lines have a thickness in metres from here on.
+pub const WITH_THICKNESS: u32 = 4100;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Arc {
@@ -168,7 +173,14 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
             lines
         }
         6 => Command::Polygon { filled: reader.u32()? != 0, points: points(reader)? },
-        9 => skipped(reader, 34)?,
+        9 => {
+            let length = match version {
+                ..WITH_THICKNESS => 28,
+                WITH_THICKNESS..7000 => 30,
+                _ => 34,
+            };
+            skipped(reader, length)?
+        }
         10 => {
             let (height, points, angle) = (f64_of(reader)?, reader.u32()?, f64_of(reader)?);
             reader.skip(8)?;
@@ -176,9 +188,12 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
             reader.skip(8)?;
             Command::Font(font)
         }
+        11 => reader.raw_text().map(|_| Command::Other)?,
         12 => {
             let [r, g, b, _] = *reader.take(4)?.first_chunk()?;
-            let (weight, thickness, layer) = (reader.u16()?, f32_of(reader)?, reader.u32()? as i32);
+            let weight = reader.u16()?;
+            let thickness = if version >= WITH_THICKNESS { f32_of(reader)? } else { reader.u16().map(|_| 0.0)? };
+            let layer = reader.u32()? as i32;
             reader.skip(4)?;
             Command::Style(Style { rgb: [r, g, b], weight, thickness, layer, line: reader.text()? })
         }
@@ -193,7 +208,11 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
                 1 => Some((0..count(reader, 4)?).map(|_| f32_of(reader)).collect::<Option<_>>()?),
                 _ => return None,
             };
-            reader.skip(12)?;
+            reader.skip(match version {
+                ..8000 => 0,
+                8000..10000 => 4,
+                _ => 12,
+            })?;
             Command::Text { at, text, widths }
         }
         19 => {
@@ -209,10 +228,17 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
         }
         20 | 21 => Command::NextLoop,
         23 => {
-            reader.skip(12)?;
+            // Up to about 2010 there is nothing before the name.
+            if !reader.data.get(reader.at..)?.starts_with(&TEXT) {
+                reader.skip(12)?;
+            }
             reader.raw_text()?;
-            reader.skip(8)?;
-            if version >= WITH_SYMBOL_STROKES {
+            reader.skip(match version {
+                ..8000 => 0,
+                8000..10000 => 4,
+                _ => 8,
+            })?;
+            if version >= 14000 {
                 reader.raw_text()?;
             }
             Command::Other
@@ -235,6 +261,7 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
             Command::Other
         }
         30 => skipped(reader, 28)?,
+        32 => skipped(reader, 36)?,
         _ => return None,
     })
 }

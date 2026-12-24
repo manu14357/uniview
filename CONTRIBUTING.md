@@ -181,8 +181,8 @@ the first file is opened. They are generated too:
 ### The SolidWorks drawing engine
 
 `src/renderers/cad/solidworks/rust/` reads `.slddrw` files for the 2D viewer. It
-belongs to the workspace of the 3D engines and uses the file containers of the
-SolidWorks reader there. The build output in `src/renderers/cad/solidworks/engine/`
+belongs to the workspace of the 3D engines and uses the SolidWorks reader there:
+its file containers, and what it knows of display data for the shaded views. The build output in `src/renderers/cad/solidworks/engine/`
 is committed:
 
 ```bash
@@ -190,8 +190,8 @@ cd src/renderers/model && cargo test -p uniview-slddrw
 node scripts/build-model-engines.mjs slddrw   # in the root folder
 ```
 
-The tests write a drawing of their own (`src/sample.rs`), which is also the demo
-sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
+The tests write a drawing of their own (`src/sample.rs`) as each version of
+SolidWorks keeps it; one of them is the demo sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
 `src/letters.txt` has the strokes of the letters that stand in for SHX fonts;
 the engines for DWG files and Inventor drawings use them, too.
 

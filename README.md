@@ -507,9 +507,9 @@ tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open
 too.
 
 A SolidWorks drawing (`.slddrw`) is shown as it was last saved, with all its
-sheets; the parts and assemblies it was made from are not needed. Two things can
-be missing: the outlines of a view that was saved shaded, and everything but the
-saved preview picture in files of about 2010 and before.
+sheets; the parts and assemblies it was made from are not needed. This works for
+files saved with SolidWorks 2008 and later. Views that were saved shaded are
+shown shaded. Of older files, only the saved preview picture is shown.
 
 An Inventor drawing (`.idw`) is shown as it was last saved too, with its sheets,
 views, dimensions, notes, hatches, logos and the shading of views; the models are
@@ -621,7 +621,7 @@ engine is fetched only when its format is opened:
 |---|---|---|
 | Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
 | DWG and DXF | 7.5 MB | 2.4 MB |
-| SolidWorks drawings | 0.3 MB | 0.1 MB |
+| SolidWorks drawings | 0.4 MB | 0.2 MB |
 | PDF | 4.9 MB | 2.0 MB |
 | Word and RTF | 2.2 MB | 0.9 MB |
 | Excel and CSV | 2.4 MB | 0.9 MB |

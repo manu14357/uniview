@@ -5,15 +5,16 @@
 //! are meshed from their exact shape.
 
 mod assembly;
-mod bytes;
-mod compound;
-mod container;
+pub mod bytes;
+pub mod compound;
+pub mod container;
 mod display;
 mod exact;
 mod faces;
 mod inflate;
 mod looks;
 mod parts;
+pub mod shaded;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -23,7 +24,10 @@ mod window;
 
 use std::borrow::Cow;
 
-use uniview_model::{Mesh, Node, PackedModel, Scene, DEFAULT_COLOR};
+#[cfg(feature = "engine")]
+use uniview_model::PackedModel;
+use uniview_model::{Mesh, Node, Scene, DEFAULT_COLOR};
+#[cfg(feature = "engine")]
 use wasm_bindgen::prelude::*;
 
 use container::Container;
@@ -126,27 +130,21 @@ fn mesh(faces: &[Face], looks: &Looks, part: Option<Color>) -> Option<(Mesh, Opt
     Some((mesh, None))
 }
 
-/// The display version counts SolidWorks versions: 9000 is SolidWorks 2016.
 fn new_scene(version: u32) -> Scene {
-    let version = match version {
-        5000.. => format!("SolidWorks {}", version / 1000 + 2007),
-        4700..5000 => "SolidWorks 2011".into(),
-        4400..4700 => "SolidWorks 2010".into(),
-        4100..4400 => "SolidWorks 2009".into(),
-        _ => "SolidWorks".into(),
-    };
     // In its front view, Y goes up.
-    Scene { version, y_up: true, ..Scene::default() }
+    Scene { version: container::version_name(version), y_up: true, ..Scene::default() }
 }
 
 /// Reads a small built-in file. Browsers compile a function when it first runs;
 /// after this the first file opens as fast as later ones.
+#[cfg(feature = "engine")]
 #[wasm_bindgen(js_name = warmUp)]
 pub fn warm_up() {
     drop(read(include_bytes!("../assets/warm-up.sldasm")).map(Scene::pack));
     drop(read(include_bytes!("../assets/warm-up-exact.sldprt")).map(Scene::pack));
 }
 
+#[cfg(feature = "engine")]
 #[wasm_bindgen]
 pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     Ok(read(bytes)?.pack())

@@ -21,7 +21,7 @@ pub fn read(file: &Container, tree: Option<Tree>, data: Window, version: u32) ->
     let mut scene = new_scene(version);
     scene.pack_early();
     let shown = tree.as_ref().map(|tree| visible(&tree.components));
-    let display = Display::read(file, data, version, &mut scene, shown.as_ref());
+    let display = Display::read(Some(file), data, version, &mut scene, shown.as_ref());
     let (name, components) = match tree {
         Some(tree) if !is_outdated(&tree.components, &display) => (tree.name, tree.components),
         Some(tree) => (tree.name, components(&display, true)),
