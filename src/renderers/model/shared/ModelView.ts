@@ -298,7 +298,7 @@ interface Batch {
   mesh: number;
   /** Which one it is of those in its block. */
   inBlock: number;
-  /** Where its block is on the GPU. */
+  /** Where its block is on the GPU. A mesh with nothing in it can name any block. */
   place: Place | undefined;
   first: number;
   count: number;
@@ -667,14 +667,14 @@ export class ModelView {
     const glass = this.glassOf(scene);
     const inBlocks = new Map<number, number>();
     this.batches = info.meshes
-      .map(({ 7: block }, mesh) => {
+      .map(({ 1: indices, 3: points, 7: block }, mesh) => {
         const inBlock = inBlocks.get(block) ?? 0;
         inBlocks.set(block, inBlock + 1);
         const ends = [0, 1, 2].map((k) => [low[mesh * 3 + k], high[mesh * 3 + k]]);
         return {
           mesh,
           inBlock,
-          place: places[block],
+          place: indices + points > 0 ? places[block] : undefined,
           first: starts[mesh],
           count: starts[mesh + 1] - starts[mesh],
           seen: starts[mesh + 1] - starts[mesh],
@@ -1144,15 +1144,12 @@ export class ModelView {
   }
 
   /**
-   * How a large model is drawn while it moves. First its parts get simpler and
-   * small ones lose their edges; only then the smallest are left out.
+   * How a large model is drawn while it moves: with ever simpler parts, and only
+   * then without the smallest ones and their edges.
    */
   private detail(coarse: number): Detail {
-    return {
-      face: FULL_DETAIL.face * Math.max(1, coarse / SIMPLEST),
-      edge: FULL_DETAIL.edge * coarse,
-      error: Math.min(coarse, SIMPLEST),
-    };
+    const left = Math.max(1, coarse / SIMPLEST);
+    return { face: FULL_DETAIL.face * left, edge: FULL_DETAIL.edge * left, error: Math.min(coarse, SIMPLEST) };
   }
 
   /** What it takes to draw that, in triangles. */

@@ -6,8 +6,6 @@ import type { SimpleBlock } from './simplify';
 export const MESH_ATTRIBUTE = 3;
 /** Smaller blocks share their buffers up to so many bytes: an assembly can have thousands, one per file. */
 const POOL = 2 << 20;
-/** Numbers of meshes have two bytes at most. */
-const MOST_MESHES = 65536;
 
 /** Arrays on the GPU: faces, and edges. */
 export interface Arrays {
@@ -45,29 +43,30 @@ export interface Place {
 const bytesOf = ({ vertices, indices, edges }: ModelBlock) => vertices.byteLength + indices.byteLength + edges.byteLength;
 
 /** Blocks that go into the same buffers, in the order they are drawn in. */
-export function pooled(blocks: Iterable<ModelBlock>, meshesIn: (block: ModelBlock) => number): ModelBlock[][] {
+export function pooled(blocks: Iterable<ModelBlock>): ModelBlock[][] {
   const pools: ModelBlock[][] = [];
-  let [bytes, meshes] = [Infinity, 0];
+  let bytes = Infinity;
   for (const block of blocks) {
-    const [size, count] = [bytesOf(block), meshesIn(block)];
-    if (bytes + size > POOL || meshes + count > MOST_MESHES) {
+    const size = bytesOf(block);
+    if (bytes + size > POOL) {
       pools.push([]);
-      bytes = meshes = 0;
+      bytes = 0;
     }
     pools[pools.length - 1].push(block);
     bytes += size;
-    meshes += count;
   }
   return pools;
 }
+
+type MeshNumbers = Uint8Array | Uint16Array | Uint32Array;
 
 /** Puts the number of each mesh of a block at its vertices and edge points. */
 export function markMeshes(
   { indices }: ModelBlock,
   meshes: readonly MeshRange[],
   { mesh, vertex, point }: Omit<Place, 'pool'>,
-  ofVertices: Uint8Array | Uint16Array,
-  ofPoints: Uint8Array | Uint16Array,
+  ofVertices: MeshNumbers,
+  ofPoints: MeshNumbers,
 ): void {
   meshes.forEach(([first, count, firstPoint, points], i) => {
     ofPoints.fill(mesh + i, point + firstPoint, point + firstPoint + points);
@@ -113,7 +112,7 @@ export class Geometry {
       for (const block of pool.blocks) this.places.delete(block);
     }
     const added = [...blocks].filter((block) => !this.places.has(block));
-    for (const pool of pooled(added, (block) => meshesOf(block).length)) this.addPool(pool, meshesOf);
+    for (const pool of pooled(added)) this.addPool(pool, meshesOf);
   }
 
   /** The GPU has lost it. */
@@ -169,7 +168,7 @@ export class Geometry {
       this.useMarks(pool, pool);
       return;
     }
-    const Numbers = pool.meshes > 256 ? Uint16Array : Uint8Array;
+    const Numbers = pool.meshes > 65536 ? Uint32Array : pool.meshes > 256 ? Uint16Array : Uint8Array;
     const places = pool.blocks.map((block) => this.places.get(block)!);
     const end = places[places.length - 1];
     const last = pool.blocks[places.length - 1];
@@ -186,13 +185,14 @@ export class Geometry {
   /** Gives arrays with the vertices of a pool its marks. */
   private useMarks({ faces, lines }: Pick<Arrays, 'faces' | 'lines'>, { marks, meshes }: Pool) {
     const { gl } = this;
+    const type = meshes > 65536 ? gl.UNSIGNED_INT : meshes > 256 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE;
     [faces, lines].forEach((list, part) => {
       list.isMarked = true;
       if (!marks) return;
       gl.bindVertexArray(list.array);
       gl.bindBuffer(gl.ARRAY_BUFFER, marks[part]);
       gl.enableVertexAttribArray(MESH_ATTRIBUTE);
-      gl.vertexAttribIPointer(MESH_ATTRIBUTE, 1, meshes > 256 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE, 0, 0);
+      gl.vertexAttribIPointer(MESH_ATTRIBUTE, 1, type, 0, 0);
     });
   }
 

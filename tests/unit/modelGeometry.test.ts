@@ -12,13 +12,8 @@ const block = (kilobytes: number): ModelBlock => ({
 describe('pooled', () => {
   it('puts small blocks together and leaves large ones alone, in their order', () => {
     const blocks = [block(1), block(2), block(20 << 10), block(3), block(1200), block(1000)];
-    expect(pooled(blocks, () => 1)).toEqual([[blocks[0], blocks[1]], [blocks[2]], [blocks[3], blocks[4]], [blocks[5]]]);
-    expect(pooled([], () => 1)).toEqual([]);
-  });
-
-  it('has room for the number of each mesh', () => {
-    const blocks = [block(1), block(1), block(1)];
-    expect(pooled(blocks, () => 40_000)).toEqual(blocks.map((one) => [one]));
+    expect(pooled(blocks)).toEqual([[blocks[0], blocks[1]], [blocks[2]], [blocks[3], blocks[4]], [blocks[5]]]);
+    expect(pooled([])).toEqual([]);
   });
 });
 

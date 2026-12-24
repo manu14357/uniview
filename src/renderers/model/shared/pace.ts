@@ -65,7 +65,7 @@ export class Pace {
     this.last = Infinity;
     this.late = 0;
     // The last movement went well: perhaps the GPU can do more.
-    if (this.hadTime) this.affordable *= 1.25;
+    if (this.hadTime) this.affordable *= 1.5;
     this.hadTime = true;
     this.pictures = [];
     return true;
