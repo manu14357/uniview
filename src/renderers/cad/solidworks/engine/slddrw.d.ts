@@ -40,6 +40,7 @@ export class SheetScene {
     fills(): Uint8Array;
     labels(): string;
     layer_names(): string;
+    notes(): string;
     origin(): Float64Array;
     paper(): Float32Array;
     pattern_elements(): Float32Array;
@@ -95,6 +96,7 @@ export interface InitOutput {
     readonly sheetscene_fills: (a: number) => any;
     readonly sheetscene_labels: (a: number) => [number, number];
     readonly sheetscene_layer_names: (a: number) => [number, number];
+    readonly sheetscene_notes: (a: number) => [number, number];
     readonly sheetscene_origin: (a: number) => [number, number];
     readonly sheetscene_paper: (a: number) => [number, number];
     readonly sheetscene_pattern_elements: (a: number) => [number, number];

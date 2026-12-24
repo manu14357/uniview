@@ -625,7 +625,7 @@ engine is fetched only when its format is opened:
 |---|---|---|
 | Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
 | DWG and DXF | 7.5 MB | 2.4 MB |
-| SolidWorks drawings | 0.4 MB | 0.2 MB |
+| SolidWorks drawings | 0.5 MB | 0.2 MB |
 | PDF | 4.9 MB | 2.0 MB |
 | Word and RTF | 2.2 MB | 0.9 MB |
 | Excel and CSV | 2.4 MB | 0.9 MB |

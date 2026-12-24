@@ -131,6 +131,21 @@ export class SheetScene {
         }
     }
     /**
+     * @returns {string}
+     */
+    notes() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.sheetscene_notes(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * @returns {Float64Array}
      */
     origin() {
