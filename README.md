@@ -422,7 +422,8 @@ that is not larger than 25 MB, the viewer reads the model and draws a picture of
 it, two files at a time. That takes as long as opening the model: well under a
 second for most files, a few seconds for the largest.
 
-Two kinds of files can be drawn although they are larger. JT files hold most
+A larger model is drawn if the viewer has [kept it](#large-models-open-faster-the-second-time) from the last
+time it was open. Two kinds of files can be drawn although they are larger. JT files hold most
 shapes also in a coarse version: only those are read, about 5 MB for a file of
 200 MB, and never more than 25 MB. And an assembly whose parts are in other files
 is drawn if `resolveFile`, or a folder that the user has granted before, gives all

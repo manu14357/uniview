@@ -6,6 +6,8 @@ import type { ModelFile } from '../../src/preview/readPreview';
 
 const openModel = vi.hoisted(() => vi.fn());
 const destroyed = vi.hoisted(() => vi.fn());
+const recalled = vi.hoisted(() => vi.fn());
+vi.mock('../../src/renderers/model/shared/remembered', async (original) => ({ ...(await original<object>()), recallModel: recalled }));
 vi.mock('../../src/renderers/model/shared/modelClient', () => ({ openModel }));
 vi.mock('../../src/renderers/model/shared/ModelView', () => ({
   ModelView: class {
@@ -38,6 +40,7 @@ const settled = () => new Promise((done) => setTimeout(done, 20));
 beforeEach(() => {
   openModel.mockReset().mockResolvedValue(scene());
   destroyed.mockClear();
+  recalled.mockReset().mockResolvedValue(null);
 });
 
 describe('drawPicture', () => {
@@ -60,6 +63,14 @@ describe('drawPicture', () => {
 
   it('reads no file that is larger than allowed', async () => {
     expect(await draw({ most: 2 })).toBeNull();
+    expect(openModel).not.toHaveBeenCalled();
+  });
+
+  it('draws a large model that was opened before without its file', async () => {
+    const large: ModelFile = { ...model, size: 5e8, identity: 'version 1' };
+    expect(await draw({}, 'https://example.com/a.stp', large)).toBeNull();
+    recalled.mockResolvedValue({ format: 'step', fileSize: 5e8, ...scene() });
+    expect(await draw({}, 'https://example.com/a.stp', large)).not.toBeNull();
     expect(openModel).not.toHaveBeenCalled();
   });
 
