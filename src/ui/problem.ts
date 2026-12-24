@@ -20,8 +20,8 @@ export interface Problem {
 }
 
 const OUT_OF_MEMORY = /allocation failed|out of memory|not enough memory|could not allocate|invalid (array|string|typed array|array buffer) length|exceeds the supported|memory\.grow/i;
-/** Words of browsers and engines, not meant for readers. */
-const TECHNICAL = /\b(undefined|null|unreachable|wasm|memory access|table index|call stack|recursive|recursion|out of bounds|postMessage|DataCloneError)\b|is not (a|an|iterable|defined)\b|^\w*Error\b|^Failed to|^Unexpected /i;
+/** Words of browsers and engines, not meant for readers. "This is not an IGES file" is. */
+const TECHNICAL = /\b(undefined|null|unreachable|wasm|memory access|table index|call stack|recursive|recursion|out of bounds|postMessage|DataCloneError)\b|is not (a (function|constructor|valid|non-null)|an (object|instance)|iterable|defined)\b|^\w*Error\b|^Failed to|^Unexpected /i;
 const CANNOT_READ = /^NotReadableError$|^NotFoundError$/;
 
 const nameOf = (cause: unknown) => (cause instanceof Error || cause instanceof DOMException ? cause.name : '');
