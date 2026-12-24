@@ -33,7 +33,7 @@ export const bufferOf = (piece: Piece): Promise<ArrayBuffer> => (piece instanceo
 /** Bytes made anew, or those of a file from one place to another. */
 export type Part = Uint8Array<ArrayBuffer> | readonly [start: number, end: number];
 /** Puts parts of a file, or of its bytes, together to one block. */
-export type Take = (parts: readonly Part[], onProgress?: OnProgress) => Promise<Piece>;
+export type Take = (parts: readonly Part[], onProgress?: OnProgress) => Promise<ArrayBuffer>;
 
 /** What tells which parts of a file are needed. */
 export interface Source {
@@ -132,6 +132,63 @@ export class LargeFile {
   }
 }
 
+/** How parts of a file are read. */
+interface Reads {
+  /** Parts this close to one another are read together with what is between them. */
+  close: number;
+  atOnce: number;
+  /** With more reads than this it fails. */
+  most: number;
+}
+const LONGEST_READ = 16 * 1024 * 1024;
+/** For a file on a disk: a read takes about as long as half a megabyte more. */
+const READS: Reads = { close: 512 * 1024, atOnce: AHEAD, most: Infinity };
+
+/** Takes parts of a file with as few calls of `read` as make sense. */
+export function takeParts(read: (from: number, to: number) => Promise<ArrayBuffer | Uint8Array>, { close, atOnce, most }: Reads): Take {
+  return async (parts, onProgress) => {
+    const out = new Uint8Array(sizeOf(parts));
+    const reads: { from: number; to: number; copies: [from: number, to: number, at: number][] }[] = [];
+    let at = 0;
+    let wanted = 0;
+    for (const part of parts) {
+      if (part instanceof Uint8Array) {
+        out.set(part, at);
+        at += part.byteLength;
+        continue;
+      }
+      for (let from = part[0]; from < part[1]; ) {
+        let last = reads.at(-1);
+        if (!last || from < last.to || from - last.to > close || from - last.from >= LONGEST_READ) {
+          last = { from, to: from, copies: [] };
+          reads.push(last);
+        }
+        last.to = Math.min(part[1], last.from + LONGEST_READ);
+        last.copies.push([from, last.to, at]);
+        at += last.to - from;
+        wanted += last.to - from;
+        from = last.to;
+      }
+    }
+    if (reads.length > most) throw new Error('The parts of the file are too scattered.');
+    let next = 0;
+    let done = 0;
+    const readOn = async () => {
+      while (next < reads.length) {
+        const { from, to, copies } = reads[next++];
+        const bytes = new Uint8Array(await read(from, to));
+        for (const [start, end, place] of copies) {
+          out.set(bytes.subarray(start - from, end - from), place);
+          done += end - start;
+        }
+        onProgress?.(done / wanted);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(atOnce, reads.length) }, readOn));
+    return out.buffer;
+  };
+}
+
 /** A file on the computer. Its pieces are read by whoever gets them. */
 export async function largeBlob(blob: Blob, signal: AbortSignal): Promise<LargeFile> {
   return new LargeFile(
@@ -145,8 +202,10 @@ export async function largeBlob(blob: Blob, signal: AbortSignal): Promise<LargeF
     },
     blob,
     signal,
-    // Only a list of places: who gets it reads the bytes.
-    async (parts) => new Blob(parts.map((part) => (part instanceof Uint8Array ? part : blob.slice(part[0], part[1])))),
+    takeParts((from, to) => {
+      signal.throwIfAborted();
+      return blob.slice(from, to).arrayBuffer();
+    }, READS),
   );
 }
 
@@ -158,16 +217,7 @@ export function largeBytes(bytes: Uint8Array, signal: AbortSignal): LargeFile {
       yield bytes.slice(at, at + PIECE).buffer as ArrayBuffer;
     }
   };
-  const take: Take = async (parts) => {
-    const out = new Uint8Array(sizeOf(parts));
-    let at = 0;
-    for (const part of parts) {
-      const piece = part instanceof Uint8Array ? part : bytes.subarray(part[0], part[1]);
-      out.set(piece, at);
-      at += piece.byteLength;
-    }
-    return out.buffer;
-  };
+  const take = takeParts(async (from, to) => bytes.subarray(from, to), READS);
   return new LargeFile(bytes.byteLength, bytes.slice(0, HEAD).buffer as ArrayBuffer, pieces, undefined, signal, take);
 }
 

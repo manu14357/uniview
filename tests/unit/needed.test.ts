@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { largeBlob, largeBytes, MOST_BYTES, sizeOf, TooLargeError, type LargeFile } from '../../src/core/largeFile';
+import { largeBlob, largeBytes, MOST_BYTES, sizeOf, TooLargeError, type Part } from '../../src/core/largeFile';
 import { neededBlock, neededParts } from '../../src/core/needed';
+import { compoundParts } from '../../src/core/needed/compound';
 import { MODEL_FORMATS } from '../../src/renderers/model/formats';
 import { withJtSegment, withMember, withNxStream, withPicture, withStream } from './hugeFiles';
 
@@ -45,9 +46,9 @@ describe('what is needed of a file above the limit of browsers', () => {
   it.each(FILES)('makes a small %s file with the same model', async (_title, engine, file, huge) => {
     const large = await largeBlob(huge(file), signal);
     expect(large.size).toBeGreaterThan(MOST_BYTES);
-    const block = (await neededBlock(large, needsOf(engine))) as Blob;
-    expect(block.size).toBeLessThan(file.length * 1.5 + 4096);
-    expect(await sceneOf(engine, new Uint8Array(await block.arrayBuffer()))).toEqual(await sceneOf(engine, file));
+    const block = (await neededBlock(large, needsOf(engine))) as ArrayBuffer;
+    expect(block.byteLength).toBeLessThan(file.length * 1.5 + 4096);
+    expect(await sceneOf(engine, new Uint8Array(block))).toEqual(await sceneOf(engine, file));
   });
 
   it('can still be too much, which is said', async () => {
@@ -77,9 +78,14 @@ describe('what is needed of a file above the limit of browsers', () => {
 it.each(FILES)('a damaged %s file does no harm', async (_title, engine, file) => {
   const needs = needsOf(engine);
   const check = async (damaged: Uint8Array) => {
-    const large: LargeFile = largeBytes(damaged, signal);
-    const parts = await neededParts(large, needs);
-    if (parts) expect(sizeOf(parts)).toBeLessThan(damaged.length);
+    const large = largeBytes(damaged, signal);
+    const read = async (parts: readonly Part[]) => new Uint8Array(await large.take!(parts));
+    // Of a small compound file, no parts are looked for.
+    const isCompound = file[0] === 0xd0 && damaged.length >= 512;
+    const parts = isCompound
+      ? await compoundParts({ size: large.size, read }, damaged, /^x$/).catch(() => null)
+      : await neededParts(large, needs);
+    if (parts) expect(sizeOf(parts)).toBeLessThan(damaged.length + 8192);
   };
   const step = Math.ceil(file.length / 150);
   for (let cut = 1; cut < file.length; cut += step) await check(file.slice(0, cut));

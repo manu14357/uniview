@@ -1,4 +1,4 @@
-import { HEAD, LARGE, largeBlob, largeBytes, LargeFile, MOST_BYTES, piecesOf, sizeOf, type Take } from './largeFile';
+import { HEAD, LARGE, largeBlob, largeBytes, LargeFile, MOST_BYTES, piecesOf, takeParts, type Take } from './largeFile';
 import type { FileSource } from './types';
 
 export interface LoadedSource {
@@ -167,12 +167,8 @@ async function startLarge(
   return new LargeFile(size, head, readOn, undefined, signal, mayTake ? take : undefined);
 }
 
-/** Parts of a download this close to one another are asked for together. */
-const CLOSE = 16 * 1024;
-const LONGEST_REQUEST = 16 * 1024 * 1024;
-const REQUESTS_AT_ONCE = 6;
-/** With more requests than this, the whole file is there sooner. */
-const MOST_REQUESTS = 600;
+/** For the parts of a file on a server: a request takes longer than 16 KB, and with many the whole file is there sooner. */
+const REQUESTS = { close: 16 * 1024, atOnce: 6, most: 600 };
 
 /** Gets parts of a file from its server. `onAnswer` is called once it has sent the first one. */
 function takeFrom(
@@ -183,56 +179,19 @@ function takeFrom(
   onAnswer: () => void,
   brokeOff: (cause: unknown) => never,
 ): Take {
-  return async (parts, onProgress) => {
-    const out = new Uint8Array(sizeOf(parts));
-    const requests: { from: number; to: number; copies: [from: number, to: number, at: number][] }[] = [];
-    let at = 0;
-    let wanted = 0;
-    for (const part of parts) {
-      if (part instanceof Uint8Array) {
-        out.set(part, at);
-        at += part.byteLength;
-        continue;
-      }
-      for (let from = part[0]; from < part[1]; ) {
-        const last = requests.at(-1);
-        const isNear = last && from >= last.to && from - last.to <= CLOSE && from - last.from < LONGEST_REQUEST;
-        const request = isNear ? last : { from, to: from, copies: [] };
-        if (!isNear) requests.push(request);
-        const to = Math.min(part[1], request.from + LONGEST_REQUEST);
-        request.to = to;
-        request.copies.push([from, to, at]);
-        at += to - from;
-        wanted += to - from;
-        from = to;
-      }
+  return takeParts(async (from, to) => {
+    // Not in the cache of the browser, which would put a later download together from these.
+    const part = await fetch(url, { signal, headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store' }).catch(brokeOff);
+    const total = /\/(\d+)$/.exec(part.headers.get('content-range') ?? '')?.[1];
+    const isSame = (!total || Number(total) === size) && part.headers.get('etag') === version;
+    const bytes = part.status === 206 && isSame ? await part.arrayBuffer().catch(brokeOff) : null;
+    if (bytes?.byteLength !== to - from) {
+      part.body?.cancel().catch(() => undefined);
+      throw new FetchError('The server did not send the part of the file that was asked for.', part.status);
     }
-    if (requests.length > MOST_REQUESTS) throw new Error('The parts of the file are too scattered.');
-    let next = 0;
-    let done = 0;
-    const getOn = async () => {
-      while (next < requests.length) {
-        const { from, to, copies } = requests[next++];
-        // Not in the cache of the browser, which would put a later download together from these.
-        const part = await fetch(url, { signal, headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store' }).catch(brokeOff);
-        const total = /\/(\d+)$/.exec(part.headers.get('content-range') ?? '')?.[1];
-        const isSame = (!total || Number(total) === size) && part.headers.get('etag') === version;
-        const bytes = part.status === 206 && isSame ? new Uint8Array(await part.arrayBuffer().catch(brokeOff)) : null;
-        if (bytes?.byteLength !== to - from) {
-          part.body?.cancel().catch(() => undefined);
-          throw new FetchError('The server did not send the part of the file that was asked for.', part.status);
-        }
-        onAnswer();
-        for (const [start, end, place] of copies) {
-          out.set(bytes.subarray(start - from, end - from), place);
-          done += end - start;
-        }
-        onProgress?.(done / wanted);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(REQUESTS_AT_ONCE, requests.length) }, getOn));
-    return out.buffer;
-  };
+    onAnswer();
+    return bytes;
+  }, REQUESTS);
 }
 
 async function readWithProgress(

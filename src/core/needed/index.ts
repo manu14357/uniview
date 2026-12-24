@@ -1,4 +1,4 @@
-import { bufferOf, largeBlob, MOST_BYTES, sizeOf, TooLargeError, type LargeFile, type OnProgress, type Part, type Piece, type Source } from '../largeFile';
+import { largeBlob, MOST_BYTES, sizeOf, TooLargeError, type LargeFile, type OnProgress, type Part, type Piece, type Source } from '../largeFile';
 import { archiveParts } from './archive';
 import { compoundParts } from './compound';
 import { glbParts } from './glb';
@@ -17,8 +17,17 @@ const UNNAMED: [start: number[], find: Find][] = [
   [ascii('glTF'), glbParts],
   [ascii('Version '), jtParts],
 ];
+const SMALL_SECTORS = 9;
+/**
+ * With small sectors, the table that says where everything is lies spread over
+ * the whole file. To read it takes as long as to read the file, and is only
+ * worth it where there is no other way.
+ */
+const compound: Find = async (file, head, needs) =>
+  head[30] === SMALL_SECTORS && file.size <= MOST_BYTES ? null : compoundParts(file, head, needs);
+
 const NAMED: [start: number[], find: Find][] = [
-  [[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], compoundParts],
+  [[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], compound],
   [ascii('SPLMSSTR'), nxParts],
   [[], archiveParts], // its reader finds out: the files of SolidWorks have no fixed start
 ];
@@ -33,7 +42,7 @@ export async function neededParts(file: LargeFile, needs?: RegExp): Promise<Part
   const head = new Uint8Array(file.head);
   const [, find] = [...UNNAMED, ...(needs ? NAMED : [])].find(([start]) => startsWith(head, start)) ?? [];
   if (!find || !take) return null;
-  const read: Source['read'] = async (parts) => new Uint8Array(await bufferOf(await take(parts)));
+  const read: Source['read'] = async (parts) => new Uint8Array(await take(parts));
   const parts = await find({ size, read }, head, needs!).catch((error: unknown) => {
     file.signal?.throwIfAborted();
     if (error instanceof DOMException) throw error; // the file cannot be read any more
