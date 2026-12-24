@@ -64,7 +64,7 @@ function scheduleWarmUp() {
 
 /** Decode a picture. One the browser does not know is left out of the drawing. */
 async function decode(picture: CadPicture): Promise<CadPicture> {
-  const image = await createImageBitmap(new Blob([picture.data])).catch(() => null);
+  const image = await createImageBitmap(new Blob([picture.data]), { premultiplyAlpha: 'premultiply' }).catch(() => null);
   return { ...picture, data: new ArrayBuffer(0), image };
 }
 

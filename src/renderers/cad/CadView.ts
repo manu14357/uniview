@@ -1,7 +1,7 @@
 import { createProgram, parseColor, uniforms, type Uniforms } from '../../utils/webgl';
 import { drawLabels, type LabelView } from './labels';
-import { drawPictures } from './pictures';
-import { PATTERN_ROW, PATTERNS_PER_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadScene } from './protocol';
+import { pictureTexture } from './pictures';
+import { PATTERN_ROW, PATTERNS_PER_ROW, SEGMENT_STRIDE, VERTEX_STRIDE, type CadPicture, type CadScene } from './protocol';
 
 export interface CadPalette {
   /** Canvas colour around the drawing (and the model-space background). */
@@ -216,6 +216,28 @@ uniform vec4 uColor;
 out vec4 outColor;
 void main() { outColor = uColor; }`;
 
+const PICTURE_VS = `#version 300 es
+precision highp float;
+uniform vec4 uRect;
+uniform vec2 uCenter;
+uniform float uScale;
+uniform vec2 uViewport;
+out vec2 vAt;
+void main() {
+  vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+  vec2 p = (mix(uRect.xy, uRect.zw, corner) - uCenter) * uScale;
+  gl_Position = vec4(p / uViewport * 2.0, 0.0, 1.0);
+  // The first row of a picture is its upper one.
+  vAt = vec2(corner.x, 1.0 - corner.y);
+}`;
+
+const PICTURE_FS = `#version 300 es
+precision highp float;
+in vec2 vAt;
+uniform sampler2D uPicture;
+out vec4 outColor;
+void main() { outColor = texture(uPicture, vAt); }`;
+
 /** Scale that fits `bounds` into a viewport with a margin. */
 export function fitScale(
   bounds: readonly [number, number, number, number],
@@ -238,12 +260,15 @@ interface Programs {
   vertU: Uniforms;
   rect: WebGLProgram;
   rectU: Uniforms;
+  picture: WebGLProgram;
+  pictureU: Uniforms;
 }
 
 function createPrograms(gl: WebGL2RenderingContext): Programs {
   const segment = createProgram(gl, SEGMENT_VS, SEGMENT_FS);
   const vertex = createProgram(gl, VERTEX_VS, VERTEX_FS);
   const rect = createProgram(gl, RECT_VS, RECT_FS);
+  const picture = createProgram(gl, PICTURE_VS, PICTURE_FS);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -258,6 +283,8 @@ function createPrograms(gl: WebGL2RenderingContext): Programs {
     ]),
     rect,
     rectU: uniforms(gl, rect, ['uRect', 'uCenter', 'uScale', 'uViewport', 'uOffsetPx', 'uColor']),
+    picture,
+    pictureU: uniforms(gl, picture, ['uRect', 'uCenter', 'uScale', 'uViewport', 'uPicture']),
   };
 }
 
@@ -317,7 +344,7 @@ const MAX_ZOOM = 20000;
  */
 export class CadView {
   readonly canvas: HTMLCanvasElement;
-  /** 2D overlay for pictures, and for text the engine hands over as labels; made when needed. */
+  /** 2D overlay for text the engine hands over as labels; made when needed. */
   private labelCanvas: HTMLCanvasElement | null = null;
   private readonly gl: WebGL2RenderingContext;
   private readonly surface: GlSurface;
@@ -327,6 +354,8 @@ export class CadView {
   private pointVao: WebGLVertexArrayObject | null = null;
   private fillVao: WebGLVertexArrayObject | null = null;
   private buffers: WebGLBuffer[] = [];
+  /** The pictures of the sheet, which lie under its lines. */
+  private pictures: { box: CadPicture['box']; texture: WebGLTexture }[] = [];
   private layerTexture: WebGLTexture | null = null;
   private patternTexture: WebGLTexture | null = null;
   private scene: CadScene | null = null;
@@ -372,7 +401,7 @@ export class CadView {
     scene.layerNames.forEach((name, i) => {
       this.layerVisibility[i] = layerVisible(name) ? 255 : 0;
     });
-    if (scene.labels.length + scene.pictures.length > 0 && !this.labelCanvas) {
+    if (scene.labels.length > 0 && !this.labelCanvas) {
       this.labelCanvas = document.createElement('canvas');
       this.labelCanvas.className = 'uv-cad-labels';
       this.labelCanvas.setAttribute('aria-hidden', 'true');
@@ -429,6 +458,8 @@ export class CadView {
     this.buffers = [];
     for (const vao of [this.segmentVao, this.pointVao, this.fillVao]) if (vao) gl.deleteVertexArray(vao);
     this.segmentVao = this.pointVao = this.fillVao = null;
+    for (const { texture } of this.pictures) gl.deleteTexture(texture);
+    this.pictures = [];
   }
 
   private upload() {
@@ -482,6 +513,7 @@ export class CadView {
     this.pointVao = vertexVao(scene.points, scene.pointCount);
     this.fillVao = vertexVao(scene.fills, scene.fillCount);
     gl.bindVertexArray(null);
+    this.pictures = scene.pictures.flatMap(({ box, image }) => (image ? { box, texture: pictureTexture(gl, image) } : []));
 
     // Pattern table.
     if (this.patternTexture) gl.deleteTexture(this.patternTexture);
@@ -641,11 +673,10 @@ export class CadView {
     labels.style.height = this.canvas.style.height;
   }
 
-  /** Draw the scene's pictures and labels onto a 2D canvas, in the current colours. */
+  /** Draw the scene's labels onto a 2D canvas, in the current colours. */
   private paintOverlay(ctx: CanvasRenderingContext2D, view: LabelView) {
     const scene = this.scene;
     if (!scene) return;
-    drawPictures(ctx, scene.pictures, view);
     const { background, paper, ink } = this.colors;
     const to255 = (c: number[]) => c.map((v) => v * 255);
     drawLabels(
@@ -707,6 +738,20 @@ export class CadView {
     }
 
     gl.activeTexture(gl.TEXTURE0);
+    if (this.pictures.length > 0) {
+      gl.useProgram(programs.picture);
+      gl.uniform2f(programs.pictureU.uCenter, center[0], center[1]);
+      gl.uniform1f(programs.pictureU.uScale, view.scale);
+      gl.uniform2f(programs.pictureU.uViewport, cssW, cssH);
+      gl.uniform1i(programs.pictureU.uPicture, 0);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // their colours are multiplied with their opacity
+      for (const { box, texture } of this.pictures) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.uniform4f(programs.pictureU.uRect, box[0], box[1], box[2], box[3]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
     gl.bindTexture(gl.TEXTURE_2D, this.layerTexture);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.patternTexture);
