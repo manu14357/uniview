@@ -334,6 +334,10 @@ impl<'a> Plot<'a> {
             if view.model.is_some() && !matches!(kind, Edge::SectionHatch | Edge::DetailBorder | Edge::Explode) {
                 return;
             }
+            // A shaded detail ends without a line.
+            if view.clip.is_some() && kind == Edge::DetailBorder {
+                return;
+            }
             // Nothing shows through a shaded part, also when only its lines are known.
             if view.is_shaded && matches!(kind, Edge::Hidden | Edge::HiddenTangent) {
                 return;

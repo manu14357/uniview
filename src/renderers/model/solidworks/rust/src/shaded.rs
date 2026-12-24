@@ -60,7 +60,9 @@ fn starts(data: &[u8], mut at: usize) -> Vec<Start> {
         let path = utf16(&text[text.len().saturating_sub(14)..]).to_lowercase();
         let is_assembly = path.ends_with(".sldasm");
         let end = reader.at;
-        if !(is_assembly || path.ends_with(".sldprt")) || u16_at(data, end) != Some(0) || u32_at(data, end + 2) != Some(1) {
+        // A part that was imported has no path, and then what comes next has to be clear.
+        let is_imported = path.is_empty() && u16_at(data, end + 8).is_some_and(|first| first & 0x8000 != 0);
+        if !(is_assembly || path.ends_with(".sldprt") || is_imported) || u16_at(data, end) != Some(0) || u32_at(data, end + 2) != Some(1) {
             continue;
         }
         let (Some(lights), Some(first)) = (u16_at(data, end + 6), u16_at(data, end + 8)) else { continue };

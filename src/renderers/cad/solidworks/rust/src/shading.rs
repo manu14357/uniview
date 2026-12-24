@@ -1,10 +1,12 @@
 //! Views that were saved shaded. The drawing keeps the triangles of the model;
 //! here they become filled areas, without what is behind others.
 
+use std::f64::consts::PI;
+
 use uniview_model::{Mesh, Node, Placement, Scene};
 
-use crate::commands::Point;
-use crate::curves::P;
+use crate::commands::{Command, Point};
+use crate::curves::{self, Curve, P};
 use crate::document::View;
 
 /// The colour of a part that has none, as in SolidWorks.
@@ -44,22 +46,87 @@ pub struct Shaded {
     pub lines: Vec<Vec<P>>,
 }
 
+/// The part of a model that a detail shows, in millimetres on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Circle {
+    pub centre: P,
+    pub radius: f64,
+}
+
+impl Circle {
+    fn has(&self, p: Point) -> bool {
+        (p[0] - self.centre[0]).hypot(p[1] - self.centre[1]) <= self.radius
+    }
+
+    /// The part of a size that is in the box around the circle.
+    fn cut(&self, size: [f64; 4]) -> [f64; 4] {
+        let ([x, y], r) = (self.centre, self.radius);
+        [size[0].max(x - r), size[1].max(y - r), size[2].min(x + r), size[3].min(y + r)]
+    }
+
+    /// The same place of the model in another view, if that shows the model
+    /// from the same side.
+    fn in_view(&self, from: &View, to: &View) -> Option<Self> {
+        let is_same = (0..9).all(|i| (from.to_view.axes[i / 3][i % 3] - to.to_view.axes[i / 3][i % 3]).abs() < 1e-6);
+        let scale = |view: &View| view.to_view.scale * view.to_sheet.scale;
+        let offset = |view: &View, i: usize| 1000.0 * (view.to_view.offset[i] * view.to_sheet.scale + view.to_sheet.offset[i]);
+        let larger = scale(to) / scale(from);
+        let centre = [0, 1].map(|i| (self.centre[i] - offset(from, i)) * larger + offset(to, i));
+        is_same.then_some(Self { centre, radius: self.radius * larger })
+    }
+}
+
+/// The circles that other views draw around a detail, as they are in `view`.
+pub fn circles(views: &[View], view: usize, display: &[u8]) -> Vec<Circle> {
+    let others = views.iter().enumerate().filter(|(i, _)| *i != view).map(|(_, other)| other);
+    let found = others.flat_map(|other| {
+        let arcs = other.commands.into_iter().flat_map(|list| list.commands(display));
+        arcs.filter_map(|command| {
+            let Command::Arc(arc) = command else { return None };
+            // The letter of the detail can be in a gap.
+            let (points, Curve::Even(turn)) = curves::arc(&arc) else { return None };
+            let is_round = turn.abs() * (points.len() - 1) as f64 > PI;
+            let [x, y, _] = arc.centre.map(|v| v * 1000.0);
+            let radius = (arc.start[0] - arc.centre[0]).hypot(arc.start[1] - arc.centre[1]) * 1000.0;
+            Circle { centre: [x, y], radius }.in_view(other, &views[view]).filter(|_| is_round)
+        })
+    });
+    found.collect()
+}
+
+/// The model that a detail shows, and the circle around it: of all circles the
+/// one that is best in the middle of the view.
+pub fn find_detail(models: &[Scene], view: &View, circles: &[Circle]) -> Option<(usize, Circle)> {
+    let [x0, y0, x1, y1] = view.corners.map(|v| v * 1000.0);
+    let sizes = models.iter().map(|model| size_of(model, view)).enumerate();
+    let all = sizes.flat_map(|(i, size)| circles.iter().map(move |circle| (i, *circle, circle.cut(size))));
+    let away = |size: &[f64; 4]| (size[0] + size[2] - x0 - x1).hypot(size[1] + size[3] - y0 - y1);
+    let best = all.filter(|(.., size)| fills(size, view)).min_by(|a, b| away(&a.2).total_cmp(&away(&b.2)))?;
+    Some((best.0, best.1))
+}
+
+/// Left, bottom, right and top of a model in a view.
+fn size_of(model: &Scene, view: &View) -> [f64; 4] {
+    let place = placing(view);
+    meshes(model).fold(NOTHING, |size, (node, mesh)| mesh.positions.iter().fold(size, |size, p| with(size, place(&node.placement, p))))
+}
+
+/// Whether this can be all that is in the box of a view.
+fn fills(size: &[f64; 4], view: &View) -> bool {
+    let [x0, y0, x1, y1] = view.corners.map(|v| v * 1000.0);
+    let is_inside = size[0] > x0 - NEAR && size[1] > y0 - NEAR && size[2] < x1 + NEAR && size[3] < y1 + NEAR;
+    let is_some = size[2] > size[0] && size[3] > size[1];
+    is_inside && is_some && (size[2] - size[0] > LEAST * (x1 - x0) || size[3] - size[1] > LEAST * (y1 - y0))
+}
+
 /// The model that is seen in a view, by its size there. `lines` is that of the
 /// lines of the view, if it has any.
 pub fn find(models: &[Scene], view: &View, lines: Option<[f64; 4]>) -> Option<usize> {
     let sizes = models.iter().enumerate().filter_map(|(i, model)| {
-        let place = placing(view);
-        let mut size = NOTHING;
-        for (node, mesh) in meshes(model) {
-            size = mesh.positions.iter().fold(size, |size, p| with(size, place(&node.placement, p)));
-        }
+        let size = size_of(model, view);
         let fits = match lines {
             Some(lines) => size.iter().zip(lines).all(|(a, b)| (a - b).abs() < NEAR),
-            None => {
-                let [x0, y0, x1, y1] = view.corners.map(|v| v * 1000.0);
-                let is_inside = size[0] > x0 - NEAR && size[1] > y0 - NEAR && size[2] < x1 + NEAR && size[3] < y1 + NEAR;
-                is_inside && (size[2] - size[0] > LEAST * (x1 - x0) || size[3] - size[1] > LEAST * (y1 - y0))
-            }
+            None => fills(&size, view),
         };
         fits.then_some((i, (size[2] - size[0]) + (size[3] - size[1])))
     });
@@ -69,7 +136,11 @@ pub fn find(models: &[Scene], view: &View, lines: Option<[f64; 4]>) -> Option<us
 /// A view of a model.
 pub fn shade(model: &Scene, view: &View) -> Shaded {
     let (mut triangles, edges) = project(model, view);
-    let mut depths = Depths::new(&triangles);
+    if let Some(circle) = view.clip {
+        let is_in = |[x0, y0, x1, y1]: [f64; 4]| x0 <= x1 && y0 <= y1;
+        triangles.retain(|triangle| is_in(circle.cut(triangle.iter().fold(NOTHING, |size, corner| with(size, corner.at)))));
+    }
+    let mut depths = Depths::new(&triangles, view.clip);
     // Others can be seen through what is not opaque, so that comes last, the
     // nearest at the end.
     let place = |triangle: &[Corner; 3]| match triangle[0].is_opaque() {
@@ -160,15 +231,21 @@ struct Depths {
     width: usize,
     height: usize,
     depths: Vec<f32>,
+    /// Nothing is seen around it.
+    clip: Option<Circle>,
 }
 
 impl Depths {
-    fn new(triangles: &[[Corner; 3]]) -> Self {
-        let [x0, y0, x1, y1] = triangles.iter().flatten().fold(NOTHING, |size, corner| with(size, corner.at));
+    fn new(triangles: &[[Corner; 3]], clip: Option<Circle>) -> Self {
+        let size = triangles.iter().flatten().fold(NOTHING, |size, corner| with(size, corner.at));
+        let [x0, y0, x1, y1] = clip.map_or(size, |circle| circle.cut(size));
         let area: f64 = triangles.iter().map(|[a, b, c]| cross(minus(b.at, a.at), minus(c.at, a.at))[2].abs() / 2.0).sum();
         let dot = ((x1 - x0).max(y1 - y0) / DOTS).max(SMALLEST_DOT).max((area / MOST_DOTS).sqrt());
         let [width, height] = [x1 - x0, y1 - y0].map(|side| (side / dot) as usize + 3);
-        Self { corner: [x0 - dot, y0 - dot], dot, width, height, depths: vec![f32::MIN; width * height] }
+        let corner = [x0 - dot, y0 - dot];
+        let is_seen = |i: usize| clip.is_none_or(|circle| circle.has([corner[0] + (i % width) as f64 * dot, corner[1] + (i / width) as f64 * dot, 0.0]));
+        let depths = (0..width * height).map(|i| if is_seen(i) { f32::MIN } else { f32::MAX }).collect();
+        Self { corner, dot, width, height, depths, clip }
     }
 
     fn on_grid(&self, p: Point) -> Point {
@@ -213,8 +290,15 @@ impl Depths {
         self.depths = depths;
     }
 
+    fn is_cut(&self, p: Point) -> bool {
+        self.clip.is_some_and(|circle| !circle.has(p))
+    }
+
     /// The farthest that can be seen around a place.
     fn farthest_near(&self, p: Point) -> f32 {
+        if self.is_cut(p) {
+            return f32::MAX;
+        }
         let [x, y, _] = self.on_grid(p).map(|v| v.round() as usize);
         let near = |i: usize, end: usize| i.saturating_sub(1)..(i + 2).min(end);
         near(y, self.height).flat_map(|y| near(x, self.width).map(move |x| self.depths[y * self.width + x])).fold(f32::MAX, f32::min)
@@ -236,7 +320,8 @@ impl Depths {
                 let middle = [0, 1, 2].map(|i| triangle.iter().map(|corner| corner.at[i]).sum::<f64>() / 3.0);
                 (all, seen) = (1, usize::from(middle[2] as f32 + near >= self.farthest_near(middle)));
             }
-            if seen == all {
+            // Nothing is known of what is beside the grid.
+            if seen == all && !triangle.iter().any(|corner| self.is_cut(corner.at)) {
                 found.push(triangle);
             } else if seen > 0 {
                 let side = |i: usize| {
@@ -294,8 +379,12 @@ fn half_way(a: Corner, b: Corner) -> Corner {
 
 #[cfg(test)]
 mod tests {
+    use uniview_solidworks::bytes::Reader;
+
     use super::*;
+    use crate::commands::List;
     use crate::document::Transform;
+    use crate::testing::Bytes;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
 
@@ -315,7 +404,7 @@ mod tests {
     fn view(corners: [f64; 4]) -> View {
         let transform = Transform { axes: Transform::UPRIGHT, offset: [0.0; 3], scale: 1.0 };
         let corners = corners.map(|v| v / 1000.0);
-        View { commands: None, sketches: None, to_view: transform.clone(), to_sheet: transform, sheet: 0, outlines: Vec::new(), is_shaded: true, corners, model: None }
+        View { commands: None, sketches: None, to_view: transform.clone(), to_sheet: transform, sheet: 0, outlines: Vec::new(), is_shaded: true, corners, model: None, clip: None }
     }
 
     fn area(triangles: &[[Corner; 3]]) -> f64 {
@@ -357,6 +446,50 @@ mod tests {
         assert_eq!(find(&models, &around, Some([0.0, 0.0, 200.0, 200.4])), Some(2));
         assert_eq!(find(&models, &around, Some([0.0, 0.0, 30.0, 60.0])), None);
         assert_eq!(find(&[Scene::default()], &around, None), None);
+    }
+
+    #[test]
+    fn finds_the_circles_around_details() {
+        // A circle with a gap for its letter, and an arc that is no circle.
+        let arc = |bytes: Bytes, end: [f64; 2]| {
+            let bytes = bytes.u32s(&[64, 2]).f64s(&[0.03, 0.02, 0.0, 0.02 + 0.01 * end[0], 0.02 + 0.01 * end[1], 0.0]);
+            bytes.f64s(&[0.02, 0.02, 0.0, 0.0, 0.0, 1.0]).zeros(4)
+        };
+        let data = arc(arc(Bytes::default().u16(2), [0.8, -0.6]), [0.0, 1.0]).0;
+        let commands = List::read(&mut Reader::new(&data, 0), 11000);
+        let views = [View { commands, ..view([0.0; 4]) }, view([0.0; 4])];
+        let [circle] = circles(&views, 1, &data)[..] else { panic!("not one circle") };
+        assert!((circle.radius - 10.0).abs() < 1e-9 && (circle.centre[0] - 20.0).abs() < 1e-9);
+        assert!(circles(&views, 0, &data).is_empty());
+    }
+
+    #[test]
+    fn cuts_a_detail_out_of_the_model() {
+        // The parent shows the model at half its size, and the detail at twice.
+        let model = model(vec![square([0.0; 3], 100.0), square([40.0, 40.0, 10.0], 100.0)]);
+        let mut parent = view([0.0, 0.0, 70.0, 70.0]);
+        parent.to_view.scale = 0.5;
+        let mut detail = view([-65.0, -65.0, 65.0, 65.0]);
+        (detail.to_view.scale, detail.to_sheet.offset) = (2.0, [-0.1, -0.1, 0.0]);
+        let circle = Circle { centre: [25.0, 25.0], radius: 10.0 }.in_view(&parent, &detail).unwrap();
+        assert!((circle.centre[0].abs() + circle.centre[1].abs() + circle.radius - 40.0).abs() < 1e-9);
+        let small = Circle { radius: 5.0, ..circle };
+        let beside = Circle { centre: [40.0, 0.0], radius: 40.0 };
+        assert_eq!(find(&[model.clone()], &detail, None), None);
+        assert_eq!(find_detail(&[model.clone()], &detail, &[small, beside, circle]), Some((0, circle)));
+        assert_eq!(find_detail(&[model.clone()], &detail, &[small]), None);
+        assert_eq!(find_detail(&[Scene::default()], &detail, &[circle]), None);
+        // Seen from another side it is another circle.
+        parent.to_view.axes = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]];
+        assert_eq!(circle.in_view(&parent, &detail), None);
+
+        detail.clip = Some(circle);
+        let shaded = shade(&model, &detail);
+        assert!((area(&shaded.triangles) - PI * 1600.0).abs() < 40.0, "{}", area(&shaded.triangles));
+        assert!(shaded.triangles.iter().flatten().all(|corner| corner.at[0].hypot(corner.at[1]) < 40.2));
+        // The upper square is over the right upper part, and only its edges are there.
+        let ends: Vec<P> = shaded.lines.iter().flatten().copied().collect();
+        assert!(!ends.is_empty() && ends.iter().all(|p| p[0].hypot(p[1]) < 40.2 && p[0] > -20.2 && p[1] > -20.2), "{ends:?}");
     }
 
     #[test]

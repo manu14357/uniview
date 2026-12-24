@@ -8,6 +8,7 @@ use uniview_solidworks::bytes::{find, u16_at, Reader};
 
 use crate::commands::{f64_of, point, List, Point, TEXT};
 use crate::outlines::{self, Head};
+use crate::shading::Circle;
 
 /// What the name of the sheet that was open last ends with.
 const ACTIVE: &str = "-Active";
@@ -76,6 +77,8 @@ pub struct View {
     pub corners: [f64; 4],
     /// Which of the models that the drawing has it shows, if it is shaded.
     pub model: Option<usize>,
+    /// What a detail shows of it.
+    pub clip: Option<Circle>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -264,7 +267,7 @@ fn places_of_view(reader: &mut Reader) -> Option<View> {
     let corners = [f64_of(reader)?, f64_of(reader)?, f64_of(reader)?, f64_of(reader)?];
     reader.skip(32)?;
     let (sheet, kind) = (reader.u32()?, reader.u32()?);
-    let view = View { commands: None, sketches: Some(List::default()), to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None };
+    let view = View { commands: None, sketches: Some(List::default()), to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None, clip: None };
     (sheet <= MOST && kind < 10).then_some(view)
 }
 
