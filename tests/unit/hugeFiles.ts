@@ -1,3 +1,5 @@
+import { LargeFile, takeParts } from '../../src/core/largeFile';
+
 /** Makes files huge by something that no viewer needs. Nothing of it is in memory: its bytes are the same few again and again. */
 
 const BLOCK = new Blob([new Uint8Array(16 * 1024 * 1024).fill(0xa5)]);
@@ -39,6 +41,66 @@ export function withMember(archive: Uint8Array, name: string, size: number, base
   viewOf(end).setUint32(12, list.length + entry.length, true);
   viewOf(end).setUint32(16, listAt + local.length + size - base, true);
   return new Blob([archive.slice(0, listAt), local, filler(size), list, entry, end]);
+}
+
+/**
+ * The same for a ZIP file of more than 4 GB, with the numbers of ZIP64. The other files come after the added one.
+ * Not a blob: those of Node.js end at 4 GB.
+ */
+export function withWideMember(archive: Uint8Array, name: string, size: number, signal: AbortSignal): LargeFile {
+  const end = copyOf(archive.subarray(archive.length - 22));
+  const listAt = viewOf(end).getUint32(16, true);
+  const local = new Uint8Array(30 + name.length);
+  local.set(bytesOf('PK\x03\x04'));
+  viewOf(local).setUint16(26, name.length, true);
+  local.set(bytesOf(name), 30);
+  const moved = local.length + size;
+
+  /** An entry of the list with its wide numbers behind the name. */
+  const wide = (entry: Uint8Array, letters: Uint8Array, numbers: [field: number, value: number][]) => {
+    const extra = new Uint8Array(4 + numbers.length * 8);
+    viewOf(extra).setUint16(0, 1, true);
+    viewOf(extra).setUint16(2, numbers.length * 8, true);
+    numbers.forEach(([field, value], i) => {
+      viewOf(entry).setUint32(field, 0xffffffff, true);
+      viewOf(extra).setBigUint64(4 + i * 8, BigInt(value), true);
+    });
+    viewOf(entry).setUint16(28, letters.length, true);
+    viewOf(entry).setUint16(30, extra.length, true);
+    viewOf(entry).setUint16(32, 0, true);
+    return [entry, letters, extra];
+  };
+  const added = new Uint8Array(46);
+  added.set(bytesOf('PK\x01\x02'));
+  const list = wide(added, bytesOf(name), [[24, size], [20, size]]);
+  for (let at = listAt; at < archive.length - 22; ) {
+    const view = viewOf(archive.subarray(at));
+    const letters = archive.slice(at + 46, at + 46 + view.getUint16(28, true));
+    list.push(...wide(archive.slice(at, at + 46), letters, [[42, view.getUint32(42, true) + moved]]));
+    at += 46 + letters.length + view.getUint16(30, true) + view.getUint16(32, true);
+  }
+  const listSize = list.reduce((sum, part) => sum + part.length, 0);
+  const count = viewOf(end).getUint16(10, true) + 1;
+  const wideEnd = new Uint8Array(56 + 20);
+  wideEnd.set(bytesOf('PK\x06\x06'));
+  viewOf(wideEnd).setBigUint64(4, 44n, true);
+  [count, count, listSize, listAt + moved].forEach((value, i) => viewOf(wideEnd).setBigUint64(24 + i * 8, BigInt(value), true));
+  wideEnd.set(bytesOf('PK\x06\x07'), 56);
+  viewOf(wideEnd).setBigUint64(64, BigInt(listAt + moved + listSize), true);
+  viewOf(wideEnd).setUint32(72, 1, true);
+  end.fill(0xff, 8, 20);
+  const rest = Buffer.concat([archive.subarray(0, listAt), ...list, wideEnd, end]);
+  const all = moved + rest.length;
+  const read = async (from: number, to: number) => {
+    const bytes = new Uint8Array(to - from);
+    if (from < local.length) bytes.set(local.subarray(from, to));
+    if (to > moved) bytes.set(rest.subarray(Math.max(from - moved, 0), to - moved), Math.max(moved - from, 0));
+    return bytes;
+  };
+  const pieces = () => {
+    throw new Error('Nobody needs all of it.');
+  };
+  return new LargeFile(all, copyOf(local).buffer, pieces, undefined, signal, takeParts(read, { close: 512, atOnce: 4, most: Infinity }));
 }
 
 /** Adds a stream to an NX file, in the second list. */
