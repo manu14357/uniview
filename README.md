@@ -457,7 +457,9 @@ files of a gigabyte.
 Some formats, such as STEP and JT, never hold a picture. For a file without one
 that is not larger than 25 MB, or 150 MB for a file on the user's computer, the
 viewer reads the model and draws a picture of it, two files at a time. That takes as long as opening the model: well under a
-second for most files, a few seconds for the largest.
+second for most files, a few seconds for the largest. Set `previewLimit` to
+allow more or less, for example `previewLimit={200e6}` in an app whose files are
+on a fast server of your own; `0` draws none.
 
 A larger model is drawn if the viewer has
 [kept it](#large-models-open-faster-the-second-time) from the last time it was
@@ -551,6 +553,7 @@ file's first bytes. Pass `format` to override it.
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
 | `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
+| `previewLimit` | `number` | 25 MB, or 150 MB for a file on the user's computer | With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |

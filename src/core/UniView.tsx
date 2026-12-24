@@ -174,6 +174,7 @@ export function UniView({
   allowDownload = true,
   allowReport = true,
   previewImg = false,
+  previewLimit,
   initialPage = 1,
   onLoad,
   onError,
@@ -233,7 +234,7 @@ export function UniView({
     if (wantsPicture && mayBeModel) {
       // Most pictures are there sooner than this takes to be drawn.
       const slow = setTimeout(showLoading, 100);
-      const most = file instanceof Blob ? LARGEST_LOCAL_DRAWN : LARGEST_DRAWN;
+      const most = previewLimit ?? (file instanceof Blob ? LARGEST_LOCAL_DRAWN : LARGEST_DRAWN);
       previewModel(file, { fileName, explicit: explicitFormat, most, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
@@ -362,7 +363,7 @@ export function UniView({
       if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, resolver, clock]);
+  }, [file, fileName, explicitFormat, wantsPicture, previewLimit, attempt, fail, firstPage, themeRef, resolver, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {

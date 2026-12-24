@@ -608,6 +608,7 @@ setCadFonts({
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
               <tr><td><code>allowReport</code></td><td><code>boolean</code></td><td>When a file cannot be shown, offer a link that opens a new issue on UniView's GitHub page, without the file's name or content. Default <code>true</code></td></tr>
               <tr><td><code>previewImg</code></td><td><code>boolean</code></td><td>3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model. Default <code>false</code></td></tr>
+              <tr><td><code>previewLimit</code></td><td><code>number</code></td><td>With <code>previewImg</code>: how many bytes may be read to draw a picture of a model whose file holds none. Default 25 MB, or 150 MB for a file on the user's computer</td></tr>
               <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word, PowerPoint and multi-page TIFF</td></tr>
               <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
               <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>

@@ -122,6 +122,11 @@ export interface UniViewProps {
    * Other files are shown as always. Default `false`.
    */
   previewImg?: boolean;
+  /**
+   * With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none.
+   * Default 25 MB from a server and 150 MB for a file on the user's computer.
+   */
+  previewLimit?: number;
   /** First page to show for paged documents (1-based). */
   initialPage?: number;
   /** Called once the document is displayed. */
