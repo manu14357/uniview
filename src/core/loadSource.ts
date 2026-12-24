@@ -62,7 +62,7 @@ export function nameFromDisposition(header: string | null): string | null {
 const JUST_MADE_MS = 10_000;
 
 /** What tells a picked file from all others: its content is not read for it. */
-function identityOfFile(file: Blob): string | undefined {
+export function identityOfFile(file: Blob): string | undefined {
   if (!(file instanceof File) || Math.abs(Date.now() - file.lastModified) < JUST_MADE_MS) return undefined;
   return JSON.stringify(['file', file.name, file.size, file.lastModified]);
 }
@@ -72,8 +72,8 @@ const SIGNED = /^(x-amz-|x-goog-|signature$|expires$|key-pair-id$|awsaccesskeyid
 /** The same for Azure, whose names are too short to be taken alone. */
 const SIGNED_AZURE = /^(sig|se|st|sp|sv|sr|spr|sip|ske|skt|sks|skv|skoid|sktid)$/i;
 
-/** The same for a download, from what its server says of the version. */
-export function identityOfResponse(url: string, { headers }: Response): string | undefined {
+/** The same for a download, from what its server says of the version. `size` is that of the file, if the answer is only a part. */
+export function identityOfResponse(url: string, { headers }: Response, size?: number): string | undefined {
   const version = headers.get('etag') ?? headers.get('last-modified');
   if (!version || /no-store/i.test(headers.get('cache-control') ?? '')) return undefined;
   const address = new URL(url, globalThis.location?.href);
@@ -83,7 +83,7 @@ export function identityOfResponse(url: string, { headers }: Response): string |
     if (SIGNED.test(name) || (isAzure && SIGNED_AZURE.test(name))) address.searchParams.delete(name);
   }
   address.hash = '';
-  return JSON.stringify(['url', address.href, version, headers.get('content-length')]);
+  return JSON.stringify(['url', address.href, version, size === undefined ? headers.get('content-length') : `${size}`]);
 }
 
 /** Below this size a download is read in one piece, without progress. */

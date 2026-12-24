@@ -1,4 +1,4 @@
-import { FetchError, nameFromDisposition, nameFromUrl } from '../core/loadSource';
+import { FetchError, identityOfFile, identityOfResponse, nameFromDisposition, nameFromUrl } from '../core/loadSource';
 import type { FileSource } from '../core/types';
 
 /** A file of which only the parts are read that somebody asks for. */
@@ -25,6 +25,8 @@ export interface OpenedFile {
   start: number;
   name: string;
   mime: string | null;
+  /** Tells this version of the file from all others, if something does; see `loadSource`. */
+  identity?: string;
 }
 
 const KB = 1024;
@@ -211,7 +213,7 @@ async function openUrl(url: string, { signal, fileName = nameFromUrl(url), most 
     };
     known.push({ start, end: size, bytes: last ? last.then(sent, again) : again() });
   }
-  return { bytes: inBlocks(size, load, known), start: atStart, name, mime };
+  return { bytes: inBlocks(size, load, known), start: atStart, name, mime, identity: identityOfResponse(url, response, size) };
 }
 
 export async function openFile(source: FileSource, options: OpenOptions): Promise<OpenedFile> {
@@ -222,7 +224,7 @@ export async function openFile(source: FileSource, options: OpenOptions): Promis
     // Most programs list the parts of a file at its end: have it read together with the start.
     const start = source.size - HEAD;
     const known = start > HEAD ? [{ start, end: source.size, bytes: load(start, source.size) }] : [];
-    return { bytes: inBlocks(source.size, load, known), start: HEAD, name, mime: source.type || null };
+    return { bytes: inBlocks(source.size, load, known), start: HEAD, name, mime: source.type || null, identity: identityOfFile(source) };
   }
   const data = ArrayBuffer.isView(source)
     ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)

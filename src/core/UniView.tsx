@@ -198,6 +198,7 @@ export function UniView({
   const told = useRef({ loadId: 0, ready: false, failed: false });
   const firstPage = useLatest(initialPage);
   const themeRef = useLatest(resolvedTheme);
+  const resolver = useLatest(resolveFile);
 
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
@@ -234,7 +235,7 @@ export function UniView({
             return;
           }
           const shown = { phase: 'preview', preview, startedAt, loadId: ++loadCounter.current } as const;
-          if (preview.picture || preview.size > LARGEST_DRAWN || typeof Worker === 'undefined') {
+          if (preview.picture || typeof Worker === 'undefined') {
             setState(shown);
             return;
           }
@@ -242,7 +243,15 @@ export function UniView({
           clock.set({ startedAt });
           const { signal } = controller;
           import('../preview/drawnPicture')
-            .then(({ drawPicture }) => drawPicture(file, preview, { fileName, explicit: explicitFormat, theme: themeRef.current, signal }))
+            .then(({ drawPicture }) => drawPicture(file, preview, {
+                fileName,
+                explicit: explicitFormat,
+                theme: themeRef.current,
+                resolveFile: resolver.current,
+                most: LARGEST_DRAWN,
+                signal,
+              }),
+            )
             .catch(() => null) // opening the model tells what is wrong with it
             .then((picture) => {
               if (signal.aborted) picture?.image.close();
@@ -342,7 +351,7 @@ export function UniView({
       if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, clock]);
+  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, resolver, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {

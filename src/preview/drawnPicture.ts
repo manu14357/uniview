@@ -1,14 +1,17 @@
 import { loadSource } from '../core/loadSource';
-import type { FileSource, SupportedFormat } from '../core/types';
+import type { FileSource, ResolveFile, SupportedFormat } from '../core/types';
 import { engineFor } from '../renderers/model/formats';
+import { mergeParts, readParts } from '../renderers/model/shared/assembly';
+import { partResolver } from '../renderers/model/shared/folder';
 import { openModel } from '../renderers/model/shared/modelClient';
 import { ModelView } from '../renderers/model/shared/ModelView';
 import { modelPalette } from '../renderers/model/shared/palette';
 import { shownNodes } from '../renderers/model/shared/parts';
 import type { ModelScene } from '../renderers/model/shared/protocol';
 import { recallPart } from '../renderers/model/shared/recall';
+import { outlineOf } from './outline';
 import { contentOf, type SavedImage } from './picture';
-import type { ModelPreview } from './readPreview';
+import { modelFile, withFile, type ModelFile } from './readPreview';
 
 /** The size of a drawn picture in CSS pixels, before the empty space around the model is left out. */
 const WIDTH = 640;
@@ -33,17 +36,29 @@ async function inTurn<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T
   }
 }
 
+/** Which nodes can be seen as the file has it. */
+const shownIn = ({ info: { nodes } }: ModelScene) => shownNodes(nodes, new Set(nodes.flatMap(({ hidden }, i) => (hidden ? [i] : []))));
+
+/** The scene without the names of files that only hidden parts are in. */
+function onlyShown(scene: ModelScene): ModelScene {
+  const shown = shownIn(scene);
+  const nodes = scene.info.nodes.map((node, i) => (node.missing && !shown[i] ? { ...node, missing: undefined } : node));
+  return { ...scene, info: { ...scene.info, nodes } };
+}
+
+const isMissing = ({ info }: ModelScene) => info.nodes.some(({ missing }) => missing);
+
 async function draw(scene: ModelScene, theme: 'light' | 'dark'): Promise<SavedImage | null> {
-  const { meshes, nodes } = scene.info;
+  const { meshes } = scene.info;
   // Without the parts that are in other files, the picture would show another thing than the file is.
-  if (meshes.length === 0 || nodes.some(({ missing }) => missing)) return null;
+  if (meshes.length === 0 || isMissing(scene)) return null;
   const host = document.createElement('div');
   host.style.cssText = `position:fixed;left:-9999px;top:0;width:${WIDTH}px;height:${HEIGHT}px;overflow:hidden;visibility:hidden`;
   document.body.append(host);
   let view: ModelView | undefined;
   try {
     view = new ModelView(host, modelPalette(theme));
-    const shown = shownNodes(nodes, new Set(nodes.flatMap(({ hidden }, i) => (hidden ? [i] : []))));
+    const shown = shownIn(scene);
     view.setScene(scene);
     view.setParts(
       (node) => shown[node],
@@ -59,24 +74,94 @@ async function draw(scene: ModelScene, theme: 'light' | 'dark'): Promise<SavedIm
   }
 }
 
+/** So much is read for one picture. */
+interface Allowance {
+  bytes: number;
+  files: number;
+}
+
+/** A JT file that is larger than this is read in part: its coarse shapes are enough. */
+const LARGE_JT = 4e6;
+
+interface ReadOptions {
+  /** What the file is remembered by, besides its version. */
+  fileName?: string;
+  explicit?: SupportedFormat;
+  left: Allowance;
+  signal: AbortSignal;
+}
+
+/** Reads a model as far as a picture needs it, or gives `null` if that is more than allowed. */
+async function read(source: FileSource, model: ModelFile, { fileName, explicit, left, signal }: ReadOptions): Promise<ModelScene | null> {
+  const { name, format, size, identity } = model;
+  const recall = recallPart(fileName, explicit);
+  if (identity && (await recall.isKnown(identity, size))) return recall.found!.scene;
+  let data: ArrayBuffer | null = null;
+  if (format === 'jt' && size > LARGE_JT) {
+    const most = left.bytes;
+    data = await withFile(source, { signal, fileName: name, most }, ({ bytes }, head) => outlineOf(bytes, head, most, signal));
+  }
+  left.bytes -= data ? data.byteLength : size;
+  if (left.bytes < 0) return null;
+  data ??= (await loadSource(source, { fileName: name, signal })).data;
+  return (await openModel(engineFor(format, data), name, data, undefined, undefined, signal)).scene;
+}
+
+/** Files of parts that are read at a time. */
+const PARTS_AT_ONCE = 4;
+const MOST_PARTS = 100;
+
+/** Adds the parts that are in other files, or gives `null` if one of them is not there or they are too much. */
+async function withParts(scene: ModelScene, name: string, resolveFile: ResolveFile | undefined, left: Allowance, signal: AbortSignal) {
+  const resolve = await partResolver(resolveFile, name);
+  if (!resolve) return null;
+  let isWhole = true;
+  const readPart = async (file: string, path: string) => {
+    const source = await resolve(file, { path });
+    const model = source && (await modelFile(source, { fileName: file, most: left.bytes, signal }));
+    return model ? read(source, model, { fileName: file, left, signal }) : null;
+  };
+  const partOf = async (file: string, path: string) => {
+    // The first one that is not there ends it.
+    const part = isWhole && --left.files >= 0 ? await readPart(file, path).catch(() => null) : null;
+    isWhole &&= part !== null;
+    return part && onlyShown(part);
+  };
+  const parts = await readParts(scene, partOf, PARTS_AT_ONCE);
+  signal.throwIfAborted();
+  return isWhole ? mergeParts(scene, parts) : null;
+}
+
+export interface DrawOptions {
+  fileName?: string;
+  explicit?: SupportedFormat;
+  theme: 'light' | 'dark';
+  /** For the parts of an assembly that are in other files. */
+  resolveFile?: ResolveFile;
+  /** So many bytes are read at the most. */
+  most: number;
+  signal: AbortSignal;
+}
+
 /**
  * A picture of a model whose file holds none, drawn by the engine and the view
  * that also show the model. Both are given back afterwards, and nothing is
- * kept. `null` if there is nothing to draw, as for an assembly of other files.
+ * kept. `null` if there is nothing to draw, or it takes too much to read.
  */
 export function drawPicture(
   file: FileSource,
-  { name, format }: ModelPreview,
-  { fileName, explicit, theme, signal }: { fileName?: string; explicit?: SupportedFormat; theme: 'light' | 'dark'; signal: AbortSignal },
+  model: ModelFile,
+  { fileName, explicit, theme, resolveFile, most, signal }: DrawOptions,
 ): Promise<SavedImage | null> {
+  // It is not among the remembered ones either, and need not wait for its turn.
+  if (model.size > most && model.format !== 'jt' && !model.identity) return Promise.resolve(null);
   return inTurn(signal, async () => {
-    const recall = recallPart(fileName, explicit);
-    const { data, large } = await loadSource(file, { fileName: name, signal, isKnown: recall.isKnown });
-    if (recall.found) return draw(recall.found.scene, theme);
-    // The worker takes the bytes, so bytes of the page are copied.
-    const isOwn = typeof file === 'string' || file instanceof Blob;
-    const { scene } = await openModel(engineFor(format, data), name, large ?? (isOwn ? data : data.slice(0)), undefined, undefined, signal);
+    const left = { bytes: most, files: MOST_PARTS };
+    const own = await read(file, model, { fileName, explicit, left, signal });
+    if (!own) return null;
+    const scene = onlyShown(own);
+    const whole = isMissing(scene) ? await withParts(scene, model.name, resolveFile, left, signal) : scene;
     signal.throwIfAborted();
-    return draw(scene, theme);
+    return whole && draw(whole, theme);
   });
 }

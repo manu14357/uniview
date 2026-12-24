@@ -49,8 +49,8 @@ async function previewIn(file: FileBytes, head: Uint8Array): Promise<Found | nul
   return null;
 }
 
-/** Open a file for as long as `read` needs it. */
-async function withFile<T>(
+/** Opens a file for as long as `read` needs it. */
+export async function withFile<T>(
   source: FileSource,
   { signal, ...options }: Partial<OpenOptions>,
   read: (file: OpenedFile, head: Uint8Array) => Promise<T>,
@@ -71,25 +71,38 @@ async function withFile<T>(
   }
 }
 
-export interface ModelPreview {
+/** What is known of a 3D model without reading all of its file. */
+export interface ModelFile {
   name: string;
   format: SupportedFormat;
   /** Bytes of the file. */
   size: number;
+  /** Tells this version of the file from all others, if something does. */
+  identity?: string;
+}
+
+export interface ModelPreview extends ModelFile {
   picture: SavedImage | null;
 }
 
+type ModelOptions = OpenOptions & { explicit?: SupportedFormat };
+
+function describe({ bytes: { size }, name: ownName, mime, identity }: OpenedFile, head: Uint8Array, { fileName, explicit }: ModelOptions): ModelFile | null {
+  const name = fileName ?? ownName;
+  const format = detectFormat({ name, mime, data: head.slice().buffer, explicit });
+  return size && format && formatFamily(format) === 'model' ? { name, format, size, identity } : null;
+}
+
+/** What a file is, or `null` if it is not a 3D model. */
+export function modelFile(source: FileSource, options: ModelOptions): Promise<ModelFile | null> {
+  return withFile(source, options, async (file, head) => describe(file, head, options));
+}
+
 /** For the viewer: the picture of a 3D model, or `null` if the file is something else. */
-export function previewModel(
-  source: FileSource,
-  { explicit, ...options }: OpenOptions & { explicit?: SupportedFormat },
-): Promise<ModelPreview | null> {
-  const { fileName } = options;
-  return withFile(source, options, async ({ bytes, name: ownName, mime }, head) => {
-    const name = fileName ?? ownName;
-    const format = detectFormat({ name, mime, data: head.slice().buffer, explicit });
-    if (!bytes.size || !format || formatFamily(format) !== 'model') return null;
-    return { name, format, size: bytes.size, picture: (await previewIn(bytes, head))?.saved ?? null };
+export function previewModel(source: FileSource, options: ModelOptions): Promise<ModelPreview | null> {
+  return withFile(source, options, async (file, head) => {
+    const model = describe(file, head, options);
+    return model && { ...model, picture: (await previewIn(file.bytes, head))?.saved ?? null };
   });
 }
 
