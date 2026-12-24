@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use uniview_solidworks::bytes::{find, u16_at, Reader};
+
 use crate::commands::{f64_of, point, List, Point, TEXT};
 use crate::outlines::{self, Head};
 

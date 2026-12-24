@@ -2,6 +2,7 @@
 //! by what they are and whether they can be seen.
 
 use uniview_solidworks::bytes::{find, u32_at, Reader};
+
 use crate::commands::Point;
 
 const CLASS: &[u8] = b"uiViewBucket_c";

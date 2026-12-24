@@ -185,21 +185,30 @@ fn shows_previews_of_files_without_drawing_data() {
 }
 
 #[test]
-fn prefers_the_preview_to_a_drawing_without_some_edges() {
+fn prefers_the_preview_to_a_drawing_without_some_views() {
     let (sheet, file) = ([b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[0, 0, 0, 9, 0, 0, 0, 9]].concat(), drawing(VERSION));
     let container = Container::open(&file).unwrap();
     let streams = ["DisplayLists", "VBLists"].map(|name| container.stream("Contents", name).unwrap());
-    let with = |edges: &[u8], picture: &[u8]| {
+    let with = |edges: &[u8], picture: &[u8], views: usize| {
         let mark = format!("_DL_VERSION_{VERSION}/Stamp");
-        let parts: [(&str, &[u8]); 5] =
-            [("ModelStamps", &[0]), (&mark, &[0]), ("Contents/DisplayLists", &streams[0]), ("Contents/VBLists", edges), ("Images/Sheet_0", picture)];
+        let keywords = format!(r#"<Sheet Name="Plate">{}</Sheet><Sheet Name="Other"><View /></Sheet>"#, "<View />".repeat(views));
+        let parts: [(&str, &[u8]); 6] = [
+            ("ModelStamps", &[0]),
+            (&mark, &[0]),
+            ("Contents/DisplayLists", &streams[0]),
+            ("Contents/VBLists", edges),
+            ("Images/Sheet_0", picture),
+            ("swXmlContents/KeyWords", keywords.as_bytes()),
+        ];
         open(&block_file(&parts)).info()
     };
     let half = &streams[1][..streams[1].len() / 2];
-    assert!(with(&streams[1], &sheet).contains("Plate"));
-    assert!(with(half, &sheet).contains(PREVIEW));
+    assert!(with(&streams[1], &sheet, 3).contains("Plate"));
+    assert!(with(half, &sheet, 3).contains(PREVIEW));
+    // The sheet had one more view.
+    assert!(with(&streams[1], &sheet, 4).contains(PREVIEW));
     // Without a picture there is nothing better.
-    assert!(with(half, b"").contains("Plate"));
+    assert!(with(half, b"", 4).contains("Plate"));
 }
 
 #[test]

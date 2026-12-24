@@ -10,6 +10,7 @@ mod curves;
 mod document;
 mod fill;
 mod json;
+mod keywords;
 mod letters;
 mod outlines;
 mod pictures;

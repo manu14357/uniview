@@ -1,9 +1,11 @@
 //! The sheets of a drawing with all that is on them.
 
+use uniview_model::Scene;
 use uniview_solidworks::container::Container;
 use uniview_solidworks::shaded;
-use uniview_model::Scene;
+
 use crate::document::{Document, Layer, View, WITH_OUTLINES_APART};
+use crate::keywords;
 use crate::outlines::{self, Edge};
 use crate::pictures::{self, Picture};
 use crate::plot::Plot;
@@ -31,12 +33,17 @@ impl Sheets {
         }
         // Views that wait beside a sheet have nothing to draw, and nothing in the other lists.
         document.views.retain(|view| view.commands.is_some());
-        let (mut outlines, mut is_whole, mut models_at) = (None, true, document.end);
+        let views_on = |name: &str| document.views.iter().filter(|view| document.sheets.get(view.sheet).is_some_and(|sheet| sheet.name == name)).count();
+        let keywords = file.stream("swXmlContents", "KeyWords").map(|data| keywords::sheets(&data)).unwrap_or_default();
+        let is_sheet = |name: &str| document.sheets.iter().any(|sheet| sheet.name == name);
+        let mut is_whole = keywords.iter().all(|(name, views)| !is_sheet(name) || views_on(name) >= *views);
+        let (mut outlines, mut models_at) = (None, document.end);
         if version >= WITH_OUTLINES_APART {
             let data = file.stream("Contents", "VBLists").map(|data| data.into_owned()).unwrap_or_default();
             let read = outlines::read(&data, version, document.views.len());
             document.views.iter_mut().zip(read.views).for_each(|(view, pieces)| view.outlines = pieces);
-            (outlines, is_whole, models_at) = (Some(data), read.is_whole, read.end);
+            is_whole &= read.is_whole;
+            (outlines, models_at) = (Some(data), read.end);
         }
         let pictures = file.stream("Contents", "OleItems").map(|data| pictures::embedded(&data)).unwrap_or_default();
         let mut models = Vec::new();
