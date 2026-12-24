@@ -168,9 +168,10 @@ impl Draft<'_> {
 
 impl Display {
     /// Reads the display data in `window` and adds the meshes of the parts to
-    /// `scene`. In newer versions, `file` has the triangles in other streams.
+    /// `scene`. In newer versions, `file` has the triangles in other streams;
+    /// without it they are taken from `window` as well.
     /// Until all is read, `scene` has the uses in `shown` as nodes.
-    pub fn read(file: &Container, window: Window, version: u32, scene: &mut Scene, shown: Option<&HashSet<&str>>) -> Self {
+    pub fn read(file: Option<&Container>, window: Window, version: u32, scene: &mut Scene, shown: Option<&HashSet<&str>>) -> Self {
         let mut draft = Draft { shown, parts: HashMap::new() };
         scene.is_draft = true;
         let display = Self::read_all(file, window, version, scene, &mut draft);
@@ -178,7 +179,9 @@ impl Display {
         display
     }
 
-    fn read_all(file: &Container, mut window: Window, version: u32, scene: &mut Scene, draft: &mut Draft) -> Self {
+    fn read_all(file: Option<&Container>, mut window: Window, version: u32, scene: &mut Scene, draft: &mut Draft) -> Self {
+        // How it is kept does not differ otherwise.
+        let version = if file.is_none() { version.min(OWN_STREAMS - 1) } else { version };
         let mut display = Self::default();
         let mut objects = Objects::default();
         let (mut at, mut text_end) = (0, 0);
@@ -241,7 +244,7 @@ impl Display {
         if window.is_damaged() {
             return Self::default();
         }
-        if version >= OWN_STREAMS {
+        if let Some(file) = file.filter(|_| version >= OWN_STREAMS) {
             display.fill(file, scene, draft);
         }
         display.share();

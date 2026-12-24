@@ -561,8 +561,9 @@ name = "uniview-slddrw"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "uniview-model",
+ "uniview-solidworks",
  "wasm-bindgen",
- "zune-inflate",
 ]
 
 [[package]]

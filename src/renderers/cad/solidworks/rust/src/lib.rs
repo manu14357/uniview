@@ -5,16 +5,7 @@
 //! Nothing is computed from the models, which a drawing only refers to. This is
 //! known for files since SolidWorks 2008; of older ones the preview is shown.
 
-#[allow(dead_code)]
-#[path = "../../../../model/solidworks/rust/src/bytes.rs"]
-mod bytes;
 mod commands;
-#[allow(dead_code)]
-#[path = "../../../../model/solidworks/rust/src/compound.rs"]
-mod compound;
-#[allow(dead_code)]
-#[path = "../../../../model/solidworks/rust/src/container.rs"]
-mod container;
 mod curves;
 mod document;
 mod fill;
@@ -23,6 +14,7 @@ mod letters;
 mod outlines;
 mod pictures;
 mod plot;
+mod shading;
 mod sheets;
 mod symbols;
 #[cfg(test)]
@@ -33,9 +25,9 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+use uniview_solidworks::container::{self, Container};
 use wasm_bindgen::prelude::*;
 
-use container::Container;
 use json::Json;
 use plot::{Label, Plot, Segment, Vertex, Width};
 use sheets::Sheets;

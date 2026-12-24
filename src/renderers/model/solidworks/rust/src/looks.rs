@@ -27,6 +27,8 @@ const SURFACES: std::ops::Range<u32> = 4001..4030;
 const MOST_STATES: u32 = 1000;
 /// More ends of edges than a surface has. A number that is larger is something else.
 const MOST_ENDS: u32 = 1 << 15;
+/// The size of a time and a number.
+const TIME: usize = 12;
 /// An empty text and a flag. One more flag says whether a picture follows.
 const BEFORE_PICTURE: [u8; 8] = [0xff, 0xfe, 0xff, 0, 1, 0, 0, 0];
 
@@ -508,14 +510,18 @@ fn surface(reader: &mut Reader) -> Option<()> {
     }
     reader.skip(4)?;
     reader.raw_text()?;
-    // The ends of the edges, which newer versions put more around.
+    // The ends of the edges, which newer versions put more around. Drawings
+    // have none, or a time and a number after them.
     let start = reader.at;
-    for (before, after) in [(0, 0), (2, 0), (2, 16)] {
+    if is_list(data, start) {
+        return Some(());
+    }
+    for (before, after) in [(0, 4), (2, 4), (2, 20), (2, TIME)] {
         let count = u32_at(data, start + before)?;
-        if count > MOST_ENDS || u32_at(data, start + before + 4) != Some(0) {
+        if count > MOST_ENDS || after != TIME && u32_at(data, start + before + 4) != Some(0) {
             continue;
         }
-        let end = start + before + 8 + count as usize * 28 + after;
+        let end = start + before + 4 + count as usize * 28 + after;
         if is_list(data, end) {
             reader.at = end;
             return Some(());

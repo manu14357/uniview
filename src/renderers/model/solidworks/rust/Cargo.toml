@@ -9,6 +9,11 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["engine"]
+# The functions the viewer calls.
+engine = []
+
 [dependencies]
 uniview-model = { path = "../../shared/rust" }
 uniview-parasolid = { path = "../../parasolid/rust", default-features = false }

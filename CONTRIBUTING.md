@@ -181,8 +181,8 @@ the first file is opened. They are generated too:
 ### The SolidWorks drawing engine
 
 `src/renderers/cad/solidworks/rust/` reads `.slddrw` files for the 2D viewer. It
-belongs to the workspace of the 3D engines and uses the file containers of the
-SolidWorks reader there. The build output in `src/renderers/cad/solidworks/engine/`
+belongs to the workspace of the 3D engines and uses the SolidWorks reader there:
+its file containers, and what it knows of display data for the shaded views. The build output in `src/renderers/cad/solidworks/engine/`
 is committed:
 
 ```bash

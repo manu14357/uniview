@@ -1,7 +1,7 @@
 //! The outlines of the parts in the views: edges in model coordinates, sorted
 //! by what they are and whether they can be seen.
 
-use crate::bytes::{find, u32_at, Reader};
+use uniview_solidworks::bytes::{find, u32_at, Reader};
 use crate::commands::Point;
 
 const CLASS: &[u8] = b"uiViewBucket_c";
@@ -74,21 +74,23 @@ pub struct Outlines {
     pub views: Vec<Vec<Head>>,
     /// Whether all of it was read.
     pub is_whole: bool,
+    /// The place after the edges of the last view.
+    pub end: usize,
 }
 
 /// The last views are missing when the data is damaged.
 pub fn read(data: &[u8], version: u32, views: usize) -> Outlines {
-    let mut outlines = Outlines { views: Vec::with_capacity(views), is_whole: true };
+    let mut outlines = Outlines { views: Vec::with_capacity(views), is_whole: true, end: 0 };
     let mut next = find(data, CLASS, 0, data.len()).map(|at| at + CLASS.len()).filter(|at| head(data, *at).is_some());
     while let Some((at, head)) = next.and_then(|at| Some((at, head(data, at)?))).filter(|_| outlines.views.len() < views) {
         let mut pieces;
-        (pieces, next) = edges_of_view(data, head, version, &mut outlines.is_whole);
+        (pieces, next) = edges_of_view(data, head, version, &mut outlines);
         // A broken view has no edges itself. Those of its pieces come next, and
         // last the ones it had as a whole.
         for _ in 0..next.map_or(0, |next| pieces_before(data, next)) {
             let Some(head) = next.and_then(|at| self::head(data, at)) else { break };
             let piece;
-            (piece, next) = edges_of_view(data, head, version, &mut outlines.is_whole);
+            (piece, next) = edges_of_view(data, head, version, &mut outlines);
             pieces.extend(piece);
         }
         if pieces.len() > 1 {
@@ -103,11 +105,12 @@ pub fn read(data: &[u8], version: u32, views: usize) -> Outlines {
 }
 
 /// The head as the first piece of a view, and where the next head is.
-fn edges_of_view(data: &[u8], mut head: Head, version: u32, is_whole: &mut bool) -> (Vec<Head>, Option<usize>) {
+fn edges_of_view(data: &[u8], mut head: Head, version: u32, outlines: &mut Outlines) -> (Vec<Head>, Option<usize>) {
     // All the edges are passed on the way: their data could look like a head.
     let end = head.find_end(data, version);
-    *is_whole &= end.is_some();
-    let mut at = end.unwrap_or(head.at + HEAD);
+    outlines.is_whole &= end.is_some();
+    outlines.end = end.unwrap_or(head.at + HEAD);
+    let mut at = outlines.end;
     let next = loop {
         let Some(mark) = find(data, &NEXT, at, data.len()) else { break None };
         if self::head(data, mark + NEXT.len()).is_some() {

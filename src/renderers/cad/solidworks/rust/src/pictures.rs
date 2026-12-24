@@ -1,8 +1,8 @@
 //! Pictures in a drawing: logos and the like, and those SolidWorks keeps to
 //! show what is in the file before it is opened.
 
-use crate::bytes::{find, u16_at, u32_at};
-use crate::compound::Compound;
+use uniview_solidworks::bytes::{find, u16_at, u32_at};
+use uniview_solidworks::compound::Compound;
 
 const OLE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const BMP_HEADER: usize = 14;

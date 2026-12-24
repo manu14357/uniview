@@ -3,7 +3,7 @@
 //! Every list starts with the number of its commands, and every command with
 //! its size in the memory of SolidWorks (which is of no use here) and its kind.
 
-use crate::bytes::Reader;
+use uniview_solidworks::bytes::Reader;
 
 pub type Point = [f64; 3];
 

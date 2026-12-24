@@ -36,6 +36,12 @@ impl Bytes {
         slot(self.zeros(5 * 4 + 28 + 3 * 4 + 5 * 4).u32s(&[1, u32::MAX]))
     }
 
+    /// The same with the surface it is on, and what comes after its edges.
+    fn after_face_on_plane(self, ends: impl Fn(Self) -> Self, slot: impl Fn(Self) -> Self) -> Self {
+        let surface = self.zeros(5 * 4 + 28 + 3 * 4 + 8).zeros(28).u32s(&[4001]).zeros(64).u32s(&[0]).zeros(20).text("moEndFaceSurfIdRep_c,1");
+        slot(ends(surface).u32s(&[1, u32::MAX]))
+    }
+
     /// The name and colour of a body, and the colour of its part.
     fn after_body(self, name: &str, slot: impl Fn(Self) -> Self) -> Self {
         slot(self.u32s(&[1, u32::MAX]).class("uoBodyPropInfo_c")).u32s(&[1, 6, 0, 0, 0]).text(name).u32s(&[1, u32::MAX]).u16(0)
@@ -93,6 +99,49 @@ fn takes_the_color_of_a_body_for_faces_without_one() {
     let data = data.after_body("", |b| b.class("moVisualProperties_c").appearance(BLUE));
     let scene = read(&block_file(&[("ModelStamps", &[]), ("_DL_VERSION_9000/Stamp", &[0]), ("Contents/DisplayLists", &data.0)])).unwrap();
     assert_eq!((scene.nodes.len(), scene.nodes[0].color, scene.meshes[0].colors.len()), (1, Some(BLUE), 0));
+}
+
+#[test]
+fn finds_the_color_of_a_face_after_its_surface() {
+    let ends: [fn(Bytes) -> Bytes; 5] = [
+        |b| b,
+        |b| b.u32s(&[1]).zeros(4 + 28),
+        |b| b.u16(0).u32s(&[1]).zeros(4 + 28 + 16),
+        |b| b.u16(0).u32s(&[0, 0, 169]).zeros(4),
+        // A time, which looks like something else.
+        |b| b.u16(0).u32s(&[0, 0x01da_47f2, 0x3bf6_07a4, 1]),
+    ];
+    for (i, ends) in ends.into_iter().enumerate() {
+        let data = Bytes::default().zeros(8).first_body(1, 1).square(0.0);
+        let data = data.after_face_on_plane(ends, |b| b.class("moVisualProperties_c").appearance(RED)).after_body("", |b| b.u16(0));
+        let scene = read(&block_file(&[("ModelStamps", &[]), ("_DL_VERSION_9000/Stamp", &[0]), ("Contents/DisplayLists", &data.0)])).unwrap();
+        assert_eq!(scene.meshes[0].colors, [RED; 4], "case {i}");
+    }
+}
+
+#[test]
+fn reads_the_models_of_a_drawing() {
+    let model = |b: Bytes, path: &str| b.u32s(&[1]).text(path).u16(0).u32s(&[1]).u16(1);
+    let light = |b: Bytes| b.class("moAmbientLight_c").zeros(90);
+    let data = light(model(Bytes::default().zeros(40).text("Bolt.sldprt"), "C:\\w\\Top.SLDASM"));
+    let data = data
+        .use_of("Bolt-1@Top", [0.001, 0.0, 0.0], "C:\\w\\Bolt.SLDPRT")
+        .first_body(1, 1)
+        .square(0.0)
+        .after_face(|b| b.class("moVisualProperties_c").appearance(RED))
+        .after_body("Body", |b| b.u16(0))
+        .use_of("Bolt-2@Top", [0.005, 0.0, 0.0], "C:\\w\\Bolt.SLDPRT")
+        .zeros(40);
+    let data = model(data, "C:\\w\\Nut.SLDPRT").u16(0x8016).zeros(90).first_body(1, 1).square(1.0).after_face(|b| b.u16(0)).zeros(60);
+    // Triangles are in the same data, also in versions where parts have them elsewhere.
+    for version in [12000, 17000] {
+        let [assembly, part] = &shaded::models(&data.0, 0, version)[..] else { panic!("not two models") };
+        assert_eq!((assembly.meshes.len(), &*assembly.meshes[0].colors), (1, &[RED; 4][..]));
+        let places: Vec<_> = assembly.nodes.iter().map(|node| (node.placement[0][3], &*node.meshes)).collect();
+        assert_eq!(places, [(1.0, &[0][..]), (5.0, &[0])]);
+        assert_eq!((part.nodes.len(), part.meshes[0].positions[0][0]), (1, 1000.0));
+    }
+    assert!(shaded::models(&data.0, data.0.len() + 9, 12000).is_empty());
 }
 
 #[test]

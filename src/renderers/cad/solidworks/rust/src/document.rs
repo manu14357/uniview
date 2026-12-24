@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::bytes::{find, u16_at, Reader};
+use uniview_solidworks::bytes::{find, u16_at, Reader};
 use crate::commands::{f64_of, point, List, Point, TEXT};
 use crate::outlines::{self, Head};
 
@@ -21,6 +21,8 @@ const MOST: u32 = 100_000;
 /// Between the commands of an old view and its place on the sheet are only the
 /// names of its parts.
 const FARTHEST: usize = 1 << 20;
+/// The others are wireframes, and with and without the hidden lines.
+const SHADED: u32 = 3;
 
 pub struct Document {
     /// The dashes of line styles by name; see `DASH_UNIT`.
@@ -30,6 +32,8 @@ pub struct Document {
     pub layers: Vec<Layer>,
     pub sheets: Vec<Sheet>,
     pub views: Vec<View>,
+    /// The place after what was read of the last view.
+    pub end: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +68,11 @@ pub struct View {
     pub sheet: usize,
     /// The edges, where they are in the same data.
     pub outlines: Vec<Head>,
+    pub is_shaded: bool,
+    /// Left, bottom, right and top of what it shows on the sheet, in metres.
+    pub corners: [f64; 4],
+    /// Which of the models that the drawing has it shows, if it is shaded.
+    pub model: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,9 +97,14 @@ impl Transform {
         (scale > 1e-6 && scale < 1e6).then_some(Self { axes, offset, scale })
     }
 
+    /// Without the scale and the offset.
+    pub fn turn(&self, p: Point) -> Point {
+        [0, 1, 2].map(|i| p[0] * self.axes[0][i] + p[1] * self.axes[1][i] + p[2] * self.axes[2][i])
+    }
+
     pub fn apply(&self, p: Point) -> Point {
-        let along = |i: usize| p[0] * self.axes[0][i] + p[1] * self.axes[1][i] + p[2] * self.axes[2][i];
-        [0, 1, 2].map(|i| self.scale * along(i) + self.offset[i])
+        let turned = self.turn(p);
+        [0, 1, 2].map(|i| self.scale * turned[i] + self.offset[i])
     }
 }
 
@@ -111,6 +125,7 @@ impl Document {
             layers,
             sheets,
             views,
+            end: reader.at,
         })
     }
 }
@@ -225,18 +240,19 @@ fn view(reader: &mut Reader, version: u32, is_last: bool) -> Option<View> {
 
 fn start_of_view(reader: &mut Reader, version: u32) -> Option<View> {
     let commands = if reader.flag()? { Some(List::read(reader, version)?) } else { None };
-    let (to_view, to_sheet, sheet) = places_of_view(reader)?;
-    Some(View { commands, to_view, to_sheet, sheet, outlines: Vec::new() })
+    Some(View { commands, ..places_of_view(reader)? })
 }
 
-/// From the model to the view and to the sheet, and the number of that.
-fn places_of_view(reader: &mut Reader) -> Option<(Transform, Transform, usize)> {
+/// Where a view is, and how it shows the model.
+fn places_of_view(reader: &mut Reader) -> Option<View> {
     let (to_view, to_sheet) = (Transform::read(reader)?, Transform::read(reader)?);
     // Whether it is on the sheet that was open last, and the box around it.
     reader.flag()?;
-    reader.skip(64)?;
+    let corners = [f64_of(reader)?, f64_of(reader)?, f64_of(reader)?, f64_of(reader)?];
+    reader.skip(32)?;
     let (sheet, kind) = (reader.u32()?, reader.u32()?);
-    (sheet <= MOST && kind < 10).then_some((to_view, to_sheet, sheet as usize))
+    let view = View { commands: None, to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None };
+    (sheet <= MOST && kind < 10).then_some(view)
 }
 
 /// The places where a view can end when the text at `at` is its last one: the
@@ -272,11 +288,11 @@ fn old_view(reader: &mut Reader, version: u32, is_last: bool) -> Option<View> {
         let end = data.len().min(reader.at + FARTHEST);
         reader.at = (reader.at..end).find(|at| places_of_view(&mut Reader::new(data, *at)).is_some())?;
     }
-    let (to_view, to_sheet, sheet) = places_of_view(reader)?;
+    let view = places_of_view(reader)?;
     if !is_last {
         reader.at = (reader.at..data.len()).find(|at| starts_old_view(data, *at))?;
     }
-    Some(View { commands, to_view, to_sheet, sheet, outlines })
+    Some(View { commands, outlines, ..view })
 }
 
 fn starts_old_view(data: &[u8], at: usize) -> bool {

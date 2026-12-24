@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use crate::commands::{Command, Font, List, Point, Style};
 use crate::curves::{self, length, Curve, P};
-use crate::document::{Document, Transform};
+use crate::document::{Document, View};
 use crate::fill;
 use crate::letters::{lines_of, Letter, Letters, CAPITAL, SPACE};
 use crate::outlines::{each_edge, Edge, Head, Tangents};
+use crate::shading::{Corner, Shaded};
 use crate::symbols;
 
 /// Vertex flag: the colour follows the background, as black does.
@@ -298,8 +299,21 @@ impl<'a> Plot<'a> {
         self.fills.extend(fill::triangles(area).into_iter().map(|p| vertex(p, pen, FLAG_LINEWORK)));
     }
 
+    /// The parts in a view that was saved shaded.
+    pub fn shade(&mut self, shaded: Shaded) {
+        let pen = self.kind("Visible", 1);
+        self.fills.extend(shaded.triangles.into_iter().flatten().map(|Corner { at, rgb }| {
+            let at = [at[0] - self.middle[0] * MM, at[1] - self.middle[1] * MM];
+            vertex(at, Pen { rgb, ..pen }, 0)
+        }));
+        for line in shaded.lines {
+            let points: Vec<P> = line.iter().map(|p| [p[0] - self.middle[0] * MM, p[1] - self.middle[1] * MM]).collect();
+            self.line(&points, Curve::Smooth, pen);
+        }
+    }
+
     /// The edges of the parts in a view.
-    pub fn edges(&mut self, data: &[u8], head: Head, version: u32, to_view: &Transform, to_sheet: &Transform) {
+    pub fn edges(&mut self, data: &[u8], head: Head, version: u32, view: &View) {
         let visible = self.kind("Visible", 1);
         let tangents = match head.tangents {
             Tangents::Styled => Some([self.kind("TanVisible", 0), self.kind("TanHidden", 0)]),
@@ -309,6 +323,11 @@ impl<'a> Plot<'a> {
         let [hidden, hatch, border] = ["Hidden", "Crosshatch", "Detail"].map(|name| self.kind(name, 0));
         let mut points: Vec<P> = Vec::new();
         each_edge(data, head, version, |kind, line| {
+            // The edges of a shaded view come with it: these are also there
+            // where they cannot be seen.
+            if view.model.is_some() && !matches!(kind, Edge::SectionHatch | Edge::DetailBorder) {
+                return;
+            }
             let pen = match (kind, tangents) {
                 (Edge::Visible, _) => visible,
                 (Edge::Hidden, _) => hidden,
@@ -329,8 +348,8 @@ impl<'a> Plot<'a> {
             };
             points.clear();
             for point in line.points() {
-                let point = if head.is_flat { point } else { to_view.apply(point) };
-                let point = self.place(to_sheet.apply(point));
+                let point = if head.is_flat { point } else { view.to_view.apply(point) };
+                let point = self.place(view.to_sheet.apply(point));
                 if points.last().is_none_or(|last| length(*last, point) > SAME) {
                     points.push(point);
                 }
