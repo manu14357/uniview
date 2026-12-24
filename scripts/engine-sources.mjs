@@ -23,6 +23,7 @@ const modelFolders = readdirSync(models).filter((name) => {
 export const ENGINES = {
   cad_engine: { crate: resolve(root, 'cad-engine'), out: resolve(renderers, 'cad/engine') },
   slddrw: { crate: resolve(renderers, 'cad/solidworks/rust'), out: resolve(renderers, 'cad/solidworks/engine') },
+  idw: { crate: resolve(renderers, 'cad/inventor/rust'), out: resolve(renderers, 'cad/inventor/engine') },
   tiff: { crate: resolve(renderers, 'image/rust'), out: resolve(renderers, 'image/engine') },
   ...Object.fromEntries(
     [

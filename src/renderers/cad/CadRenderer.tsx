@@ -340,6 +340,11 @@ export default function CadRenderer({ data, fileName, format, theme, onReady, on
             </button>
           ))}
         </div>
+        {scene && scene.notes.length > 0 && (
+          <div className="uv-cad-notes" role="note" title={scene.notes.join('\n')}>
+            {scene.notes[0]}
+          </div>
+        )}
         <div className="uv-status-info" aria-live="off">
           {cursor ? (
             <span className="uv-coords">

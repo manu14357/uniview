@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import initDwg, { Drawing, warm_up } from './engine/cad_engine.js';
 import initSolidWorks, { SolidWorksDrawing } from './solidworks/engine/slddrw.js';
+import initInventor, { InventorDrawing } from './inventor/engine/idw.js';
 import { addFonts } from './cadFonts';
 import { compileFirst, compileScene, type DrawingReader } from './packScene';
 import type { CadDrawingInfo, CadKind, CadPicture, CadScene, WorkerRequest, WorkerResponse } from './protocol';
@@ -24,6 +25,7 @@ const READERS: Record<CadKind, { engine: Engine; open: (bytes: Uint8Array) => Dr
   dwg: { engine: DWG_ENGINE, open: (bytes) => new Drawing(bytes, false) },
   dxf: { engine: DWG_ENGINE, open: (bytes) => new Drawing(bytes, true) },
   slddrw: { engine: { init: initSolidWorks, ready: null }, open: (bytes) => new SolidWorksDrawing(bytes) },
+  idw: { engine: { init: initInventor, ready: null }, open: (bytes) => new InventorDrawing(bytes) },
 };
 
 let warmUpsLeft = WARM_UP_RUNS;

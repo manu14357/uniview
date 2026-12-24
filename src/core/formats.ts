@@ -7,6 +7,7 @@ const FAMILY: Record<SupportedFormat, FormatFamily> = {
   dwg: 'cad',
   dxf: 'cad',
   slddrw: 'cad',
+  idw: 'cad',
   step: 'model',
   glb: 'model',
   gltf: 'model',
@@ -176,7 +177,6 @@ const MIME: Record<string, SupportedFormat> = {
 const UNSUPPORTED: Record<string, string> = {
   heic: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
   heif: 'HEIC photos cannot be displayed. Save the photo as JPEG.',
-  idw: 'Inventor drawings (.idw) cannot be displayed. Export the drawing as PDF or DWG.',
 };
 
 export function formatFamily(format: SupportedFormat): FormatFamily {

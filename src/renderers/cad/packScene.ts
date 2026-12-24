@@ -18,6 +18,8 @@ interface CompiledLayout {
   /** Four numbers for each picture, and the file of one; only in some kinds of drawings. */
   picture_boxes?(): Float32Array;
   picture?(index: number): Uint8Array;
+  /** Sentences about what is missing, as a JSON array; only in some kinds of drawings. */
+  notes?(): string;
   free(): void;
 }
 
@@ -110,6 +112,7 @@ export function compileScene(drawing: DrawingReader, layout: string): CadScene {
       labels,
       pictures: pictures(compiled),
       layerNames: JSON.parse(compiled.layer_names()) as string[],
+      notes: JSON.parse(compiled.notes?.() ?? '[]') as string[],
       stats: JSON.parse(compiled.stats()),
       compileMs,
     };

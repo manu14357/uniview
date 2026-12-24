@@ -5,17 +5,21 @@ let wasmUrlOverride: string | null = null;
 
 /**
  * Serve the CAD engine (`cad_engine_bg.wasm`) from your own URL instead of
- * the copy bundled with the package, for example from a CDN. The engine for
- * SolidWorks drawings (`slddrw_bg.wasm`) is then expected next to it.
+ * the copy bundled with the package, for example from a CDN. The engines for
+ * SolidWorks and Inventor drawings (`slddrw_bg.wasm` and `idw_bg.wasm`) are
+ * then expected next to it.
  */
 export function setCadEngineUrl(url: string | null): void {
   wasmUrlOverride = url;
 }
 
 function wasmUrl(kind: CadKind): string {
-  if (kind === 'slddrw') {
-    if (wasmUrlOverride) return new URL('slddrw_bg.wasm', new URL(wasmUrlOverride, location.href)).href;
-    return new URL('./solidworks/engine/slddrw_bg.wasm', import.meta.url).href;
+  if (kind === 'slddrw' || kind === 'idw') {
+    if (wasmUrlOverride) return new URL(`${kind}_bg.wasm`, new URL(wasmUrlOverride, location.href)).href;
+    // Each in full, as bundlers look for them.
+    return kind === 'slddrw'
+      ? new URL('./solidworks/engine/slddrw_bg.wasm', import.meta.url).href
+      : new URL('./inventor/engine/idw_bg.wasm', import.meta.url).href;
   }
   return wasmUrlOverride ?? new URL('./engine/cad_engine_bg.wasm', import.meta.url).href;
 }
