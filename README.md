@@ -164,7 +164,19 @@ take is the limit:
 | STEP | what fits into 4 GB once it is packed; we expect about 5 GB | 2.2 GB: first parts after 11 s, complete after 17 s |
 | Text, logs, JSON, XML | the memory of the device | 2.2 GB: 11 s |
 | CSV and TSV | 2.1 GB as a table with up to 100 million rows; larger ones are shown as text | 2 GB: 5 s |
-| All other formats | 2.1 GB, if the engine's 4 GB are enough for what is in it | |
+| SolidWorks, NX, JT, Inventor, Solid Edge, Fusion, USDZ, GLB | 2.1 GB of parts that are shown, whatever the size of the others | JT of 3 GB, of which 1.2 GB are shown: 6 s |
+| Word, Excel and PowerPoint | the same: films and sounds in a document do not count | |
+| All other formats, such as PDF, TIFF, DWG and CATIA | 2.1 GB | |
+
+The formats in the fourth row list what is in a file and where. From 64 MB on, the
+viewer reads that list first and then only what it shows: it leaves out saved
+pictures, textures, the exact shapes in a JT file, and the history of a part. In
+our test files that leaves about 40% of a JT assembly or a Solid Edge file and 10% of a USDZ
+file with textures, but nearly all of a large SolidWorks, NX or Fusion file. A
+download gets shorter as well if the server answers `Range` requests; from
+another site, it also has to expose the header `Accept-Ranges`. Formats that are
+archives end at 4.3 GB, and what is shown has to fit into the 4 GB of an engine
+once it is unpacked.
 
 A file that is too large says so instead of a preview, and can still be downloaded.
 
