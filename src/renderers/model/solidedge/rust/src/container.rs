@@ -102,7 +102,8 @@ impl<'a> Container<'a> {
         let header = self.data.get(76..)?;
         let mut tables: Vec<u32> = words(header).take(HEADER_TABLES).take_while(|s| *s < LAST_SECTOR).collect();
         let mut next = u32_at(self.data, 68)?;
-        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector {
+        let mut lists = 0..self.data.len() / self.sector; // a damaged one can lead back to itself
+        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector && lists.next().is_some() {
             let (more, link) = self.range(next, 1).split_at_checked(self.sector - 4)?;
             tables.extend(words(more).take_while(|s| *s < LAST_SECTOR));
             next = u32_at(link, 0)?;
@@ -309,5 +310,16 @@ pub(crate) mod tests {
                 assert!(file.folder("A/").count() <= 1);
             }
         }
+    }
+
+    /// The table that says where the tables are is empty and names itself as the next one.
+    #[test]
+    fn ends_with_a_list_that_leads_to_itself() {
+        let mut data = vec![0xff; 200 * 512];
+        data[..512].fill(0);
+        data[..8].copy_from_slice(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+        data[30] = 9;
+        data[1020..1024].fill(0);
+        Container::open(&data);
     }
 }
