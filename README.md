@@ -170,12 +170,13 @@ take is the limit:
 
 The formats in the fourth row list what is in a file and where. From 64 MB on, the
 viewer reads that list first and then only what it shows: it leaves out saved
-pictures, textures, the exact shapes in a JT file, and the history of a part. In
-our test files that leaves about 40% of a JT assembly or a Solid Edge file and 10% of a USDZ
-file with textures, but nearly all of a large SolidWorks, NX or Fusion file. A
-download gets shorter as well if the server answers `Range` requests; from
-another site, it also has to expose the header `Accept-Ranges`. Formats that are
-archives end at 4.3 GB, and what is shown has to fit into the 4 GB of an engine
+pictures, textures, the exact shapes in a JT file, and the history of a part. How
+much that is depends on the file. In our test files, 10% of a USDZ file with
+textures was needed, 40% of a Solid Edge file and of a JT assembly with exact
+shapes, but nearly all of a JT file with meshes only and of most large SolidWorks,
+NX and Fusion files. A download gets shorter as well if the server answers `Range`
+requests; from another site, it also has to expose the header `Accept-Ranges`.
+Archives end at 4.3 GB, and what is shown has to fit into the 4 GB of an engine
 once it is unpacked.
 
 A file that is too large says so instead of a preview, and can still be downloaded.

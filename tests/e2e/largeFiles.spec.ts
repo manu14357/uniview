@@ -1,7 +1,10 @@
-import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { withJtSegment, withMember } from '../unit/hugeFiles';
+
+/** Windows takes the space of a whole file, also of one with a hole. */
+test.afterEach(() => rmSync(test.info().outputDir, { recursive: true, force: true }));
 
 /** From 64 MB on, files are read in pieces of 32 MB. */
 const SIZE = 80 << 20;
