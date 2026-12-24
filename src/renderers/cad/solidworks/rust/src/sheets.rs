@@ -4,6 +4,7 @@ use uniview_model::Scene;
 use uniview_solidworks::container::Container;
 use uniview_solidworks::shaded;
 
+use crate::commands::Command;
 use crate::document::{Document, Layer, View, WITH_OUTLINES_APART};
 use crate::keywords;
 use crate::outlines::{self, Edge};
@@ -11,15 +12,21 @@ use crate::pictures::{self, Picture};
 use crate::plot::Plot;
 use crate::shading::{self, with, NOTHING};
 
+/// Less than this many missing notes say nothing.
+const FEW: usize = 3;
+
 pub struct Sheets {
     document: Document,
     /// The data the document was read from.
     display: Vec<u8>,
     /// The data with the edges, where that is another one.
     outlines: Option<Vec<u8>>,
-    pictures: Vec<Option<Picture>>,
+    /// Those on every sheet, `None` for one that cannot be shown.
+    pictures: Vec<Vec<Option<Picture>>>,
     /// Whether there is something to draw for every view.
     pub is_whole: bool,
+    /// How many notes were not saved in a way that can be drawn.
+    pub missing_notes: usize,
     /// Those of the shaded views.
     models: Vec<Scene>,
 }
@@ -34,8 +41,13 @@ impl Sheets {
         // Views that wait beside a sheet have nothing to draw, and nothing in the other lists.
         document.views.retain(|view| view.commands.is_some());
         let views_on = |name: &str| document.views.iter().filter(|view| document.sheets.get(view.sheet).is_some_and(|sheet| sheet.name == name)).count();
-        let keywords = file.stream("swXmlContents", "KeyWords").map(|data| keywords::sheets(&data)).unwrap_or_default();
+        let keywords = file.stream("swXmlContents", "KeyWords").unwrap_or_default();
+        let (keywords, notes) = (keywords::sheets(&keywords), keywords::notes(&keywords));
         let is_sheet = |name: &str| document.sheets.iter().any(|sheet| sheet.name == name);
+        let missing_notes = keywords::missing(&notes, &texts(&document, &display));
+        // A few that are not drawn are only hidden. More than that were not saved,
+        // and then the dimensions are not there either.
+        let missing_notes = if missing_notes >= FEW && 2 * missing_notes > notes.len() { missing_notes } else { 0 };
         let mut is_whole = keywords.iter().all(|(name, views)| !is_sheet(name) || views_on(name) >= *views);
         let (mut outlines, mut models_at) = (None, document.end);
         if version >= WITH_OUTLINES_APART {
@@ -45,7 +57,7 @@ impl Sheets {
             is_whole &= read.is_whole;
             (outlines, models_at) = (Some(data), read.end);
         }
-        let pictures = file.stream("Contents", "OleItems").map(|data| pictures::embedded(&data)).unwrap_or_default();
+        let pictures = pictures_on(&document, pictures::embedded(file), pictures::sketched(file, &display, document.end, version));
         let mut models = Vec::new();
         if document.views.iter().any(|view| view.is_shaded) {
             let edges = outlines.as_ref().unwrap_or(&display);
@@ -56,7 +68,7 @@ impl Sheets {
                 is_whole &= lines.is_some() || view.model.is_some();
             }
         }
-        Some(Self { document, display, outlines, pictures, is_whole, models })
+        Some(Self { document, display, outlines, pictures, is_whole, missing_notes, models })
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -86,6 +98,8 @@ impl Sheets {
         for view in self.document.views.iter().filter(|view| view.sheet == sheet) {
             if let Some(model) = view.model {
                 plot.shade(shading::shade(&self.models[model], view));
+            } else if view.is_shaded {
+                plot.without_shading += 1;
             }
             for head in &view.outlines {
                 plot.edges(edges, *head, version, view);
@@ -93,24 +107,45 @@ impl Sheets {
             if let Some(commands) = view.commands {
                 plot.draw(commands);
             }
+            match view.sketches {
+                Some(sketches) => plot.draw(sketches),
+                None => plot.skipped += 1,
+            }
         }
         plot
     }
 
-    /// The pictures on a sheet, `None` for those that cannot be shown. Every
-    /// sheet has as many, as they come from its template; when that does not
-    /// fit they are all on the sheet that was open.
     pub fn pictures(&self, sheet: usize) -> &[Option<Picture>] {
-        let sheets = self.document.sheets.len();
-        let each = self.pictures.len() / sheets;
-        if self.pictures.len() % sheets == 0 {
-            &self.pictures[sheet * each..][..each]
-        } else if self.document.sheets[sheet].active {
-            &self.pictures
-        } else {
-            &[]
-        }
+        &self.pictures[sheet]
     }
+}
+
+/// The pictures of every sheet. Each has as many embedded ones as the others,
+/// as they come from its template; when that does not fit they are all on the
+/// sheet that was open.
+fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Vec<(u32, Option<Picture>)>) -> Vec<Vec<Option<Picture>>> {
+    let count = document.sheets.len();
+    let active = document.sheets.iter().position(|sheet| sheet.active).unwrap_or(0);
+    let mut sheets: Vec<Vec<Option<Picture>>> = (0..count).map(|_| Vec::new()).collect();
+    let each = embedded.len() / count;
+    let is_even = embedded.len() % count == 0;
+    for (i, picture) in embedded.into_iter().enumerate() {
+        sheets[if is_even { i / each } else { active }].push(picture);
+    }
+    for (number, picture) in sketched {
+        let sheet = (number as usize).checked_sub(1).filter(|sheet| *sheet < count);
+        // One without a known sheet is not drawn on a wrong one.
+        let picture = picture.filter(|_| sheet.is_some());
+        sheets[sheet.unwrap_or(active)].push(picture);
+    }
+    sheets
+}
+
+/// All texts that are drawn, on any sheet.
+fn texts(document: &Document, display: &[u8]) -> Vec<String> {
+    let views = document.views.iter().flat_map(|view| [view.commands, view.sketches]).flatten();
+    let commands = document.sheets.iter().map(|sheet| sheet.commands).chain(views).flat_map(|list| list.commands(display));
+    commands.filter_map(|command| if let Command::Text { text, .. } = command { Some(text) } else { None }).collect()
 }
 
 /// Left, bottom, right and top of the edges of the parts in a view, in

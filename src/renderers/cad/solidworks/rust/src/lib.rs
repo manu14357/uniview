@@ -15,6 +15,7 @@ mod letters;
 mod outlines;
 mod pictures;
 mod plot;
+mod png;
 mod shading;
 mod sheets;
 mod symbols;
@@ -36,6 +37,9 @@ use sheets::Sheets;
 const NOT_A_DRAWING: &str = "This file is not a SolidWorks drawing, or it is damaged.";
 const A_MODEL: &str = "This is a SolidWorks part or assembly, not a drawing. Rename it to .sldprt or .sldasm to open it.";
 const NOTHING_SAVED: &str = "This SolidWorks drawing has nothing saved to show. Open it in SolidWorks and save it again.";
+
+const ONLY_PREVIEW: &str =
+    "Only the preview saved in this file can be shown. Export the drawing as PDF or DWG, or save it again in SolidWorks, to see all of it.";
 
 /// The layer list has this for what is on no layer, as SolidWorks does.
 const NO_LAYER: &str = "-None-";
@@ -69,8 +73,9 @@ impl SolidWorksDrawing {
         let version = file.display_version().unwrap_or_default();
         let sheets = Sheets::read(&file, version);
         // The right picture is better than a drawing without some of its lines.
-        let is_whole = sheets.as_ref().is_some_and(|sheets| sheets.is_whole);
-        let content = match previews(&file).filter(|_| !is_whole) {
+        // There is one for every sheet only in newer files.
+        let is_enough = |sheets: &Sheets, count: usize| sheets.is_whole && (sheets.missing_notes == 0 || sheets.names().count() > count);
+        let content = match previews(&file).filter(|files| !sheets.as_ref().is_some_and(|sheets| is_enough(sheets, files.len()))) {
             Some(files) => Content::Previews(files),
             None => Content::Sheets(Box::new(sheets.ok_or(NOTHING_SAVED)?)),
         };
@@ -119,18 +124,20 @@ impl SolidWorksDrawing {
                 let [width, height] = sheets.size(index);
                 let mut scene = SheetScene::new(width * 500.0, height * 500.0);
                 let plot = sheets.plot(index, self.version);
+                let without_shading = plot.without_shading;
                 scene.layers = sheets.layers().map(|layer| layer.name.clone()).chain([NO_LAYER.into()]).collect();
                 for picture in sheets.pictures(index) {
                     match picture {
                         Some(picture) => {
                             let [x0, y0, x1, y1] = picture.corners;
                             let box_ = [x0 - width / 2.0, y0 - height / 2.0, x1 - width / 2.0, y1 - height / 2.0];
-                            scene.pictures.push((box_.map(|v| (v * 1000.0) as f32), picture.file.clone()));
+                            scene.pictures.push((box_.map(|v| (v * 1000.0) as f32), picture.file.to_vec()));
                         }
                         None => scene.skipped += 1,
                     }
                 }
                 scene.take(plot);
+                scene.notes = notes(sheets.missing_notes, scene.skipped, without_shading);
                 scene
             }
             Content::Previews(files) => {
@@ -140,10 +147,30 @@ impl SolidWorksDrawing {
                 let [x, y] = half.map(|side| side as f32);
                 scene.pictures.push(([-x, -y, x, y], files[index].clone()));
                 scene.layers.push(NO_LAYER.into());
+                scene.notes.push(ONLY_PREVIEW.into());
                 scene
             }
         }
     }
+}
+
+/// What is missing on a sheet, in sentences to show.
+fn notes(missing: usize, skipped: usize, without_shading: usize) -> Vec<String> {
+    let mut notes = Vec::new();
+    if missing > 0 {
+        notes.push(format!("{missing} notes of this drawing, and dimensions with them, were not saved in a way that can be shown."));
+    }
+    match skipped {
+        0 => {}
+        1 => notes.push("1 object of this sheet cannot be read and is not shown.".into()),
+        count => notes.push(format!("{count} objects of this sheet cannot be read and are not shown.")),
+    }
+    match without_shading {
+        0 => {}
+        1 => notes.push("The shading of 1 view cannot be shown.".into()),
+        count => notes.push(format!("The shading of {count} views cannot be shown.")),
+    }
+    notes
 }
 
 fn preview_name(index: usize) -> String {
@@ -181,6 +208,8 @@ pub struct SheetScene {
     pictures: Vec<([f32; 4], Vec<u8>)>,
     lines: usize,
     skipped: usize,
+    /// What is missing, in sentences to show.
+    notes: Vec<String>,
 }
 
 impl SheetScene {
@@ -197,6 +226,7 @@ impl SheetScene {
             pictures: Vec::new(),
             lines: 0,
             skipped: 0,
+            notes: Vec::new(),
         }
     }
 
@@ -210,6 +240,14 @@ impl SheetScene {
         self.lines = plot.lines;
         self.skipped += plot.skipped;
     }
+}
+
+fn texts_json(texts: &[String]) -> String {
+    let mut json = Json::default();
+    json.list(texts, |json, text| {
+        json.string(text);
+    });
+    json.finish()
 }
 
 /// Labels as the JSON of `CadLabel`.
@@ -290,11 +328,10 @@ impl SheetScene {
         std::mem::take(&mut self.pattern_offsets)
     }
     pub fn layer_names(&self) -> String {
-        let mut json = Json::default();
-        json.list(&self.layers, |json, name| {
-            json.string(name);
-        });
-        json.finish()
+        texts_json(&self.layers)
+    }
+    pub fn notes(&self) -> String {
+        texts_json(&self.notes)
     }
     pub fn labels(&mut self) -> String {
         std::mem::take(&mut self.labels)

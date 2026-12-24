@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::outlines::{each_edge, Edge};
-use crate::sample::{drawing, LAYERS, SHEET, VERSION};
+use crate::sample::{drawing, BEND, LAYERS, SHEET, VERSION};
 use crate::testing::{block_file, compound, Bytes};
 
 const NEWER: u32 = 16000;
@@ -56,6 +56,83 @@ fn draws_each_sheet_with_its_views() {
         // A sheet that is not there is the first one.
         assert_eq!(file.compile("Other").segments.len(), plate.segments.len());
     }
+}
+
+#[test]
+fn draws_sketches_and_bend_lines_of_newer_files() {
+    for version in VERSIONS {
+        for sheet in ["Plate", "Section"] {
+            let scene = open(&drawing(version)).compile(sheet);
+            assert_eq!(BEND.iter().all(|end| passes(&scene, *end)), version >= 13000, "{sheet} in version {version}");
+            assert_eq!((scene.skipped, &*scene.notes()), (0, "[]"));
+        }
+    }
+    // Sketches that cannot be read are counted: here with a command nobody knows.
+    let file = drawing(NEWER);
+    let mark: Vec<u8> = Bytes::default().text("Default").u32s(&[0, 0, u32::MAX]).0;
+    let last = file.windows(mark.len()).rposition(|bytes| bytes == mark).unwrap() + mark.len();
+    let mut broken = file.clone();
+    broken[last + 6] = 0xee;
+    let scene = open(&broken).compile("Section");
+    assert_eq!((scene.skipped, &*scene.notes()), (1, r#"["1 object of this sheet cannot be read and is not shown."]"#));
+}
+
+/// The list of sketch pictures: each with its sheet, the name of its stream
+/// and, for some, a byte of opacity for each of its two by two pixels.
+fn sketch_pictures(version: u32, all: &[(u32, &str, Option<[u8; 4]>)]) -> Vec<u8> {
+    let start = Bytes::default().zeros(40).u32s(&[all.len() as u32]).class("moSketchBitmap_c");
+    let add = |bytes: Bytes, (i, (sheet, name, opacity)): (usize, &(u32, &str, Option<[u8; 4]>))| {
+        let bytes = if i > 0 { bytes.u16(0x8021) } else { bytes }.zeros(90);
+        let bytes = if i > 0 { bytes.u16(0x8023) } else { bytes.class("moSketchBitmapData_c") };
+        let bytes = bytes.f64s(&[0.1, 0.05, 0.0, 0.01, 0.02, 0.0]).u32s(&[2, 2, 0]).text(name);
+        let bytes = bytes.zeros(if version < 7000 { 20 } else { 24 }).raw(&[opacity.is_some().into()]);
+        let bytes = bytes.raw(opacity.as_ref().map_or(&[], |opacity| &opacity[..]));
+        bytes.zeros(if version < 8000 { 72 } else { 76 }).u32s(&[*sheet])
+    };
+    all.iter().enumerate().fold(start, add).text("").zeros(9).0
+}
+
+#[test]
+fn takes_out_the_pictures_in_sketches() {
+    let colors = |length: usize| Bytes::default().raw(&[0xff, 0xff]).u32s(&[length as u32]).raw(&(1..=length as u8).collect::<Vec<_>>()).0;
+    let file = block_file(&[("ModelStamps", &[]), ("Contents/SketchBitmap7", &colors(16)), ("Contents/SketchBitmap8", &colors(12)), ("Contents/SketchBitmap9", &colors(5))]);
+    let file = Container::open(&file).unwrap();
+    for version in [6000, 7000, 12800] {
+        let all = [(1, "SketchBitmap7", Some([0, 1, 2, 255])), (2, "SketchBitmap8", None), (2, "SketchBitmap9", None), (1, "SketchBitmap5", None)];
+        let data = sketch_pictures(version, &all);
+        let found = pictures::sketched(&file, &data, 10, version);
+        assert_eq!(found.iter().map(|(sheet, picture)| (*sheet, picture.is_some())).collect::<Vec<_>>(), [(1, true), (2, true), (2, false), (1, false)]);
+        let picture = |i: usize| found[i].1.as_ref().unwrap();
+        assert!(picture(0).corners.iter().zip([0.1, 0.05, 0.12, 0.09]).all(|(a, b)| (a - b).abs() < 1e-12));
+        assert_eq!(pictures::size(&picture(0).file), Some([2, 2]));
+        // Two rows, each after a zero. The fourth of four bytes is not used.
+        let has = |i: usize, rows: &[u8]| picture(i).file.windows(rows.len()).any(|bytes| bytes == rows);
+        assert!(has(0, &[0, 1, 2, 3, 0, 5, 6, 7, 1, 0, 9, 10, 11, 2, 13, 14, 15, 255]));
+        assert!(has(1, &[0, 1, 2, 3, 255, 4, 5, 6, 255, 0, 7, 8, 9, 255, 10, 11, 12, 255]));
+        // Data that stops early, or a count that is far too large.
+        for end in 0..data.len() {
+            pictures::sketched(&file, &data[..end], 10, version);
+        }
+        let mut broken = data.clone();
+        broken[40..44].fill(0xff);
+        assert_eq!(pictures::sketched(&file, &broken, 10, version).len(), 5);
+    }
+}
+
+#[test]
+fn finds_the_objects_of_older_files() {
+    let item = |bytes: Bytes, number: u32| {
+        let corners = [0.1, 0.2, 0.0, 0.3, 0.1, 0.0];
+        bytes.raw(&[0, 1, 0, 0]).u32s(&[number, 0]).raw(&[0, 1, 0, 0, 0, 0, 0x55]).f64s(&corners).zeros(40)
+    };
+    let list = item(Bytes::default().u32s(&[2]).raw(&[0xff, 0xff, 0, 0, 9, 0]).raw(b"CRectItem"), 2);
+    let list = item(list.u16(0x8001), 5);
+    let bitmap = Bytes::default().raw(b"BM").u32s(&[60]).zeros(54);
+    let file = compound(&[("CONTENTS", "Embedding 2", &bitmap.0), ("Workbook", "Embedding 5", &[1; 9]), ("OleItems", "Contents", &list.0)]);
+    let found = pictures::embedded(&Container::open(&file).unwrap());
+    // The other one is a table of another program.
+    assert_eq!(found.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false]);
+    assert_eq!(found[0].as_ref().unwrap().corners, [0.1, 0.1, 0.3, 0.2]);
 }
 
 #[test]
@@ -172,6 +249,12 @@ fn knows_views_in_pieces_and_parts_of_views() {
     assert_eq!(data[mark..mark + 2], [1, 0x80]);
     let outlines = outlines::read(&data, VERSION, 3);
     assert!(outlines.is_whole);
+    let data = views(&[(FRONT, 9, &[]), (FRONT, 11, &[])]);
+    let mut kinds = Vec::new();
+    for view in outlines::read(&data, VERSION, 2).views {
+        each_edge(&data, view[0], VERSION, |kind, _| kinds.push(kind));
+    }
+    assert_eq!(kinds, [Edge::Explode]);
     let flat: Vec<Vec<bool>> = outlines.views.iter().map(|pieces| pieces.iter().map(|head| head.is_flat).collect()).collect();
     assert_eq!(flat, [vec![true; 3], vec![true], vec![false]]);
 }
@@ -192,7 +275,8 @@ fn shows_previews_of_files_without_drawing_data() {
     let bitmap = Bytes::default().u32s(&[0, 40, 8, 4]).u16(1).u16(24).zeros(24).zeros(8 * 4 * 3);
     let file = open(&compound(&[("ModelStamps", "Contents", &[0]), ("Preview", "", &bitmap.0)]));
     assert!(file.info().contains(r#"{"version":"SolidWorks","#));
-    assert!(file.compile("").picture(0).starts_with(b"BM"));
+    let mut scene = file.compile("");
+    assert!(scene.picture(0).starts_with(b"BM") && scene.notes().contains("Only the preview"));
 }
 
 #[test]
@@ -220,6 +304,36 @@ fn prefers_the_preview_to_a_drawing_without_some_views() {
     assert!(with(&streams[1], &sheet, 4).contains(PREVIEW));
     // Without a picture there is nothing better.
     assert!(with(half, b"", 4).contains("Plate"));
+}
+
+#[test]
+fn says_that_most_notes_are_missing() {
+    let file = drawing(VERSION);
+    let container = Container::open(&file).unwrap();
+    let streams = ["DisplayLists", "VBLists"].map(|name| container.stream("Contents", name).unwrap());
+    let mark = format!("_DL_VERSION_{VERSION}/Stamp");
+    let picture = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[0, 0, 0, 9, 0, 0, 0, 9]].concat();
+    let with = |notes: &str, pictures: usize| {
+        let mut parts: Vec<(&str, &[u8])> = vec![
+            ("ModelStamps", &[0]),
+            (&mark, &[0]),
+            ("Contents/DisplayLists", &streams[0]),
+            ("Contents/VBLists", &streams[1]),
+            ("swXmlContents/KeyWords", notes.as_bytes()),
+        ];
+        parts.extend(["Images/Sheet_0", "Images/Sheet_1"].iter().take(pictures).map(|name| (*name, &*picture)));
+        open(&block_file(&parts))
+    };
+    let (known, lost) = ("<Note>PLATE WITH RECESS</Note>", "<Note>Paint it green</Note>".repeat(3));
+    // Some that are not there are only hidden.
+    let few = format!("{}{lost}", known.repeat(3));
+    assert!(with(&few, 2).info().contains("Plate") && with(&few, 2).compile("Plate").notes.is_empty());
+    // The pictures show all of them, if there is one of every sheet.
+    let most = format!("{known}{lost}");
+    assert!(with(&most, 2).info().contains(PREVIEW));
+    for pictures in [0, 1] {
+        assert!(with(&most, pictures).compile("Plate").notes[0].starts_with("3 notes of this drawing"));
+    }
 }
 
 #[test]

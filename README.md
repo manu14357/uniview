@@ -508,8 +508,12 @@ too.
 
 A SolidWorks drawing (`.slddrw`) is shown as it was last saved, with all its
 sheets; the parts and assemblies it was made from are not needed. This works for
-files saved with SolidWorks 2008 and later. Views that were saved shaded are
-shown shaded. Of older files, only the saved preview picture is shown.
+files saved with SolidWorks 2008 and later. It has the views with their
+dimensions and notes, sketches, bend lines and explode lines, and the logos.
+Views that were saved shaded are shown shaded, with a light of the viewer's own.
+The status bar says what of a sheet could not be read, if there is anything. Of
+older files, and of drawings that were saved without their views or notes, only
+the saved preview picture is shown.
 
 An Inventor drawing (`.idw`) is shown as it was last saved too, with its sheets,
 views, dimensions, notes, hatches, logos and the shading of views; the models are

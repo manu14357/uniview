@@ -1,8 +1,16 @@
 //! Pictures in a drawing: logos and the like, and those SolidWorks keeps to
 //! show what is in the file before it is opened.
 
-use uniview_solidworks::bytes::{find, u16_at, u32_at};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use uniview_solidworks::bytes::{f64_at, find, u16_at, u32_at, Reader};
 use uniview_solidworks::compound::Compound;
+use uniview_solidworks::container::Container;
+
+use crate::commands::TEXT;
+use crate::png;
 
 const OLE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const BMP_HEADER: usize = 14;
@@ -10,41 +18,158 @@ const BMP_HEADER: usize = 14;
 const MASKS: u32 = 3;
 /// Longest side of a sheet in metres.
 const LARGEST: f64 = 100.0;
+/// More pictures or sheets than this is a damaged file.
+const MOST: u32 = 10_000;
+/// SolidWorks 2014. Sketch pictures have one more number from here on.
+const WITH_KINDS: u32 = 7000;
 
 pub struct Picture {
     /// Left, bottom, right and top, in metres on the sheet.
     pub corners: [f64; 4],
     /// A picture file.
-    pub file: Vec<u8>,
+    pub file: Rc<[u8]>,
 }
 
-/// The pictures of all sheets. Those in a format that only other programs can
-/// show are left out, but counted: their place is empty.
-pub fn embedded(data: &[u8]) -> Vec<Option<Picture>> {
+/// The objects of other programs on all sheets. Those that only these programs
+/// can show are left out, but counted: their place is empty.
+pub fn embedded(file: &Container) -> Vec<Option<Picture>> {
+    let data = file.stream("Contents", "OleItems").unwrap_or_default();
     let mut pictures = Vec::new();
     let mut at = 0;
-    while let Some(start) = find(data, &OLE, at, data.len()) {
+    while let Some(start) = find(&data, &OLE, at, data.len()) {
         let Some(end) = end_of_compound(&data[start..]).map(|length| start + length) else { break };
-        let file = Compound::open(&data[start..end.min(data.len())]).and_then(|file| bitmap(&file));
-        // Two bytes, then the corners at the top left and the bottom right.
-        let number = |i: usize| data.get(end + 2 + 8 * i..)?.first_chunk().map(|b| f64::from_le_bytes(*b));
-        let corners = [number(0), number(4), number(3), number(1)];
-        let picture = file.zip(corners.into_iter().collect::<Option<Vec<_>>>()).and_then(|(file, c)| {
-            let corners = [c[0].min(c[2]), c[1].min(c[3]), c[0].max(c[2]), c[1].max(c[3])];
-            let is_place = corners.iter().all(|v| v.abs() < LARGEST) && corners[2] > corners[0] && corners[3] > corners[1];
-            is_place.then_some(Picture { corners, file })
-        });
-        pictures.push(picture);
+        let object = Compound::open(&data[start..end.min(data.len())]);
+        let bitmap = object.and_then(|object| bitmap(|name| object.stream(object.entry_in("", name)?)));
+        pictures.push(picture(bitmap, corners(&data, end + 2)));
         at = end;
+    }
+    // In older files each has a folder of its own.
+    if pictures.is_empty() {
+        for (number, place) in items(&data) {
+            let bitmap = bitmap(|name| file.stream_of(&format!("Embedding {number}"), name));
+            pictures.push(picture(bitmap, corners(&data, place)));
+        }
     }
     pictures
 }
 
-fn bitmap(file: &Compound) -> Option<Vec<u8>> {
-    let stream = |name| file.stream(file.entry_in("", name)?);
+/// The number of every object that is not in the list itself, and where its
+/// corners are.
+fn items(data: &[u8]) -> Vec<(u32, usize)> {
+    const NEXT: [u8; 5] = [0x80, 0, 1, 0, 0];
+    let count = u32_at(data, 0).unwrap_or(0);
+    // The first one comes with the name of its class.
+    let mut start = u16_at(data, 8).map(|length| 10 + usize::from(length));
+    let mut items = Vec::new();
+    while let Some((at, number)) = start.and_then(|at| Some((at, u32_at(data, at + 4)?))).filter(|_| items.len() < count as usize) {
+        items.push((number, at + 19));
+        start = find(data, &NEXT, at + 4, data.len()).map(|at| at + 1);
+    }
+    items
+}
+
+/// Left, bottom, right and top, from the corners at the top left and the
+/// bottom right.
+fn corners(data: &[u8], at: usize) -> Option<[f64; 4]> {
+    let [x0, y0, x1, y1] = [f64_at(data, at)?, f64_at(data, at + 8)?, f64_at(data, at + 24)?, f64_at(data, at + 32)?];
+    Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
+}
+
+fn picture(file: Option<Vec<u8>>, corners: Option<[f64; 4]>) -> Option<Picture> {
+    Some(Picture { corners: corners.filter(is_place)?, file: file?.into() })
+}
+
+fn is_place(corners: &[f64; 4]) -> bool {
+    corners.iter().all(|v| v.abs() < LARGEST) && corners[2] > corners[0] && corners[3] > corners[1]
+}
+
+fn bitmap<'a>(stream: impl Fn(&str) -> Option<Cow<'a, [u8]>>) -> Option<Vec<u8>> {
     let data = stream("CONTENTS").or_else(|| Some(stream("\u{1}Ole10Native")?.get(4..)?.to_vec().into()))?;
     let length = (u32_at(&data, 2)? as usize).clamp(BMP_HEADER, data.len());
     data.starts_with(b"BM").then(|| data[..length].to_vec())
+}
+
+/// The pictures in sketches, such as a logo in a title block, which `display`
+/// lists after the views. Each has the number of its sheet from 1 on; it is 0
+/// when that cannot be read.
+pub fn sketched(file: &Container, display: &[u8], from: usize, version: u32) -> Vec<(u32, Option<Picture>)> {
+    const CLASS: &[u8] = b"moSketchBitmap_c";
+    let Some(class) = find(display, CLASS, from, display.len()) else { return Vec::new() };
+    let count = u32_at(display, class - 10).unwrap_or(0).min(MOST);
+    let mut files: HashMap<String, Rc<[u8]>> = HashMap::new();
+    let (mut at, mut pictures) = (class, Vec::new());
+    for _ in 0..count {
+        let Some(sketch) = Sketched::read(display, &mut at, version) else {
+            // The next ones cannot be told apart either.
+            pictures.push((0, None));
+            break;
+        };
+        let mut file = || match files.get(&sketch.name) {
+            Some(file) => Some(file.clone()),
+            None => {
+                let file: Rc<[u8]> = sketch.file(&file.stream("Contents", &sketch.name)?)?.into();
+                files.insert(sketch.name.clone(), file.clone());
+                Some(file)
+            }
+        };
+        let picture = sketch.corners.and_then(|corners| Some(Picture { corners, file: file()? }));
+        pictures.push((sketch.sheet, picture));
+    }
+    pictures
+}
+
+struct Sketched<'a> {
+    corners: Option<[f64; 4]>,
+    size: [u32; 2],
+    /// Of the stream with its colours.
+    name: String,
+    /// A byte for every pixel.
+    opacity: Option<&'a [u8]>,
+    sheet: u32,
+}
+
+impl<'a> Sketched<'a> {
+    fn read(data: &'a [u8], at: &mut usize, version: u32) -> Option<Self> {
+        const NAME: &[u8] = b"S\0k\0e\0t\0c\0h\0B\0i\0t\0m\0a\0p\0";
+        /// A mark and the length come before a text.
+        const HEAD: usize = 4;
+        /// The place, the size of a pixel and the number of pixels.
+        const NUMBERS: usize = 60;
+        let start = find(data, NAME, *at, data.len())?;
+        *at = start + NAME.len();
+        let first = start.checked_sub(HEAD + NUMBERS)?;
+        let [x, y, width, height] = [f64_at(data, first)?, f64_at(data, first + 8)?, f64_at(data, first + 24)?, f64_at(data, first + 32)?];
+        let size = [u32_at(data, first + 48)?, u32_at(data, first + 52)?];
+        let mut reader = Reader::new(data, start - HEAD);
+        let name = reader.text()?;
+        reader.skip(if version < WITH_KINDS { 20 } else { 24 })?;
+        let opacity = if reader.u8()? == 1 { Some(reader.take((size[0] as usize).checked_mul(size[1] as usize)?)?) } else { None };
+        // The sheet is the last number, before the next picture or an empty text.
+        let after = |length: usize| {
+            let end = reader.at + length;
+            let is_end = data.get(end + 4..)?.starts_with(&TEXT) || *data.get(end + 5)? == 0x80;
+            u32_at(data, end).filter(|sheet| is_end && (1..=MOST).contains(sheet))
+        };
+        let sheet = after(72).or_else(|| after(76)).unwrap_or(0);
+        *at = reader.at;
+        let corners = [x, y, x + width * f64::from(size[0]), y + height * f64::from(size[1])];
+        Some(Self { corners: is_place(&corners).then_some(corners), size, name, opacity, sheet })
+    }
+
+    /// Its colours, which start after a mark and their length, as a PNG file.
+    fn file(&self, colors: &[u8]) -> Option<Vec<u8>> {
+        let colors = colors.get(6..)?;
+        let [width, height] = self.size.map(|side| side as usize);
+        let count = width.checked_mul(height).filter(|count| *count > 0)?;
+        let bytes = match colors.len() / count {
+            3 => 3,
+            4 => 4,
+            _ => return None,
+        };
+        let opacity = |i: usize| self.opacity.map_or(255, |opacity| opacity[i]);
+        let pixels: Vec<u8> = colors.chunks_exact(bytes).take(count).enumerate().flat_map(|(i, c)| [c[0], c[1], c[2], opacity(i)]).collect();
+        Some(png::file(self.size[0], self.size[1], pixels.chunks_exact(4 * width)))
+    }
 }
 
 /// The length of a compound file at the start of other data: its sectors up to

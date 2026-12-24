@@ -13,6 +13,26 @@ pub fn sheets(keywords: &[u8]) -> Vec<(String, usize)> {
     sheets
 }
 
+/// The texts of all notes, but not the scales that SolidWorks adds to views and
+/// mostly does not show.
+pub fn notes(keywords: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(keywords);
+    let notes = text.split("<Note>").skip(1).filter_map(|rest| Some(plain(rest.split_once("</Note>")?.0)));
+    notes.filter(|note| !note.trim_start().starts_with("SCALE")).collect()
+}
+
+/// How many notes have no line in common with these texts, which are what is
+/// drawn. Spaces and signs do not count: signs can be drawn in another way.
+pub fn missing(notes: &[String], texts: &[String]) -> usize {
+    let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let drawn = letters(&texts.concat());
+    let is_missing = |note: &&String| {
+        let mut lines = note.lines().map(letters).filter(|line| line.chars().count() > 1).peekable();
+        lines.peek().is_some() && !lines.any(|line| drawn.contains(&line))
+    };
+    notes.iter().filter(is_missing).count()
+}
+
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let value = tag.split(&format!("{name}=\"")).nth(1)?;
     value.split('"').next()
@@ -53,6 +73,16 @@ fn plain(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_notes_that_are_not_drawn() {
+        let keywords = b"<Note>M3 Clearance\r\n2 places</Note><Note>SCALE 1 : 1</Note><Note>A &amp; B<MOD-DIAM></Note><Note>A</Note><Note>Not here</Note><Note>";
+        let notes = notes(keywords);
+        assert_eq!(notes.len(), 4);
+        assert_eq!(missing(&notes, &["Clearance M3  clear".into(), "ance".into(), "a&b".into(), " mod-diam".into()]), 1);
+        assert_eq!(missing(&notes, &[]), 3);
+        assert_eq!(missing(&[], &[]), 0);
+    }
 
     #[test]
     fn counts_the_views_of_each_sheet() {
