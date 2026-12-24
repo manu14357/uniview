@@ -1,6 +1,69 @@
 /* @ts-self-types="./slddrw.d.ts" */
 
 /**
+ * A model ready for the viewer. Each buffer can be taken once.
+ */
+export class PackedModel {
+    static __wrap(ptr) {
+        const obj = Object.create(PackedModel.prototype);
+        obj.__wbg_ptr = ptr;
+        PackedModelFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        PackedModelFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_packedmodel_free(ptr, 0);
+    }
+    /**
+     * Parts, mesh ranges, bounds and notes as JSON; see `protocol.ts`.
+     * @returns {string}
+     */
+    info() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.packedmodel_info(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Of each block its vertices, indices and edge lines, one after the other.
+     * @returns {Array<any>}
+     */
+    takeBlocks() {
+        const ret = wasm.packedmodel_takeBlocks(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Per placed mesh: mesh, node, and the node's colour as RGBA bytes.
+     * @returns {Uint32Array}
+     */
+    takeLinks() {
+        const ret = wasm.packedmodel_takeLinks(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Per placed mesh its 3x4 matrix, row by row.
+     * @returns {Float32Array}
+     */
+    takeMatrices() {
+        const ret = wasm.packedmodel_takeMatrices(this.__wbg_ptr);
+        return ret;
+    }
+}
+if (Symbol.dispose) PackedModel.prototype[Symbol.dispose] = PackedModel.prototype.free;
+
+/**
  * A drawn sheet. Each buffer can be taken once.
  */
 export class SheetScene {
@@ -213,14 +276,75 @@ export class SolidWorksDrawing {
     }
 }
 if (Symbol.dispose) SolidWorksDrawing.prototype[Symbol.dispose] = SolidWorksDrawing.prototype.free;
+
+/**
+ * From now on `callback` gets what there is of a scene now and then, each time
+ * only what is new. Without one, scenes are only shown whole.
+ * @param {Function | null} [callback]
+ */
+export function onLook(callback) {
+    wasm.onLook(isLikeNone(callback) ? 0 : addToExternrefTable0(callback));
+}
+
+/**
+ * A panic ends the engine with no more than "unreachable" otherwise.
+ */
+export function report_panics() {
+    wasm.report_panics();
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
         __wbg___wbindgen_throw_9c31b086c2b26051: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_call_dfde26266607c996: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = arg0.call(arg1, arg2);
+            return ret;
+        }, arguments); },
+        __wbg_error_a881347c5a7d64c4: function(arg0, arg1) {
+            console.error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_length_56fcd3e2b7e0299d: function(arg0) {
+            const ret = arg0.length;
+            return ret;
+        },
+        __wbg_new_310879b66b6e95e1: function() {
+            const ret = new Array();
+            return ret;
+        },
         __wbg_new_from_slice_269e35316ed2d061: function(arg0, arg1) {
             const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_new_from_slice_7a419f18ea6472bf: function(arg0, arg1) {
+            const ret = new Float32Array(getArrayF32FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_new_from_slice_f92bf65e9a895613: function(arg0, arg1) {
+            const ret = new Uint32Array(getArrayU32FromWasm0(arg0, arg1));
+            return ret;
+        },
+        __wbg_now_81363d44c96dd239: function() {
+            const ret = Date.now();
+            return ret;
+        },
+        __wbg_packedmodel_new: function(arg0) {
+            const ret = PackedModel.__wrap(arg0);
+            return ret;
+        },
+        __wbg_prototypesetcall_5f9bdc8d75e07276: function(arg0, arg1, arg2) {
+            Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
+        },
+        __wbg_push_b77c476b01548d0a: function(arg0, arg1) {
+            const ret = arg0.push(arg1);
+            return ret;
+        },
+        __wbg_set_24d0fa9e104112f9: function(arg0, arg1, arg2) {
+            arg0.set(getArrayU8FromWasm0(arg1, arg2));
+        },
+        __wbg_subarray_7c6a0da8f3b4a1ba: function(arg0, arg1, arg2) {
+            const ret = arg0.subarray(arg1 >>> 0, arg2 >>> 0);
             return ret;
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
@@ -244,12 +368,21 @@ function __wbg_get_imports() {
     };
 }
 
+const PackedModelFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_packedmodel_free(ptr, 1));
 const SheetSceneFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_sheetscene_free(ptr, 1));
 const SolidWorksDrawingFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_solidworksdrawing_free(ptr, 1));
+
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}
 
 function getArrayF32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
@@ -305,6 +438,19 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function handleError(f, args) {
+    try {
+        return f.apply(this, args);
+    } catch (e) {
+        const idx = addToExternrefTable0(e);
+        wasm.__wbindgen_exn_store(idx);
+    }
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray8ToWasm0(arg, malloc) {

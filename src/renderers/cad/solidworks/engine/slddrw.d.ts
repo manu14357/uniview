@@ -2,6 +2,31 @@
 /* eslint-disable */
 
 /**
+ * A model ready for the viewer. Each buffer can be taken once.
+ */
+export class PackedModel {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Parts, mesh ranges, bounds and notes as JSON; see `protocol.ts`.
+     */
+    info(): string;
+    /**
+     * Of each block its vertices, indices and edge lines, one after the other.
+     */
+    takeBlocks(): Array<any>;
+    /**
+     * Per placed mesh: mesh, node, and the node's colour as RGBA bytes.
+     */
+    takeLinks(): Uint32Array;
+    /**
+     * Per placed mesh its 3x4 matrix, row by row.
+     */
+    takeMatrices(): Float32Array;
+}
+
+/**
  * A drawn sheet. Each buffer can be taken once.
  */
 export class SheetScene {
@@ -49,6 +74,17 @@ export class SolidWorksDrawing {
     constructor(bytes: Uint8Array);
 }
 
+/**
+ * From now on `callback` gets what there is of a scene now and then, each time
+ * only what is new. Without one, scenes are only shown whole.
+ */
+export function onLook(callback?: Function | null): void;
+
+/**
+ * A panic ends the engine with no more than "unreachable" otherwise.
+ */
+export function report_panics(): void;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -71,6 +107,15 @@ export interface InitOutput {
     readonly solidworksdrawing_compile: (a: number, b: number, c: number) => number;
     readonly solidworksdrawing_info: (a: number) => [number, number];
     readonly solidworksdrawing_new: (a: number, b: number) => [number, number, number];
+    readonly __wbg_packedmodel_free: (a: number, b: number) => void;
+    readonly onLook: (a: number) => void;
+    readonly packedmodel_info: (a: number) => [number, number];
+    readonly packedmodel_takeBlocks: (a: number) => any;
+    readonly packedmodel_takeLinks: (a: number) => any;
+    readonly packedmodel_takeMatrices: (a: number) => any;
+    readonly report_panics: () => void;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
