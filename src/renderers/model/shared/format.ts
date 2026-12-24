@@ -17,4 +17,9 @@ export interface ModelFormat {
    * readers apart that share an extension.
    */
   detect?: (head: Uint8Array, ascii: string) => SupportedFormat | null;
+  /**
+   * Matches the names of the streams, or of the files in an archive, that the
+   * engine reads, with their folders. Of a large file only those are given to it.
+   */
+  needs?: RegExp;
 }
