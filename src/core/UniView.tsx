@@ -13,6 +13,7 @@ import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
 import { MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
+import { isZip } from '../preview/archive';
 import { previewModel, type ModelPreview } from '../preview/readPreview';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { createLoadClock } from '../ui/LoadTime';
@@ -143,6 +144,9 @@ const LARGEST_LOCAL_DRAWN = 150e6;
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
 /** Web pages larger than this are shown as their source. */
 const LARGEST_PAGE = 256 * 1024 * 1024;
+
+/** Names of all files in a document but films and sounds. */
+const NO_MEDIA = /^(?!.*\.(mp4|m4v|mov|avi|wmv|asf|mpe?g|mkv|webm|mp3|m4a|wav|wma|aac|aiff?)$)/i;
 
 /** The viewer that reads a large file in pieces, if one does. */
 function largeFamily(format: SupportedFormat, size: number): FormatFamily | null {
@@ -290,18 +294,22 @@ export function UniView({
         const known = recall.found;
         let format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
         if (source.large && !(format && largeFamily(format, source.large.size))) {
-          const { size } = source.large;
-          if (size > MOST_BYTES) {
-            const cause = new TooLargeError(size);
+          const { large } = source;
+          // Films and sounds are most of a large presentation, and not played.
+          const needs = isZip(new Uint8Array(source.data)) ? NO_MEDIA : undefined;
+          const { neededBlock } = await import('./needed');
+          const onProgress = (progress: number) => setState({ phase: 'loading', progress });
+          const block = neededBlock(large, needs, onProgress).then((piece) => (piece instanceof Blob ? large.whole(onProgress) : piece));
+          const data = await block.catch((cause: unknown) => {
+            if (!(cause instanceof TooLargeError)) throw cause;
             fail({ code: 'PARSE_FAILED', message: cause.message, format: format ?? undefined, cause }, source);
-            return;
-          }
-          const data = await source.large.whole((progress) => setState({ phase: 'loading', progress }));
+          });
+          if (!data) return;
           if (controller.signal.aborted) return;
-          source = { ...source, data, large: undefined };
+          source = { ...source, data, large: undefined, original: data.byteLength < large.size ? large : undefined };
           format = detectFormat({ ...source, explicit: explicitFormat });
         }
-        const size = known?.fileSize ?? source.large?.size ?? source.data.byteLength;
+        const size = known?.fileSize ?? (source.large ?? source.original)?.size ?? source.data.byteLength;
         if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
           fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
@@ -385,9 +393,9 @@ export function UniView({
   const download = useCallback(() => {
     const name = source?.name ?? preview?.name;
     if (!name) return;
-    const save = async ({ data, large, mime }: LoadedSource) =>
-      downloadBlob(new Blob([large ? await large.toBlob() : data], { type: mime ?? undefined }), name);
-    if (source && ((!isRemembered && !source.large) || !file)) {
+    const save = async ({ data, large, original = large, mime }: LoadedSource) =>
+      downloadBlob(new Blob([original ? await original.toBlob() : data], { type: mime ?? undefined }), name);
+    if (source && ((!isRemembered && !source.large && !source.original) || !file)) {
       void save(source);
       return;
     }

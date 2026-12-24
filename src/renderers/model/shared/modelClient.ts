@@ -1,4 +1,4 @@
-import { LargeFile, MOST_BYTES, TooLargeError } from '../../../core/largeFile';
+import { LargeFile } from '../../../core/largeFile';
 import { engineUrl } from '../engineUrls';
 import { Growing } from './assembly';
 import type { ModelFormat } from './format';
@@ -306,7 +306,7 @@ async function sceneOf(answer: Promise<WorkerResponse>) {
  * the read up, and stops the workers that are busy with nothing else.
  */
 export async function openModel(
-  { engine, exact }: ModelFormat,
+  { engine, exact, needs }: ModelFormat,
   fileName: string,
   file: ArrayBuffer | LargeFile,
   onLook?: (soFar: () => ModelScene) => void,
@@ -320,8 +320,8 @@ export async function openModel(
     file instanceof LargeFile && IN_PIECES[engine]?.test(String.fromCharCode(...new Uint8Array(file.head).subarray(0, 1024)));
   if (!(file instanceof LargeFile)) request.bytes = file;
   else if (!inPieces) {
-    if (size > MOST_BYTES) throw new TooLargeError(size);
-    request.bytes = file.blob ?? (await file.whole(onProgress));
+    const { neededBlock } = await import('../../../core/needed');
+    request.bytes = await neededBlock(file, needs, onProgress);
   }
   if (signal?.aborted) throw aborted();
   if (exact) request.exact = { engine: exact, wasmUrl: engineUrl(exact) };

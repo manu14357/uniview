@@ -72,6 +72,11 @@ stand in for them, and calls `start_nodes_again()` before it adds the real ones.
 `tests/unit/looks.test.ts` checks for every format that a model that grew is the
 same as one read in one go.
 
+Of a file from 64 MB on, an engine only gets what it reads. `needs` in the
+format's `index.ts` matches the names of these streams, or files in an archive;
+change it when the engine reads another one. `src/core/needed/` makes a smaller
+file of the same kind with them, so the engine does not notice.
+
 Where making the meshes takes most of the time, make the largest first:
 `largest_first` in the `brep` crate gives the order, and `reorder_meshes` tells
 the scene about it if its nodes have their mesh numbers already.
