@@ -10,7 +10,7 @@ import {
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
-import { bufferOf, MOST_BYTES, TooLargeError } from './largeFile';
+import { MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { isZip } from '../preview/archive';
@@ -286,8 +286,9 @@ export function UniView({
           // Films and sounds are most of a large presentation, and not played.
           const needs = isZip(new Uint8Array(source.data)) ? NO_MEDIA : undefined;
           const { neededBlock } = await import('./needed');
-          const block = neededBlock(large, needs, (progress) => setState({ phase: 'loading', progress }));
-          const data = await block.then(bufferOf).catch((cause: unknown) => {
+          const onProgress = (progress: number) => setState({ phase: 'loading', progress });
+          const block = neededBlock(large, needs, onProgress).then((piece) => (piece instanceof Blob ? large.whole(onProgress) : piece));
+          const data = await block.catch((cause: unknown) => {
             if (!(cause instanceof TooLargeError)) throw cause;
             fail({ code: 'PARSE_FAILED', message: cause.message, format: format ?? undefined, cause }, source);
           });
@@ -296,7 +297,7 @@ export function UniView({
           source = { ...source, data, large: undefined, original: data.byteLength < large.size ? large : undefined };
           format = detectFormat({ ...source, explicit: explicitFormat });
         }
-        const size = known?.fileSize ?? source.large?.size ?? source.data.byteLength;
+        const size = known?.fileSize ?? (source.large ?? source.original)?.size ?? source.data.byteLength;
         if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
           fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;

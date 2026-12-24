@@ -1,7 +1,7 @@
 import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { withJtSegment } from '../unit/hugeFiles';
+import { withJtSegment, withMember } from '../unit/hugeFiles';
 
 /** From 64 MB on, files are read in pieces of 32 MB. */
 const SIZE = 80 << 20;
@@ -66,6 +66,15 @@ test('a CSV file can have more rows than a spreadsheet', async ({ page }, testIn
   await expect(page.locator('.uv-sheet-value')).toHaveText(`Town ${(count - 1) % 100}`);
 });
 
+/** Writes the start and the end of a file: the disk need not hold what is between them, and nobody reads it. */
+async function writeHuge(path: string, huge: Blob, needed: number) {
+  const file = openSync(path, 'w');
+  for (const from of [0, huge.size - needed]) {
+    writeSync(file, new Uint8Array(await huge.slice(from, from + needed).arrayBuffer()), 0, needed, from);
+  }
+  closeSync(file);
+}
+
 test('of a JT file above 2.1 GB only the parts that are shown are read', async ({ page }, testInfo) => {
   const small = join(import.meta.dirname, '../../src/renderers/model/jt/rust/assets/warm-up.jt');
   await page.goto('./');
@@ -76,18 +85,21 @@ test('of a JT file above 2.1 GB only the parts that are shown are read', async (
   const expected = (await size.textContent())!;
 
   const exactShape = 17;
-  const added = 2.5e9;
-  const start = readFileSync(small);
-  const huge = withJtSegment(start, exactShape, added);
+  const file = readFileSync(small);
   const path = testInfo.outputPath('huge.jt');
-  const file = openSync(path, 'w');
-  // The disk need not hold what is between the two.
-  for (const [from, to] of [[0, start.length], [start.length + added, huge.size]]) {
-    writeSync(file, new Uint8Array(await huge.slice(from, to).arrayBuffer()), 0, to - from, from);
-  }
-  closeSync(file);
+  await writeHuge(path, withJtSegment(file, exactShape, 2.5e9), file.length + 1000);
   await page.goto('./');
   await input.setInputFiles(path);
   await expect(size).toHaveText(expected, OPENED);
   await expect(page.locator('.uv-load-time')).toHaveText(/^[\d,]+ ms$/);
+});
+
+test('a presentation opens without the films in it', async ({ page }, testInfo) => {
+  const file = readFileSync(join(import.meta.dirname, '../../demo/public/samples/project-review.pptx'));
+  const path = testInfo.outputPath('huge.pptx');
+  await writeHuge(path, withMember(file, 'ppt/media/media1.mp4', 2.5e9), file.length + 1000);
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles(path);
+  await expect(page.locator('.uv-page-text').first()).toContainText('Controls upgrade', OPENED);
+  await expect(page.locator('.info')).toContainText('PPTX');
 });

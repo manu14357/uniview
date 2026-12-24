@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { largeBlob, largeBytes, MOST_BYTES, sizeOf, TooLargeError, type Part } from '../../src/core/largeFile';
+import { largeBlob, largeBytes, LargeFile, MOST_BYTES, sizeOf, TooLargeError, type Part } from '../../src/core/largeFile';
 import { neededBlock, neededParts } from '../../src/core/needed';
 import { compoundParts } from '../../src/core/needed/compound';
 import { MODEL_FORMATS } from '../../src/renderers/model/formats';
@@ -58,6 +58,17 @@ describe('what is needed of a file above the limit of browsers', () => {
     expect(error).toBeInstanceOf(TooLargeError);
     expect((error as Error).message).toBe('This file has 2.5 GB. In a browser, files of its kind can have up to 2.1 GB.');
     expect(new TooLargeError(5e9, 3e9).message).toContain('5.0 GB, and 3.0 GB of them are needed');
+  });
+
+  it('is found in a download, too, whose server sends no parts', async () => {
+    const [, engine, file, huge] = FILES[2];
+    const blob = huge(file);
+    const pieces = async function* () {
+      for (let at = 0; at < blob.size; at += 2 ** 28) yield blob.slice(at, at + 2 ** 28);
+    };
+    const download = new LargeFile(blob.size, await blob.slice(0, 65536).arrayBuffer(), pieces);
+    const block = (await neededBlock(download)) as ArrayBuffer;
+    expect(await sceneOf(engine, new Uint8Array(block))).toEqual(await sceneOf(engine, file));
   });
 
   it('is not looked for in files that are laid out in another way', async () => {

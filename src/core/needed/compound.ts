@@ -55,6 +55,8 @@ export async function compoundParts(file: Source, head: Uint8Array, needs: RegEx
   if (linkBytes.length < tables.length * sector) return null;
   const links = new Uint32Array(linkBytes.buffer);
 
+  /** Only in a damaged file do its streams have more sectors than there are. */
+  let unused = links.length;
   /** The sectors from `start` on that hold `size` bytes, or all; fails if some are missing. */
   const chain = (start: number, size: number): Run[] => {
     const runs: Run[] = [];
@@ -63,7 +65,7 @@ export async function compoundParts(file: Source, head: Uint8Array, needs: RegEx
       const last = runs.at(-1);
       if (last?.[1] === at) last[1]++;
       else runs.push([at, at + 1]);
-      if (at >= links.length) throw new RangeError('A stream leaves the file.');
+      if (at >= links.length || unused-- === 0) throw new RangeError('A stream leaves the file.');
       at = links[at];
     }
     if (left > 0 && size < Infinity) throw new RangeError('A stream is cut short.');

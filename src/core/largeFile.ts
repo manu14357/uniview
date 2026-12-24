@@ -28,8 +28,6 @@ export type OnProgress = (fraction: number) => void;
 /** A piece that is in memory, or one that is still in its file. */
 export type Piece = ArrayBuffer | Blob;
 
-export const bufferOf = (piece: Piece): Promise<ArrayBuffer> => (piece instanceof Blob ? piece.arrayBuffer() : Promise.resolve(piece));
-
 /** Bytes made anew, or those of a file from one place to another. */
 export type Part = Uint8Array<ArrayBuffer> | readonly [start: number, end: number];
 /** Puts parts of a file, or of its bytes, together to one block. */

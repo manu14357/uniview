@@ -32,6 +32,8 @@ const NAMED: [start: number[], find: Find][] = [
   [[], archiveParts], // its reader finds out: the files of SolidWorks have no fixed start
 ];
 
+const finderFor = (head: Uint8Array, needs?: RegExp) => [...UNNAMED, ...(needs ? NAMED : [])].find(([start]) => startsWith(head, start))?.[1];
+
 /**
  * The parts of a file that make a smaller one of the same kind, with only what
  * its reader uses: the streams or files in it whose names `needs` matches.
@@ -40,7 +42,7 @@ const NAMED: [start: number[], find: Find][] = [
 export async function neededParts(file: LargeFile, needs?: RegExp): Promise<Part[] | null> {
   const { size, take } = file;
   const head = new Uint8Array(file.head);
-  const [, find] = [...UNNAMED, ...(needs ? NAMED : [])].find(([start]) => startsWith(head, start)) ?? [];
+  const find = finderFor(head, needs);
   if (!find || !take) return null;
   const read: Source['read'] = async (parts) => new Uint8Array(await take(parts));
   const parts = await find({ size, read }, head, needs!).catch((error: unknown) => {
@@ -52,11 +54,11 @@ export async function neededParts(file: LargeFile, needs?: RegExp): Promise<Part
   return parts?.every(isInside) && sizeOf(parts) < size * (1 - WORTH) ? parts : null;
 }
 
-/** What the reader of a file needs of it, in one block. */
+/** What the reader of a file needs of it, in one block. A file on the computer of which all is needed is given as it is. */
 export async function neededBlock(file: LargeFile, needs?: RegExp, onProgress?: OnProgress): Promise<Piece> {
   let from = file;
   let parts = await neededParts(from, needs);
-  if (!parts && file.size > MOST_BYTES && !file.blob && needs) {
+  if (!parts && file.size > MOST_BYTES && !file.blob && finderFor(new Uint8Array(file.head), needs)) {
     // The browser can keep a download of any size, and give parts of it.
     from = await largeBlob(await file.toBlob(), file.signal ?? new AbortController().signal);
     parts = await neededParts(from, needs);
