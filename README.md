@@ -469,9 +469,9 @@ tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open
 too. Inventor drawings (`.idw`) are not shown: export them as PDF or DWG.
 
 A SolidWorks drawing (`.slddrw`) is shown as it was last saved, with all its
-sheets; the parts and assemblies it was made from are not needed. Two things can
-be missing: the outlines of a view that was saved shaded, and everything but the
-saved preview picture in files of about 2010 and before.
+sheets; the parts and assemblies it was made from are not needed. This works for
+files saved with SolidWorks 2008 and later. Of older ones only the saved preview
+picture is shown. The outlines of a view that was saved shaded can be missing.
 
 The format is detected from the file name, then the MIME type, then the
 file's first bytes. Pass `format` to override it.

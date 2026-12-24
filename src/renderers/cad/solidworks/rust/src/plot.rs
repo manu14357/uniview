@@ -24,7 +24,7 @@ const DASH_UNIT: f64 = 5.08;
 const INCH: f64 = 25.4;
 /// The size of a font for a text height of 1.
 const EM: f64 = 4.0 / 3.0;
-/// The size of text before the first font.
+/// In points.
 const USUAL_POINTS: u32 = 12;
 /// What an `i16` turn of the largest size stands for, in radians.
 const FULL_TURN: f64 = 0.5;
@@ -200,8 +200,7 @@ impl<'a> Plot<'a> {
 
     pub fn draw(&mut self, list: List) {
         let pen = Pen { rgb: [0; 3], layer: self.no_layer, pattern: 0, weight: WEIGHTS[0] };
-        let font = Font { height: -1.0, points: USUAL_POINTS, angle: 0.0, flags: 0, name: "Arial".into(), width: 1.0 };
-        self.run(list, &mut State { pen, font, area: None });
+        self.run(list, &mut State { pen, font: usual_font(), area: None });
     }
 
     fn run(&mut self, list: List, state: &mut State) {
@@ -308,8 +307,6 @@ impl<'a> Plot<'a> {
             Tangents::Removed => None,
         };
         let [hidden, hatch, border] = ["Hidden", "Crosshatch", "Detail"].map(|name| self.kind(name, 0));
-        // Views that show a part of another view have their edges in view coordinates.
-        let is_flat = head.direction == [0.0, 0.0, 1.0] && to_view.axes[2] != head.direction;
         let mut points: Vec<P> = Vec::new();
         each_edge(data, head, version, |kind, line| {
             let pen = match (kind, tangents) {
@@ -332,8 +329,8 @@ impl<'a> Plot<'a> {
             };
             points.clear();
             for point in line.points() {
-                let point = if is_flat { [0, 1, 2].map(|i| point[i] + to_sheet.offset[i]) } else { to_sheet.apply(to_view.apply(point)) };
-                let point = self.place(point);
+                let point = if head.is_flat { point } else { to_view.apply(point) };
+                let point = self.place(to_sheet.apply(point));
                 if points.last().is_none_or(|last| length(*last, point) > SAME) {
                     points.push(point);
                 }
@@ -439,7 +436,16 @@ impl<'a> Plot<'a> {
             let points: Vec<P> = (0..=PARTS).map(on).map(|(sin, cos)| place([x + radius * cos, y + radius * sin])).collect();
             self.line(&points, Curve::Even(turn * height.signum()), pen);
         }
+        if let Some(number) = symbols::number_in_flag(library, name) {
+            let font = Font { height: 0.52 * height / MM, angle, ..usual_font() };
+            self.text(place([0.42, 0.1]), number, None, &State { pen, font, area: None });
+        }
     }
+}
+
+/// The font of text before the first one.
+fn usual_font() -> Font {
+    Font { height: -1.0, points: USUAL_POINTS, angle: 0.0, flags: 0, name: "Arial".into(), width: 1.0 }
 }
 
 fn vertex(at: P, pen: Pen, flags: u8) -> Vertex {

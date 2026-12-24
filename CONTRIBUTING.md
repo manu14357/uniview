@@ -190,8 +190,8 @@ cd src/renderers/model && cargo test -p uniview-slddrw
 node scripts/build-model-engines.mjs slddrw   # in the root folder
 ```
 
-The tests write a drawing of their own (`src/sample.rs`), which is also the demo
-sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
+The tests write a drawing of their own (`src/sample.rs`) as each version of
+SolidWorks keeps it; one of them is the demo sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
 `src/letters.txt` has the strokes of the letters that stand in for SHX fonts;
 the DWG engine uses them, too.
 

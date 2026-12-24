@@ -4,16 +4,23 @@
 
 use std::collections::HashMap;
 
-use crate::bytes::{find, Reader};
-use crate::commands::{f64_of, point, List, Point};
+use crate::bytes::{find, u16_at, Reader};
+use crate::commands::{f64_of, point, List, Point, TEXT};
+use crate::outlines::{self, Head};
 
-/// The mark a text starts with.
-const TEXT: [u8; 3] = [0xff, 0xfe, 0xff];
 /// What the name of the sheet that was open last ends with.
 const ACTIVE: &str = "-Active";
-const WITH_MORE_COMMANDS: u32 = 15000;
+/// SolidWorks 2009. Before that the outlines of a view come with it.
+pub const WITH_OUTLINES_APART: u32 = 4100;
+/// SolidWorks 2011. Views end with the name of a configuration from here on.
+const WITH_NAMES: u32 = 4700;
+/// SolidWorks 2020.
+pub const WITH_MORE_COMMANDS: u32 = 13000;
 /// More layers, sheets or views than this is a damaged file.
 const MOST: u32 = 100_000;
+/// Between the commands of an old view and its place on the sheet are only the
+/// names of its parts.
+const FARTHEST: usize = 1 << 20;
 
 pub struct Document {
     /// The dashes of line styles by name; see `DASH_UNIT`.
@@ -53,7 +60,10 @@ pub struct View {
     /// From the model to the view, and from there to the sheet.
     pub to_view: Transform,
     pub to_sheet: Transform,
-    pub on_active_sheet: bool,
+    /// Its place in the list of sheets.
+    pub sheet: usize,
+    /// The edges, where they are in the same data.
+    pub outlines: Vec<Head>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,7 +85,7 @@ impl Transform {
         };
         let (offset, scale) = (point(reader)?, f64_of(reader)?);
         reader.skip(1)?;
-        (scale > 0.0 && scale < 1e6).then_some(Self { axes, offset, scale })
+        (scale > 1e-6 && scale < 1e6).then_some(Self { axes, offset, scale })
     }
 
     pub fn apply(&self, p: Point) -> Point {
@@ -87,15 +97,13 @@ impl Transform {
 impl Document {
     pub fn read(data: &[u8], version: u32) -> Option<Self> {
         let mut reader = after(data, b"uiLayerMgr_c")?;
-        let layers = layers(&mut reader)?;
+        let layers = layers(&mut reader, version)?;
         let sheets = few(reader.u32()?)?.map(|_| sheet(&mut reader, version)).collect::<Option<Vec<_>>>()?;
+        let count = reader.u32()?;
         let mut views = Vec::new();
-        for _ in few(reader.u32()?)? {
-            let (view, is_last) = view(&mut reader, version)?;
-            views.push(view);
-            if is_last {
-                break;
-            }
+        for i in few(count)? {
+            let is_last = i + 1 == count;
+            views.push(if version < WITH_OUTLINES_APART { old_view(&mut reader, version, is_last)? } else { view(&mut reader, version, is_last)? });
         }
         Some(Self {
             line_styles: line_styles(data).unwrap_or_default(),
@@ -131,7 +139,7 @@ fn line_styles(data: &[u8]) -> Option<HashMap<String, Vec<f64>>> {
     while reader.data.get(reader.at..)?.starts_with(&TEXT) {
         let name = reader.text()?;
         reader.raw_text()?;
-        let dashes = (0..reader.u32()?.min(1000)).map(|_| f64_of(&mut reader)).collect::<Option<_>>()?;
+        let dashes = (0..reader.u16()?).map(|_| f64_of(&mut reader)).collect::<Option<_>>()?;
         styles.insert(name, dashes);
         reader.skip(1)?;
         skip_class(&mut reader)?;
@@ -157,12 +165,13 @@ fn line_fonts(data: &[u8]) -> Option<HashMap<String, LineFont>> {
     Some(fonts)
 }
 
-fn layers(reader: &mut Reader) -> Option<Vec<Layer>> {
+fn layers(reader: &mut Reader, version: u32) -> Option<Vec<Layer>> {
+    let count = |reader: &mut Reader| if version < 8000 { reader.u16().map(u32::from) } else { reader.u32() };
     let mut layers = Vec::new();
-    for _ in few(reader.u32()?)? {
+    for _ in few(count(reader)?)? {
         layers.push(Layer { id: reader.u32()? as i32, name: reader.text()?, visible: true });
     }
-    for _ in few(reader.u32()?)? {
+    for _ in few(count(reader)?)? {
         let (id, flags) = (reader.u32()? as i32, reader.u32()?);
         // The other flag is whether the layer is printed.
         layers.iter_mut().filter(|layer| layer.id == id).for_each(|layer| layer.visible = flags & 1 == 1);
@@ -177,7 +186,9 @@ fn sheet(reader: &mut Reader, version: u32) -> Option<Sheet> {
     let commands = List::read(reader, version)?;
     let (height, width, name) = (f64_of(reader)?, f64_of(reader)?, reader.text()?);
     reader.skip(8)?;
-    Transform::read(reader)?;
+    if version >= WITH_OUTLINES_APART {
+        Transform::read(reader)?;
+    }
     let size = 1e-6..1e4;
     if !size.contains(&width) || !size.contains(&height) {
         return None;
@@ -189,63 +200,93 @@ fn sheet(reader: &mut Reader, version: u32) -> Option<Sheet> {
     Some(Sheet { name, active, width, height, commands })
 }
 
-/// A view, and whether it is the last one.
-fn view(reader: &mut Reader, version: u32) -> Option<(View, bool)> {
-    let commands = match reader.u32()? {
-        0 => None,
-        1 => Some(List::read(reader, version)?),
-        _ => return None,
-    };
-    let (to_view, to_sheet) = (Transform::read(reader)?, Transform::read(reader)?);
-    let on_active_sheet = reader.u32()? == 1;
-    reader.skip(72)?;
-    // What follows differs from version to version. It ends with the name of a
-    // configuration, three numbers, and at times more commands.
-    let mut at = reader.at;
-    loop {
-        at = find(reader.data, &TEXT, at, reader.data.len())?;
-        if let Some((end, is_last)) = end_of_view(reader.data, at, version) {
-            reader.at = end;
-            return Some((View { commands, to_view, to_sheet, on_active_sheet }, is_last));
-        }
-        at += TEXT.len();
+fn view(reader: &mut Reader, version: u32, is_last: bool) -> Option<View> {
+    let view = start_of_view(reader, version)?;
+    if is_last {
+        return Some(view);
     }
+    // What follows differs from version to version, and from view to view.
+    let is_view = |at: usize| start_of_view(&mut Reader::new(reader.data, at), version).is_some();
+    let mut at = reader.at;
+    reader.at = if version < WITH_NAMES {
+        let mut ends = (at..reader.data.len()).filter(|at| reader.data[..*at].ends_with(&[0; 8]) && reader.data[*at] < 2);
+        ends.find(|at| is_view(*at))?
+    } else {
+        loop {
+            at = find(reader.data, &TEXT, at, reader.data.len())?;
+            if let Some(end) = ends_of_view(reader.data, at, version).into_iter().flatten().flatten().find(|at| is_view(*at)) {
+                break end;
+            }
+            at += TEXT.len();
+        }
+    };
+    Some(view)
 }
 
-/// The place after a view whose last text is at `at`, if it is the last one,
-/// and whether it is the last view.
-fn end_of_view(data: &[u8], at: usize, version: u32) -> Option<(usize, bool)> {
+fn start_of_view(reader: &mut Reader, version: u32) -> Option<View> {
+    let commands = if reader.flag()? { Some(List::read(reader, version)?) } else { None };
+    let (to_view, to_sheet, sheet) = places_of_view(reader)?;
+    Some(View { commands, to_view, to_sheet, sheet, outlines: Vec::new() })
+}
+
+/// From the model to the view and to the sheet, and the number of that.
+fn places_of_view(reader: &mut Reader) -> Option<(Transform, Transform, usize)> {
+    let (to_view, to_sheet) = (Transform::read(reader)?, Transform::read(reader)?);
+    // Whether it is on the sheet that was open last, and the box around it.
+    reader.flag()?;
+    reader.skip(64)?;
+    let (sheet, kind) = (reader.u32()?, reader.u32()?);
+    (sheet <= MOST && kind < 10).then_some((to_view, to_sheet, sheet as usize))
+}
+
+/// The places where a view can end when the text at `at` is its last one: the
+/// name of a configuration, numbers, and at times more commands.
+fn ends_of_view(data: &[u8], at: usize, version: u32) -> Option<[Option<usize>; 2]> {
     let mut reader = Reader::new(data, at);
     reader.raw_text()?;
-    let numbers = [reader.u32()? as i32, reader.u32()? as i32, reader.u32()? as i32];
-    if !(-1..5000).contains(&numbers[0]) || numbers[1..] != [0, -1] {
+    let numbers = if version > 8000 { [reader.u32()?, reader.u32()?, reader.u32()?] } else { [reader.u32()?, 0, u32::MAX] };
+    if !(-1..5000).contains(&(numbers[0] as i32)) || numbers[1..] != [0, u32::MAX] {
         return None;
     }
     let short = reader.at;
-    let long = || {
-        let mut reader = reader.clone();
-        List::read(&mut reader, version).map(|_| reader.at)
-    };
-    let long = if version >= WITH_MORE_COMMANDS { long() } else { None };
-    long.into_iter().chain([short]).find_map(|end| Some((end, is_last_view(data, end)?)))
+    let long = if version >= WITH_MORE_COMMANDS { List::read(&mut reader, version).map(|_| reader.at) } else { None };
+    Some([long, Some(short)])
 }
 
-/// Whether the views end here. `None` when neither the end nor a view follows.
-fn is_last_view(data: &[u8], at: usize) -> Option<bool> {
+/// A view with its outlines before the commands. One that waits beside the
+/// sheet has neither.
+fn old_view(reader: &mut Reader, version: u32, is_last: bool) -> Option<View> {
+    let data = reader.data;
+    if !starts_old_view(data, reader.at) {
+        return None;
+    }
+    let is_waiting = u16_at(data, reader.at) == Some(0);
+    skip_class(reader)?;
+    let (mut commands, mut outlines) = (None, Vec::new());
+    if !is_waiting {
+        let mut head = outlines::head(data, reader.at)?;
+        reader.at = head.find_end(data, version)?;
+        commands = Some(List::read(reader, version)?);
+        outlines.push(head);
+        // The names of the parts come before its places.
+        let end = data.len().min(reader.at + FARTHEST);
+        reader.at = (reader.at..end).find(|at| places_of_view(&mut Reader::new(data, *at)).is_some())?;
+    }
+    let (to_view, to_sheet, sheet) = places_of_view(reader)?;
+    if !is_last {
+        reader.at = (reader.at..data.len()).find(|at| starts_old_view(data, *at))?;
+    }
+    Some(View { commands, to_view, to_sheet, sheet, outlines })
+}
+
+fn starts_old_view(data: &[u8], at: usize) -> bool {
     let mut reader = Reader::new(data, at);
-    if data.get(at..)?.strip_prefix(&[0; 16]).is_some_and(|rest| rest.starts_with(&[0xff, 0xfe, 0xff, 0])) {
-        return Some(true);
+    match reader.u16() {
+        Some(0) => places_of_view(&mut reader).is_some(),
+        Some(tag) if tag & 0x8000 != 0 => {
+            reader.at = at;
+            skip_class(&mut reader).and_then(|()| outlines::head(data, reader.at)).is_some()
+        }
+        _ => false,
     }
-    let has_commands = match reader.u32()? {
-        0 => false,
-        1 => true,
-        _ => return None,
-    };
-    if has_commands && reader.u16()? > 0 {
-        // The size and the kind of the first command.
-        let kind = reader.take(8)?[4..].first_chunk().map(|b| u32::from_le_bytes(*b))?;
-        return (1..200).contains(&kind).then_some(false);
-    }
-    Transform::read(&mut reader)?;
-    Transform::read(&mut reader).map(|_| false)
 }

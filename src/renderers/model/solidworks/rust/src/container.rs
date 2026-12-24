@@ -121,6 +121,18 @@ impl<'a> Container<'a> {
     }
 }
 
+/// What a version of the display data is called.
+pub fn version_name(version: u32) -> String {
+    match version {
+        5000..40000 => format!("SolidWorks {}", version / 1000 + 2007),
+        4700..5000 => "SolidWorks 2011".into(),
+        4400..4700 => "SolidWorks 2010".into(),
+        4100..4400 => "SolidWorks 2009".into(),
+        3800..4100 => "SolidWorks 2008".into(),
+        _ => "SolidWorks".into(),
+    }
+}
+
 fn unpack(packed: &[u8], size: usize) -> Option<Vec<u8>> {
     if size > packed.len().saturating_mul(MOST_PACKED).min(LARGEST) {
         return None;

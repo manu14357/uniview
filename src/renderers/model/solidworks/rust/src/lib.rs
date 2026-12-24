@@ -126,17 +126,9 @@ fn mesh(faces: &[Face], looks: &Looks, part: Option<Color>) -> Option<(Mesh, Opt
     Some((mesh, None))
 }
 
-/// The display version counts SolidWorks versions: 9000 is SolidWorks 2016.
 fn new_scene(version: u32) -> Scene {
-    let version = match version {
-        5000.. => format!("SolidWorks {}", version / 1000 + 2007),
-        4700..5000 => "SolidWorks 2011".into(),
-        4400..4700 => "SolidWorks 2010".into(),
-        4100..4400 => "SolidWorks 2009".into(),
-        _ => "SolidWorks".into(),
-    };
     // In its front view, Y goes up.
-    Scene { version, y_up: true, ..Scene::default() }
+    Scene { version: container::version_name(version), y_up: true, ..Scene::default() }
 }
 
 /// Reads a small built-in file. Browsers compile a function when it first runs;

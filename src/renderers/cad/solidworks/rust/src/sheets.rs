@@ -1,9 +1,8 @@
 //! The sheets of a drawing with all that is on them.
 
 use crate::container::Container;
-use crate::document::{Document, Layer, View};
-use crate::keywords;
-use crate::outlines::{self, Head};
+use crate::document::{Document, Layer, WITH_OUTLINES_APART};
+use crate::outlines;
 use crate::pictures::{self, Picture};
 use crate::plot::Plot;
 
@@ -11,12 +10,11 @@ pub struct Sheets {
     document: Document,
     /// The data the document was read from.
     display: Vec<u8>,
-    outlines: Vec<u8>,
-    /// Where the outlines of each view are.
-    heads: Vec<Head>,
-    /// The views on each sheet.
-    views: Vec<Vec<usize>>,
+    /// The data with the edges, where that is another one.
+    outlines: Option<Vec<u8>>,
     pictures: Vec<Option<Picture>>,
+    /// Whether the edges of all views were read.
+    pub is_whole: bool,
 }
 
 impl Sheets {
@@ -28,14 +26,15 @@ impl Sheets {
         }
         // Views that wait beside a sheet have nothing to draw, and nothing in the other lists.
         document.views.retain(|view| view.commands.is_some());
-        let keywords = file.stream("swXmlContents", "KeyWords").map(|data| keywords::sheets(&data)).unwrap_or_default();
-        let names: Vec<&str> = document.sheets.iter().map(|sheet| &*sheet.name).collect();
-        let active = document.sheets.iter().position(|sheet| sheet.active).unwrap_or(0);
-        let views = views_of_sheets(&names, active, &document.views, &keywords);
-        let outlines = file.stream("Contents", "VBLists").map(|data| data.into_owned()).unwrap_or_default();
-        let heads = outlines::heads(&outlines, version, document.views.len());
+        let (mut outlines, mut is_whole) = (None, true);
+        if version >= WITH_OUTLINES_APART {
+            let data = file.stream("Contents", "VBLists").map(|data| data.into_owned()).unwrap_or_default();
+            let read = outlines::read(&data, version, document.views.len());
+            document.views.iter_mut().zip(read.views).for_each(|(view, pieces)| view.outlines = pieces);
+            (outlines, is_whole) = (Some(data), read.is_whole);
+        }
         let pictures = file.stream("Contents", "OleItems").map(|data| pictures::embedded(&data)).unwrap_or_default();
-        Some(Self { document, display, outlines, heads, views, pictures })
+        Some(Self { document, display, outlines, pictures, is_whole })
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -61,10 +60,10 @@ impl Sheets {
         let [width, height] = self.size(sheet);
         let mut plot = Plot::new(&self.document, &self.display, width, height);
         plot.draw(self.document.sheets[sheet].commands);
-        for &i in &self.views[sheet] {
-            let view = &self.document.views[i];
-            if let Some(head) = self.heads.get(i) {
-                plot.edges(&self.outlines, *head, version, &view.to_view, &view.to_sheet);
+        let edges = self.outlines.as_ref().unwrap_or(&self.display);
+        for view in self.document.views.iter().filter(|view| view.sheet == sheet) {
+            for head in &view.outlines {
+                plot.edges(edges, *head, version, &view.to_view, &view.to_sheet);
             }
             if let Some(commands) = view.commands {
                 plot.draw(commands);
@@ -86,53 +85,5 @@ impl Sheets {
         } else {
             &[]
         }
-    }
-}
-
-/// Which views are on which sheet. Without a list of them that fits, only the
-/// ones on the sheet that was open are known. The views before and after these
-/// go to the sheets next to it.
-fn views_of_sheets(sheets: &[&str], active: usize, views: &[View], keywords: &[(String, usize)]) -> Vec<Vec<usize>> {
-    let count_of = |sheet: &&str| keywords.iter().find(|(name, _)| name == sheet).map(|(_, count)| *count);
-    let counts: Option<Vec<usize>> = sheets.iter().map(count_of).collect();
-    if let Some(counts) = counts.filter(|counts| counts.iter().sum::<usize>() == views.len()) {
-        let mut next = 0..views.len();
-        return counts.into_iter().map(|count| next.by_ref().take(count).collect()).collect();
-    }
-    let mut of_sheets = vec![Vec::new(); sheets.len()];
-    let mut beside = active.checked_sub(1);
-    for (i, view) in views.iter().enumerate() {
-        let sheet = if view.on_active_sheet {
-            beside = Some(active + 1);
-            Some(active)
-        } else {
-            beside
-        };
-        if let Some(views) = sheet.and_then(|sheet| of_sheets.get_mut(sheet)) {
-            views.push(i);
-        }
-    }
-    of_sheets
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::document::Transform;
-
-    fn view(on_active_sheet: bool) -> View {
-        let transform = Transform { axes: Transform::UPRIGHT, offset: [0.0; 3], scale: 1.0 };
-        View { commands: None, to_view: transform.clone(), to_sheet: transform, on_active_sheet }
-    }
-
-    #[test]
-    fn views_go_to_their_sheets() {
-        let views = [view(false), view(true), view(true), view(false)];
-        let keywords = |counts: [usize; 3]| ["A", "C", "B"].map(String::from).into_iter().zip(counts).collect::<Vec<_>>();
-        let sheets = ["A", "B", "C"];
-        assert_eq!(views_of_sheets(&sheets, 1, &views, &keywords([0, 1, 3])), [vec![], vec![0, 1, 2], vec![3]]);
-        // The list does not fit.
-        assert_eq!(views_of_sheets(&sheets, 1, &views, &keywords([1, 1, 1])), [vec![0], vec![1, 2], vec![3]]);
-        assert_eq!(views_of_sheets(&["A"], 0, &views, &[]), [vec![1, 2]]);
     }
 }
