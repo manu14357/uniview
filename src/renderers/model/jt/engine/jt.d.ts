@@ -35,6 +35,13 @@ export function onLook(callback?: Function | null): void;
 export function open(bytes: Uint8Array): PackedModel;
 
 /**
+ * See [`outline`]. First how many segments to take, then for each where it
+ * starts and its length, and then the start of the small file. Nothing if a
+ * picture needs more than `most` bytes.
+ */
+export function outline(start: Uint8Array, most: number): Uint8Array;
+
+/**
  * A panic ends the engine with no more than "unreachable" otherwise.
  */
 export function report_panics(): void;
@@ -50,6 +57,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly open: (a: number, b: number) => [number, number, number];
+    readonly outline: (a: number, b: number, c: number) => [number, number, number, number];
     readonly warmUp: () => void;
     readonly __wbg_packedmodel_free: (a: number, b: number) => void;
     readonly onLook: (a: number) => void;

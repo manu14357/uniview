@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { previewModel, readPreview } from '../../src/preview/readPreview';
 import { uncompress } from '../../src/preview/unpack';
 import { unzstd } from '../../src/preview/zstd';
-import { compound, jpeg, nx, png, solidWorks, zip } from './savedFiles';
+import { compound, grown, jpeg, nx, png, solidWorks, zip } from './savedFiles';
 
 const PICTURE = png(640, 480);
 const other = { name: 'Contents/Body', data: new Uint8Array(300).fill(5) };
@@ -89,28 +89,99 @@ describe('readPreview', () => {
   });
 });
 
+/** A server of one file that counts what is asked of it, and how often one request had to wait for others. */
+function serve(file: Uint8Array, takesEndForStart = false) {
+  const asked: { part: string; round: number }[] = [];
+  let bytes = 0;
+  let round = 0;
+  let answers: (() => void)[] = [];
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    const part = new Headers(init.headers).get('range')!.replace('bytes=', '');
+    const [from, to] = part.split('-').map((text) => (text ? Number(text) : takesEndForStart ? 0 : NaN));
+    const start = Number.isNaN(from) ? Math.max(file.length - to, 0) : from;
+    const sent = file.subarray(start, Number.isNaN(from) ? file.length : to + 1);
+    bytes += sent.length;
+    expect(init.cache).toBe('no-store'); // or a later download of all of it may fail
+    asked.push({ part, round });
+    // Requests of the same moment are answered together.
+    await new Promise<void>((done) => {
+      if (answers.push(done) > 1) return;
+      setTimeout(() => {
+        round++;
+        const all = answers;
+        answers = [];
+        all.forEach((answer) => answer());
+      }, 5);
+    });
+    const headers = { 'content-range': `bytes ${start}-${start + sent.length - 1}/${file.length}` };
+    return new Response(new Uint8Array(sent), { status: 206, headers });
+  });
+  return { asked, count: () => ({ rounds: round, bytes }) };
+}
+
 describe('a file on a server', () => {
   const LARGE = 6 * 1024 * 1024;
   const file = solidWorks([{ name: 'PreviewPNG', data: PICTURE }], LARGE);
   const url = 'https://example.com/a/bracket.sldprt';
 
-  it('sends only the parts that lead to the picture', async () => {
-    let sent = 0;
-    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
-      const [, from, to] = /bytes=(\d+)-(\d+)/.exec(new Headers(init.headers).get('range')!)!;
-      expect(init.cache).toBe('no-store'); // or a later download of all of it may fail
-      const part = file.subarray(Number(from), Number(to) + 1);
-      sent += part.length;
-      const headers = { 'content-range': `bytes ${from}-${Number(from) + part.length - 1}/${file.length}` };
-      return new Response(new Uint8Array(part), { status: 206, headers });
-    });
+  it('sends only the parts that lead to the picture, its start and end together', async () => {
+    const { asked, count } = serve(file);
     expect(await readPreview(url)).toMatchObject({ width: 640, height: 480 });
-    expect(sent).toBeLessThan(LARGE / 10);
+    expect(asked.slice(0, 2)).toMatchObject([{ round: 0 }, { round: 0 }]);
+    expect(asked.map(({ part }) => part)).toContain('-131072');
+    expect(count().rounds).toBeLessThanOrEqual(2);
+    expect(count().bytes).toBeLessThan(LARGE / 10);
+  });
+
+  it('is not asked for its last bytes on another site, which would have to allow it first', async () => {
+    vi.stubGlobal('location', new URL('https://app.example.org/'));
+    const { asked } = serve(file);
+    expect(await readPreview(url)).toMatchObject({ width: 640 });
+    expect(asked.every(({ part }) => /^\d+-\d+$/.test(part))).toBe(true);
+  });
+
+  it('is read all the same if its server takes the last bytes for the first ones', async () => {
+    const { asked } = serve(file, true);
+    expect(await readPreview(url)).toMatchObject({ width: 640, height: 480 });
+    expect(asked.map(({ part }) => part)).toContain('-131072');
+  });
+
+  const INVENTOR = '\x05Zrxrt4arFafyu34gYa3l3ohgHg';
+  const properties = (width: number, height: number) => Buffer.concat([Buffer.alloc(100, 7), png(width, height), Buffer.alloc(9000)]);
+
+  it('needs few requests for a large file that grew over many years', async () => {
+    const { file } = grown(INVENTOR, properties(512, 512), properties(90, 90));
+    const { count } = serve(file);
+    // Not the picture of the part that is embedded in it.
+    expect(await readPreview('https://example.com/a/frame.iam')).toMatchObject({ width: 512, height: 512 });
+    expect(count().rounds).toBeLessThanOrEqual(4);
+    expect(count().bytes).toBeLessThan(700_000);
+  });
+
+  it('finds the lists of a large file also where they usually are not', async () => {
+    const { file, lists } = grown(INVENTOR, properties(512, 512), properties(90, 90), true);
+    expect(lists.length).toBeGreaterThan(1);
+    expect(await readPreview(file)).toMatchObject({ width: 512, height: 512 });
   });
 
   it('is read as a whole if its server cannot send parts', async () => {
     vi.stubGlobal('fetch', async () => new Response(new Uint8Array(file)));
     expect(await readPreview(url)).toMatchObject({ width: 640, height: 480 });
+  });
+
+  it('is not downloaded further than allowed if its server cannot send parts', async () => {
+    let sent = 0;
+    const body = () =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(file.subarray(sent, (sent += 65536))));
+          if (sent >= file.length) controller.close();
+        },
+      });
+    vi.stubGlobal('fetch', async () => new Response(body(), { headers: { 'content-length': `${file.length}` } }));
+    const found = await previewModel('https://example.com/a/bracket.sldprt', { most: 1e6, signal });
+    expect(found).toMatchObject({ format: 'sldprt', size: file.length, picture: null });
+    expect(sent).toBeLessThan(1e6);
   });
 
   it('is read as a whole if its server refuses to be asked for a part', async () => {

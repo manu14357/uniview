@@ -85,8 +85,9 @@ export interface WorkerRequest {
   /**
    * `share` draws a share of a file that another worker gave away. `digest`
    * makes a piece of a large file compact for the worker that opens it.
+   * `outline` finds what a small picture needs of a file. Both answer with a `digest`.
    */
-  type: 'open' | 'share' | 'prepare' | 'digest';
+  type: 'open' | 'share' | 'prepare' | 'digest' | 'outline';
   id: number;
   /** Its module comes with an {@link EngineMessage}. */
   engine: string;
@@ -96,6 +97,8 @@ export interface WorkerRequest {
   bytes?: ArrayBuffer | Blob;
   /** Of a piece to digest: whether the file begins with it. */
   isFirst?: boolean;
+  /** So many bytes an outline may have. */
+  most?: number;
   /** Open the file whose pieces come as {@link PieceMessage}s of this number. */
   pieces?: number;
   /** How many other workers can take a share of the work. */

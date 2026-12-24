@@ -198,3 +198,76 @@ fn reads_a_document_inside_another_file() {
         assert_eq!(volume(&triangles(&scene, 0)), 24e9);
     }
 }
+
+/// The small file that an outline of `file` makes, with what it takes from the file.
+fn outlined(file: &[u8], most: usize) -> Option<(Vec<u8>, usize)> {
+    let outline = uniview_jt::outline(file, most).unwrap()?;
+    let mut small = outline.start;
+    for (offset, length) in &outline.segments {
+        small.extend_from_slice(&file[*offset..offset + length]);
+    }
+    Some((small, outline.segments.len()))
+}
+
+#[test]
+fn outlines_a_large_file_with_its_coarse_shapes() {
+    let large = [0.0, 0.0, 0.0, 3000.0, 4000.0, 0.0, 9.0];
+    let tiny = [0.0, 0.0, 0.0, 3.0, 4.0, 5.0, 9.0];
+    for version in VERSIONS {
+        for pack in [Pack::None, Pack::Xz] {
+            let mut file = File::new(version);
+            let (fine, coarse) = (file.rounded_tetrahedron(), file.tetrahedron());
+            file.partition(1, &[2], "Top.jt").part(2, &[], &[3, 4, 9]).instance(3, &[], 5).instance(4, &[], 6);
+            file.part(5, &[], &[10]).levels(10, &[11, 12]).shape_in(11, &[], &fine, &large).shape_in(12, &[], &coarse, &large);
+            file.part(6, &[], &[13]).shape_in(13, &[], &fine, &tiny).group(9, &[14], true).shape_in(14, &[], &fine, &large);
+            file.property(5, "JT_PROP_NAME", "Plate");
+            file.pack = pack;
+            let whole = file.bytes();
+            // Neither the fine shape nor the tiny and the hidden one.
+            let (small, count) = outlined(&whole, whole.len()).unwrap();
+            assert_eq!(count, 1, "{version}");
+            let scene = uniview_jt::read(&small).unwrap();
+            assert_eq!(scene.nodes.iter().map(|node| &node.name).collect::<Vec<_>>(), file.read().nodes.iter().map(|node| &node.name).collect::<Vec<_>>());
+            assert_eq!((scene.meshes.len(), scene.meshes[0].triangles.len()), (1, 4));
+            // The large shape does not fit.
+            assert!(outlined(&whole, 40).is_none());
+        }
+    }
+}
+
+#[test]
+fn outlines_take_no_level_that_leaves_out_parts() {
+    let extent = |x: f32, area: f32| [0.0, 0.0, 0.0, x, 10.0, 10.0, area];
+    for version in VERSIONS {
+        // The coarsest level has less area, and the one before it less extent, though each looks complete by the other.
+        for (levels, taken) in [([(100.0, 50.0), (99.0, 48.0), (98.0, 47.0)], 5), ([(100.0, 50.0), (99.0, 48.0), (99.0, 20.0)], 4), ([(100.0, 50.0), (60.0, 48.0), (99.0, 20.0)], 3)] {
+            let mut file = File::new(version);
+            let mesh = file.tetrahedron();
+            file.partition(1, &[2], "").part(2, &[], &[9]).levels(9, &[3, 4, 5]);
+            for (id, (x, area)) in (3..).zip(levels) {
+                file.shape_in(id, &[], &mesh, &extent(x, area));
+            }
+            let whole = file.bytes();
+            let outline = uniview_jt::outline(&whole, whole.len()).unwrap().unwrap();
+            assert_eq!(outline.segments.len(), 1);
+            assert_eq!(whole[outline.segments[0].0], taken | 0x80, "{version}");
+        }
+    }
+}
+
+#[test]
+fn outlines_survive_any_wrong_byte() {
+    let mut file = File::new("10.5");
+    let mesh = file.tetrahedron();
+    file.partition(1, &[2], "").part(2, &[], &[3]).levels(3, &[4, 5]).shape_in(4, &[], &mesh, &[0.0; 7]).shape(5, &[], &mesh);
+    let file = file.bytes();
+    assert!(outlined(&file, 10_000).is_some());
+    for at in 0..file.len() {
+        for value in [0, 1, 0x80, 0xff] {
+            let mut broken = file.clone();
+            broken[at] = value;
+            let _ = uniview_jt::outline(&broken, 10_000);
+        }
+        let _ = uniview_jt::outline(&file[..at], 10_000);
+    }
+}

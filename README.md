@@ -436,12 +436,25 @@ list of files or a first look, show that picture instead of the model:
 The cube icon in the toolbar opens the 3D model (without a toolbar it is on the
 picture). Until then neither the whole file nor an engine is loaded: the picture
 is found by reading a few small parts of the file, so its size makes little
-difference. For a file on the user's computer that takes about 5 to 10 ms.
+difference. For a file on the user's computer that takes about 5 to 10 ms. From a
+server it mostly takes one to four requests of together 100 to 300 KB, also for
+files of a gigabyte.
 
 Some formats, such as STEP and JT, never hold a picture. For a file without one
 that is not larger than 25 MB, the viewer reads the model and draws a picture of
 it, two files at a time. That takes as long as opening the model: well under a
 second for most files, a few seconds for the largest.
+
+A larger model is drawn if the viewer has
+[kept it](#large-models-open-faster-the-second-time) from the last time it was
+open. Two kinds of files can be drawn although they are larger:
+
+- JT files hold most shapes also in a coarse version, and only those are read:
+  mostly 3 to 10 MB of a file of 60 to 250 MB, and never more than 25 MB. Some
+  files of 500 MB and more need more than that and get no picture.
+- An assembly whose parts are in other files is drawn if `resolveFile`, or a
+  folder that the user has granted before, gives all the parts that can be seen,
+  up to 100 files and 25 MB together. The user is not asked for a folder.
 
 For your own cards or search results, `readPreview` gives you only the picture:
 
@@ -461,15 +474,17 @@ stored, neither in the browser nor by `readPreview`.
 | Never with a picture | STEP, IGES, JT, Parasolid, ACIS, glTF, OpenUSD, Onshape bundles, CGR |
 
 - Not every file has one; NX files often have none, or an empty white one. The
-  viewer then draws one, as for STEP. If it cannot, because the file is larger
-  than 25 MB or its parts are in other files, it says that there is no picture,
-  with the same button.
+  viewer then draws one, as for STEP. If it cannot, because too much would have
+  to be read or parts of an assembly are not there, it says that there is no
+  picture, with the same button.
 - `readPreview` never draws: it returns `null` for a file without a picture.
   Node.js cannot look at the picture, so there it also returns white ones.
 - The picture is as large as the program made it, from about 130 × 110 (CATIA)
   to 640 × 480 (SolidWorks), and shows the model as it was last saved.
 - For a URL, only parts are downloaded if the server answers `Range` requests.
-  Otherwise the download stops as soon as the picture is there.
+  Otherwise the download stops as soon as the picture is there, and in the viewer
+  after 25 MB. A server that takes long to answer each request makes the most
+  difference; the name of the file, as `fileName` or in the URL, saves one of them.
 - Drawings and documents are not affected by `previewImg`.
 
 ## Supported formats

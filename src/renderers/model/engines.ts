@@ -21,6 +21,8 @@ export interface Engine {
     begin: () => OpenedFile;
     free: () => void;
   };
+  /** Tells which parts of a large file a small picture needs, from the start of it. Nothing if they are more than `most` bytes. */
+  outline?: (start: Uint8Array, most: number) => Uint8Array;
   /** Sets who gets what there is of a model while `open` or `finish` still reads it, each time only what is new. */
   onLook: (callback?: ((part: PackedModel) => void) | null) => void;
   /** Reads a small built-in file, so that the browser compiles the engine. */

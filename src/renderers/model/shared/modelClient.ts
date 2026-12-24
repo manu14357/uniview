@@ -370,6 +370,13 @@ export async function openModel(
   return { scene: growing.scene(), readMs: performance.now() - started };
 }
 
+/** Which parts of a file a small picture needs, as the engine tells from the start of the file. */
+export async function outlineModel(engine: string, start: ArrayBuffer, most: number, signal: AbortSignal): Promise<Uint8Array> {
+  const response = await send(pick(), { type: 'outline', engine, fileName: '', bytes: start, most }, undefined, signal);
+  if (response.type !== 'digest') throw new Error('Unexpected 3D engine response.');
+  return new Uint8Array(response.bytes);
+}
+
 /** Start a worker and load an engine, if one is given, so that a file only has to be read. */
 export async function prepareModelEngine(engine?: string): Promise<void> {
   await send(pick(), { type: 'prepare', engine: engine ?? '', fileName: '' });

@@ -87,6 +87,26 @@ export function open(bytes) {
 }
 
 /**
+ * See [`outline`]. First how many segments to take, then for each where it
+ * starts and its length, and then the start of the small file. Nothing if a
+ * picture needs more than `most` bytes.
+ * @param {Uint8Array} start
+ * @param {number} most
+ * @returns {Uint8Array}
+ */
+export function outline(start, most) {
+    const ptr0 = passArray8ToWasm0(start, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.outline(ptr0, len0, most);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+/**
  * A panic ends the engine with no more than "unreachable" otherwise.
  */
 export function report_panics() {

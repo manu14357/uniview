@@ -134,7 +134,7 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
   };
 }
 
-/** Larger models without a picture are not read for one: the user decides whether to open them. */
+/** No more than this is downloaded for a picture: the user decides whether to open a larger model without one. */
 const LARGEST_DRAWN = 25e6;
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
@@ -198,6 +198,7 @@ export function UniView({
   const told = useRef({ loadId: 0, ready: false, failed: false });
   const firstPage = useLatest(initialPage);
   const themeRef = useLatest(resolvedTheme);
+  const resolver = useLatest(resolveFile);
 
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
@@ -226,7 +227,7 @@ export function UniView({
     if (wantsPicture && mayBeModel) {
       // Most pictures are there sooner than this takes to be drawn.
       const slow = setTimeout(showLoading, 100);
-      previewModel(file, { fileName, explicit: explicitFormat, signal: controller.signal })
+      previewModel(file, { fileName, explicit: explicitFormat, most: LARGEST_DRAWN, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
           if (!preview) {
@@ -234,7 +235,7 @@ export function UniView({
             return;
           }
           const shown = { phase: 'preview', preview, startedAt, loadId: ++loadCounter.current } as const;
-          if (preview.picture || preview.size > LARGEST_DRAWN || typeof Worker === 'undefined') {
+          if (preview.picture || typeof Worker === 'undefined') {
             setState(shown);
             return;
           }
@@ -242,7 +243,15 @@ export function UniView({
           clock.set({ startedAt });
           const { signal } = controller;
           import('../preview/drawnPicture')
-            .then(({ drawPicture }) => drawPicture(file, preview, { fileName, explicit: explicitFormat, theme: themeRef.current, signal }))
+            .then(({ drawPicture }) => drawPicture(file, preview, {
+                fileName,
+                explicit: explicitFormat,
+                theme: themeRef.current,
+                resolveFile: resolver.current,
+                most: LARGEST_DRAWN,
+                signal,
+              }),
+            )
             .catch(() => null) // opening the model tells what is wrong with it
             .then((picture) => {
               if (signal.aborted) picture?.image.close();
@@ -342,7 +351,7 @@ export function UniView({
       if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, clock]);
+  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, resolver, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
