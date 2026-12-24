@@ -10,12 +10,14 @@ import {
   type StandardView,
   type Vec3,
 } from './camera';
+import { multiDraw, type DrawList, type MultiDraw } from './drawList';
+import { Geometry, MESH_ATTRIBUTE, type Place, type Pool } from './geometry';
 import { glassMeshes, isGlass } from './glass';
-import { LINK_SIZE, MATRIX_SIZE, VERTEX_STRIDE, type MeshRange, type ModelBlock, type ModelScene } from './protocol';
-import { Pace } from './pace';
+import { LINK_SIZE, MATRIX_SIZE, meshesByBlock, type MeshRange, type ModelScene } from './protocol';
+import { Pace, SIMPLEST } from './pace';
 import { boxOf } from './partScene';
-import { SimpleVersions, type Uploaded, type Version } from './simpleVersions';
-import { DRAW_COST, SlowPicture, type Drawing } from './slowPicture';
+import { SimpleVersions, type Version } from './simpleVersions';
+import { DRAW_COST, SlowPicture, STEP_COST, type Drawing } from './slowPicture';
 
 export interface ModelPalette {
   background: string;
@@ -41,13 +43,42 @@ const GLASS = 1;
 const THROUGH = 2;
 const IN_FRONT = 3;
 
-const PLACE = `#version 300 es
+/**
+ * Which placed mesh is drawn: one of those with the same mesh, which follow each
+ * other. The first one is known, or the vertex says of which mesh it is. Numbers
+ * above those of all placed meshes are places in a list, of the ones in the view.
+ */
+const OF_MESH = `
+layout(location=${MESH_ATTRIBUTE}) in uint aMesh;
+uniform highp usampler2D uFirsts;
+uniform highp usampler2D uSeen;
+uniform int uFirst;
+uniform int uMeshes;
+uniform int uPlaced;
+int placed() {
+  int at = uFirst;
+  if (at < 0) {
+    int mesh = uMeshes + int(aMesh);
+    at = int(texelFetch(uFirsts, ivec2(mesh % ${TEXTURE_WIDTH}, mesh / ${TEXTURE_WIDTH}), 0).r);
+  }
+  at += gl_InstanceID;
+  if (at < uPlaced) return at;
+  at -= uPlaced;
+  return int(texelFetch(uSeen, ivec2(at % ${TEXTURE_WIDTH}, at / ${TEXTURE_WIDTH}), 0).r);
+}`;
+
+/** A certain one. */
+const OF_CALL = `
+uniform int uFirst;
+int placed() { return uFirst; }`;
+
+const place = (placed: string) => `#version 300 es
 precision highp float;
 precision highp int;
 layout(location=0) in vec3 aPosition;
+${placed}
 uniform sampler2D uInstances;
 uniform highp usampler2D uStates;
-uniform int uFirst;
 uniform mat3 uAxes;
 uniform vec3 uTarget;
 uniform vec3 uScale;
@@ -56,7 +87,7 @@ uint state;
 mat3 turn;
 vec4 own;
 vec4 place() {
-  instance = uFirst + gl_InstanceID;
+  instance = placed();
   state = texelFetch(uStates, ivec2(instance % ${TEXTURE_WIDTH}, instance / ${TEXTURE_WIDTH}), 0).r;
   ivec2 at = ivec2((instance * ${INSTANCE_TEXELS}) % ${TEXTURE_WIDTH}, (instance * ${INSTANCE_TEXELS}) / ${TEXTURE_WIDTH});
   vec4 x = texelFetch(uInstances, at, 0);
@@ -72,7 +103,7 @@ vec4 place() {
   return vec4(screen.xy * uScale.xy, -depth * uScale.z, 1.0);
 }`;
 
-const FACE_VS = `${PLACE}
+const FACE_VS = `${place(OF_MESH)}
 layout(location=1) in vec4 aNormal;
 layout(location=2) in vec4 aColor;
 uniform vec3 uPart;
@@ -96,7 +127,11 @@ void main() {
   if (state == ${SELECTED}u) vColor = vec4(mix(vColor.rgb, uAccent, 0.7), max(vColor.a, 0.6));
 }`;
 
-const FACE_FS = `#version 300 es
+/**
+ * Of a model without glass, the GPU can skip what lies behind the faces drawn
+ * so far: only if no pixel can be discarded, it knows them before their colour.
+ */
+const faceFs = (hasGlass: boolean) => `#version 300 es
 precision highp float;
 in vec3 vNormal;
 in vec4 vColor;
@@ -109,7 +144,7 @@ void main() {
     return;
   }
   bool solid = vColor.a > 0.99;
-  if (solid != (uPass != ${GLASS})) discard;
+  ${hasGlass ? `if (solid != (uPass != ${GLASS})) discard;` : ''}
   vec3 n = normalize(vNormal);
   if (n.z < 0.0) n = -n;
   float key = max(dot(n, normalize(vec3(-0.35, 0.55, 0.76))), 0.0);
@@ -119,7 +154,7 @@ void main() {
   outColor = vec4(lit, solid ? 1.0 : vColor.a);
 }`;
 
-const EDGE_VS = `${PLACE}
+const EDGE_VS = `${place(OF_MESH)}
 uniform vec3 uAccent;
 uniform vec3 uEdge;
 out vec3 vColor;
@@ -135,7 +170,7 @@ in vec3 vColor;
 out vec4 outColor;
 void main() { outColor = vec4(vColor, 1.0); }`;
 
-const PICK_VS = `${PLACE}
+const PICK_VS = `${place(OF_CALL)}
 flat out uint vInstance;
 void main() {
   gl_Position = place();
@@ -165,17 +200,22 @@ uniform highp ivec2 uCorner;
 out vec4 outColor;
 void main() { outColor = texelFetch(uPicture, ivec2(gl_FragCoord.xy) - uCorner, 0); }`;
 
-const PLACE_UNIFORMS = ['uInstances', 'uStates', 'uFirst', 'uAxes', 'uTarget', 'uScale'];
+const PLACE_UNIFORMS = ['uInstances', 'uStates', 'uAxes', 'uTarget', 'uScale'];
+const MESH_UNIFORMS = [...PLACE_UNIFORMS, 'uFirst', 'uFirsts', 'uMeshes', 'uSeen', 'uPlaced'];
+const FACE_UNIFORMS = [...MESH_UNIFORMS, 'uPart', 'uAccent', 'uPixel', 'uPass'];
 
 interface Programs {
   face: WebGLProgram;
   faceU: Uniforms;
+  /** For the faces of large models without glass, once there was time to make it. */
+  opaque: { program: WebGLProgram; u: Uniforms } | null;
   edge: WebGLProgram;
   edgeU: Uniforms;
   pick: WebGLProgram;
   pickU: Uniforms;
   copy: WebGLProgram;
   copyU: Uniforms;
+  multi: MultiDraw | null;
 }
 
 interface Surface {
@@ -185,21 +225,24 @@ interface Surface {
 }
 
 function createPrograms(gl: WebGL2RenderingContext): Programs {
-  const face = createProgram(gl, FACE_VS, FACE_FS);
+  const face = createProgram(gl, FACE_VS, faceFs(true));
   const edge = createProgram(gl, EDGE_VS, EDGE_FS);
   const pick = createProgram(gl, PICK_VS, PICK_FS);
   const copy = createProgram(gl, COPY_VS, COPY_FS);
+  gl.vertexAttribI4ui(MESH_ATTRIBUTE, 0, 0, 0, 0); // of vertices without
   gl.enable(gl.DEPTH_TEST);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   return {
     face,
-    faceU: uniforms(gl, face, [...PLACE_UNIFORMS, 'uPart', 'uAccent', 'uPixel', 'uPass']),
+    faceU: uniforms(gl, face, FACE_UNIFORMS),
+    opaque: null,
     edge,
-    edgeU: uniforms(gl, edge, [...PLACE_UNIFORMS, 'uEdge', 'uAccent']),
+    edgeU: uniforms(gl, edge, [...MESH_UNIFORMS, 'uEdge', 'uAccent']),
     pick,
-    pickU: uniforms(gl, pick, PLACE_UNIFORMS),
+    pickU: uniforms(gl, pick, [...PLACE_UNIFORMS, 'uFirst']),
     copy,
     copyU: uniforms(gl, copy, ['uPicture', 'uCorner']),
+    multi: multiDraw(gl),
   };
 }
 
@@ -255,8 +298,14 @@ interface Batch {
   mesh: number;
   /** Which one it is of those in its block. */
   inBlock: number;
+  /** Where its block is on the GPU. */
+  place: Place | undefined;
   first: number;
   count: number;
+  /** How many of them are in the view and shown, see `cull`. */
+  seen: number;
+  /** Some of them are hidden. */
+  hasHidden: boolean;
   /** Diagonal of the largest one. */
   size: number;
   /** The box around all of them, in the scene. */
@@ -272,16 +321,25 @@ interface Found {
   at: Vec3;
 }
 
-/** Parts below these sizes in pixels are left out. */
 interface Detail {
+  /** Parts below these sizes in pixels are left out. */
   face: number;
   edge: number;
+  /** How simple parts can be, see {@link SimpleVersions.find}; 0 for what is in the file. */
+  error: number;
 }
-const FULL_DETAIL: Detail = { face: 0.5, edge: 12 };
+const FULL_DETAIL: Detail = { face: 0.5, edge: 12, error: 0 };
+const DEPTH_SLICES = 32;
+/** In triangles. An edge line is about as much work as four of them. */
+const drawCost = (part: 0 | 2, count: number, placed: number) => DRAW_COST + (part ? 2 * count : count / 3) * placed;
 /** Placed triangles that every GPU draws in time, whatever their size. */
 const LARGE_MODEL = 1e6;
 /** Selected triangles that are drawn a second and a third time, to show them behind others. */
 const MOST_THROUGH = 2e6;
+/** The first picture of a model comes before what is only needed later. */
+const WARM_MS = 200;
+/** Leaves time for others in between. */
+const MARK_MS = 20;
 /** How often the zoom is told while it changes. */
 const TELL_MS = 100;
 
@@ -305,7 +363,9 @@ export class ModelView {
   private states = new Uint8Array(0);
   /** Where each is, as in the texture. */
   private places: Float32Array = new Float32Array(0);
-  private readonly uploaded: Map<ModelBlock, Uploaded>;
+  private readonly geometry: Geometry;
+  /** In the texture with the first placed mesh of each mesh: where those of a pool start. */
+  private readonly meshesOf = new Map<Pool, number>();
   /** For the small parts of a large model while it moves. */
   private readonly simple: SimpleVersions;
   /** For the whole of a large model, once it is at rest. */
@@ -324,6 +384,14 @@ export class ModelView {
   private isCameraOwn = false;
   private instanceTexture: WebGLTexture | null = null;
   private stateTexture: WebGLTexture | null = null;
+  private firstTexture: WebGLTexture | null = null;
+  private seenTexture: WebGLTexture | null = null;
+  /** By the number of a mesh in the pools, the first placed one with it; as in the texture. */
+  private firsts = new Uint32Array(0);
+  /** The placed meshes in the view, of those of which only some are. */
+  private seen = new Uint32Array(0);
+  /** Half the diagonal of each placed mesh. */
+  private radii = new Float32Array(0);
   private pickTarget: WebGLFramebuffer | null = null;
   private pickTextures: WebGLTexture[] = [];
   private pickDepth: WebGLRenderbuffer | null = null;
@@ -350,6 +418,8 @@ export class ModelView {
   private isUntold = false;
   private toldZoom = 0;
   private zoomTimer = 0;
+  private warmTimer = 0;
+  private markTimer = 0;
 
   constructor(
     container: HTMLElement,
@@ -374,17 +444,8 @@ export class ModelView {
       this.canvas.setAttribute('aria-hidden', 'true');
       this.flat = this.canvas.getContext('2d', { alpha: false });
     }
-    this.uploaded = main?.uploaded ?? new Map();
-    this.simple =
-      main?.simple ??
-      new SimpleVersions(
-        (block, indices, edges) => {
-          const [vertices] = this.uploaded.get(block)!.buffers;
-          const uploaded = this.arrays(vertices, indices, edges);
-          return { ...uploaded, buffers: uploaded.buffers.slice(1) }; // the vertices stay with the block
-        },
-        (uploaded) => this.releaseArrays(uploaded),
-      );
+    this.geometry = main?.geometry ?? new Geometry(this.gl);
+    this.simple = main?.simple ?? new SimpleVersions(this.geometry);
     this.slow = new SlowPicture(this.gl);
     container.appendChild(this.canvas);
     this.setPalette(palette);
@@ -431,18 +492,42 @@ export class ModelView {
   /** No more parts come: a large model can be made ready for being moved. */
   finishScene(): void {
     this.isWhole = true;
-    if (!this.scene || !this.isLarge || this.main || this.contextLost || this.destroyed) return;
+    if (!this.scene || this.main || this.contextLost || this.destroyed) return;
+    clearTimeout(this.warmTimer);
+    clearTimeout(this.markTimer);
+    this.warmTimer = window.setTimeout(this.warmUp, WARM_MS);
+    this.markTimer = window.setTimeout(this.markNext, WARM_MS);
+    if (!this.isLarge) return;
     const counts = new Map(this.batches.map(({ mesh, count }) => [mesh, count]));
     this.simple.make(
       this.scene,
       (mesh) => counts.get(mesh) ?? 0,
       () => {
-        // The GPU takes a while when it uses something for the first time: now, and not when the user turns the model.
-        this.probe(this.cssWidth / 2, this.cssHeight / 2);
+        this.drawProbe(this.cssWidth / 2, this.cssHeight / 2);
         this.requestRender();
       },
     );
   }
+
+  /** The GPU takes a while when it uses something for the first time: now, and not when the user turns the model. */
+  private warmUp = () => {
+    if (this.pace.isMoving) {
+      this.warmTimer = window.setTimeout(this.warmUp, WARM_MS);
+      return;
+    }
+    this.drawProbe(this.cssWidth / 2, this.cssHeight / 2);
+    const { gl, scene } = this;
+    const { programs } = this.surface;
+    if (!this.isLarge || !scene || scene.info.transparent || programs.opaque || this.contextLost) return;
+    const program = createProgram(gl, FACE_VS, faceFs(false));
+    programs.opaque = { program, u: uniforms(gl, program, FACE_UNIFORMS) };
+  };
+
+  /** Makes the model faster to draw, a little at a time. */
+  private markNext = () => {
+    if (this.contextLost || this.destroyed) return;
+    if (this.pace.isMoving || this.geometry.markNext()) this.markTimer = window.setTimeout(this.markNext, MARK_MS);
+  };
 
   setPalette(palette: ModelPalette): void {
     this.colors = {
@@ -468,12 +553,17 @@ export class ModelView {
     const isSelected = this.scene?.info.nodes.map((_, node) => selected(node)) ?? [];
     const box = isSelected.includes(true) ? boxOf(this.scene!, isSelected) : null;
     this.selectedAt = box && ([0, 1, 2].map((k) => (box[k] + box[k + 3]) / 2) as Vec3);
-    this.findSelected();
+    this.markBatches();
     this.uploadStates();
     this.requestRender();
   }
 
-  private findSelected() {
+  /** Notes which batches have selected or hidden parts. */
+  private markBatches() {
+    for (const batch of this.batches) {
+      const { first, count } = batch;
+      batch.hasHidden = this.states.subarray(first, first + count).includes(HIDDEN);
+    }
     const isSelected = ({ first, count }: Batch) => this.states.subarray(first, first + count).includes(SELECTED);
     const found = this.selectedAt ? this.batches.filter(isSelected) : [];
     const triangles = found.reduce((sum, { mesh, count }) => sum + (this.scene!.info.meshes[mesh][1] / 3) * count, 0);
@@ -484,25 +574,16 @@ export class ModelView {
     const gl = this.gl;
     gl.deleteTexture(this.instanceTexture);
     gl.deleteTexture(this.stateTexture);
-    this.instanceTexture = this.stateTexture = null;
-  }
-
-  private releaseArrays({ faces, lines, buffers }: Uploaded) {
-    this.gl.deleteVertexArray(faces);
-    this.gl.deleteVertexArray(lines);
-    for (const buffer of buffers) this.gl.deleteBuffer(buffer);
-  }
-
-  private releaseBlock(block: ModelBlock) {
-    this.releaseArrays(this.uploaded.get(block)!);
-    this.uploaded.delete(block);
+    gl.deleteTexture(this.firstTexture);
+    gl.deleteTexture(this.seenTexture);
+    this.instanceTexture = this.stateTexture = this.firstTexture = this.seenTexture = null;
   }
 
   private releaseBuffers() {
     const gl = this.gl;
     if (!this.main) {
       this.simple.keep(new Set());
-      for (const block of [...this.uploaded.keys()]) this.releaseBlock(block);
+      this.geometry.keep(new Set(), () => []);
     }
     this.releaseInstances();
     this.slow.release();
@@ -514,57 +595,24 @@ export class ModelView {
 
   private forgetBuffers() {
     if (!this.main) {
-      this.uploaded.clear();
+      this.geometry.forget();
       this.simple.forget();
     }
     this.slow.forget();
     this.pickTextures = [];
-    this.instanceTexture = this.stateTexture = null;
+    this.instanceTexture = this.stateTexture = this.firstTexture = this.seenTexture = null;
     this.pickTarget = null;
     this.pickDepth = null;
   }
 
-  private buffer(target: number, data: AllowSharedBufferSource): WebGLBuffer {
-    const buffer = this.gl.createBuffer()!;
-    this.gl.bindBuffer(target, buffer);
-    this.gl.bufferData(target, data, this.gl.STATIC_DRAW);
-    return buffer;
-  }
-
-  private uploadBlock({ vertices, indices, edges }: ModelBlock): Uploaded {
-    return this.arrays(this.buffer(this.gl.ARRAY_BUFFER, vertices), indices, edges);
-  }
-
-  /** The arrays to draw faces, whose corners are in a buffer, and edges. */
-  private arrays(vertices: WebGLBuffer, indices: AllowSharedBufferSource, edges: AllowSharedBufferSource): Uploaded {
-    const gl = this.gl;
-    const faces = gl.createVertexArray()!;
-    gl.bindVertexArray(faces);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-    const buffers = [vertices];
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 4, gl.BYTE, true, VERTEX_STRIDE, 12);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, VERTEX_STRIDE, 16);
-    buffers.push(this.buffer(gl.ELEMENT_ARRAY_BUFFER, indices));
-    const lines = gl.createVertexArray()!;
-    gl.bindVertexArray(lines);
-    buffers.push(this.buffer(gl.ARRAY_BUFFER, edges));
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
-    gl.bindVertexArray(null);
-    return { faces, lines, buffers };
-  }
-
   private upload() {
     const scene = this.scene;
-    if (!this.main) {
-      const blocks = new Set(scene?.blocks);
+    if (!this.main && scene) {
+      const blocks = new Set(scene.blocks);
+      const inBlocks = meshesByBlock(scene);
+      const meshes = new Map(scene.blocks.map((block, i) => [block, inBlocks[i]]));
       this.simple.keep(blocks);
-      for (const block of [...this.uploaded.keys()]) if (!blocks.has(block)) this.releaseBlock(block);
-      for (const block of blocks) if (!this.uploaded.has(block)) this.uploaded.set(block, this.uploadBlock(block));
+      this.geometry.keep(blocks, (block) => meshes.get(block)!);
     }
     this.releaseInstances();
     if (scene) this.uploadInstances(scene);
@@ -583,8 +631,16 @@ export class ModelView {
   }
 
   private uploadInstances(scene: ModelScene) {
-    const { matrices, links, info } = scene;
+    const { matrices, links, info, blocks } = scene;
     const count = links.length / LINK_SIZE;
+    const places = blocks.map((block) => this.geometry.placeOf(block));
+    this.meshesOf.clear();
+    let meshes = 0;
+    for (const place of places) {
+      if (!place || this.meshesOf.has(place.pool)) continue;
+      this.meshesOf.set(place.pool, meshes);
+      meshes += place.pool.meshes;
+    }
     // A counting sort by mesh.
     const starts = new Uint32Array(info.meshes.length + 1);
     for (let i = 0; i < count; i++) starts[links[i * LINK_SIZE] + 1]++;
@@ -592,6 +648,7 @@ export class ModelView {
     const low = new Float32Array(info.meshes.length * 3).fill(Infinity);
     const high = new Float32Array(info.meshes.length * 3).fill(-Infinity);
     const sizes = new Float32Array(info.meshes.length);
+    const radii = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       const mesh = links[i * LINK_SIZE];
       const half = info.meshes[mesh];
@@ -604,6 +661,7 @@ export class ModelView {
         high[mesh * 3 + k] = Math.max(high[mesh * 3 + k], matrices[at + 3] + reach);
         size += 4 * reach * reach;
       }
+      radii[i] = Math.sqrt(size) / 2;
       sizes[mesh] = Math.max(sizes[mesh], Math.sqrt(size));
     }
     const glass = this.glassOf(scene);
@@ -616,8 +674,11 @@ export class ModelView {
         return {
           mesh,
           inBlock,
+          place: places[block],
           first: starts[mesh],
           count: starts[mesh + 1] - starts[mesh],
+          seen: starts[mesh + 1] - starts[mesh],
+          hasHidden: false,
           size: sizes[mesh],
           center: ends.map(([a, b]) => (a + b) / 2) as Vec3,
           half: ends.map(([a, b]) => (b - a) / 2) as Vec3,
@@ -628,6 +689,10 @@ export class ModelView {
     this.isLarge = this.batches.reduce((sum, { mesh, count }) => sum + (info.meshes[mesh][1] / 3) * count, 0) > LARGE_MODEL;
 
     const rows = (texels: number) => Math.max(1, Math.ceil(texels / TEXTURE_WIDTH));
+    this.firsts = new Uint32Array(rows(meshes) * TEXTURE_WIDTH);
+    for (const batch of this.batches) if (batch.place) this.firsts[this.numberOf(batch.place, batch)] = batch.first;
+    this.seen = new Uint32Array(rows(count) * TEXTURE_WIDTH);
+    this.radii = new Float32Array(count);
     const data = new Float32Array(rows(count * INSTANCE_TEXELS) * TEXTURE_WIDTH * 4);
     const previous = this.states;
     const keep = previous.length >= count && this.nodeOf.length === count;
@@ -641,21 +706,28 @@ export class ModelView {
       for (let k = 0; k < 4; k++) data[at + MATRIX_SIZE + k] = ((color >>> (8 * k)) & 255) / 255;
       this.nodeOf[slot] = links[i * LINK_SIZE + 1];
       this.states[slot] = SHOWN;
+      this.radii[slot] = radii[i];
     }
     this.places = data;
     if (keep) this.states.set(previous.subarray(0, count));
-    this.findSelected();
+    this.markBatches();
     const gl = this.gl;
     this.instanceTexture = this.texture(gl.RGBA32F, gl.RGBA, gl.FLOAT, count * INSTANCE_TEXELS, data);
     this.stateTexture = this.texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, count, this.states);
+    this.firstTexture = this.texture(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, meshes, this.firsts);
+    this.seenTexture = this.texture(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, count, this.seen);
+  }
+
+  /** The number of a mesh in the pools of this view. */
+  private numberOf({ pool, mesh }: Place, { inBlock }: Batch): number {
+    return this.meshesOf.get(pool)! + mesh + inBlock;
   }
 
   /** Per mesh 1 if one can see through a part with it. Only those are drawn a second time. */
   private glassOf({ links, info, blocks }: ModelScene): Uint8Array {
     const glass = new Uint8Array(info.meshes.length);
     if (!info.transparent) return glass;
-    const inBlocks = blocks.map((): MeshRange[] => []);
-    for (const mesh of info.meshes) inBlocks[mesh[7]].push(mesh);
+    const inBlocks = meshesByBlock({ blocks, info });
     const found = blocks.map((block, i) => glassMeshes(block, inBlocks[i]));
     for (let i = 0; i < links.length; i += LINK_SIZE) {
       const alpha = links[i + 2] >>> 24;
@@ -944,8 +1016,21 @@ export class ModelView {
     if (this.frame || this.destroyed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      this.renderNow();
+      if (this.pace.isMoving && this.pace.isBusy) this.requestRender();
+      else this.renderNow();
     });
+  }
+
+  /** Tells when the GPU has done all that it was given so far. */
+  private fence(): () => boolean {
+    const { gl } = this;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    return () => {
+      if (fence && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+      gl.deleteSync(fence);
+      return true;
+    };
   }
 
   private use(program: WebGLProgram, u: Uniforms) {
@@ -957,9 +1042,18 @@ export class ModelView {
     gl.bindTexture(gl.TEXTURE_2D, this.instanceTexture);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.stateTexture);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.firstTexture);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.seenTexture);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(u.uInstances, 0);
     gl.uniform1i(u.uStates, 1);
+    if (u.uFirsts) {
+      gl.uniform1i(u.uFirsts, 2);
+      gl.uniform1i(u.uSeen, 3);
+      gl.uniform1i(u.uPlaced, this.nodeOf.length);
+    }
     gl.uniformMatrix3fv(u.uAxes, false, [...right, ...up, ...back]);
     gl.uniform3fv(u.uTarget, target);
     // Parts the file hides can lie outside the model's bounds: leave room.
@@ -971,37 +1065,114 @@ export class ModelView {
   }
 
   /**
-   * The batches that can be seen: of at least `least` pixels and, at least in
-   * part, inside a box of the view. That is given in CSS pixels around its centre.
+   * Tells which batches can be seen: those of at least `least` pixels and, at
+   * least in part, inside a box of the view. That is given in CSS pixels around its centre.
    */
-  private *visible(batches: readonly Batch[], least: number, [x0, y0, x1, y1]: readonly number[]): Generator<Batch> {
+  private visible(least: number, [x0, y0, x1, y1]: readonly number[]): (batch: Batch) => boolean {
     const { right, up } = this.basis();
     const { scale, target } = this.camera;
     const smallest = least / (scale * this.dpr);
-    const isOutside = ({ center, half }: Batch, axis: Vec3, from: number, to: number) => {
+    const isInside = ({ center, half }: Batch, axis: Vec3, from: number, to: number) => {
       const at = (center[0] - target[0]) * axis[0] + (center[1] - target[1]) * axis[1] + (center[2] - target[2]) * axis[2];
       const reach = half[0] * Math.abs(axis[0]) + half[1] * Math.abs(axis[1]) + half[2] * Math.abs(axis[2]);
-      return (at + reach) * scale < from - 1 || (at - reach) * scale > to + 1;
+      return (at + reach) * scale >= from - 1 && (at - reach) * scale <= to + 1;
     };
-    for (const batch of batches) {
-      if (batch.size < smallest || isOutside(batch, right, x0, x1) || isOutside(batch, up, y0, y1)) continue;
-      yield batch;
+    return (batch) => batch.size >= smallest && isInside(batch, right, x0, x1) && isInside(batch, up, y0, y1);
+  }
+
+  /**
+   * Of the parts with the same mesh, finds those in the view that are shown:
+   * after zooming in on one of many screws, the others need not be drawn.
+   */
+  private cull(): void {
+    const { firsts, seen, places, radii, states } = this;
+    const { right, up } = this.basis();
+    const { scale, target } = this.camera;
+    const isVisible = this.visible(0, this.wholeView());
+    const sides = [
+      { axis: right, reach: this.cssWidth / 2 / scale },
+      { axis: up, reach: this.cssHeight / 2 / scale },
+    ];
+    const isInside = ({ center, half }: Batch) =>
+      sides.every(({ axis, reach }) => {
+        const at = (center[0] - target[0]) * axis[0] + (center[1] - target[1]) * axis[1] + (center[2] - target[2]) * axis[2];
+        return Math.abs(at) + half[0] * Math.abs(axis[0]) + half[1] * Math.abs(axis[1]) + half[2] * Math.abs(axis[2]) <= reach;
+      });
+    const edge = 1 / scale; // lines at the edge of the view are a pixel wide
+    let listed = 0;
+    let isChanged = false;
+    for (const batch of this.batches) {
+      if (batch.count === 1 && !batch.hasHidden && batch.seen === 1) continue;
+      const { place } = batch;
+      if (!place || !isVisible(batch)) continue;
+      let { first } = batch;
+      batch.seen = batch.count;
+      if (batch.hasHidden || !isInside(batch)) {
+        const start = listed;
+        for (let slot = first; slot < first + batch.count; slot++) {
+          if (states[slot] === HIDDEN) continue;
+          const at = slot * INSTANCE_TEXELS * 4;
+          const x = places[at + 3] - target[0];
+          const y = places[at + 7] - target[1];
+          const z = places[at + 11] - target[2];
+          const radius = radii[slot] + edge;
+          if (Math.abs(x * right[0] + y * right[1] + z * right[2]) > sides[0].reach + radius) continue;
+          if (Math.abs(x * up[0] + y * up[1] + z * up[2]) > sides[1].reach + radius) continue;
+          seen[listed++] = slot;
+        }
+        batch.seen = listed - start;
+        if (batch.seen === batch.count) listed = start;
+        else first = this.nodeOf.length + start;
+      }
+      const number = this.numberOf(place, batch);
+      isChanged ||= firsts[number] !== first;
+      firsts[number] = first;
     }
+    if (isChanged) this.uploadNumbers(this.firstTexture, firsts, firsts.length);
+    if (listed > 0) this.uploadNumbers(this.seenTexture, seen, listed);
+  }
+
+  private uploadNumbers(texture: WebGLTexture | null, numbers: Uint32Array, count: number) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const height = Math.ceil(count / TEXTURE_WIDTH);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXTURE_WIDTH, height, gl.RED_INTEGER, gl.UNSIGNED_INT, numbers);
   }
 
   private wholeView(): number[] {
     return [-this.cssWidth / 2, -this.cssHeight / 2, this.cssWidth / 2, this.cssHeight / 2];
   }
 
-  private detail(): Detail {
-    const { coarse } = this.pace;
-    return { face: FULL_DETAIL.face * coarse, edge: FULL_DETAIL.edge * coarse };
+  /**
+   * How a large model is drawn while it moves. First its parts get simpler and
+   * small ones lose their edges; only then the smallest are left out.
+   */
+  private detail(coarse: number): Detail {
+    return {
+      face: FULL_DETAIL.face * Math.max(1, coarse / SIMPLEST),
+      edge: FULL_DETAIL.edge * coarse,
+      error: Math.min(coarse, SIMPLEST),
+    };
+  }
+
+  /** What it takes to draw that, in triangles. */
+  private costOf({ face, edge, error }: Detail): number {
+    let cost = 0;
+    for (const part of [0, 2] as const) {
+      if (part && !this.showEdges) continue;
+      const isVisible = this.visible(part ? edge : face, this.wholeView());
+      for (const batch of this.batches) {
+        const version = batch.seen > 0 && isVisible(batch) && this.versionOf(batch, part, error);
+        if (version) cost += drawCost(part, version[1], batch.seen);
+      }
+    }
+    return cost;
   }
 
   /** Sets the GPU up for one kind of thing to draw. */
   private startPass(pass: 'edges' | 'probe' | number): Uniforms {
     const gl = this.gl;
-    const { face, faceU, edge, edgeU, pick, pickU } = this.surface.programs;
+    const { face, faceU, opaque, edge, edgeU, pick, pickU } = this.surface.programs;
     const { part, accent, edge: edgeColor } = this.colors;
     const isOver = pass === GLASS || pass === THROUGH;
     if (isOver) gl.enable(gl.BLEND);
@@ -1018,64 +1189,102 @@ export class ModelView {
       gl.uniform3fv(edgeU.uAccent, accent);
       return edgeU;
     }
-    this.use(face, faceU);
-    gl.uniform3fv(faceU.uPart, part);
-    gl.uniform1f(faceU.uPixel, 1 / this.camera.scale);
-    gl.uniform3fv(faceU.uAccent, accent);
-    gl.uniform1i(faceU.uPass, pass as number);
-    return faceU;
+    const isOpaque = pass === SOLID && !this.scene!.info.transparent;
+    const { program, u } = (isOpaque && opaque) || { program: face, u: faceU };
+    this.use(program, u);
+    gl.uniform3fv(u.uPart, part);
+    gl.uniform1f(u.uPixel, 1 / this.camera.scale);
+    gl.uniform3fv(u.uAccent, accent);
+    gl.uniform1i(u.uPass, pass as number);
+    return u;
+  }
+
+  /**
+   * About from front to back, so that the GPU need not colour what others hide.
+   * Meshes at about the same depth stay in their order: they can be drawn in one go.
+   */
+  private frontFirst(batches: readonly Batch[]): Batch[] {
+    const { back } = this.basis();
+    const reach = this.radius();
+    const slices = Array.from({ length: DEPTH_SLICES }, (): Batch[] => []);
+    for (const batch of batches) {
+      const front = dot(batch.center, back) + batch.size / 2;
+      const slice = Math.floor(((reach - front) / (2 * reach)) * DEPTH_SLICES);
+      slices[Math.min(Math.max(slice, 0), DEPTH_SLICES - 1)].push(batch);
+    }
+    return slices.flat();
   }
 
   /** What to draw of a mesh: its faces (0) or its edges (2). */
-  private versionOf(batch: Batch, part: 0 | 2, isRough: boolean): Version | null {
+  private versionOf(batch: Batch, part: 0 | 2, error: number): Version | null {
     const { blocks, info } = this.scene!;
+    const { place } = batch;
     const mesh = info.meshes[batch.mesh];
-    const block = blocks[mesh[7]];
-    const uploaded = this.uploaded.get(block); // not there if the other view already shows another model
-    if (!uploaded || !mesh[part + 1]) return null;
+    // Not there if the other view already shows another model.
+    if (!mesh[part + 1] || !place || this.geometry.placeOf(blocks[mesh[7]]) !== place) return null;
     const pixels = batch.size * this.camera.scale * this.dpr;
-    const version = (isRough && this.simple.find(block, batch.inBlock, pixels, part)) || null;
+    const version = error > 0 ? this.simple.find(blocks[mesh[7]], batch.inBlock, pixels / error, part) : null;
     if (version) return version[1] ? version : null;
-    return [mesh[part], mesh[part + 1], part ? uploaded.lines : uploaded.faces];
+    const { pool, index, point } = place;
+    return part ? [point + mesh[2], mesh[3], pool.lines] : [index + mesh[0], mesh[1], pool.faces];
   }
 
+  /**
+   * Draws the faces or the edges of some batches. What is drawn with the same
+   * arrays goes to the GPU together; in a rough picture also if others are between.
+   */
   private *drawPass(
     pass: 'edges' | number,
     batches: readonly Batch[],
     least: number,
-    isRough: boolean,
+    error: number,
   ): Drawing {
-    const gl = this.gl;
+    const { gl } = this;
+    const { multi } = this.surface.programs;
     const part = pass === 'edges' ? 2 : 0;
+    const isVisible = this.visible(least, this.wholeView());
+    const inOrder = error === 0 || pass === GLASS;
+    const lists: [DrawList, Pool][] = [];
     let u = this.startPass(pass);
-    let bound: WebGLVertexArrayObject | null = null;
-    for (const batch of this.visible(batches, least, this.wholeView())) {
-      const version = this.versionOf(batch, part, isRough);
-      if (!version) continue;
-      const [first, count, array] = version;
-      if (array !== bound) gl.bindVertexArray(array);
-      bound = array;
-      gl.uniform1i(u.uFirst, batch.first);
-      if (part) gl.drawArraysInstanced(gl.LINES, first, count, batch.count);
-      else gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4, batch.count);
-      if (yield DRAW_COST + (count / 3) * batch.count) {
-        u = this.startPass(pass);
-        bound = null;
+    const draw = () => {
+      for (const [list, pool] of lists) {
+        const first = this.meshesOf.get(pool)!;
+        gl.uniform1i(u.uMeshes, first);
+        list.draw(gl, multi, (mesh) => gl.uniform1i(u.uFirst, mesh === null ? -1 : this.firsts[first + mesh]));
       }
+      lists.length = 0;
+    };
+    let cost = 0;
+    for (const batch of !inOrder && pass === SOLID ? this.frontFirst(batches) : batches) {
+      if (batch.seen === 0 || !isVisible(batch)) continue;
+      const version = this.versionOf(batch, part, error);
+      if (!version) continue;
+      const [first, count, list] = version;
+      if (inOrder && lists.length > 0 && lists[0][0] !== list) draw();
+      const { pool, mesh } = batch.place!;
+      if (list.length === 0) lists.push([list, pool]);
+      list.add(mesh + batch.inBlock, first, count, batch.seen);
+      cost += drawCost(part, count, batch.seen);
+      if (cost < STEP_COST) continue;
+      draw();
+      if (yield cost) u = this.startPass(pass);
+      cost = 0;
     }
+    draw();
+    if (cost > 0) yield cost;
   }
 
   /** The whole picture. */
-  private *drawing({ face, edge }: Detail, isRough: boolean): Drawing {
+  private *drawing({ face, edge, error }: Detail): Drawing {
     const { batches, selectedBatches } = this;
-    yield* this.drawPass(SOLID, batches, face, isRough);
-    if (this.showEdges) yield* this.drawPass('edges', batches, edge, isRough);
+    yield* this.drawPass(SOLID, batches, face, error);
+    if (this.showEdges) yield* this.drawPass('edges', batches, edge, error);
     if (selectedBatches.length > 0) {
-      yield* this.drawPass(THROUGH, selectedBatches, face, isRough);
-      yield* this.drawPass(IN_FRONT, selectedBatches, face, isRough);
+      yield* this.drawPass(THROUGH, selectedBatches, face, error);
+      yield* this.drawPass(IN_FRONT, selectedBatches, face, error);
     }
     const glass = batches.filter((batch) => batch.isGlass);
-    if (glass.length > 0) yield* this.drawPass(GLASS, glass, face, isRough);
+    if (glass.length > 0) yield* this.drawPass(GLASS, glass, face, error);
   }
 
   /** Draws to the part of the canvas that this view has, and shows it. */
@@ -1107,14 +1316,18 @@ export class ModelView {
       return;
     }
     this.isRough = isMoving || isReady;
+    let cost = 0;
     this.onScreen(() => {
       gl.depthMask(true);
       gl.clearColor(...this.colors.background, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       if (!scene || !this.instanceTexture) return;
-      const drawing = this.drawing(this.isRough ? this.detail() : FULL_DETAIL, this.isRough);
-      while (!drawing.next(false).done);
+      this.cull();
+      if (isMoving) this.pace.choose((coarse) => this.costOf(this.detail(coarse)));
+      const drawing = this.drawing(this.isRough ? this.detail(this.pace.coarse) : FULL_DETAIL);
+      for (let next = drawing.next(false); !next.done; next = drawing.next(false)) cost += next.value;
     });
+    if (isMoving) this.pace.sent(performance.now(), cost, this.fence());
     if (!isMoving && isReady) this.drawAll();
   }
 
@@ -1128,10 +1341,12 @@ export class ModelView {
   private drawAll() {
     if (this.contextLost || this.destroyed || !this.instanceTexture) return;
     this.isRough = true; // until it is there
-    this.slow.start(...this.pixels(), this.colors.background, this.drawing(FULL_DETAIL, false), (picture) => {
+    this.cull();
+    this.slow.start(...this.pixels(), this.colors.background, this.drawing(FULL_DETAIL), (picture) => {
       const gl = this.gl;
       const { copy, copyU } = this.surface.programs;
       this.isRough = false;
+      this.pace.expect(this.slow.perFrame);
       this.onScreen((corner) => {
         gl.useProgram(copy);
         gl.activeTexture(gl.TEXTURE0);
@@ -1169,9 +1384,9 @@ export class ModelView {
     };
   }
 
-  /** Draws one point of the view, given in CSS pixels, and reads what is there. */
-  private probe(x: number, y: number): Found | null {
-    if (!this.scene || !this.instanceTexture || this.contextLost) return null;
+  /** Draws one point of the view, given in CSS pixels, with what is there instead of its colour. */
+  private drawProbe(x: number, y: number): boolean {
+    if (!this.scene || !this.instanceTexture || this.contextLost || this.destroyed) return false;
     const gl = this.gl;
     const places = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1];
     if (!this.pickTarget) {
@@ -1200,10 +1415,12 @@ export class ModelView {
     const [px, py] = [Math.floor(x) - this.cssWidth / 2, this.cssHeight / 2 - Math.floor(y)];
     const { uFirst } = this.startPass('probe');
     const isNear = this.near(px + 0.5, py - 0.5);
-    for (const batch of this.visible(this.batches, FULL_DETAIL.face, [px - 1, py - 2, px + 2, py + 1])) {
-      const version = this.versionOf(batch, 0, true); // off by a pixel at most
+    const isVisible = this.visible(FULL_DETAIL.face, [px - 1, py - 2, px + 2, py + 1]);
+    for (const batch of this.batches) {
+      if (!isVisible(batch)) continue;
+      const version = this.versionOf(batch, 0, 1); // off by a pixel at most
       if (!version) continue;
-      gl.bindVertexArray(version[2]);
+      gl.bindVertexArray(version[2].array);
       for (let slot = batch.first; slot < batch.first + batch.count; slot++) {
         if (!isNear(slot, batch.mesh)) continue;
         gl.uniform1i(uFirst, slot);
@@ -1211,7 +1428,14 @@ export class ModelView {
       }
     }
     gl.bindVertexArray(null);
-    const [instance, depth] = places.map((place) => {
+    return true;
+  }
+
+  /** Reads what is at a point of the view. */
+  private probe(x: number, y: number): Found | null {
+    if (!this.drawProbe(x, y)) return null;
+    const gl = this.gl;
+    const [instance, depth] = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1].map((place) => {
       const pixel = new Uint8Array(4);
       gl.readBuffer(place);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -1323,6 +1547,8 @@ export class ModelView {
     if (this.frame) cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.paceFrame);
     clearTimeout(this.zoomTimer);
+    clearTimeout(this.warmTimer);
+    clearTimeout(this.markTimer);
     this.stopGlide();
     this.resizeObserver.disconnect();
     this.releaseBuffers();

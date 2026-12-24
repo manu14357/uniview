@@ -3,7 +3,9 @@ const FIRST = 2e6;
 const LEAST = 0.3e6;
 const MOST = 8e6;
 /** What it takes to draw a mesh at all, in triangles. */
-export const DRAW_COST = 2000;
+export const DRAW_COST = 500;
+/** A drawing says after about so much that it can be interrupted. */
+export const STEP_COST = LEAST / 2;
 
 /** Draws a picture bit by bit: says how much each bit was, and is told when others have drawn meanwhile. */
 export type Drawing = Generator<number, void, boolean>;
@@ -29,8 +31,14 @@ export class SlowPicture {
   private fence: WebGLSync | null = null;
   private sent = 0;
   private budget = FIRST;
+  private hasLearnt = false;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
+
+  /** What the GPU can about draw in a frame, as far as the last picture showed. */
+  get perFrame(): number {
+    return this.hasLearnt ? this.budget / 2 : Infinity;
+  }
 
   start(
     width: number,
@@ -83,6 +91,7 @@ export class SlowPicture {
     if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
     this.dropFence();
     const took = performance.now() - this.sent;
+    this.hasLearnt ||= took > 28;
     if (took > 28) this.budget = Math.max(this.budget / 2, LEAST);
     else if (took < 20) this.budget = Math.min(this.budget * 1.5, MOST);
     return true;

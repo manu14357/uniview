@@ -70,6 +70,13 @@ export interface ModelScene {
   links: Uint32Array<ArrayBuffer>;
 }
 
+/** The meshes of each block, in their order. A mesh with nothing in it can name a block that is not there. */
+export function meshesByBlock({ blocks, info }: Pick<ModelScene, 'blocks' | 'info'>): MeshRange[][] {
+  const inBlocks = blocks.map((): MeshRange[] => []);
+  for (const mesh of info.meshes) inBlocks[mesh[7]]?.push(mesh);
+  return inBlocks;
+}
+
 /** How an engine begins the message that a file needs the format's exact reader. */
 export const NEEDS_EXACT = 'NEEDS_EXACT:';
 
