@@ -2,7 +2,7 @@ import { detectFormat, formatFamily } from '../core/formats';
 import type { FileSource, SupportedFormat } from '../core/types';
 import { isSolidWorks, isZip } from './archive';
 import { isCompound } from './compound';
-import { openFile, type FileBytes, type OpenedFile } from './fileBytes';
+import { openFile, type FileBytes, type OpenedFile, type OpenOptions } from './fileBytes';
 import { contentOf, startsWith, type Picture, type SavedImage } from './picture';
 import { fromArchive, fromCompound, READERS } from './programs';
 
@@ -13,9 +13,6 @@ export interface FilePreview {
   width: number;
   height: number;
 }
-
-/** So much of a file tells its kind, and of some kinds also where the picture is. */
-const HEAD = 32 * 1024;
 
 async function savedPicture(file: FileBytes, head: Uint8Array): Promise<Picture | null> {
   if (head.length < 32) return null;
@@ -55,7 +52,7 @@ async function previewIn(file: FileBytes, head: Uint8Array): Promise<Found | nul
 /** Open a file for as long as `read` needs it. */
 async function withFile<T>(
   source: FileSource,
-  signal: AbortSignal | undefined,
+  { signal, ...options }: Partial<OpenOptions>,
   read: (file: OpenedFile, head: Uint8Array) => Promise<T>,
 ): Promise<T> {
   const reading = new AbortController();
@@ -64,8 +61,8 @@ async function withFile<T>(
   signal?.addEventListener('abort', stop, { once: true });
   try {
     reading.signal.throwIfAborted();
-    const file = await openFile(source, reading.signal);
-    const result = await read(file, await file.bytes.read(0, HEAD));
+    const file = await openFile(source, { ...options, signal: reading.signal });
+    const result = await read(file, await file.bytes.read(0, file.start));
     signal?.throwIfAborted();
     return result;
   } finally {
@@ -85,9 +82,10 @@ export interface ModelPreview {
 /** For the viewer: the picture of a 3D model, or `null` if the file is something else. */
 export function previewModel(
   source: FileSource,
-  { fileName, explicit, signal }: { fileName?: string; explicit?: SupportedFormat; signal: AbortSignal },
+  { explicit, ...options }: OpenOptions & { explicit?: SupportedFormat },
 ): Promise<ModelPreview | null> {
-  return withFile(source, signal, async ({ bytes, name: ownName, mime }, head) => {
+  const { fileName } = options;
+  return withFile(source, options, async ({ bytes, name: ownName, mime }, head) => {
     const name = fileName ?? ownName;
     const format = detectFormat({ name, mime, data: head.slice().buffer, explicit });
     if (!bytes.size || !format || formatFamily(format) !== 'model') return null;
@@ -104,7 +102,7 @@ export function previewModel(
  * whether a picture is blank.
  */
 export function readPreview(source: FileSource, { signal }: { signal?: AbortSignal } = {}): Promise<FilePreview | null> {
-  return withFile(source, signal, async ({ bytes }, head) => {
+  return withFile(source, { signal }, async ({ bytes }, head) => {
     const found = await previewIn(bytes, head);
     found?.saved?.image.close();
     return found?.preview ?? null;

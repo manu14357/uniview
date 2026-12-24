@@ -134,7 +134,7 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
   };
 }
 
-/** Larger models without a picture are not read for one: the user decides whether to open them. */
+/** No more than this is downloaded for a picture: the user decides whether to open a larger model without one. */
 const LARGEST_DRAWN = 25e6;
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
@@ -226,7 +226,7 @@ export function UniView({
     if (wantsPicture && mayBeModel) {
       // Most pictures are there sooner than this takes to be drawn.
       const slow = setTimeout(showLoading, 100);
-      previewModel(file, { fileName, explicit: explicitFormat, signal: controller.signal })
+      previewModel(file, { fileName, explicit: explicitFormat, most: LARGEST_DRAWN, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
           if (!preview) {

@@ -12,8 +12,8 @@ import { unzstd } from './zstd';
 const LOCAL_ENTRY = 30;
 const CENTRAL_ENTRY = 46;
 const END_ENTRY = 22;
-/** After the list there can be a comment, or data of SolidWorks. */
-const LONGEST_END = 65536 + END_ENTRY;
+/** After the list there can be a comment, or data of SolidWorks. Most files have little there. */
+const LONGEST_ENDS = [32 * 1024, 65536 + END_ENTRY];
 const STORED = 0;
 const DEFLATE = 8;
 const ZSTANDARD = 93;
@@ -51,17 +51,19 @@ export class Archive {
     const isOwn = isSolidWorks(head);
     const base = isOwn ? SOLIDWORKS_HEADER : 0;
     const turn = isOwn ? head[7] & 7 : 0;
-    const tailStart = Math.max(file.size - LONGEST_END, 0);
-    const tail = await file.read(tailStart, LONGEST_END);
-    const view = viewOf(tail);
-    // The signature differs from file to file, so the end is found by its numbers.
-    for (let at = tail.length - END_ENTRY; at >= 0; at--) {
-      const count = view.getUint16(at + 10, true);
-      if (view.getUint32(at + 4, true) !== 0 || count === 0 || view.getUint16(at + 8, true) !== count) continue;
-      const size = view.getUint32(at + 12, true);
-      const start = view.getUint32(at + 16, true) + base;
-      if (start + size !== tailStart + at) continue;
-      return new Archive(file, readList(await file.read(start, size), count, base, turn));
+    for (const longest of LONGEST_ENDS) {
+      const tailStart = Math.max(file.size - longest, 0);
+      const tail = await file.read(tailStart, longest);
+      const view = viewOf(tail);
+      // The signature differs from file to file, so the end is found by its numbers.
+      for (let at = tail.length - END_ENTRY; at >= 0; at--) {
+        const count = view.getUint16(at + 10, true);
+        if (view.getUint32(at + 4, true) !== 0 || count === 0 || view.getUint16(at + 8, true) !== count) continue;
+        const size = view.getUint32(at + 12, true);
+        const start = view.getUint32(at + 16, true) + base;
+        if (start + size !== tailStart + at) continue;
+        return new Archive(file, readList(await file.read(start, size), count, base, turn));
+      }
     }
     return null;
   }
