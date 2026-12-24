@@ -83,6 +83,9 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
             });
         }
         add_parts(&mut scene, root, &file, placed, cut, &stream, document.as_ref());
+        if scene.nodes.len() == 1 && scene.mesh_count() == 0 && scene.notes.is_empty() {
+            scene.notes.push("This assembly holds no parts.".into());
+        }
     } else if bodies.is_empty() {
         return Err(if has_shape(&file) { NO_MESH } else { NO_BODY });
     } else {

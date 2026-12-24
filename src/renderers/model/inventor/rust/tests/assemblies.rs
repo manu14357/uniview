@@ -84,4 +84,5 @@ fn shows_cut_parts_instead_of_their_files() {
 fn opens_an_assembly_without_parts() {
     let scene = assembly(25, Segment::new("AmGraphicsSegment", 25), &[], &[]);
     assert_eq!((scene.nodes.len(), scene.meshes.len()), (1, 0));
+    assert_eq!(scene.notes, ["This assembly holds no parts."]);
 }
