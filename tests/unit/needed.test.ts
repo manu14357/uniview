@@ -5,7 +5,7 @@ import { largeBlob, largeBytes, LargeFile, MOST_BYTES, sizeOf, TooLargeError, ty
 import { neededBlock, neededParts } from '../../src/core/needed';
 import { compoundParts } from '../../src/core/needed/compound';
 import { MODEL_FORMATS } from '../../src/renderers/model/formats';
-import { withJtSegment, withMember, withNxStream, withPicture, withStream } from './hugeFiles';
+import { withJtSegment, withMember, withNxStream, withPicture, withStream, withWideMember } from './hugeFiles';
 
 const models = join(import.meta.dirname, '../../src/renderers/model');
 const signal = new AbortController().signal;
@@ -48,6 +48,16 @@ describe('what is needed of a file above the limit of browsers', () => {
     expect(large.size).toBeGreaterThan(MOST_BYTES);
     const block = (await neededBlock(large, needsOf(engine))) as ArrayBuffer;
     expect(block.byteLength).toBeLessThan(file.length * 1.5 + 4096);
+    expect(await sceneOf(engine, new Uint8Array(block))).toEqual(await sceneOf(engine, file));
+  });
+
+  it.each([
+    ['usd', 'warm-up.usdz', 'textures/wood.png'],
+    ['fusion', 'warm-up.f3d', 'Asset[Active]/OGS.BlobFolder/OGS/world'],
+  ])('is found in an archive of more than 4 GB (%s)', async (engine, name, added) => {
+    const file = sample(engine, name);
+    const block = (await neededBlock(withWideMember(file, added, 5e9, signal), needsOf(engine))) as ArrayBuffer;
+    expect(block.byteLength).toBeLessThan(file.length * 1.5);
     expect(await sceneOf(engine, new Uint8Array(block))).toEqual(await sceneOf(engine, file));
   });
 

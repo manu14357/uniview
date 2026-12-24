@@ -106,3 +106,45 @@ test('a presentation opens without the films in it', async ({ page }, testInfo) 
   await expect(page.locator('.uv-page-text').first()).toContainText('Controls upgrade', OPENED);
   await expect(page.locator('.info')).toContainText('PPTX');
 });
+
+/** A gray page of 1600 × 1000 pixels, dark on the left, whose pixels are at the end of a huge BigTIFF file. */
+function hugeTiff(size: number) {
+  const [width, height] = [1600, 1000];
+  const pixels = Buffer.alloc(width * height, 40);
+  for (let y = 0; y < height; y++) pixels.fill(200, y * width + width / 2, (y + 1) * width);
+  const tags = [[256, width], [257, height], [258, 8], [259, 1], [262, 1], [273, size - pixels.length], [278, height], [279, pixels.length]];
+  const head = Buffer.alloc(16 + 8 + tags.length * 20 + 8);
+  head.write('II');
+  head.writeUInt16LE(43, 2);
+  head.writeUInt16LE(8, 4);
+  head.writeUInt32LE(16, 8);
+  head.writeUInt32LE(tags.length, 16);
+  tags.forEach(([tag, value], i) => {
+    const at = 24 + i * 20;
+    head.writeUInt16LE(tag, at);
+    head.writeUInt16LE(16, at + 2);
+    head.writeUInt32LE(1, at + 4);
+    head.writeBigUInt64LE(BigInt(value), at + 12);
+  });
+  return { head, pixels };
+}
+
+test('of a TIFF file above 2.1 GB only the page that is shown is read', async ({ page }, testInfo) => {
+  const size = 2.5e9;
+  const { head, pixels } = hugeTiff(size);
+  const path = testInfo.outputPath('huge.tif');
+  const file = openSync(path, 'w');
+  writeSync(file, head, 0, head.length, 0);
+  writeSync(file, pixels, 0, pixels.length, size - pixels.length);
+  closeSync(file);
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles(path);
+  await expect(page.locator('.uv-image-info')).toContainText('1600 × 1000 px', OPENED);
+  const canvas = page.locator('.uv-image canvas').first();
+  await expect(canvas).toBeVisible();
+  const grays = await canvas.evaluate((el: HTMLCanvasElement) =>
+    [0.25, 0.75].map((x) => el.getContext('2d')!.getImageData(el.width * x, el.height / 2, 1, 1).data[0]),
+  );
+  expect(grays).toEqual([40, 200]);
+  await expect(page.locator('.uv-image-problem')).toHaveCount(0);
+});

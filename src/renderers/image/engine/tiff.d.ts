@@ -22,6 +22,12 @@ export function draw(file: number, page: number, x: number, y: number, width: nu
 export function open(data: Uint8Array): number;
 
 /**
+ * Open a file of so many bytes without having it in memory: `read` gets a
+ * place and a size, and gives a `Uint8Array`.
+ */
+export function openOnDemand(size: number, read: Function): number;
+
+/**
  * A panic ends the engine with no more than "unreachable" otherwise.
  */
 export function report_panics(): void;
@@ -33,8 +39,11 @@ export interface InitOutput {
     readonly describe: (a: number) => [number, number, number, number];
     readonly draw: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly open: (a: number, b: number) => [number, number, number];
+    readonly openOnDemand: (a: number, b: any) => [number, number, number];
     readonly close: (a: number) => void;
     readonly report_panics: () => void;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

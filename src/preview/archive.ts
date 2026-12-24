@@ -14,6 +14,12 @@ const CENTRAL_ENTRY = 46;
 const END_ENTRY = 22;
 /** After the list there can be a comment, or data of SolidWorks. Most files have little there. */
 const LONGEST_ENDS = [32 * 1024, 65536 + END_ENTRY];
+/** In front of the end, archives of more than 4 GB or 65,535 files say where they have these numbers with 64 bits (ZIP64). */
+const WIDE_PLACE = 20;
+const WIDE_END = 56;
+/** In place of a number that needs 64 bits. */
+const TOO_WIDE = 0xffffffff;
+const WIDE_NUMBERS = 1;
 const STORED = 0;
 const DEFLATE = 8;
 const ZSTANDARD = 93;
@@ -57,11 +63,15 @@ export class Archive {
       const view = viewOf(tail);
       // The signature differs from file to file, so the end is found by its numbers.
       for (let at = tail.length - END_ENTRY; at >= 0; at--) {
-        const count = view.getUint16(at + 10, true);
+        let count = view.getUint16(at + 10, true);
         if (view.getUint32(at + 4, true) !== 0 || count === 0 || view.getUint16(at + 8, true) !== count) continue;
-        const size = view.getUint32(at + 12, true);
-        const start = view.getUint32(at + 16, true) + base;
-        if (start + size !== tailStart + at) continue;
+        let size = view.getUint32(at + 12, true);
+        let start = view.getUint32(at + 16, true) + base;
+        if (start + size !== tailStart + at) {
+          const wide = isOwn || at < WIDE_PLACE ? null : await wideEnd(file, tail.subarray(at - WIDE_PLACE, at));
+          if (!wide) continue;
+          [count, size, start] = wide;
+        }
         return new Archive(file, readList(await file.read(start, size), count, base, turn));
       }
     }
@@ -82,6 +92,16 @@ export class Archive {
   }
 }
 
+/** The count, size and place of the list, from where `place` says. */
+async function wideEnd(file: FileBytes, place: Uint8Array): Promise<[count: number, size: number, start: number] | null> {
+  if (!startsWith(place, [0x50, 0x4b, 6, 7])) return null;
+  const at = Number(viewOf(place).getBigUint64(8, true));
+  const end = await file.read(at, WIDE_END);
+  if (end.length < WIDE_END || !startsWith(end, [0x50, 0x4b, 6, 6])) return null;
+  const [count, size, start] = [32, 40, 48].map((offset) => Number(viewOf(end).getBigUint64(offset, true)));
+  return start + size <= at ? [count, size, start] : null;
+}
+
 function readList(list: Uint8Array, count: number, base: number, turn: number): Member[] {
   const members: Member[] = [];
   const view = viewOf(list);
@@ -90,14 +110,27 @@ function readList(list: Uint8Array, count: number, base: number, turn: number): 
     const length = view.getUint16(at + 28, true);
     const start = at + CENTRAL_ENTRY;
     const name = list.subarray(start, start + length).map((byte) => (byte << turn) | (byte >> (8 - turn)));
-    members.push({
-      name: text.decode(name),
-      method: view.getUint16(at + 10, true),
-      packed: view.getUint32(at + 20, true),
-      size: view.getUint32(at + 24, true),
-      local: view.getUint32(at + 42, true) + base,
-    });
-    at = start + length + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    const next = start + length + view.getUint16(at + 30, true);
+    const numbers = [24, 20, 42].map((offset) => view.getUint32(at + offset, true));
+    if (numbers.includes(TOO_WIDE)) widen(numbers, list.subarray(start + length, next));
+    const [size, packed, local] = numbers;
+    members.push({ name: text.decode(name), method: view.getUint16(at + 10, true), packed, size, local: local + base });
+    at = next + view.getUint16(at + 32, true);
   }
   return members;
+}
+
+/** Puts the numbers that need 64 bits in place; `extra` has them in this order. */
+function widen(numbers: number[], extra: Uint8Array) {
+  const view = viewOf(extra);
+  for (let at = 0; at + 4 <= extra.length; at += 4 + view.getUint16(at + 2, true)) {
+    if (view.getUint16(at, true) !== WIDE_NUMBERS) continue;
+    let place = at + 4;
+    numbers.forEach((number, i) => {
+      if (number !== TOO_WIDE || place + 8 > extra.length) return;
+      numbers[i] = Number(view.getBigUint64(place, true));
+      place += 8;
+    });
+    return;
+  }
 }

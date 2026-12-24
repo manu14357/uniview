@@ -1,10 +1,14 @@
 //! Whole files, written by the test, drawn and compared pixel by pixel.
 
-use uniview_tiff::{Area, Document, Picture};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use uniview_tiff::{Area, Document, Picture, Source};
 
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
 const FLOAT: u16 = 11;
+const LONG8: u16 = 16;
 
 /// Writes TIFF files. Each page is its tags and its blocks.
 #[derive(Clone)]
@@ -97,6 +101,7 @@ impl File {
                     match *kind {
                         FLOAT => self.number(&mut bytes, (value as f32).to_bits() as u64, 4),
                         SHORT => self.number(&mut bytes, value as u64, 2),
+                        LONG8 => self.number(&mut bytes, value as u64, 8),
                         _ => self.number(&mut bytes, value as u64, 4),
                     }
                 }
@@ -455,6 +460,37 @@ fn directories_that_point_to_each_other_end() {
     assert_eq!(Document::open(data).unwrap().pages.len(), 1);
 }
 
+/// A file that is not in memory.
+fn on_demand(data: Vec<u8>) -> Source {
+    Source::on_demand(data.len() as u64, Box::new(move |at, size| data[at as usize..][..size].to_vec()))
+}
+
+#[test]
+fn of_a_file_larger_than_the_memory_only_what_is_shown_is_read() {
+    // Two pages of three strips each, all of them behind the first 5 GB.
+    const FAR: u64 = 5 << 30;
+    const STRIP: u64 = 1 << 20;
+    let page = |first: u64| {
+        let offsets: Vec<f64> = (0..3).map(|i| (first + i * STRIP) as f64).collect();
+        Page::new(1024, 3072, 1, 8, 1).tag(278, LONG, &[1024.0]).tag(273, LONG8, &offsets).tag(279, LONG8, &[STRIP as f64; 3])
+    };
+    let head = File { big_endian: false, big: true, pages: vec![page(FAR), page(FAR + 3 * STRIP)] }.finish();
+    let loaded = Rc::new(Cell::new(0));
+    let count = loaded.clone();
+    let read = move |at: u64, size: usize| {
+        count.set(count.get() + size);
+        let byte = |at: u64| head.get(at as usize).copied().unwrap_or((at.saturating_sub(FAR) / STRIP * 10) as u8);
+        (at..at + size as u64).map(byte).collect()
+    };
+    let mut document = Document::open(Source::on_demand(FAR + 6 * STRIP, Box::new(read))).unwrap();
+    assert_eq!(document.pages.len(), 2);
+    let before = loaded.get();
+    let picture = document.draw(1, Area { x: 0, y: 1500, width: 1024, height: 1000 }, 4).unwrap();
+    assert!(!picture.damaged);
+    assert_eq!((picture.rgba[0], picture.rgba[picture.rgba.len() - 4]), (40, 50));
+    assert_eq!((loaded.get() - before) as u64, 2 * STRIP);
+}
+
 #[test]
 fn random_damage_never_stops_the_engine() {
     let photo = small_photo();
@@ -487,11 +523,17 @@ fn random_damage_never_stops_the_engine() {
             if round % 4 == 0 {
                 data.truncate(random(data.len()));
             }
-            let Ok(mut document) = Document::open(data) else { continue };
+            let mut on_demand = Document::open(on_demand(data.clone())).ok();
+            let Ok(mut document) = Document::open(data) else {
+                assert!(on_demand.is_none());
+                continue;
+            };
             for page in 0..document.pages.len().min(3) {
                 let (width, height) = document.pages[page].size();
                 let shrink = 1 << random(5);
-                let _ = document.draw(page, Area { x: 0, y: 0, width: width.min(3000), height: height.min(300) }, shrink);
+                let area = Area { x: 0, y: 0, width: width.min(3000), height: height.min(300) };
+                let drawn = [&mut document, on_demand.as_mut().unwrap()].map(|d| d.draw(page, area, shrink).map(|p| (p.rgba, p.damaged)));
+                assert!(drawn[0] == drawn[1]);
                 let _ = document.draw(page, Area { x: random(50), y: random(50), width: 20, height: 20 }, 1);
             }
         }

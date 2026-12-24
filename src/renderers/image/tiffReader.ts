@@ -1,4 +1,4 @@
-import { close, describe, draw, open } from './engine/tiff.js';
+import { close, describe, draw, open, openOnDemand } from './engine/tiff.js';
 import { shrinkFor, type Area, type TiffApi, type TiffInfo, type TiffPicture } from './protocol';
 
 /** The page's number of a file, and the engine's. */
@@ -15,10 +15,16 @@ function drawArea(opened: number, page: number, area: Area, shrink: number): Tif
   return { area, shrink, width: drawnWidth, height: drawnHeight, rgba: new Uint8ClampedArray(bytes.buffer), damaged };
 }
 
+/** Opens a file on the disk, of which the engine reads what it needs. A worker can wait for that. */
+function openBlob(blob: Blob): number {
+  const reader = new FileReaderSync();
+  return openOnDemand(blob.size, (at: number, size: number) => new Uint8Array(reader.readAsArrayBuffer(blob.slice(at, at + size))));
+}
+
 /** The engine's functions as the page calls them, through the worker. */
 export const tiffReader: TiffApi = {
   open(file, data, pixels) {
-    const opened = open(new Uint8Array(data));
+    const opened = data instanceof Blob ? openBlob(data) : open(new Uint8Array(data));
     try {
       const info = JSON.parse(describe(opened)) as TiffInfo;
       const { width, height } = info.pages[0];

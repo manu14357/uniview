@@ -10,7 +10,7 @@ import {
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
-import { MOST_BYTES, TooLargeError } from './largeFile';
+import { largeBlob, MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
 import { isZip } from '../preview/archive';
@@ -153,6 +153,7 @@ function largeFamily(format: SupportedFormat, size: number): FormatFamily | null
   const family = formatFamily(format);
   if (family === 'html') return size > LARGEST_PAGE ? 'text' : null;
   if (format === 'csv' || format === 'tsv') return size > MOST_BYTES ? 'text' : family;
+  if (format === 'tiff') return family;
   return family === 'model' || (family === 'text' && format !== 'rtf') ? family : null;
 }
 
@@ -309,6 +310,12 @@ export function UniView({
           if (controller.signal.aborted) return;
           source = { ...source, data, large: undefined, original: data.byteLength < large.size ? large : undefined };
           format = detectFormat({ ...source, explicit: explicitFormat });
+        }
+        if (source.large && !source.large.blob && format === 'tiff') {
+          // Its engine takes what it shows from a file that the browser keeps.
+          const blob = await source.large.toBlob((progress) => setState({ phase: 'loading', progress }));
+          if (controller.signal.aborted) return;
+          source = { ...source, large: await largeBlob(blob, controller.signal) };
         }
         const size = known?.fileSize ?? (source.large ?? source.original)?.size ?? source.data.byteLength;
         if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {

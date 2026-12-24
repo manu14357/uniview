@@ -4,6 +4,8 @@ import type { Part, Source } from '../largeFile';
 const LOCAL_ENTRY = 30;
 const LIST_ENTRY = 46;
 const END_ENTRY = 22;
+/** More would need the numbers of ZIP64, which the engines do not read. What is needed of a larger archive is small enough. */
+const MOST_FILES = 0xfffe;
 /** Places in files of SolidWorks count from here on. */
 const SOLIDWORKS_HEADER = 8;
 
@@ -20,7 +22,7 @@ export async function archiveParts(file: Source, head: Uint8Array, needs: RegExp
   const base = isZip ? 0 : SOLIDWORKS_HEADER;
   const turn = isZip ? 0 : head[7] & 7;
   const { members } = archive;
-  if (!members.some(({ name }) => needs.test(name))) return null;
+  if (members.length > MOST_FILES || !members.some(({ name }) => needs.test(name))) return null;
   const text = new TextEncoder();
   const names = members.map(({ name }) => text.encode(name).map((byte) => (byte >> turn) | (byte << (8 - turn))));
   // Each file ends where the next one starts. Only of the last one the header tells its length.
@@ -42,7 +44,7 @@ export async function archiveParts(file: Source, head: Uint8Array, needs: RegExp
       if (end < local + packed) throw new RangeError('The files in the archive overlap.');
       view.setUint16(entry + 10, method, true);
       view.setUint32(entry + 20, packed, true);
-      view.setUint32(entry + 24, size, true);
+      view.setUint32(entry + 24, Math.min(size, 0xffffffff), true);
       view.setUint32(entry + 42, at - base, true);
       parts.push([local, end]);
       at += end - local;

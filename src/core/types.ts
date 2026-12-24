@@ -205,7 +205,7 @@ export interface ViewerError {
 /** Props every renderer receives. */
 export interface RendererProps {
   data: ArrayBuffer;
-  /** 3D models, text and CSV only: all of a file of which `data` is just the start. */
+  /** 3D models, TIFF images, text and CSV only: all of a file of which `data` is just the start. */
   large?: LargeFile;
   fileName: string;
   format: SupportedFormat;
