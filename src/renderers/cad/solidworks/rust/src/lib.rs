@@ -180,7 +180,8 @@ fn preview_name(index: usize) -> String {
     }
 }
 
-/// The pictures of the sheets, or else the one of the file.
+/// The pictures of the sheets, or else the one of the file. The oldest kind
+/// shows the window with the drawing in it, and can lack the dimensions.
 fn previews(file: &Container) -> Option<Vec<Vec<u8>>> {
     let is_picture = |file: &Vec<u8>| pictures::size(file).is_some();
     let sheet = |i: usize| file.stream("Images", &format!("Sheet_{i}")).map(|data| data.into_owned());
@@ -188,8 +189,9 @@ fn previews(file: &Container) -> Option<Vec<Vec<u8>>> {
     if !sheets.is_empty() {
         return Some(sheets);
     }
-    let preview = file.stream("", "Preview").and_then(|data| pictures::preview(&data)).filter(is_picture)?;
-    Some(vec![preview])
+    let newer = file.stream("", "PreviewPNG").map(|data| data.into_owned()).filter(is_picture);
+    let older = || file.stream("", "Preview").and_then(|data| pictures::preview(&data)).filter(is_picture);
+    newer.or_else(older).map(|preview| vec![preview])
 }
 
 /// A drawn sheet. Each buffer can be taken once.

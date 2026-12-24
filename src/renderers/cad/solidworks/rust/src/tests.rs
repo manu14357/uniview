@@ -277,6 +277,9 @@ fn shows_previews_of_files_without_drawing_data() {
     assert!(file.info().contains(r#"{"version":"SolidWorks","#));
     let mut scene = file.compile("");
     assert!(scene.picture(0).starts_with(b"BM") && scene.notes().contains("Only the preview"));
+    // Some have a better one as well.
+    let file = open(&compound(&[("ModelStamps", "Contents", &[0]), ("Preview", "", &bitmap.0), ("PreviewPNG", "", &first)]));
+    assert!(file.compile("").picture(0).starts_with(b"\x89PNG"));
 }
 
 #[test]
