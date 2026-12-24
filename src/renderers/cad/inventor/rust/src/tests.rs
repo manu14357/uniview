@@ -176,7 +176,7 @@ fn has_pictures_with_their_place() {
     let [logo, shading] = [0, 1].map(|i| (scene.pictures[i].corners, scene.pictures[i].file[..4].to_vec()));
     // The view with the shading is drawn after the frame.
     let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
-    assert!(near(logo.0, [170.0, -121.5, 194.0, -110.5]) && logo.1.starts_with(b"BM"), "{logo:?}");
+    assert!(near(logo.0, [174.0, -121.5, 198.0, -110.5]) && logo.1.starts_with(b"BM"), "{logo:?}");
     assert!(near(shading.0, [60.0, -8.5, 160.0, 91.5]) && shading.1 == *b"\x89PNG", "{shading:?}");
     let file = scene.picture(1);
     assert_eq!(pictures::size(&file), Some([140, 140]));

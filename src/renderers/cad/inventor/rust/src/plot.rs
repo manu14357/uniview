@@ -397,7 +397,7 @@ impl<'a> Plot<'a> {
     /// A picture in the title block or a sketch. Its place is that of its upper left corner.
     fn picture(&mut self, record: &[u8]) -> Option<()> {
         let mut reader = Reader::new(record, LISTS);
-        let [width, height] = [reader.f64()?, reader.f64()?];
+        let [height, width] = [reader.f64()?, reader.f64()?];
         reader.u32()?;
         let place = Matrix::read(&mut reader)?;
         reader.take(5)?;

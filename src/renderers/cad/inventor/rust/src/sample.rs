@@ -447,8 +447,8 @@ fn frame(page: &mut Page, [width, height]: [f64; 2], title: &str, scale: &str) {
     nodes.push(views.text(look, "THIRD ANGLE", [11.4, 1.4], 0.0, STROKES));
     let block = views.group(0, &nodes, None);
     // The logo is on the sheet, and not in the block.
-    let corner = moved(width - 4.0, 3.8, 1.0);
-    let logo = [&[0; 4][..], &[9; 10], &[1], &f64s(&[2.4, 1.1]), &u32s(&[11]), &matrix(corner), &[0; 4], &[2], &u32s(&[1])].concat();
+    let corner = moved(width - 3.6, 3.8, 1.0);
+    let logo = [&[0; 4][..], &[9; 10], &[1], &f64s(&[1.1, 2.4]), &u32s(&[11]), &matrix(corner), &[0; 4], &[2], &u32s(&[1])].concat();
     let logo = page.objects.0.add(PICTURE, logo);
     let place = moved(width - 1.0 - w, 1.0, 1.0);
     page.object_with(TITLE_BLOCK, &[logo], Err(block), Some(place), true, Vec::new());
