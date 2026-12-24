@@ -226,8 +226,6 @@ pub struct Line {
 impl Look {
     /// Takes over what the list with this number says.
     pub fn read(&mut self, segment: &Segment, reference: u32) {
-        // Something that only shows in Inventor, such as what a view breaks off.
-        const ONLY_SOMETIMES: u32 = 0x100;
         let items = match segment.record(reference) {
             Some((LIST, record)) => references(&mut Reader::new(record, 0)).unwrap_or_default(),
             Some(_) => vec![reference],
@@ -236,7 +234,7 @@ impl Look {
         for (kind, record) in items.into_iter().filter_map(|item| segment.record(item)) {
             match kind {
                 LAYER => self.layer = u32_at(record, 4),
-                VISIBLE if u32_at(record, 0) != Some(ONLY_SOMETIMES) => self.is_hidden = record.get(4) == Some(&0),
+                VISIBLE => self.is_hidden = record.get(4) == Some(&0),
                 LINE_LOOK => self.read_line(record).unwrap_or_default(),
                 COLOR => self.rgb = record.get(4..).and_then(rgb),
                 _ => {}

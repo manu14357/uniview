@@ -206,8 +206,9 @@ pub fn layer_look(layer: u32) -> Vec<u8> {
     [&u32s(&[1, layer, u32::MAX])[..], &f32s(&[1.0]), &[0]].concat()
 }
 
-pub fn visibility(is_visible: bool) -> (&'static str, Vec<u8>) {
-    (VISIBILITY, [&u32s(&[2])[..], &[u8::from(is_visible)]].concat())
+/// `reason` says why, such as a view that leaves out the hidden lines of a part.
+pub fn visibility(reason: u32, is_visible: bool) -> (&'static str, Vec<u8>) {
+    (VISIBILITY, [&u32s(&[reason])[..], &[u8::from(is_visible)]].concat())
 }
 
 pub fn color(rgb: [f32; 3]) -> (&'static str, Vec<u8>) {

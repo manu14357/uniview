@@ -122,10 +122,11 @@ fn passes_looks_on_to_what_is_in_a_group() {
         let red = nodes.looks(&[color([1.0, 0.0, 0.0]), line_look(0.018, 28100, &[], 0.0)]);
         let dashed = nodes.looks(&[line_look(-1.0, 28107, &[0.5, -0.1], 0.2)]);
         let fitted = nodes.looks(&[line_look(-1.0, 28107, &[0.5, -0.1], -10000.0)]);
-        let hidden = nodes.looks(&[visibility(false)]);
-        let shown = nodes.looks(&[visibility(true)]);
+        let hidden = nodes.looks(&[visibility(2, false)]);
+        let left_out = nodes.looks(&[visibility(0x100, false)]);
+        let shown = nodes.looks(&[visibility(2, true)]);
         let paper = nodes.looks(&[color(PAPER)]);
-        let lines = [(0, 1.0), (dashed, 2.0), (fitted, 3.0), (hidden, 4.0), (paper, 5.0)].map(|(look, y)| line(nodes, look, y));
+        let lines = [(0, 1.0), (dashed, 2.0), (fitted, 3.0), (hidden, 4.0), (paper, 5.0), (left_out, 5.5)].map(|(look, y)| line(nodes, look, y));
         let inner = line(nodes, shown, 6.0);
         let inner = nodes.group(hidden, &[inner], None);
         let group = nodes.group(red, &[&lines[..], &[inner]].concat(), None);
@@ -141,7 +142,7 @@ fn passes_looks_on_to_what_is_in_a_group() {
         }
     });
     let on = |y: f64| scene.segments.iter().find(|s| (f64::from(s.start[1]) + 50.0 - 10.0 * y).abs() < 1e-3);
-    assert!([4.0, 5.0, 7.0, 8.0].iter().all(|y| on(*y).is_none()) && on(9.0).is_some());
+    assert!([4.0, 5.0, 5.5, 7.0, 8.0].iter().all(|y| on(*y).is_none()) && on(9.0).is_some());
     let [plain, dashed, fitted, inner] = [1.0, 2.0, 3.0, 6.0].map(|y| on(y).unwrap());
     assert!([plain, dashed, fitted, inner].iter().all(|s| (s.weight, s.rgba) == (18, [255, 0, 0, 255])));
     assert_eq!((plain.pattern, inner.pattern), (0, 0));
