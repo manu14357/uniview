@@ -94,6 +94,10 @@ fn moved(x: f64, y: f64, scale: f64) -> Rows {
     [[scale, 0.0, 0.0, x], [0.0, scale, 0.0, y], [0.0, 0.0, scale, 0.0]]
 }
 
+fn gap(is_wide: bool) -> Vec<u8> {
+    if is_wide { vec![0x1e, 0, 0, 0] } else { Vec::new() }
+}
+
 /// The nodes of a segment in the making.
 pub struct Nodes(pub Segment);
 
@@ -105,15 +109,28 @@ impl Nodes {
         Self(segment)
     }
 
+    /// The place of a value, which the oldest files have in front of it.
+    fn gap(&self) -> Vec<u8> {
+        gap(self.0.is_wide())
+    }
+
     /// `look` is the number of a list.
     pub fn node(&mut self, kind: &'static str, look: u32, rest: Vec<u8>) -> u32 {
         let number = (self.0.len() as u16 + 1).to_le_bytes();
-        self.0.add(kind, [&[0; 4][..], &number, &u32s(&[0, look, 0, 0, 0]), &rest].concat())
+        let gap = self.gap();
+        self.0.add(kind, [&[0; 4][..], &number, &gap, &u32s(&[0, look, 0, 0, 0]), &gap, &rest].concat())
     }
 
     pub fn looks(&mut self, items: &[(&'static str, Vec<u8>)]) -> u32 {
-        let items: Vec<u32> = items.iter().map(|(kind, record)| self.0.add(kind, record.clone())).collect();
-        self.0.add(LOOKS, numbers(&items))
+        let gap = self.gap();
+        let items = items.iter().map(|(kind, record)| {
+            let (first, rest) = record.split_at(4);
+            let (rest, end) = rest.split_at(if *kind == LINE_LOOK { rest.len() - 8 } else { rest.len() });
+            let start = vec![0; gap.len()];
+            self.0.add(kind, [&start[..], first, &gap, rest, if end.is_empty() { &[] } else { &gap }, end].concat())
+        });
+        let items: Vec<u32> = items.collect();
+        self.0.add(LOOKS, [vec![0; gap.len()], numbers(&items)].concat())
     }
 
     pub fn layer(&mut self, layer: u32) -> u32 {
@@ -134,7 +151,8 @@ impl Nodes {
     }
 
     pub fn polyline(&mut self, look: u32, points: &[P]) -> u32 {
-        let items = points.iter().flat_map(|p| f32s(&p.map(|v| v as f32))).collect();
+        let gap = self.gap();
+        let items = points.iter().flat_map(|p| [f32s(&p.map(|v| v as f32)), gap.clone()].concat()).collect();
         self.node(POLYLINE, look, [list(points.len(), items), vec![0]].concat())
     }
 
@@ -169,7 +187,8 @@ impl Nodes {
     }
 
     pub fn triangle(&mut self, look: u32, corners: [P; 3]) -> u32 {
-        let points = corners.iter().flat_map(|p| f32s(&p.map(|v| v as f32))).collect();
+        let gap = self.gap();
+        let points = corners.iter().flat_map(|p| [f32s(&p.map(|v| v as f32)), gap.clone()].concat()).collect();
         let rest = [list(0, Vec::new()), list(0, Vec::new()), vec![0; 4]].concat();
         self.node(TRIANGLES, look, [list(3, points), numbers(&[0, 1, 2]), rest].concat())
     }
@@ -260,9 +279,11 @@ impl Page {
             }
         };
         let own = u32s(&[1]);
-        let place = place.map_or(own.clone(), |rows| [&[1][..], &own, &matrix(rows)].concat());
+        let gap = self.objects.gap();
+        let end = if place.is_none() { [gap.repeat(2), end].concat() } else { end };
+        let place = place.map_or(own.clone(), |rows| [&[1][..], &gap, &own, &matrix(rows)].concat());
         let number = (self.objects.0.len() as u16 + 1).to_le_bytes();
-        let head = [&[0; 4][..], &number, &[0; 8], &[1], &numbers(parts), &u32s(&[group])].concat();
+        let head = [&[0; 4][..], &number, &gap, &[0; 8], &[1], &gap, &numbers(parts), &gap, &u32s(&[group]), &gap].concat();
         let object = self.objects.0.add(kind, [head, place, vec![is_visible.into()], end].concat());
         self.listed.push(object);
         object
@@ -279,8 +300,13 @@ impl Page {
         let corners = [half[0], half[1], 1.0].map(|v| [-v, v]);
         let corners = [0, 1].map(|i| corners.map(|side| side[i])).concat();
         let end = [&u32s(&[1, 0])[..], &list(0, Vec::new()), &list(0, Vec::new()), &text(name)].concat();
-        // Newer files have an identifier as well, and the oldest two marks.
-        let rest = vec![7; if self.version > 25 { 16 } else if self.version > 22 { 0 } else { 2 }];
+        // Newer files have an identifier as well, and older ones marks.
+        let rest = match self.version {
+            26.. => vec![7; 16],
+            23.. => Vec::new(),
+            16.. => vec![0; 2],
+            _ => vec![0; 1],
+        };
         let end = [end, u32s(&[shading, 2]), f64s(&corners), rest].concat();
         self.object(VIEW, Err(group), Some(moved(x, y, scale)), true, end);
     }
@@ -291,7 +317,8 @@ impl Page {
     }
 
     pub fn segments(mut self) -> [Segment; 2] {
-        let head = [&[0; 14][..], &[1], &numbers(&self.listed), &u32s(&[1])].concat();
+        let gap = self.objects.gap();
+        let head = [&[0; 6][..], &gap, &[0; 8], &[1], &gap, &numbers(&self.listed), &gap, &u32s(&[1])].concat();
         self.objects.0.add(SHEET, [head, f64s(&self.size)].concat());
         [self.objects.0, self.views.0]
     }
@@ -299,13 +326,20 @@ impl Page {
 
 /// The layers, whose numbers are their places.
 pub fn settings(version: u8) -> Segment {
+    settings_with(version, true)
+}
+
+/// `is_scaled` says whether heavier lines have longer dashes.
+pub fn settings_with(version: u8, is_scaled: bool) -> Segment {
     let mut segment = Segment::new("DlAppSegment", version);
     segment.id = SETTINGS;
     for (i, (name, weight, line, rgb)) in LAYERS.iter().enumerate() {
-        // Newer files have two bytes more.
-        let head = [&[0; 4][..], &(i as u16 + 1).to_le_bytes(), &vec![0; if version > 24 { 21 } else { 19 }]].concat();
+        // Newer files have two bytes more, and the oldest the places of values.
+        let gap = gap(segment.is_wide());
+        let rest = 19 + if version > 24 { 2 } else { gap.len() };
+        let head = [&[0; 4][..], &(i as u16 + 1).to_le_bytes(), &vec![0; rest]].concat();
         let alpha = if *rgb == UNSET { rgb[0] } else { 1.0 };
-        let end = [&f64s(&[*weight])[..], &u32s(&[*line]), &f32s(rgb), &f32s(&[alpha]), &[1], &f64s(&[1.0]), &[1, 1, 0]].concat();
+        let end = [&gap[..], &f64s(&[*weight]), &u32s(&[*line]), &f32s(rgb), &f32s(&[alpha]), &gap, &[1], &f64s(&[1.0]), &[is_scaled.into(), 1, 0]].concat();
         segment.add("dd98abc1d84e1f5d", [head, text(name), text(""), vec![0; 2], text(&format!("1:{name}\n")), end].concat());
     }
     segment
@@ -315,12 +349,13 @@ pub fn fonts(version: u8) -> Segment {
     let mut segment = Segment::new("DlDirectorySegment", version);
     let fonts: [(&str, f64, u16, f32); 4] =
         [("Tahoma", HEIGHT, 400, 1.0), ("Tahoma", 0.5, 700, 1.0), ("AIGDT", HEIGHT, 400, 0.0), ("txt", 0.25, 400, 0.8)];
-    let mut record = [&[0; 6][..], &u32s(&[0x3000_0002, fonts.len() as u32, 9, 9])].concat();
+    let gap = gap(segment.is_wide());
+    let mut record = [&[0; 6][..], &gap, &u32s(&[0x3000_0002, fonts.len() as u32, 9, 9])].concat();
     for (i, (name, height, weight, width)) in fonts.into_iter().enumerate() {
         record.extend(u32s(&[i as u32 + 1]));
         record.extend([4, weight, 0].map(u16::to_le_bytes).concat());
         record.extend(f32s(&[height as f32, width]));
-        record.extend([&text(name)[..], &u32s(&[0]), &f32s(&[1.0]), &vec![0; if version > 24 { 4 } else { 3 }]].concat());
+        record.extend([&text(name)[..], &u32s(&[0]), &f32s(&[1.0]), &vec![0; if version > 24 { 4 } else { 3 }], &gap, &gap].concat());
     }
     record.extend(u32s(&[fonts.len() as u32 + 1]));
     segment.add("0e419f3ed2118164", record);
@@ -339,7 +374,7 @@ pub fn document(version: u8, sheets: &[(&str, &str)]) -> Segment {
     records.reverse();
     segment.add("cb907cd3d01116fa", [vec![0; 22], text("Drawing"), numbers(&records), vec![0; 12]].concat());
     let colors = [&f32s(&PAPER)[..], &f32s(&[1.0]), &[0; 40]].concat();
-    segment.add("6f2cf24622462994", [vec![0; 6], text("Sheet"), vec![0; 8], colors].concat());
+    segment.add("6f2cf24622462994", [vec![0; 6], gap(segment.is_wide()), text("Sheet"), vec![0; 8], colors].concat());
     segment
 }
 
@@ -450,12 +485,15 @@ fn frame(page: &mut Page, [width, height]: [f64; 2], title: &str, scale: &str) {
     }
     nodes.push(views.text(look, "THIRD ANGLE", [11.4, 1.4], 0.0, STROKES));
     let block = views.group(0, &nodes, None);
-    // The logo is on the sheet, and not in the block.
+    // The logo is on the sheet, and not in the block. How the oldest files
+    // have pictures is not known.
+    let is_known = !page.objects.0.is_wide();
+    let more: &[u8] = if page.version > 20 { &[0, 0, 0, 0, 2] } else { &[] };
     let corner = moved(width - 3.6, 3.8, 1.0);
-    let logo = [&[0; 4][..], &[9; 10], &[1], &f64s(&[1.1, 2.4]), &u32s(&[11]), &matrix(corner), &[0; 4], &[2], &u32s(&[1])].concat();
-    let logo = page.objects.0.add(PICTURE, logo);
+    let logo = [&[0; 4][..], &[9; 10], &[1], &f64s(&[1.1, 2.4]), &u32s(&[11]), &matrix(corner), more, &u32s(&[1])].concat();
+    let logo = if is_known { vec![page.objects.0.add(PICTURE, logo)] } else { Vec::new() };
     let place = moved(width - 1.0 - w, 1.0, 1.0);
-    page.object_with(TITLE_BLOCK, &[logo], Err(block), Some(place), true, Vec::new());
+    page.object_with(TITLE_BLOCK, &logo, Err(block), Some(place), true, Vec::new());
 }
 
 fn bracket(version: u8) -> [Segment; 2] {
@@ -480,7 +518,7 @@ fn bracket(version: u8) -> [Segment; 2] {
     page.view("VIEW1", &front, FRONT, [11.0, 18.0, 1.0], None);
     page.view("VIEW2", &top, TOP, [11.0, 8.5, 1.0], None);
     page.view("VIEW3", &side, SIDE, [21.0, 18.0, 1.0], None);
-    page.view("VIEW4", &corner, turn, [32.0, 19.0, 1.0], Some(shading(turn)));
+    page.view("VIEW4", &corner, turn, [32.0, 19.0, 1.0], (version > 14).then(|| shading(turn)));
 
     let objects = &mut page.objects;
     let mut notes = vec![

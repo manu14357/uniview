@@ -61,9 +61,8 @@ const PROPERTIES: &str = "\u{5}Zrxrt4arFafyu34gYa3l3ohgHg";
 const PREVIEW_DOT: f64 = 25.4 / 96.0;
 /// Millimetres, as the header of a DWG file says it.
 const UNITS: u32 = 4;
-/// Up to this version (2010) the records have other fields as well, which no
-/// drawing at hand shows.
-const OTHER_RECORDS: u8 = 14;
+/// The oldest version (2010) of which there were drawings to compare with.
+const OLDEST: u8 = 14;
 
 /// An opened drawing.
 #[wasm_bindgen]
@@ -86,7 +85,7 @@ impl InventorDrawing {
         let preview = segment::stream(&file, PROPERTIES).and_then(|data| pictures::preview(&data));
         let document = Document::read(&file);
         let sizes = document.as_ref().and_then(|document| document.sheets.iter().map(plot::size).collect::<Option<Vec<_>>>());
-        if let Some((document, sizes)) = document.zip(sizes).filter(|(document, _)| document.version > OTHER_RECORDS) {
+        if let Some((document, sizes)) = document.zip(sizes).filter(|(document, _)| document.version >= OLDEST) {
             let version = format!("Inventor {}", u32::from(document.version) + 1996);
             let content = Content::Sheets { document: Box::new(document), sizes, files: pictures::files(&file) };
             return Ok(Self { version, content, preview });

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::bytes::{u16_at, u32_at, utf16, Reader};
 use crate::compound::Compound;
-use crate::nodes::{references, rgb, text_ending, GROUP};
+use crate::nodes::{gap, references, rgb, text_ending, GROUP};
 use crate::segment::{self, Kind, Segment};
 
 const FONTS: Kind = 0x0e419f3ed2118164;
@@ -22,8 +22,9 @@ pub struct Layer {
     pub name: String,
     /// Centimetres.
     pub weight: f64,
-    /// The number of a line type.
+    /// The number of a line type, and whether its dashes are longer in heavier lines.
     pub line: u32,
+    pub is_scaled: bool,
     pub rgb: [u8; 3],
 }
 
@@ -63,7 +64,7 @@ impl Document {
         let only = |name: &str| segment::named(file, |other| other.starts_with(name)).pop().map(|(_, segment)| segment);
         let (settings, directory) = (only("DlApp")?, only("DlDirectory")?);
         let (layers, layer_links) = layers(&settings);
-        let fonts = directory.records().find(|(kind, _)| *kind == FONTS).map(|(_, record)| fonts(record))?;
+        let fonts = directory.records().find(|(kind, _)| *kind == FONTS).map(|(_, record)| fonts(record, gap(&directory)))?;
         let document = only("DlDocDC");
         let paper = document.as_ref().and_then(paper);
         Some(Self { version: settings.version, layers, layer_links, fonts, sheets: sheets(file, document.as_ref())?, paper })
@@ -94,30 +95,34 @@ fn layers(settings: &Segment) -> (Vec<Layer>, LayerLinks) {
 }
 
 fn layer(record: &[u8]) -> Option<Layer> {
-    // Newer files have two bytes more in front. The right place is the one
-    // from which everything to the end of the record fits.
-    const STARTS: [usize; 2] = [25, 27];
+    // Newer files have two bytes more in front, and the oldest have the places
+    // of some values. The right start is the one from which everything to the
+    // end of the record fits.
+    const STARTS: [(usize, usize); 3] = [(25, 0), (27, 0), (29, 4)];
     const LEFT: usize = 28;
-    STARTS.into_iter().find_map(|start| {
+    STARTS.into_iter().find_map(|(start, gap)| {
         let mut reader = Reader::new(record, start);
         let name = reader.text()?;
         reader.text()?; // a comment
         reader.u16()?;
         reader.text()?; // the name it was made with
+        reader.take(gap)?;
         let weight = reader.f64()?;
         let line = reader.u32()?;
         let rgb = rgb(record.get(reader.at..)?).unwrap_or_default();
-        let is_sound = (0.0..10.0).contains(&weight) && reader.at + LEFT == record.len();
-        is_sound.then_some(Layer { name, weight, line, rgb })
+        let is_sound = (0.0..10.0).contains(&weight) && reader.at + LEFT + gap == record.len();
+        // The first of three marks at the end: "Scale by line weight".
+        let is_scaled = record.get(record.len().checked_sub(3)?)? != &0;
+        is_sound.then_some(Layer { name, weight, line, is_scaled, rgb })
     })
 }
 
-fn fonts(record: &[u8]) -> HashMap<u32, Font> {
+fn fonts(record: &[u8], gap: usize) -> HashMap<u32, Font> {
     const BOLD: u16 = 600;
     /// The list says so for the width of a font that is not made narrower.
     const USUAL: f32 = 0.0;
     let mut fonts = HashMap::new();
-    let mut reader = Reader::new(record, 6);
+    let mut reader = Reader::new(record, 6 + gap);
     let mut read = || {
         let count = { reader.take(4)?; reader.count()? };
         reader.take(8)?;
@@ -130,7 +135,7 @@ fn fonts(record: &[u8]) -> HashMap<u32, Font> {
             reader.take(8)?;
             // Three or four marks; the number of the next font shows it.
             let is_next = |at: usize| u32_at(record, at) == id.checked_add(1);
-            reader.take(if is_next(reader.at + 3) { 3 } else { 4 })?;
+            reader.take(if gap > 0 || is_next(reader.at + 3) { 3 + 2 * gap } else { 4 })?;
             let width = if width == USUAL { 1.0 } else { f64::from(width) };
             fonts.insert(id, Font { name, bold: weight >= BOLD, italic: italic != 0, height: f64::from(height), width });
         }
@@ -142,7 +147,7 @@ fn fonts(record: &[u8]) -> HashMap<u32, Font> {
 
 fn paper(document: &Segment) -> Option<[u8; 3]> {
     let (_, record) = document.records().find(|(kind, _)| *kind == SHEET_LOOK)?;
-    let mut reader = Reader::new(record, 6);
+    let mut reader = Reader::new(record, 6 + gap(document));
     reader.text()?; // what sheets are called
     reader.take(8)?;
     rgb(record.get(reader.at..)?)

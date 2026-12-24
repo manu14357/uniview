@@ -104,13 +104,22 @@ pub struct Node {
     pub shape: Shape,
 }
 
+/// Inventor 2010 wrote the places of some values in front of them. This is
+/// how long such a number is: nothing in newer files.
+pub fn gap(segment: &Segment) -> usize {
+    const WIDE: u8 = 14;
+    if segment.version > WIDE { 0 } else { 4 }
+}
+
 /// The node, if it is one that is known and nothing of it is left over.
 pub fn node(segment: &Segment, reference: u32) -> Option<Node> {
     let (kind, record) = segment.record(reference)?;
-    let mut reader = Reader::new(record, 10);
+    let gap = gap(segment);
+    let mut reader = Reader::new(record, 10 + gap);
     let look = reader.u32()?;
     // Another list, the group it is in, and a number that is always 0.
-    reader.take(12)?;
+    reader.take(12 + gap)?;
+    let small = 12 + gap;
     let shape = match kind {
         GROUP => {
             let children = references(&mut reader)?;
@@ -125,7 +134,7 @@ pub fn node(segment: &Segment, reference: u32) -> Option<Node> {
             Shape::DashedLine { ends, dashes, start: reader.f64()? }
         }
         POLYLINE => {
-            let points = list(&mut reader, 12)?.chunks_exact(12).filter_map(small_point).collect();
+            let points = list(&mut reader, small)?.chunks_exact(small).filter_map(small_point).collect();
             reader.u8()?;
             Shape::Lines(points)
         }
@@ -172,7 +181,7 @@ pub fn node(segment: &Segment, reference: u32) -> Option<Node> {
             Shape::Text { text, at, direction, font }
         }
         TRIANGLES => {
-            let points = list(&mut reader, 12)?.chunks_exact(12).filter_map(small_point).collect();
+            let points = list(&mut reader, small)?.chunks_exact(small).filter_map(small_point).collect();
             let corners = numbers(list(&mut reader, 4)?);
             return Some(Node { look, shape: Shape::Triangles { points, corners } });
         }
@@ -226,33 +235,34 @@ pub struct Line {
 impl Look {
     /// Takes over what the list with this number says.
     pub fn read(&mut self, segment: &Segment, reference: u32) {
+        let gap = gap(segment);
         let items = match segment.record(reference) {
-            Some((LIST, record)) => references(&mut Reader::new(record, 0)).unwrap_or_default(),
+            Some((LIST, record)) => references(&mut Reader::new(record, gap)).unwrap_or_default(),
             Some(_) => vec![reference],
             None => return,
         };
         for (kind, record) in items.into_iter().filter_map(|item| segment.record(item)) {
             match kind {
-                LAYER => self.layer = u32_at(record, 4),
-                VISIBLE => self.is_hidden = record.get(4) == Some(&0),
-                LINE_LOOK => self.read_line(record).unwrap_or_default(),
-                COLOR => self.rgb = record.get(4..).and_then(rgb),
+                LAYER => self.layer = u32_at(record, 4 + 2 * gap),
+                VISIBLE => self.is_hidden = record.get(4 + 2 * gap) == Some(&0),
+                LINE_LOOK => self.read_line(record, gap).unwrap_or_default(),
+                COLOR => self.rgb = record.get(4 + 2 * gap..).and_then(rgb),
                 _ => {}
             }
         }
     }
 
-    fn read_line(&mut self, record: &[u8]) -> Option<()> {
+    fn read_line(&mut self, record: &[u8], gap: usize) -> Option<()> {
         const WEIGHT: u32 = 1;
         const KIND: u32 = 2;
         /// In place of where the dashes start.
         const FITTED: f32 = -10000.0;
-        let mut reader = Reader::new(record, 6);
+        let mut reader = Reader::new(record, 6 + 2 * gap);
         let weight = f32::from_bits(reader.u32()?);
         reader.take(7)?;
         let count = usize::from(reader.u16()?);
         let dashes = reader.take(8 * count)?.chunks_exact(8).filter_map(|b| f64_at(b, 0)).collect();
-        let [start, _, _] = vector(reader.take(12)?)?;
+        let [start, _, _] = vector(reader.take(12 + gap)?)?;
         let kind = reader.u32()?;
         let says = reader.u32()?;
         if says & WEIGHT != 0 && weight > 0.0 {
