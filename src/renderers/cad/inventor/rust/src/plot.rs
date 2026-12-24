@@ -130,22 +130,7 @@ impl<'a> Plot<'a> {
             }
         }
         let group = reader.u32()?;
-        // Objects that can be moved have a place, the others one byte less.
-        let placed = Some(reader.clone()).filter(|reader| reader.clone().u8() == Some(1)).and_then(|mut reader| {
-            reader.take(5)?;
-            Some((Matrix::read(&mut reader)?, reader))
-        });
-        let place = match placed {
-            Some((place, after)) => {
-                reader = after;
-                place
-            }
-            None => {
-                reader.take(4)?;
-                Matrix::NONE
-            }
-        };
-        let is_visible = reader.u8()? != 0;
+        let (place, is_visible) = place_of(reader, record.len());
         let mut look = Look::default();
         look.read(segment, u32_at(record, 10)?);
         if !is_visible || look.is_hidden {
@@ -434,6 +419,27 @@ impl<'a> Plot<'a> {
             self.skipped += 1;
         }
     }
+}
+
+/// Where an object is, and whether it is visible. There are three ways to
+/// store an object, which their lengths tell apart.
+fn place_of(mut reader: Reader, end: usize) -> (Matrix, bool) {
+    // The number of what the object stands for comes before both.
+    let mut moved = reader.clone();
+    let mut read = || {
+        moved.take(5)?;
+        Some((Matrix::read(&mut moved)?, moved.u8()? != 0))
+    };
+    if let Some(found) = read() {
+        return found;
+    }
+    let number = match end - reader.at {
+        5 | 9 => 4,
+        6 => 5,
+        _ => return (Matrix::NONE, true),
+    };
+    let is_visible = reader.take(number).and_then(|_| reader.u8()) != Some(0);
+    (Matrix::NONE, is_visible)
 }
 
 fn turned(at: P, angle: f64, [x, y]: P) -> P {

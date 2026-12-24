@@ -66,6 +66,7 @@ const SHADING: &str = "2d87f802d6118b93";
 pub type P = [f64; 3];
 /// Three rows of a matrix.
 type Rows = [[f64; 4]; 3];
+pub const IN_PLACE: Rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
 pub fn f64s(values: &[f64]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()

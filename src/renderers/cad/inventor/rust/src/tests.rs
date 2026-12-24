@@ -133,9 +133,15 @@ fn passes_looks_on_to_what_is_in_a_group() {
         // Whole objects can be turned off as well.
         let group = line(&mut page.objects, 0, 7.0);
         page.object(OBJECT, Ok(group), None, false, Vec::new());
+        page.object(OBJECT, Ok(group), Some(IN_PLACE), false, vec![0; 4]);
+        // Some have a byte more in front of the number.
+        for (y, is_visible) in [(8.0, 0), (9.0, 1)] {
+            let group = line(&mut page.objects, 0, y);
+            page.object(OBJECT, Ok(group), None, true, vec![is_visible]);
+        }
     });
     let on = |y: f64| scene.segments.iter().find(|s| (f64::from(s.start[1]) + 50.0 - 10.0 * y).abs() < 1e-3);
-    assert!([4.0, 5.0, 7.0].iter().all(|y| on(*y).is_none()));
+    assert!([4.0, 5.0, 7.0, 8.0].iter().all(|y| on(*y).is_none()) && on(9.0).is_some());
     let [plain, dashed, fitted, inner] = [1.0, 2.0, 3.0, 6.0].map(|y| on(y).unwrap());
     assert!([plain, dashed, fitted, inner].iter().all(|s| (s.weight, s.rgba) == (18, [255, 0, 0, 255])));
     assert_eq!((plain.pattern, inner.pattern), (0, 0));
