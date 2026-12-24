@@ -12,7 +12,8 @@ const SOLIDWORKS_HEADER = 8;
  * list, because a reader may look at their names, but those that nobody needs are empty.
  */
 export async function archiveParts(file: Source, head: Uint8Array, needs: RegExp): Promise<Part[] | null> {
-  const bytes = { size: file.size, read: (start: number, length: number) => file.read([[start, Math.min(start + length, file.size)]]) };
+  const read = (start: number, length: number) => file.read([[start, Math.min(start + length, file.size)]]);
+  const bytes = { size: file.size, read, has: () => true, expect: () => undefined };
   const archive = await Archive.open(bytes, head);
   if (!archive) return null;
   const isZip = head[0] === 0x50 && head[1] === 0x4b;
