@@ -57,13 +57,30 @@ export const VirtualLines = memo(function VirtualLines({ text, zoom, pattern, ac
     heightBefore.current = lineHeight;
   }, [goTo, lineHeight]);
 
+  // How far to the side a match is, only the browser can tell, once its row is in the page.
+  const isMatchWanted = useRef(false);
+  const showMatch = useCallback(() => {
+    const el = scrollRef.current;
+    const mark = el?.querySelector('.uv-mark-active');
+    if (!el || !mark || !isMatchWanted.current) return;
+    isMatchWanted.current = false;
+    // The line numbers stay at the left, over the text.
+    const covered = mark.closest('.uv-line')?.querySelector('.uv-line-no')?.getBoundingClientRect().width ?? 0;
+    const { left, right } = mark.getBoundingClientRect();
+    const from = left - el.getBoundingClientRect().left - covered;
+    const width = el.clientWidth - covered;
+    if (from < 0 || from + right - left > width) el.scrollLeft += from - width / 3;
+  }, [scrollRef]);
   useEffect(() => {
+    isMatchWanted.current = activeRow >= 0;
     if (activeRow < 0) return;
     const y = activeRow * lineHeight;
     const { top } = current.current;
     if (y < top || y > top + view - lineHeight) goTo(y - view / 3);
-    // Only a step to another match moves the text.
-  }, [activeRow]); // eslint-disable-line react-hooks/exhaustive-deps
+    showMatch();
+    // Only other words or a step to another match move the text.
+  }, [activeRow, pattern, text]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(showMatch, [place, showMatch]);
 
   const first = Math.max(0, Math.floor(place.top / lineHeight) - SPARE);
   const last = Math.min(text.count, Math.ceil((place.top + view) / lineHeight) + SPARE);
