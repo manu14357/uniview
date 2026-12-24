@@ -210,7 +210,7 @@ fn shows_the_preview_of_a_file_it_cannot_read() {
     let [objects, _] = damaged;
     let segments = [settings(VERSION), fonts(VERSION), sheets, objects];
     let info = ("RSeSegInfo", vec![0; 10]);
-    let with_preview = file(&segments, &[info.clone(), properties]);
+    let with_preview = file(&segments, &[info.clone(), properties.clone()]);
     let drawing = open(&with_preview);
     assert!(drawing.info().contains(r#""layouts":["Preview"]"#));
     let scene = drawing.compile("Preview");
@@ -219,6 +219,14 @@ fn shows_the_preview_of_a_file_it_cannot_read() {
     assert!(scene.notes().contains("Only the small preview"));
     let error = |file: &[u8]| InventorDrawing::read(file).err().expect("an error");
     assert_eq!(error(&file(&segments, &[info])), NOTHING_SAVED);
+    // The sheet can be found, but nothing that is on it.
+    let mut page = Page::new(["DLSheet1SMSegment", "DLSheet1DLSegment"], VERSION, [20.0, 10.0]);
+    let unknown = page.objects.node("1234567812345678", 0, vec![0; 30]);
+    page.note(unknown);
+    let [objects, views] = page.segments();
+    let sheets = document(VERSION, &[("DLSheet1", "Sheet")]);
+    let lost = file(&[settings(VERSION), fonts(VERSION), sheets, objects, views], &[properties]);
+    assert_eq!(open(&lost).compile("Sheet:1").notes, [ONLY_PREVIEW]);
 }
 
 #[test]

@@ -68,23 +68,26 @@ const OTHER_RECORDS: u8 = 14;
 pub struct InventorDrawing {
     version: String,
     content: Content,
+    /// The picture of the drawing as it was last saved.
+    preview: Option<Vec<u8>>,
 }
 
 enum Content {
     /// The sheets with their sizes, and the files of the pictures on them.
     Sheets { document: Box<Document>, sizes: Vec<[f64; 2]>, files: Vec<(u32, Vec<u8>)> },
-    Preview(Vec<u8>),
+    OnlyPreview,
 }
 
 impl InventorDrawing {
     pub fn read(bytes: &[u8]) -> Result<Self, &'static str> {
         let file = Compound::open(bytes).ok_or(NOT_A_DRAWING)?;
+        let preview = segment::stream(&file, PROPERTIES).and_then(|data| pictures::preview(&data));
         let document = Document::read(&file);
         let sizes = document.as_ref().and_then(|document| document.sheets.iter().map(plot::size).collect::<Option<Vec<_>>>());
         if let Some((document, sizes)) = document.zip(sizes).filter(|(document, _)| document.version > OTHER_RECORDS) {
             let version = format!("Inventor {}", u32::from(document.version) + 1996);
             let content = Content::Sheets { document: Box::new(document), sizes, files: pictures::files(&file) };
-            return Ok(Self { version, content });
+            return Ok(Self { version, content, preview });
         }
         let has = |name: &str| segment::named(&file, |other| other.starts_with(name)).pop().is_some();
         if has("PmBRep") || has("AmBRep") || has("PmGraphics") || has("AmGraphics") {
@@ -93,12 +96,13 @@ impl InventorDrawing {
         if file.entry("RSeSegInfo").is_none() {
             return Err(NOT_A_DRAWING);
         }
-        let properties = segment::stream(&file, PROPERTIES);
-        let preview = properties.and_then(|data| pictures::preview(&data)).ok_or(NOTHING_SAVED)?;
-        Ok(Self { version: "Inventor".into(), content: Content::Preview(preview) })
+        if preview.is_none() {
+            return Err(NOTHING_SAVED);
+        }
+        Ok(Self { version: "Inventor".into(), content: Content::OnlyPreview, preview })
     }
 
-    fn sheet(&self, document: &Document, sizes: &[[f64; 2]], files: &[(u32, Vec<u8>)], layout: &str) -> SheetScene {
+    fn sheet(document: &Document, sizes: &[[f64; 2]], files: &[(u32, Vec<u8>)], layout: &str) -> SheetScene {
         let index = document.sheets.iter().position(|sheet| sheet.name == layout).unwrap_or(0);
         let file = |number: u32| files.iter().find(|(own, _)| *own == number).map(|(_, file)| file.clone());
         let mut plot = Plot::new(document, &document.sheets[index], sizes[index], &file);
@@ -143,7 +147,7 @@ impl InventorDrawing {
                 layers.extend(document.layers.iter().map(|layer| (&*layer.name, layer.rgb)));
                 count = document.sheets.iter().map(plot::count).sum();
             }
-            Content::Preview(_) => names.push(PREVIEW),
+            Content::OnlyPreview => names.push(PREVIEW),
         }
         layers.push((NO_LAYER, [0; 3]));
         json.key("entityCount").value(count).key("layouts").list(names, |json, name| {
@@ -161,18 +165,28 @@ impl InventorDrawing {
     /// Draw the sheet with this name, or the first one.
     pub fn compile(&self, layout: &str) -> SheetScene {
         match &self.content {
-            Content::Sheets { document, sizes, files } => self.sheet(document, sizes, files, layout),
-            Content::Preview(file) => {
-                let half = pictures::size(file).unwrap_or([1; 2]).map(|side| f64::from(side) * PREVIEW_DOT / 2.0);
-                let [x, y] = half.map(|side| side as f32);
-                SheetScene {
-                    half,
-                    pictures: vec![Picture { corners: [-x, -y, x, y], file: file.clone() }],
-                    layers: vec![NO_LAYER.into()],
-                    notes: vec![ONLY_PREVIEW.into()],
-                    ..SheetScene::default()
+            Content::Sheets { document, sizes, files } => {
+                let scene = Self::sheet(document, sizes, files, layout);
+                // Nothing can be read of a sheet that is kept in a newer way.
+                let is_lost = scene.skipped > 0 && scene.lines == 0 && scene.labels.is_empty();
+                match &self.preview {
+                    Some(preview) if is_lost && document.sheets.len() == 1 => only_picture(preview),
+                    _ => scene,
                 }
             }
+            Content::OnlyPreview => self.preview.as_deref().map(only_picture).unwrap_or_default(),
         }
+    }
+}
+
+fn only_picture(file: &[u8]) -> SheetScene {
+    let half = pictures::size(file).unwrap_or([1; 2]).map(|side| f64::from(side) * PREVIEW_DOT / 2.0);
+    let [x, y] = half.map(|side| side as f32);
+    SheetScene {
+        half,
+        pictures: vec![Picture { corners: [-x, -y, x, y], file: file.to_vec() }],
+        layers: vec![NO_LAYER.into()],
+        notes: vec![ONLY_PREVIEW.into()],
+        ..SheetScene::default()
     }
 }
