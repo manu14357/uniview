@@ -56,6 +56,10 @@ pub struct Node {
     pub unit: Option<f64>,
     /// Segment with the triangles.
     pub shape: Option<Guid>,
+    /// The box around a shape, before it is placed.
+    pub extent: Option<[[f32; 3]; 2]>,
+    /// A shape of lines only.
+    pub is_lines: bool,
     /// Whether there is an exact shape.
     pub exact: bool,
 }
@@ -289,7 +293,9 @@ fn read_node(element: &Element, generation: Generation) -> Result<Option<Node>> 
         reader.u32()?;
         file = reader.string()?;
     }
-    let mut node = Node { kind, hidden, attributes, children, file, name: None, unit: None, shape: None, exact: false };
+    let extent = if kind == Kind::Shape { read_extent(&mut reader, generation).ok() } else { None };
+    let is_lines = split(&element.kind).0 == 0x10dd_1046;
+    let mut node = Node { kind, hidden, attributes, children, file, name: None, unit: None, shape: None, extent, is_lines, exact: false };
     if split(&element.kind).0 == 0x10dd_10f3 {
         // A switch shows one of its children, or none.
         local_version(&mut reader, generation)?;
@@ -297,6 +303,13 @@ fn read_node(element: &Element, generation: Generation) -> Result<Option<Node>> 
         node.children = chosen.into_iter().collect();
     }
     Ok(Some(node))
+}
+
+fn read_extent(reader: &mut Reader, generation: Generation) -> Result<[[f32; 3]; 2]> {
+    local_version(reader, generation)?;
+    // Another box comes first, which only version 8 uses.
+    reader.floats::<6>()?;
+    Ok([reader.floats()?, reader.floats()?])
 }
 
 fn read_attribute(element: Element, generation: Generation) -> Result<Attribute> {

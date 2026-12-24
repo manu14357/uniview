@@ -6,6 +6,7 @@
 mod bytes;
 mod file;
 mod graph;
+mod outline;
 mod packet;
 mod primitive;
 mod shape;
@@ -51,6 +52,22 @@ fn hide_lines(scene: &mut Scene) {
     }
 }
 
+/// What a small picture needs of a file.
+pub struct Outline {
+    /// The segments of the shapes, from the start of the file: offset and length.
+    pub segments: Vec<(usize, usize)>,
+    /// The start of a small JT file, which the segments complete.
+    pub start: Vec<u8>,
+}
+
+/// Finds the coarsest level of detail of all shapes that a small picture can
+/// show. `start` has the header, the table of contents and the scene graph of
+/// a file; only these two places have to be within it. `None` if the picture
+/// needs more than `most` bytes, or there is nothing on it.
+pub fn outline(start: &[u8], most: usize) -> Result<Option<Outline>, ReadError> {
+    outline::of(start, most).map_err(|fault| ReadError(format!("This JT file could not be read: {fault}.")))
+}
+
 /// Reads a JT document that starts at the first of `bytes` and may be followed
 /// by other data, as it is inside files of other formats. `unit` is its unit
 /// in millimetres, for when the document does not state one. The scene may
@@ -82,6 +99,19 @@ pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     // allocator takes, so it grows once, to what most files need.
     drop(Vec::<u8>::new().try_reserve_exact(bytes.len().saturating_mul(8).min(1 << 29)));
     Ok(read(bytes)?.pack())
+}
+
+/// See [`outline`]. First how many segments to take, then for each where it
+/// starts and its length, and then the start of the small file. Nothing if a
+/// picture needs more than `most` bytes.
+#[cfg(feature = "engine")]
+#[wasm_bindgen(js_name = outline)]
+pub fn outline_for_page(start: &[u8], most: f64) -> Result<Vec<u8>, JsError> {
+    let Some(outline) = outline(start, most as usize)? else { return Ok(Vec::new()) };
+    let numbers = std::iter::once(outline.segments.len()).chain(outline.segments.into_iter().flat_map(|(offset, length)| [offset, length]));
+    let mut out: Vec<u8> = numbers.flat_map(|number| (number as f64).to_le_bytes()).collect();
+    out.extend(outline.start);
+    Ok(out)
 }
 
 /// Reads a small built-in file. Browsers compile a function when it first runs;

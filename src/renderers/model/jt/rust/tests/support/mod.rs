@@ -145,8 +145,13 @@ impl File {
 
     /// A set of triangle strips whose data is the element `data`.
     pub fn shape(&mut self, id: i32, attributes: &[i32], data: &[u8]) -> &mut Self {
+        self.shape_in(id, attributes, data, &[])
+    }
+
+    /// The same with the two corners of the box around it.
+    pub fn shape_in(&mut self, id: i32, attributes: &[i32], data: &[u8], extent: &[f32]) -> &mut Self {
         let segment = [id as u8 | 0x80; 16];
-        self.add(0x10dd_1077, COMMON, self.start(id, attributes, false));
+        self.add(0x10dd_1077, COMMON, self.local(self.start(id, attributes, false), 1).floats(&[0.0; 6]).floats(extent));
         self.segments.push((segment, data.to_vec()));
         let value = self.atom(guid(0xe0b0_5be5, LATE_LOADED), |atom| atom.raw(&segment));
         self.link(id, "JT_LLPROP_SHAPEIMPL", value)

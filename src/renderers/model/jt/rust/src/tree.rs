@@ -10,10 +10,10 @@ use crate::file::Document;
 use crate::graph::{Attribute, Graph, Kind, Material};
 use crate::shape::{self, Shape};
 
-const MAX_DEPTH: u32 = 200;
+pub const MAX_DEPTH: u32 = 200;
 /// Visits to nodes of the graph. One that is used many times counts each time.
-const MAX_VISITS: usize = 4_000_000;
-const TOO_LARGE: Fault = "its scene graph has no end";
+pub const MAX_VISITS: usize = 4_000_000;
+pub const TOO_LARGE: Fault = "its scene graph has no end";
 
 /// The colour of a surface as the materials above it add up.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -207,12 +207,17 @@ impl Builder<'_> {
             }
             Kind::Shape | Kind::Points => Ok(()),
             Kind::Levels => {
+                let first = uses.len();
                 for child in children {
-                    let before = (uses.len(), self.scene.nodes.len(), self.lost.points);
+                    let before = (self.scene.nodes.len(), self.lost.points);
                     self.visit(*child, &context, uses)?;
-                    if (uses.len(), self.scene.nodes.len(), self.lost.points) != before {
+                    let is_new = (self.scene.nodes.len(), self.lost.points) != before;
+                    // A file made for a small picture has only the coarse levels.
+                    let is_here = |item: &Use| graph.nodes[item.node as usize].shape.is_none_or(|id| self.document.entry(&id).is_some());
+                    if is_new || uses[first..].iter().any(is_here) {
                         break;
                     }
+                    uses.truncate(first);
                 }
                 Ok(())
             }
@@ -407,7 +412,7 @@ fn add_shape(mesh: &mut Mesh, mut shape: Shape, style: &Style, map: Option<&[i32
 }
 
 /// `outer` after `inner`.
-fn compose(outer: &Placement, inner: &Placement) -> Placement {
+pub fn compose(outer: &Placement, inner: &Placement) -> Placement {
     let mut result = [[0.0; 4]; 3];
     for (row, target) in outer.iter().zip(&mut result) {
         for (column, value) in target.iter_mut().enumerate() {
@@ -418,6 +423,6 @@ fn compose(outer: &Placement, inner: &Placement) -> Placement {
     result
 }
 
-fn apply(placement: &Placement, point: [f64; 3]) -> [f64; 3] {
+pub fn apply(placement: &Placement, point: [f64; 3]) -> [f64; 3] {
     placement.map(|row| row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + row[3])
 }

@@ -13,9 +13,10 @@ const SEGMENT_HEADER: usize = 24;
 const MAX_UNPACKED: usize = 1 << 30;
 const BAD_COMPRESSION: Fault = "compressed data is damaged";
 
-struct Entry {
-    offset: usize,
-    length: usize,
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub offset: usize,
+    pub length: usize,
 }
 
 /// One JT document. All offsets in it count from its start.
@@ -68,6 +69,36 @@ impl<'a> Document<'a> {
             entries.insert(id, Entry { offset: usize::try_from(offset).unwrap_or(usize::MAX), length });
         }
         Ok(Self { data, version: number.to_owned(), generation, entries, root })
+    }
+
+    /// Where a segment is.
+    pub fn entry(&self, id: &Guid) -> Option<Entry> {
+        self.entries.get(id).copied()
+    }
+
+    /// The same file with only these segments, which are to follow what this
+    /// gives in the same order.
+    pub fn start_with(&self, segments: &[(Guid, Entry)]) -> Result<Vec<u8>> {
+        let graph = self.entry(&self.root).ok_or(CUT_SHORT)?;
+        let graph_bytes = graph.offset.checked_add(graph.length).and_then(|end| self.data.get(graph.offset..end)).ok_or(CUT_SHORT)?;
+        let wide = self.generation == Generation::V10;
+        let (place, entry) = if wide { (8, 32) } else { (4, 28) };
+        let number = |out: &mut Vec<u8>, value: usize| out.extend_from_slice(&(value as u64).to_le_bytes()[..place]);
+        let contents = HEADER_TEXT + 5 + place + 16;
+        let mut at = contents + 4 + entry * (segments.len() + 1);
+        let mut out = self.data[..HEADER_TEXT + 5].to_vec();
+        number(&mut out, contents);
+        out.extend_from_slice(&self.root);
+        out.extend_from_slice(&(segments.len() as u32 + 1).to_le_bytes());
+        for (id, length) in std::iter::once((&self.root, graph.length)).chain(segments.iter().map(|(id, entry)| (id, entry.length))) {
+            out.extend_from_slice(id);
+            number(&mut out, at);
+            out.extend_from_slice(&(length as u32).to_le_bytes());
+            out.extend_from_slice(&[0; 4]);
+            at += length;
+        }
+        out.extend_from_slice(graph_bytes);
+        Ok(out)
     }
 
     /// The segment with the scene graph.
