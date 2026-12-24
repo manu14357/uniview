@@ -279,9 +279,9 @@ impl Page {
         let corners = [half[0], half[1], 1.0].map(|v| [-v, v]);
         let corners = [0, 1].map(|i| corners.map(|side| side[i])).concat();
         let end = [&u32s(&[1, 0])[..], &list(0, Vec::new()), &list(0, Vec::new()), &text(name)].concat();
-        // Newer files have an identifier as well.
-        let identifier = vec![7; if self.version > 25 { 16 } else { 0 }];
-        let end = [end, u32s(&[shading, 2]), f64s(&corners), identifier].concat();
+        // Newer files have an identifier as well, and the oldest two marks.
+        let rest = vec![7; if self.version > 25 { 16 } else if self.version > 22 { 0 } else { 2 }];
+        let end = [end, u32s(&[shading, 2]), f64s(&corners), rest].concat();
         self.object(VIEW, Err(group), Some(moved(x, y, scale)), true, end);
     }
 

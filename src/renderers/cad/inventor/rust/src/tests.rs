@@ -7,6 +7,7 @@ use crate::sample::*;
 use crate::support::{text, u32s, Segment};
 
 const OLDER: u8 = 23;
+const OLDEST: u8 = 21;
 const OBJECT: &str = "c7864e5ed0113ffe";
 
 fn open(file: &[u8]) -> InventorDrawing {
@@ -40,7 +41,7 @@ fn passes(scene: &SheetScene, [x, y]: [f64; 2]) -> bool {
 
 #[test]
 fn reads_sheets_layers_and_version() {
-    for (version, name) in [(VERSION, "Inventor 2024"), (OLDER, "Inventor 2019")] {
+    for (version, name) in [(VERSION, "Inventor 2024"), (OLDER, "Inventor 2019"), (OLDEST, "Inventor 2017")] {
         let info = open(&drawing(version)).info();
         assert!(info.starts_with(&format!(r#"{{"version":"{name}","units":4,"entityCount":19,"#)), "{info}");
         assert!(info.contains(r#""layouts":["Sheet:1","Sheet:2"]"#), "{info}");
@@ -53,7 +54,7 @@ fn reads_sheets_layers_and_version() {
 
 #[test]
 fn draws_each_sheet_with_its_views() {
-    for version in [VERSION, OLDER] {
+    for version in [VERSION, OLDER, OLDEST] {
         let file = open(&drawing(version));
         let first = file.compile("Sheet:1");
         assert_eq!((first.origin(), first.bounds()), (vec![210.0, 148.5], vec![-210.0, -148.5, 210.0, 148.5]));

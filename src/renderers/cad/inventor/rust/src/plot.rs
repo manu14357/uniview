@@ -383,12 +383,14 @@ impl<'a> Plot<'a> {
 
     /// The shading of a view, which lies under its lines.
     fn shading(&mut self, segment: &Segment, record: &[u8], place: &Matrix) -> Option<()> {
-        /// After this version (2021) an identifier follows.
-        const NO_IDENTIFIER: u8 = 25;
-        // The end of the record: which picture, how the view is drawn, and the
-        // corners of its content.
-        let identifier = if segment.version > NO_IDENTIFIER { 16 } else { 0 };
-        let start = record.len().checked_sub(4 + 4 + 48 + identifier)?;
+        // The end of the record: which picture, how the view is drawn, the
+        // corners of its content, and what was added in 2022 and gone in 2019.
+        let rest = match segment.version {
+            26.. => 16,
+            23..=25 => 0,
+            _ => 2,
+        };
+        let start = record.len().checked_sub(4 + 4 + 48 + rest)?;
         let picture = match u32_at(record, start)? {
             0 => return Some(()), // only lines
             number => segment.record(number).filter(|(kind, _)| *kind == SHADING)?.1,
