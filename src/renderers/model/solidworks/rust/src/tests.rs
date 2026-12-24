@@ -41,8 +41,8 @@ impl Bytes {
     }
 
     /// The same with the surface it is on, and what comes after its edges.
-    fn after_face_on_plane(self, ends: impl Fn(Self) -> Self, slot: impl Fn(Self) -> Self) -> Self {
-        let surface = self.zeros(5 * 4 + 28 + 3 * 4 + 8).zeros(28).u32s(&[4001]).zeros(64).u32s(&[0]).zeros(20).text("moEndFaceSurfIdRep_c,1");
+    fn after_face_on(self, kind: u32, ends: impl Fn(Self) -> Self, slot: impl Fn(Self) -> Self) -> Self {
+        let surface = self.zeros(5 * 4 + 28 + 3 * 4 + 8).u32s(&[17]).f64s(&[0.0, 0.0, -1.0]).u32s(&[kind]).zeros(64).u32s(&[0]).zeros(20).text("moEndFaceSurfIdRep_c,1");
         slot(ends(surface).u32s(&[1, u32::MAX]))
     }
 
@@ -119,7 +119,7 @@ fn finds_the_color_of_a_face_after_its_surface() {
     ];
     for (i, ends) in ends.into_iter().enumerate() {
         let data = Bytes::default().zeros(8).first_body(1, 1).square(0.0);
-        let data = data.after_face_on_plane(ends, |b| b.class("moVisualProperties_c").appearance(RED)).after_body("", |b| b.u16(0));
+        let data = data.after_face_on(if i == 0 { u32::MAX } else { 4001 }, ends, |b| b.class("moVisualProperties_c").appearance(RED)).after_body("", |b| b.u16(0));
         let scene = read(&block_file(&[("ModelStamps", &[]), ("_DL_VERSION_9000/Stamp", &[0]), ("Contents/DisplayLists", &data.0)])).unwrap();
         assert_eq!(scene.meshes[0].colors, [RED; 4], "case {i}");
     }
@@ -161,8 +161,8 @@ fn counts_parts_that_have_nothing() {
     let data = Bytes::default().zeros(6).class("uoTempPartTessData_c").first_body(1, 2).square(0.0).after_face(|b| b.u16(0));
     let data = data.zeros(40).u16(0x8006).square(1.0).after_face(|b| b.u16(0)).after_body("Body", |b| b.u16(0)).zeros(16);
     let data = bolt(data, &|b| b.class("moVisualProperties_c").appearance(RED));
-    // This part has nothing. It comes right after a text that is empty.
-    let data = data.text("").u16(0x8002).zeros(6).u32s(&[7, 7]);
+    // This part has nothing. It comes right after a text, which can be a path.
+    let data = data.text("Bolt-1@Top").u16(0x8002).zeros(6).u32s(&[7, 7]);
     let data = bolt(bolt(data, &|b| b.u16(0x800c).appearance(BLUE)), &|b| b.u16(16));
     let mut scene = Scene::default();
     let display = display::Display::read(None, Window::whole(data.0.into()), 12000, &mut scene, None);
@@ -182,7 +182,9 @@ fn reads_the_models_of_a_drawing() {
         .after_body("Body", |b| b.u16(0))
         .use_of("Bolt-2@Top", [0.005, 0.0, 0.0], "C:\\w\\Bolt.SLDPRT")
         .zeros(40);
-    let data = model(data, "C:\\w\\Nut.SLDPRT").u16(0x8016).zeros(90).first_body(1, 1).square(1.0).after_face(|b| b.u16(0)).zeros(60);
+    // The classes were 25 and 27 there, and the appearance had the number 30.
+    let data = model(data, "C:\\w\\Nut.SLDPRT").u16(0x8016).zeros(90).u16(1).u16(0x8000 | 25).u16(1).u16(0x8000 | 27);
+    let data = data.square(1.0).after_face(|b| b.u16(30)).zeros(60);
     // Triangles are in the same data, also in versions where parts have them elsewhere.
     for version in [12000, 17000] {
         let [assembly, part] = &shaded::models(&data.0, 0, version)[..] else { panic!("not two models") };
@@ -190,6 +192,7 @@ fn reads_the_models_of_a_drawing() {
         let places: Vec<_> = assembly.nodes.iter().map(|node| (node.placement[0][3], &*node.meshes)).collect();
         assert_eq!(places, [(1.0, &[0][..]), (5.0, &[0])]);
         assert_eq!((part.nodes.len(), part.meshes[0].positions[0][0]), (1, 1000.0));
+        assert_eq!(part.meshes[0].colors, [RED; 4]);
     }
     assert!(shaded::models(&data.0, data.0.len() + 9, 12000).is_empty());
 }

@@ -8,6 +8,7 @@ use uniview_model::{Node, Placement, Scene, IDENTITY};
 
 use crate::bytes::{find, u16_at, u32_at, utf16, Reader};
 use crate::display::Display;
+use crate::looks::Objects;
 use crate::window::Window;
 
 const TEXT: [u8; 3] = [0xff, 0xfe, 0xff];
@@ -16,13 +17,20 @@ const TEXT: [u8; 3] = [0xff, 0xfe, 0xff];
 /// its place in the whole model.
 pub fn models(data: &[u8], at: usize, version: u32) -> Vec<Scene> {
     let starts = starts(data, at);
-    let ends = starts.iter().skip(1).copied().chain([data.len()]);
-    starts.iter().zip(ends).map(|(start, end)| model(&data[*start..end], version)).collect()
+    let ends = starts.iter().skip(1).map(|start| start.at).chain([data.len()]);
+    let mut objects = Objects::default();
+    let models = starts.iter().zip(ends).map(|(start, end)| {
+        if objects.knows_bodies() {
+            objects.skip_model(start.lights, start.is_assembly);
+        }
+        model(&data[start.at..end], version, &mut objects)
+    });
+    models.collect()
 }
 
-fn model(data: &[u8], version: u32) -> Scene {
+fn model(data: &[u8], version: u32, objects: &mut Objects) -> Scene {
     let mut scene = Scene::default();
-    let display = Display::read(None, Window::whole(Cow::Borrowed(data)), version, &mut scene, None);
+    let display = Display::read_next(None, Window::whole(Cow::Borrowed(data)), version, &mut scene, None, objects);
     let mut add = |part: usize, placement: Placement, color| {
         let Some(meshes) = display.parts[part].meshes.as_ref().filter(|meshes| !meshes.is_empty()) else { return };
         let node = Node { placement, color, ..Node::new("", None) };
@@ -33,21 +41,26 @@ fn model(data: &[u8], version: u32) -> Scene {
     scene
 }
 
+struct Start {
+    at: usize,
+    lights: u16,
+    is_assembly: bool,
+}
+
 /// Where each model starts: the path of its file, then two numbers, how many
 /// lights there are, and the first of these.
-fn starts(data: &[u8], mut at: usize) -> Vec<usize> {
+fn starts(data: &[u8], mut at: usize) -> Vec<Start> {
     let mut starts = Vec::new();
     while let Some(start) = find(data, &TEXT, at, data.len()) {
         at = start + 1;
         let mut reader = Reader::new(data, start);
-        let is_model = reader.raw_text().is_some_and(|text| {
-            let path = utf16(&text[text.len().saturating_sub(14)..]).to_lowercase();
-            path.ends_with(".sldprt") || path.ends_with(".sldasm")
-        });
+        let Some(text) = reader.raw_text() else { continue };
+        let path = utf16(&text[text.len().saturating_sub(14)..]).to_lowercase();
+        let is_assembly = path.ends_with(".sldasm");
         let end = reader.at;
-        let is_light = |tag: u16| tag & 0x8000 != 0;
-        if is_model && u16_at(data, end) == Some(0) && u32_at(data, end + 2) == Some(1) && u16_at(data, end + 8).is_some_and(is_light) {
-            starts.push(end);
+        let has_light = || u16_at(data, end + 8).is_some_and(|tag| tag & 0x8000 != 0);
+        if (is_assembly || path.ends_with(".sldprt")) && u16_at(data, end) == Some(0) && u32_at(data, end + 2) == Some(1) && has_light() {
+            starts.push(Start { at: end, lights: u16_at(data, end + 6).unwrap_or(0), is_assembly });
         }
     }
     starts

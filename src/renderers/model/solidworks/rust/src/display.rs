@@ -77,8 +77,6 @@ pub struct Display {
     pub parts: Vec<Part>,
     /// The bodies of the assembly itself, such as welds.
     pub own: Option<usize>,
-    /// The classes of bodies are only written out before the first ones.
-    knows_bodies: bool,
 }
 
 /// What is at one place of the data.
@@ -172,18 +170,29 @@ impl Display {
     /// without it they are taken from `window` as well.
     /// Until all is read, `scene` has the uses in `shown` as nodes.
     pub fn read(file: Option<&Container>, window: Window, version: u32, scene: &mut Scene, shown: Option<&HashSet<&str>>) -> Self {
+        Self::read_next(file, window, version, scene, shown, &mut Objects::default())
+    }
+
+    /// The same, when the data comes after that with these objects.
+    pub fn read_next(
+        file: Option<&Container>,
+        window: Window,
+        version: u32,
+        scene: &mut Scene,
+        shown: Option<&HashSet<&str>>,
+        objects: &mut Objects,
+    ) -> Self {
         let mut draft = Draft { shown, parts: HashMap::new() };
         scene.is_draft = true;
-        let display = Self::read_all(file, window, version, scene, &mut draft);
+        let display = Self::read_all(file, window, version, scene, &mut draft, objects);
         scene.start_nodes_again();
         display
     }
 
-    fn read_all(file: Option<&Container>, mut window: Window, version: u32, scene: &mut Scene, draft: &mut Draft) -> Self {
+    fn read_all(file: Option<&Container>, mut window: Window, version: u32, scene: &mut Scene, draft: &mut Draft, objects: &mut Objects) -> Self {
         // How it is kept does not differ otherwise.
         let version = if file.is_none() { version.min(OWN_STREAMS - 1) } else { version };
         let mut display = Self::default();
-        let mut objects = Objects::default();
         let (mut at, mut text_end) = (0, 0);
         let (mut open, mut large) = (None, Large::default());
         loop {
@@ -191,8 +200,8 @@ impl Display {
             bytes::start();
             let mut reader = Reader::new(window.data(), at);
             let step = match open {
-                Some(open) => next_bodies(&mut reader, &window, open, version, &mut objects),
-                None => display.step(&mut reader, &window, &mut text_end, version, &mut objects),
+                Some(open) => next_bodies(&mut reader, &window, open, version, objects),
+                None => display.step(&mut reader, &window, &mut text_end, version, objects),
             };
             let next = reader.at;
             let is_end = matches!(step, Step::End);
@@ -207,7 +216,6 @@ impl Display {
             open = None;
             match step {
                 Step::Bodies(bodies, looks, rest) => {
-                    display.knows_bodies = true;
                     large.add(scene, &bodies, &looks);
                     open = Some(rest);
                 }
@@ -225,7 +233,6 @@ impl Display {
                 }
                 Step::Empty => display.add(Part::default(), scene, draft),
                 Step::Part(bodies, looks, color) => {
-                    display.knows_bodies = true;
                     let part = match version {
                         ..OWN_STREAMS => Part::new(scene, &bodies, &looks, color),
                         _ => Part { looks, color, ..Part::default() },
@@ -253,7 +260,7 @@ impl Display {
 
     fn step<'a>(&self, reader: &mut Reader<'a>, window: &Window, text_end: &mut usize, version: u32, objects: &mut Objects) -> Step<'a> {
         let data = reader.data;
-        let is_first = !self.knows_bodies;
+        let is_first = !objects.knows_bodies();
         match next(reader, window.end(), text_end, version, objects) {
             None => Step::End,
             Some(Found::Use) => {
@@ -457,7 +464,8 @@ fn next(reader: &mut Reader, end: usize, text_end: &mut usize, version: u32, obj
         let at = reader.at;
         if byte == 0xff && data[at..].starts_with(&TEXT) {
             match reader.raw_text() {
-                Some(text) if is_path(text) => {
+                // Such a path can also be the name of a display state.
+                Some(text) if is_path(text) && placement(&mut reader.clone()).is_some() => {
                     reader.at = at;
                     return Some(Found::Use);
                 }
