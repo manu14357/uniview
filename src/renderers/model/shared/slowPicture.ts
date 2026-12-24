@@ -2,8 +2,11 @@
 const FIRST = 2e6;
 const LEAST = 0.3e6;
 const MOST = 8e6;
+const FRAME_MS = 16;
 /** What it takes to draw a mesh at all, in triangles. */
-export const DRAW_COST = 2000;
+export const DRAW_COST = 500;
+/** A drawing says after about so much that it can be interrupted. */
+export const STEP_COST = LEAST / 2;
 
 /** Draws a picture bit by bit: says how much each bit was, and is told when others have drawn meanwhile. */
 export type Drawing = Generator<number, void, boolean>;
@@ -29,8 +32,17 @@ export class SlowPicture {
   private fence: WebGLSync | null = null;
   private sent = 0;
   private budget = FIRST;
+  private given = 0;
+  /** Of its fastest bit: the others may have waited for something else. */
+  private speed = 0;
+  private wasLate = false;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
+
+  /** What the GPU can draw in a frame, if some bits took it longer than that. */
+  get perFrame(): number {
+    return this.wasLate ? this.speed * FRAME_MS : Infinity;
+  }
 
   start(
     width: number,
@@ -59,7 +71,8 @@ export class SlowPicture {
         isNew = false;
       }
       let next = drawing.next(true);
-      for (let left = this.budget; !next.done && (left -= next.value) > 0; ) next = drawing.next(false);
+      this.given = 0;
+      for (; !next.done && (this.given += next.value) < this.budget; ) next = drawing.next(false);
       if (next.done) {
         this.isDrawing = false;
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.drawn);
@@ -83,6 +96,8 @@ export class SlowPicture {
     if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
     this.dropFence();
     const took = performance.now() - this.sent;
+    this.wasLate ||= took > 28;
+    this.speed = Math.max(this.speed, this.given / took);
     if (took > 28) this.budget = Math.max(this.budget / 2, LEAST);
     else if (took < 20) this.budget = Math.min(this.budget * 1.5, MOST);
     return true;

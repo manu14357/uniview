@@ -135,13 +135,14 @@ A usual CAD part opens in about 20 to 40 ms once its engine is ready: Inventor
 Large models are drawn by several workers together. A 160 MB STEP file shows
 its first parts after about 1.1 seconds and is complete after 1.7; a 260 MB
 SolidWorks assembly of 10,000 components after about 0.4 and 4. A model keeps
-all its parts while you turn, move or zoom it. Only when the graphics card needs
-more than 250 ms per picture are the smallest ones left out until it is at rest.
-Models of more than a million triangles get simple versions of their parts after
-they are shown. While such a model moves, a small part is drawn with one of them,
-which looks the same to about a pixel. At rest, everything is drawn in full, a
-little per frame, so that the next movement never has to wait for it: with that
-assembly a turn starts after about 20 ms.
+all its parts while you turn, move or zoom it. Models of more than a million
+triangles get simple versions of their parts after they are shown. While such a
+model moves, a small part is drawn with one of them, which looks the same to about
+a pixel. If the graphics card is too slow for that, the parts get simpler still,
+until its pictures come in time; only when a picture then takes more than 100 ms
+are the smallest parts left out. At rest, everything is drawn in full, a little per
+frame, so that the next movement never has to wait for it: with that assembly a
+turn starts after about 20 ms.
 
 Models made of exact solids, such as Fusion, STEP and Parasolid files, are drawn
 with their largest parts first, so that the whole can be recognised early.
