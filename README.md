@@ -282,10 +282,33 @@ export default function DrawingPage() {
 ```
 
 UniView is a client component: the server sends its frame, and the file is read
-in the browser. To pass it functions such as `onReady`, or a file that the user
+in the browser. To pass it functions such as `onLoad`, or a file that the user
 picks, use it in a file of your own that starts with `'use client'`, as with
 any client component. The same goes for the package's other exports, such as
 `ACCEPTED_EXTENSIONS`.
+
+```tsx
+// app/viewer/page.tsx
+'use client';
+
+import { useState } from 'react';
+import { UniView } from 'univiewer';
+
+export default function ViewerPage() {
+  const [file, setFile] = useState<File | null>(null);
+  return (
+    <main>
+      <input type="file" accept=".dwg,.dxf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+      <div style={{ height: '80vh' }}>
+        <UniView file={file} onError={(error) => console.error(error.code, error.message)} />
+      </div>
+    </main>
+  );
+}
+```
+
+In the Pages Router, import the styles in `pages/_app.tsx` instead; the rest is
+the same.
 
 ### Options
 
