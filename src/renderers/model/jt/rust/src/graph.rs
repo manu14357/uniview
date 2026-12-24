@@ -56,12 +56,20 @@ pub struct Node {
     pub unit: Option<f64>,
     /// Segment with the triangles.
     pub shape: Option<Guid>,
-    /// The box around a shape, before it is placed.
-    pub extent: Option<[[f32; 3]; 2]>,
+    /// Of a shape, before it is placed.
+    pub extent: Option<Extent>,
     /// A shape of lines only.
     pub is_lines: bool,
     /// Whether there is an exact shape.
     pub exact: bool,
+}
+
+/// The box around a shape, and the area of its triangles.
+#[derive(Debug, Clone, Copy)]
+pub struct Extent {
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+    pub area: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -305,11 +313,13 @@ fn read_node(element: &Element, generation: Generation) -> Result<Option<Node>> 
     Ok(Some(node))
 }
 
-fn read_extent(reader: &mut Reader, generation: Generation) -> Result<[[f32; 3]; 2]> {
+/// The box and the area of a shape.
+fn read_extent(reader: &mut Reader, generation: Generation) -> Result<Extent> {
     local_version(reader, generation)?;
-    // Another box comes first, which only version 8 uses.
-    reader.floats::<6>()?;
-    Ok([reader.floats()?, reader.floats()?])
+    if generation != Generation::V10 {
+        reader.floats::<6>()?; // another box, of no use since version 9
+    }
+    Ok(Extent { low: reader.floats()?, high: reader.floats()?, area: reader.f32()? })
 }
 
 fn read_attribute(element: Element, generation: Generation) -> Result<Attribute> {

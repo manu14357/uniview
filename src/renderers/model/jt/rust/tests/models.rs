@@ -211,8 +211,8 @@ fn outlined(file: &[u8], most: usize) -> Option<(Vec<u8>, usize)> {
 
 #[test]
 fn outlines_a_large_file_with_its_coarse_shapes() {
-    let large = [0.0, 0.0, 0.0, 3000.0, 4000.0, 0.0];
-    let tiny = [0.0, 0.0, 0.0, 3.0, 4.0, 5.0];
+    let large = [0.0, 0.0, 0.0, 3000.0, 4000.0, 0.0, 9.0];
+    let tiny = [0.0, 0.0, 0.0, 3.0, 4.0, 5.0, 9.0];
     for version in VERSIONS {
         for pack in [Pack::None, Pack::Xz] {
             let mut file = File::new(version);
@@ -236,10 +236,30 @@ fn outlines_a_large_file_with_its_coarse_shapes() {
 }
 
 #[test]
+fn outlines_take_no_level_that_leaves_out_parts() {
+    let extent = |x: f32, area: f32| [0.0, 0.0, 0.0, x, 10.0, 10.0, area];
+    for version in VERSIONS {
+        // The coarsest level has less area, and the one before it less extent, though each looks complete by the other.
+        for (levels, taken) in [([(100.0, 50.0), (99.0, 48.0), (98.0, 47.0)], 5), ([(100.0, 50.0), (99.0, 48.0), (99.0, 20.0)], 4), ([(100.0, 50.0), (60.0, 48.0), (99.0, 20.0)], 3)] {
+            let mut file = File::new(version);
+            let mesh = file.tetrahedron();
+            file.partition(1, &[2], "").part(2, &[], &[9]).levels(9, &[3, 4, 5]);
+            for (id, (x, area)) in (3..).zip(levels) {
+                file.shape_in(id, &[], &mesh, &extent(x, area));
+            }
+            let whole = file.bytes();
+            let outline = uniview_jt::outline(&whole, whole.len()).unwrap().unwrap();
+            assert_eq!(outline.segments.len(), 1);
+            assert_eq!(whole[outline.segments[0].0], taken | 0x80, "{version}");
+        }
+    }
+}
+
+#[test]
 fn outlines_survive_any_wrong_byte() {
     let mut file = File::new("10.5");
     let mesh = file.tetrahedron();
-    file.partition(1, &[2], "").part(2, &[], &[3]).levels(3, &[4, 5]).shape_in(4, &[], &mesh, &[0.0; 6]).shape(5, &[], &mesh);
+    file.partition(1, &[2], "").part(2, &[], &[3]).levels(3, &[4, 5]).shape_in(4, &[], &mesh, &[0.0; 7]).shape(5, &[], &mesh);
     let file = file.bytes();
     assert!(outlined(&file, 10_000).is_some());
     for at in 0..file.len() {

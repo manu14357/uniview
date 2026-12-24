@@ -11,9 +11,9 @@ import { startsWith, viewOf } from './picture';
 const HEADER_TEXT = 80;
 const GUID = 16;
 const NUMBER = 8;
-/** Pieces of the file closer to one another than this are read together. */
-const CLOSE = 64 * 1024;
-const MOST_REQUESTS = 24;
+/** Pieces of the file closer to one another than this are read together; further ones only if there would be too many requests. */
+const CLOSE = 16 * 1024;
+const MOST_REQUESTS = 128;
 
 /** A small JT file with what a picture of a large one needs, or `null` if that is more than `most` bytes. */
 export async function outlineOf(file: FileBytes, head: Uint8Array, most: number, signal: AbortSignal): Promise<ArrayBuffer | null> {
@@ -49,17 +49,34 @@ export async function outlineOf(file: FileBytes, head: Uint8Array, most: number,
   start.set(contents, header.length);
   start.set(await file.read(graph.start, graph.length), header.length + contents.length);
 
-  const outline = await outlineModel('jt', start.buffer, most - listed - graph.length, signal);
-  if (outline.length === 0) return null;
-  const numbers = viewOf(outline);
-  const segments = Array.from({ length: numbers.getFloat64(0, true) }, (_, i) => ({
-    start: numbers.getFloat64(NUMBER * (1 + 2 * i), true),
-    length: numbers.getFloat64(NUMBER * (2 + 2 * i), true),
-  }));
-  const own = outline.subarray(NUMBER * (1 + 2 * segments.length));
-  const ranges = together(segments);
-  if (ranges.reduce((sum, { start, end }) => sum + end - start, 0) > 2 * most) return null;
+  const left = most - listed - graph.length;
+  // What lies between the shapes is read too. If that is more than allowed, fewer of the small ones are taken.
+  for (const allowed of [left, left / 2, left / 4]) {
+    const outline = await outlineModel('jt', start.slice().buffer, allowed, signal);
+    if (outline.length === 0) return null;
+    const numbers = viewOf(outline);
+    const segments = Array.from({ length: numbers.getFloat64(0, true) }, (_, i) => ({
+      start: numbers.getFloat64(NUMBER * (1 + 2 * i), true),
+      length: numbers.getFloat64(NUMBER * (2 + 2 * i), true),
+    }));
+    const ranges = together(segments);
+    if (ranges.reduce((sum, { start, end }) => sum + end - start, 0) > left) continue;
+    return smallFile(file, outline.subarray(NUMBER * (1 + 2 * segments.length)), segments, ranges);
+  }
+  return null;
+}
 
+interface Segment {
+  start: number;
+  length: number;
+}
+interface Range {
+  start: number;
+  end: number;
+}
+
+/** Puts the segments behind the start that the engine made for them. */
+async function smallFile(file: FileBytes, own: Uint8Array, segments: Segment[], ranges: Range[]): Promise<ArrayBuffer> {
   const small = new Uint8Array(own.length + segments.reduce((sum, { length }) => sum + length, 0));
   small.set(own);
   const read = await Promise.all(ranges.map(({ start, end }) => file.read(start, end - start)));
@@ -74,9 +91,9 @@ export async function outlineOf(file: FileBytes, head: Uint8Array, most: number,
 }
 
 /** The ranges that hold all segments, which are in the order of the file. */
-function together(segments: { start: number; length: number }[]): { start: number; end: number }[] {
+function together(segments: Segment[]): Range[] {
   for (let close = CLOSE; ; close *= 2) {
-    const ranges: { start: number; end: number }[] = [];
+    const ranges: Range[] = [];
     for (const { start, length } of segments) {
       const last = ranges.at(-1);
       if (last && start - last.end <= close) last.end = Math.max(last.end, start + length);

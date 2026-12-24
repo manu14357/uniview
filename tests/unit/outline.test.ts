@@ -54,6 +54,14 @@ describe('outlineOf', () => {
     outlined.bounds.forEach((bound, i) => expect(Math.abs(bound - own.bounds[i])).toBeLessThan(size / 50));
   });
 
+  it('reads no more than allowed', async () => {
+    for (const most of [100_000, 200_000, 400_000, 800_000]) {
+      const { file, read } = counted(data);
+      await outlineOf(file, data.subarray(0, 65536), most, signal);
+      expect(read()).toBeLessThanOrEqual(most + 4); // and the number of entries
+    }
+  });
+
   it('gives none if the picture needs more than allowed, or the file is damaged', async () => {
     expect(await outlineOf(counted(data).file, data.subarray(0, 65536), 20_000, signal)).toBeNull();
     const cut = data.subarray(0, 300);
