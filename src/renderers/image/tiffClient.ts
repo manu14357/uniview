@@ -28,10 +28,11 @@ export interface TiffFile {
 const isGone = (error: unknown) => error instanceof EngineError && (error.restarted || error.code === 'closed');
 
 /**
- * Open a TIFF file. `data` is kept: the worker gets a copy. Abort `signal`
+ * Open a TIFF file. `data` is kept: the worker gets a copy, or of a large file
+ * the place on the disk, to read what it needs. Abort `signal`
  * when the file is no longer wanted before it is open.
  */
-export async function openTiff(data: ArrayBuffer, signal?: AbortSignal): Promise<TiffFile> {
+export async function openTiff(data: ArrayBuffer | Blob, signal?: AbortSignal): Promise<TiffFile> {
   const file = nextFile++;
   const close = () => void host.call('close', [file]).catch(() => undefined);
   /** Call the engine about this file, and once more after another one stopped it. */
@@ -45,6 +46,7 @@ export async function openTiff(data: ArrayBuffer, signal?: AbortSignal): Promise
     }
   };
   const open = () => {
+    if (data instanceof Blob) return host.call('open', [file, data, WHOLE_PAGE_PIXELS], { signal });
     const copy = data.slice(0);
     return host.call('open', [file, copy, WHOLE_PAGE_PIXELS], { transfer: [copy], signal });
   };

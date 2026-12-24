@@ -1,6 +1,8 @@
 //! JPEG inside TIFF: the way it is done now (a JPEG stream per strip, with
 //! shared tables), and the old way, of which every scanner had its own.
 
+use std::borrow::Cow;
+
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
@@ -110,22 +112,22 @@ impl Header {
 
 /// The tables of a tag, each with its number, and the number each sample uses:
 /// samples may share one by having the same offset.
-fn tables(tiff: &Tiff, directory: &Directory, tag: u16) -> (Vec<(u8, usize)>, impl Fn(usize) -> u8) {
+fn tables(tiff: &Tiff, directory: &Directory, tag: u16) -> (Vec<(u8, u64)>, impl Fn(usize) -> u8) {
     let offsets = directory.numbers(tiff, tag, 4);
     let number = |at: u64| offsets.iter().position(|&other| other == at).unwrap_or(0) as u8;
     let of_sample: Vec<u8> = offsets.iter().map(|&at| number(at)).collect();
-    let mut tables: Vec<(u8, usize)> = offsets.iter().map(|&at| (number(at), at as usize)).collect();
+    let mut tables: Vec<(u8, u64)> = offsets.iter().map(|&at| (number(at), at)).collect();
     tables.dedup_by_key(|table| table.0);
     (tables, move |sample| of_sample.get(sample).copied().unwrap_or(u8::from(sample > 0 && of_sample.is_empty())))
 }
 
 /// Find out how an image of the old compression 6 is stored.
 pub fn old(tiff: &Tiff, directory: &Directory, width: usize, samples: usize) -> Old {
-    let stream = directory.number(tiff, tag::OLD_JPEG_STREAM).map_or(&[][..], |at| {
+    let stream = directory.numbers(tiff, tag::OLD_JPEG_STREAM, 1).first().map_or_else(Cow::default, |&at| {
         let size = directory.number(tiff, tag::OLD_JPEG_STREAM_SIZE).filter(|&size| size > 0);
         tiff.bytes(at, size.unwrap_or(usize::MAX))
     });
-    let (parts, scan) = if stream.starts_with(&[0xff, 0xd8]) { segments(stream) } else { (Vec::new(), None) };
+    let (parts, scan) = if stream.starts_with(&[0xff, 0xd8]) { segments(&stream) } else { (Vec::new(), None) };
     if scan.is_some() && parts.iter().any(|(marker, _)| matches!(marker, 0xc0..=0xc2)) {
         return Old::Whole(stream.to_vec());
     }
@@ -141,12 +143,12 @@ pub fn old(tiff: &Tiff, directory: &Directory, width: usize, samples: usize) -> 
     if parts.is_empty() {
         // Tables without a header, each at an offset of its own.
         for (id, at) in quantization {
-            segment(&mut start, 0xdb, &[&[id], tiff.bytes(at, 64)].concat());
+            segment(&mut start, 0xdb, &[&[id], &tiff.bytes(at, 64)[..]].concat());
         }
         for (class, tables) in [(0x00, dc), (0x10, ac)] {
             for (id, at) in tables {
                 let count: usize = tiff.bytes(at, 16).iter().map(|&count| count as usize).sum();
-                segment(&mut start, 0xc4, &[&[class | id], tiff.bytes(at, 16 + count)].concat());
+                segment(&mut start, 0xc4, &[&[class | id], &tiff.bytes(at, 16 + count)[..]].concat());
             }
         }
         if let Some(every) = directory.number(tiff, tag::OLD_JPEG_RESTART).filter(|&every| every > 0) {

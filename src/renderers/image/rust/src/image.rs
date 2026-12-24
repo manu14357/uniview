@@ -328,7 +328,7 @@ impl Image {
             Packing::Fax(method) => fax::decode(&packed, method, self.block_width, rows),
             Packing::Jpeg => {
                 let tables = self.directory.bytes(tiff, tag::JPEG_TABLES);
-                return self.jpeg_block(&jpeg::with_tables(tables, &packed), rows);
+                return self.jpeg_block(&jpeg::with_tables(&tables, &packed), rows);
             }
             Packing::OldJpeg => return self.old_jpeg_block(tiff, &packed, number, rows),
             Packing::Unknown(_) => Vec::new(),
@@ -354,11 +354,11 @@ impl Image {
                 next.map_or(usize::MAX, |next| (next - at) as usize)
             }
         };
-        let bytes = tiff.bytes(at as usize, size);
+        let bytes = tiff.bytes(at, size);
         if self.reversed {
             bytes.iter().map(|byte| byte.reverse_bits()).collect::<Vec<u8>>().into()
         } else {
-            bytes.into()
+            bytes
         }
     }
 

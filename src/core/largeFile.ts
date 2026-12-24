@@ -121,11 +121,17 @@ export class LargeFile {
   }
 
   /** The file for saving, or for passing it on whatever its size. */
-  async toBlob(): Promise<Blob> {
+  async toBlob(onProgress?: OnProgress): Promise<Blob> {
     if (this.blob) return this.blob;
     const pieces: Piece[] = [];
     // The browser keeps blobs outside of the page's memory.
-    for await (const piece of this.pieces()) pieces.push(piece instanceof Blob ? piece : new Blob([piece]));
+    let size = 0;
+    for await (const piece of this.pieces()) {
+      const blob = piece instanceof Blob ? piece : new Blob([piece]);
+      pieces.push(blob);
+      size += blob.size;
+      onProgress?.(Math.min(size / this.size, 1));
+    }
     return new Blob(pieces);
   }
 }

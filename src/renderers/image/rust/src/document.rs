@@ -7,6 +7,7 @@ use crate::color::{is_same, needs_levels, value, Levels, RowReader};
 use crate::file::{tag, Directory, Tiff};
 use crate::image::{Block, Color, Format, Image, Role};
 use crate::shrink::Sums;
+use crate::source::Source;
 use crate::turn::{is_backwards, stored_area, turned, Area};
 use crate::DAMAGED;
 
@@ -102,15 +103,15 @@ impl Page {
 }
 
 impl Document {
-    pub fn open(data: Vec<u8>) -> Result<Document, String> {
-        let (tiff, directories) = Tiff::open(data)?;
+    pub fn open(source: impl Into<Source>) -> Result<Document, String> {
+        let (tiff, directories) = Tiff::open(source.into())?;
         let about = |tag| directories.iter().map(|directory| directory.text(&tiff, tag)).find(|text| !text.is_empty());
         let (title, author) = (about(tag::DESCRIPTION).unwrap_or_default(), about(tag::ARTIST).unwrap_or_default());
         let mut images: Vec<Image> = Vec::new();
         for directory in directories {
             // Small versions may hang below their page instead of following it.
             let below: Vec<Directory> = (directory.numbers(&tiff, tag::SUB_DIRECTORIES, 32).into_iter())
-                .filter_map(|at| tiff.directory(at as usize).map(|(directory, _)| directory))
+                .filter_map(|at| tiff.directory(at).map(|(directory, _)| directory))
                 .collect();
             let Some(image) = Image::read(&tiff, directory) else { continue };
             images.push(image);

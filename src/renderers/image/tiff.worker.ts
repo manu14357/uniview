@@ -22,7 +22,7 @@ serveEngine({
   load: (wasmUrl) => init({ module_or_path: wasmUrl }),
   methods: {
     ...tiffReader,
-    open(file: number, data: ArrayBuffer, pixels: number) {
+    open(file: number, data: ArrayBuffer | Blob, pixels: number) {
       const opened = tiffReader.open(file, data, pixels);
       return moving(opened, [opened.picture.rgba.buffer]);
     },

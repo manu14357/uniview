@@ -31,7 +31,7 @@ function shownSize({ picture, tiff }: OpenImage, page: number) {
   return aspect < 1 ? { width, height: height / aspect } : { width: width * aspect, height };
 }
 
-export default function ImageRenderer({ data, fileName, format, initialPage, onReady, onFail }: RendererProps) {
+export default function ImageRenderer({ data, large, fileName, format, initialPage, onReady, onFail }: RendererProps) {
   const [hostRef, size] = useElementSize<HTMLDivElement>();
   const [image, setImage] = useState<OpenImage | null>(null);
   const [page, setPage] = useState(1);
@@ -47,7 +47,7 @@ export default function ImageRenderer({ data, fileName, format, initialPage, onR
 
   useEffect(() => {
     let closed = false;
-    const opening = takeImageRead(data, format);
+    const opening = takeImageRead(data, format, large);
     opening.image.then(
       (result) => {
         if (closed) return;
@@ -71,7 +71,7 @@ export default function ImageRenderer({ data, fileName, format, initialPage, onR
       closed = true;
       opening.drop();
     };
-  }, [data, format, callbacks, firstPage]);
+  }, [data, large, format, callbacks, firstPage]);
 
   const pageCount = image?.tiff?.info.pages.length ?? 1;
   const natural = image && shownSize(image, shown.page);

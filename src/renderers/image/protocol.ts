@@ -36,7 +36,7 @@ export interface TiffPicture {
 /** What the TIFF worker answers. The page numbers the files it opens. */
 export type TiffApi = {
   /** Opens a file and draws its first page, with at most `pixels` pixels. */
-  open: (file: number, data: ArrayBuffer, pixels: number) => { info: TiffInfo; picture: TiffPicture };
+  open: (file: number, data: ArrayBuffer | Blob, pixels: number) => { info: TiffInfo; picture: TiffPicture };
   draw: (file: number, page: number, area: Area, shrink: number) => TiffPicture;
   close: (file: number) => void;
 };
