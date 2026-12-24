@@ -302,7 +302,7 @@ impl Display {
                 }
                 objects.skip_part(is_first);
                 reader.at = bodies.last().and_then(|faces| faces.last()).map_or(reader.at + 1, |face| face.end);
-                let (looks, color) = looks::read(data, &bodies, version, objects, is_first);
+                let (looks, color) = looks::read(data, at + 2, &bodies, version, objects, is_first);
                 objects.learn_part(data, at);
                 Step::Part(bodies, looks, color)
             }
@@ -426,20 +426,20 @@ impl Display {
 /// Reads bodies of a large part up to one that is only there in part, or to the
 /// last one. The reader is after their count or at the start of a body.
 fn next_bodies<'a>(reader: &mut Reader<'a>, window: &Window, open: Open, version: u32, objects: &mut Objects) -> Step<'a> {
-    let data = reader.data;
-    let Bodies { faces: mut bodies, starts, is_all } = faces::read_from(data, reader.at, open.left);
+    let (data, at) = (reader.data, reader.at);
+    let Bodies { faces: mut bodies, starts, is_all } = faces::read_from(data, at, open.left);
     let mut is_new_class = open.is_new_class;
     // Where the count is wrong, the part has those that are there.
     if is_all || !window.is_short() {
         reader.at = bodies.last().and_then(|faces| faces.last()).map_or(reader.at, |face| face.end);
-        let (looks, color) = looks::read_first(data, &bodies, bodies.len(), version, objects, &mut is_new_class);
+        let (looks, color) = looks::read_first(data, at, &bodies, bodies.len(), version, objects, &mut is_new_class);
         return Step::LastBodies(bodies, looks, color);
     }
     let Some((count, start)) = starts.into_iter().rev().find(|(index, start)| *index > 0 && *start <= window.end()) else {
         return Step::Other; // with more data
     };
     bytes::start(); // what is used of it was all there
-    let (looks, _) = looks::read_first(data, &bodies, count, version, objects, &mut is_new_class);
+    let (looks, _) = looks::read_first(data, at, &bodies, count, version, objects, &mut is_new_class);
     bodies.truncate(count);
     reader.at = start;
     Step::Bodies(bodies, looks, Open { left: open.left - count, is_new_class })
@@ -477,6 +477,8 @@ fn next(reader: &mut Reader, end: usize, text_end: &mut usize, version: u32, obj
             }
         } else if byte == 0xff && version < OWN_STREAMS && data[at..].starts_with(faces::BODY_CLASS) {
             return Some(Found::Bodies(at - 2));
+        } else if byte & 0x80 != 0 && version < OWN_STREAMS && objects.is_known_part(data, at + 1) && faces::starts_hidden(data, at + 1, objects.body_tag()) {
+            return Some(Found::Bodies(at + 1));
         } else if byte & 0x80 != 0
             && objects.is_part(data, at + 1)
             && looks::is_empty_part(data, at + 1)

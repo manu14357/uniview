@@ -88,7 +88,7 @@ fn shown(file: &Container, version: u32) -> Result<Scene, ReadError> {
     };
     let at = faces::first_bodies(&data).ok_or(NO_BODY)?;
     let bodies = faces::read(&data, at).ok_or(NOT_WHOLE)?;
-    let (looks, color) = looks::read(&data, &bodies, version, &mut looks::Objects::default(), true);
+    let (looks, color) = looks::read(&data, at, &bodies, version, &mut looks::Objects::default(), true);
     let mut scene = new_scene(version);
     let root = scene.add_node(Node::new("Part", None));
     let hidden = bodies.iter().filter(|faces| faces.is_empty()).count();

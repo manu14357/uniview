@@ -5,7 +5,7 @@
 //! faces, appearances, and the classes they are of.
 
 use crate::bytes::{f64_at, find, u16_at, u32_at, Reader};
-use crate::faces::{Face, BODY_CLASS, FACE_CLASS};
+use crate::faces::{after_hidden, Face, BODY_CLASS, FACE_CLASS};
 
 pub type Color = [u8; 4];
 
@@ -131,6 +131,17 @@ impl Objects {
     /// The tag of the objects of a class.
     fn tag(&self, class: u32) -> Option<u16> {
         u16::try_from(self.before?.saturating_add(class)).ok().map(|class| class | NEW_OBJECT)
+    }
+
+    /// That of the bodies. Their class comes before that of faces, with the first
+    /// body in between.
+    pub fn body_tag(&self) -> Option<u16> {
+        self.tag(self.face_class?.checked_sub(2)?)
+    }
+
+    /// Whether the tag of a part is known, and is the one before `at`.
+    pub fn is_known_part(&self, data: &[u8], at: usize) -> bool {
+        self.part_tag.is_some() && self.is_part(data, at)
     }
 
     fn property_tag(&self) -> Option<u16> {
@@ -326,14 +337,16 @@ fn picture(reader: &Reader) -> Option<(usize, [u8; 3])> {
 
 /// Reads the colours and names of the bodies, and the colour of their part.
 /// `bodies` has their faces. `is_new_class` tells whether the classes are new here.
-pub fn read(data: &[u8], bodies: &[Vec<Face>], version: u32, objects: &mut Objects, mut is_new_class: bool) -> (Vec<Looks>, Option<Color>) {
-    read_first(data, bodies, bodies.len(), version, objects, &mut is_new_class)
+/// They start at `at`.
+pub fn read(data: &[u8], at: usize, bodies: &[Vec<Face>], version: u32, objects: &mut Objects, mut is_new_class: bool) -> (Vec<Looks>, Option<Color>) {
+    read_first(data, at, bodies, bodies.len(), version, objects, &mut is_new_class)
 }
 
 /// The same for the first `count` of the bodies, where the part has more. Its
 /// colour comes after the last one.
 pub fn read_first(
     data: &[u8],
+    at: usize,
     bodies: &[Vec<Face>],
     count: usize,
     version: u32,
@@ -345,13 +358,20 @@ pub fn read_first(
     }
     let later_face = bodies.iter().flatten().nth(usize::from(*is_new_class));
     objects.see_face(later_face.and_then(|face| u16_at(data, face.start.checked_sub(2)?)));
-    let mut part = None;
+    let (mut part, mut end) = (None, at);
     let mut all = Vec::with_capacity(count);
     for (i, faces) in bodies.iter().enumerate().take(count) {
         objects.skip(if *is_new_class { 2 } else { 1 });
         let mut looks = Looks { faces: Vec::with_capacity(faces.len()), ..Looks::default() };
-        let mut reader = Reader::new(data, 0);
+        let next = bodies.get(i + 1).and_then(|faces| faces.first()).map_or(usize::MAX, |face| face.start);
+        let mut reader = Reader::new(data, end);
         let mut is_clear = true;
+        if faces.is_empty() {
+            let tag = objects.body_tag();
+            let after = (end..next.min(end + APPEARANCE)).find_map(|at| after_hidden(data, at, tag));
+            is_clear = after.is_some();
+            reader.at = after.unwrap_or(end);
+        }
         for face in faces {
             objects.skip(if *is_new_class { 2 } else { 1 });
             *is_new_class = false;
@@ -360,7 +380,6 @@ pub fn read_first(
             is_clear = slot.is_some();
             looks.faces.push(slot.and_then(Slot::color));
         }
-        let next = bodies.get(i + 1).and_then(|faces| faces.first()).map_or(usize::MAX, |face| face.start);
         let mut rest = || if version < DISPLAY_STATES { old_body(&mut reader, objects) } else { body(&mut reader, next, objects) };
         if let Some((name, slot)) = is_clear.then(|| rest()).flatten() {
             looks.name = name;
@@ -369,6 +388,7 @@ pub fn read_first(
                 part = part_slot(&mut reader, version, slot, objects).and_then(Slot::color);
             }
         }
+        end = reader.at;
         all.push(looks);
     }
     (all, part)
@@ -659,7 +679,7 @@ fn body(reader: &mut Reader, next: usize, objects: &mut Objects) -> Option<(Opti
 }
 
 /// Whether there is the count of a list here, and a first key.
-fn is_list(data: &[u8], at: usize) -> bool {
+pub fn is_list(data: &[u8], at: usize) -> bool {
     u32_at(data, at).is_some_and(|count| (1..MOST_STATES).contains(&count)) && u32_at(data, at + 4).is_some_and(is_key)
 }
 
