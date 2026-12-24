@@ -205,6 +205,13 @@ impl Nodes {
         let header = Header::read(&mut source).ok_or(Fault::NotParasolid)?;
         let mut best = Self::all(&mut source, header.schema, header.is_embedded);
         if !best.is_whole && !header.is_embedded {
+            // Some writers state the differences without naming the base schema.
+            let mut source = start();
+            Header::read(&mut source).ok_or(Fault::NotParasolid)?;
+            let stated = Self::all(&mut source, BASE, true);
+            if stated.is_whole {
+                return Ok(stated);
+            }
             for schema in [BASE, 20_000, 25_001, 26_105, 30_000, 30_100, 11_004, 10_004, 16_100, 7_007] {
                 let mut source = start();
                 Header::read(&mut source).ok_or(Fault::NotParasolid)?;
@@ -304,6 +311,7 @@ impl Header {
         let name = source.title()?;
         // `SCH_<version>_<schema>`, with the base schema after it if the file
         // has the differences to that one.
+        let name = name.to_ascii_uppercase();
         let mut parts = name.strip_prefix("SCH_")?.rsplit('_');
         let schema = parts.next()?.parse().ok()?;
         let is_embedded = parts.count() > 1;

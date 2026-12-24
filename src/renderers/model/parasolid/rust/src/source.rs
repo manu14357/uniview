@@ -85,6 +85,10 @@ impl Source for Binary<'_> {
         // One more than the number. A large one takes two shorts.
         const PART: i32 = 32_767;
         let low = self.short()?;
+        // Some programs write no link as 0, as in text.
+        if low == 0 {
+            return Some(0);
+        }
         let value = if low >= 0 { low } else { self.short().filter(|high| *high >= 0)? * PART - low };
         u32::try_from(value - 1).ok()
     }
@@ -248,5 +252,18 @@ impl Source for Text {
 
     fn left(&self) -> usize {
         self.data.len().saturating_sub(self.at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_links() {
+        let data = [0, 0, 0, 1, 0, 2, 0x80, 1, 0, 1];
+        let mut source = Binary::new(&data, 0, false);
+        let links: Vec<_> = std::iter::from_fn(|| source.link()).collect();
+        assert_eq!(links, [0, 0, 1, 65_533]);
     }
 }
