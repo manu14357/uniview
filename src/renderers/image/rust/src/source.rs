@@ -10,7 +10,7 @@ pub type Read = Box<dyn Fn(u64, usize) -> Vec<u8>>;
 /// Stretches of the file that are kept: planes are read in turn, each in order.
 const KEPT: usize = 6;
 /// Each read costs time of its own, so it takes more than was asked for: as
-/// much as this at first, and twice as much each time that the next bytes are asked for.
+/// much as this at first, and twice as much each time that what follows is asked for.
 const LEAST: usize = 128 << 10;
 const MOST: usize = 8 << 20;
 /// No strip or tile that can be shown is larger.
@@ -66,13 +66,14 @@ impl Source {
 impl OnDemand {
     fn bytes(&self, at: u64, size: usize) -> Vec<u8> {
         let mut kept = self.kept.borrow_mut();
-        // In a stretch, or right behind it.
-        let near = kept.iter().rposition(|s| (s.start..=s.start + s.bytes.len() as u64).contains(&at));
+        // In a stretch, or not far behind it: the pages of a scan follow each other.
+        let within = |times: u64| kept.iter().rposition(|s| (s.start..=s.start + times * s.bytes.len() as u64).contains(&at));
+        let near = within(1).or_else(|| within(2));
         let mut wanted = LEAST;
         if let Some(near) = near {
             let stretch = kept.remove(near);
             let from = (at - stretch.start) as usize;
-            if let Some(found) = stretch.bytes.get(from..from + size) {
+            if let Some(found) = stretch.bytes.get(from..).and_then(|bytes| bytes.get(..size)) {
                 let found = found.to_vec();
                 kept.push(stretch);
                 return found;
@@ -116,6 +117,12 @@ mod tests {
             }
         }
         assert!(reads.get() <= 10, "{} reads", reads.get());
+        // Small steps with something between them, as from page to page.
+        reads.set(0);
+        for at in (0..3_000_000).step_by(100_000) {
+            assert_eq!(source.bytes(at, 10)[..], data[at as usize..][..10]);
+        }
+        assert!(reads.get() <= 6, "{} reads", reads.get());
         assert_eq!(source.bytes(2_999_990, 100).len(), 10);
         assert_eq!(source.bytes(3_000_000, 1).len(), 0);
         assert_eq!(source.bytes(u64::MAX, 1).len(), 0);

@@ -3,10 +3,7 @@
 use std::borrow::Cow;
 
 use crate::source::Source;
-use crate::DAMAGED;
 
-/// More directories than any real document has pages.
-const MAX_DIRECTORIES: usize = 20_000;
 const MAX_ENTRIES: usize = 4096;
 
 /// The numbers of the tags that are read.
@@ -86,8 +83,8 @@ fn size_of(kind: u16) -> usize {
 }
 
 impl Tiff {
-    /// Read the header and the directories that follow each other.
-    pub fn open(source: Source) -> Result<(Tiff, Vec<Directory>), String> {
+    /// Read the header, which says where the first directory is.
+    pub fn open(source: Source) -> Result<(Tiff, u64), String> {
         if source.len() == 0 {
             return Err("[empty] This file is empty.".into());
         }
@@ -104,19 +101,7 @@ impl Tiff {
             _ => false, // 42; a few programs wrote others
         };
         let first = if tiff.big { tiff.number(8, 8) } else { tiff.number(4, 4) };
-        let mut next = first.unwrap_or(0);
-        let mut seen = Vec::new();
-        let mut directories = Vec::new();
-        while next != 0 && directories.len() < MAX_DIRECTORIES && !seen.contains(&next) {
-            seen.push(next);
-            let Some((directory, after)) = tiff.directory(next) else { break };
-            directories.push(directory);
-            next = after;
-        }
-        if directories.is_empty() {
-            return Err(DAMAGED.into());
-        }
-        Ok((tiff, directories))
+        Ok((tiff, first.unwrap_or(0)))
     }
 
     /// The directory at an offset, and where the next one is.

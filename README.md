@@ -167,7 +167,8 @@ take is the limit:
 | CSV and TSV | 2.1 GB as a table with up to 100 million rows; larger ones are shown as text | 2 GB: 5 s |
 | SolidWorks, NX, JT, Inventor, Solid Edge, Fusion, USDZ, GLB | 2.1 GB of parts that are shown, whatever the size of the others | JT of 3 GB, of which 1.2 GB are shown: 6 s |
 | Word, Excel and PowerPoint | the same: films and sounds in a document do not count | |
-| All other formats, such as PDF, TIFF, DWG and CATIA | 2.1 GB | |
+| TIFF and BigTIFF | any size: only the strips and tiles on the screen are read | 500 MB with small versions in it: 0.1 s |
+| All other formats, such as PDF, DWG and CATIA | 2.1 GB | |
 
 The formats in the fourth row list what is in a file and where. From 64 MB on, the
 viewer reads that list first and then only what it shows: it leaves out saved
@@ -177,8 +178,11 @@ textures was needed, 40% of a Solid Edge file and of a JT assembly with exact
 shapes, but nearly all of a JT file with meshes only and of most large SolidWorks,
 NX and Fusion files. A download gets shorter as well if the server answers `Range`
 requests; from another site, it also has to expose the header `Accept-Ranges`.
-Archives end at 4.3 GB, and what is shown has to fit into the 4 GB of an engine
-once it is unpacked.
+SolidWorks files since 2015, GLB and JT up to version 9 end at 4.3 GB. What is
+shown has to fit into the 4 GB of an engine once it is unpacked.
+
+A huge TIFF page without small versions of itself has to be read once to be shown
+as a whole, which can take several seconds.
 
 A file that is too large says so instead of a preview, and can still be downloaded.
 
