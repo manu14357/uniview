@@ -136,6 +136,8 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
 
 /** No more than this is downloaded for a picture: the user decides whether to open a larger model without one. */
 const LARGEST_DRAWN = 25e6;
+/** The same for a file on the user's computer, which is only read. */
+const LARGEST_LOCAL_DRAWN = 150e6;
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
@@ -227,7 +229,8 @@ export function UniView({
     if (wantsPicture && mayBeModel) {
       // Most pictures are there sooner than this takes to be drawn.
       const slow = setTimeout(showLoading, 100);
-      previewModel(file, { fileName, explicit: explicitFormat, most: LARGEST_DRAWN, signal: controller.signal })
+      const most = file instanceof Blob ? LARGEST_LOCAL_DRAWN : LARGEST_DRAWN;
+      previewModel(file, { fileName, explicit: explicitFormat, most, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
           if (!preview) {
@@ -248,7 +251,7 @@ export function UniView({
                 explicit: explicitFormat,
                 theme: themeRef.current,
                 resolveFile: resolver.current,
-                most: LARGEST_DRAWN,
+                most,
                 signal,
               }),
             )

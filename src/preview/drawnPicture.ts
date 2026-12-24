@@ -103,8 +103,8 @@ async function read(source: FileSource, model: ModelFile, { fileName, explicit, 
   }
   left.bytes -= data ? data.byteLength : size;
   if (left.bytes < 0) return null;
-  data ??= (await loadSource(source, { fileName: name, signal })).data;
-  return (await openModel(engineFor(format, data), name, data, undefined, undefined, signal)).scene;
+  const { data: start, large } = data ? { data } : await loadSource(source, { fileName: name, signal });
+  return (await openModel(engineFor(format, start), name, large ?? start, undefined, undefined, signal)).scene;
 }
 
 /** Files of parts that are read at a time. */

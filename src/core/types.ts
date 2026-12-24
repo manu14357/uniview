@@ -116,7 +116,8 @@ export interface UniViewProps {
   /**
    * 3D parts and assemblies only: show the picture that the CAD program saved in the file, with a
    * button that opens the model. Only the picture is read, not the whole file. For a file without
-   * one, such as STEP or JT, a picture is drawn from the model if the file is not larger than 25 MB.
+   * one, such as STEP or JT, a picture is drawn from the model if the file is not larger than
+   * 25 MB, or 150 MB on the user's computer.
    * Other files are shown as always. Default `false`.
    */
   previewImg?: boolean;

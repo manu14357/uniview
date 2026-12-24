@@ -527,7 +527,7 @@
 
       <div class="doc" id="picture">
         <h3>A picture instead of the 3D model</h3>
-        <p>Most CAD programs save a small picture of a part or assembly in its file. <code>previewImg</code> shows that picture as large as the view, with an icon in the toolbar that opens the model. Until then only a few small parts of the file are read, and no engine is loaded. For files up to 25 MB without a picture, such as STEP, one is drawn from the model, and for most larger JT files from their coarse shapes.</p>
+        <p>Most CAD programs save a small picture of a part or assembly in its file. <code>previewImg</code> shows that picture as large as the view, with an icon in the toolbar that opens the model. Until then only a few small parts of the file are read, and no engine is loaded. For files without a picture, such as STEP, up to 25 MB, or 150 MB on the user's computer, one is drawn from the model, and for most larger JT files from their coarse shapes.</p>
 <pre><code>&lt;UniView file={fileOrUrl} previewImg /&gt;
 
 <span class="m">// or only the picture, for your own cards and search results; also in Node.js</span>
