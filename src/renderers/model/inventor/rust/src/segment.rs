@@ -7,7 +7,7 @@ use std::ops::Range;
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 use zune_inflate::{DeflateDecoder, DeflateOptions};
 
-use crate::bytes::{u32_at, Reader};
+use crate::bytes::{u16_at, u32_at, Reader};
 use crate::compound::Compound;
 
 /// No segment comes near this; a damaged one could ask for anything.
@@ -23,9 +23,23 @@ const LENGTH: u32 = 0x7fff_ffff;
 /// The first half of the identifier of a record's type.
 pub type Kind = u64;
 
+/// A record of another segment. Only drawings are read with these.
+#[allow(dead_code)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Link {
+    pub segment: [u8; 16],
+    /// The number at the start of the record.
+    pub record: (u32, u16),
+}
+
 pub struct Segment {
     /// The version of Inventor, 12 for 2008 and 30 for 2026.
     pub version: u8,
+    #[allow(dead_code)]
+    pub id: [u8; 16],
+    /// What its records refer to by a number, counted from 1.
+    #[allow(dead_code)]
+    pub links: Vec<Link>,
     data: Vec<u8>,
     records: Vec<(Kind, Range<usize>)>,
 }
@@ -63,9 +77,23 @@ impl Segment {
     }
 }
 
+/// The segments whose name `is_wanted`, with their names.
+#[allow(dead_code)]
+pub fn named(file: &Compound, is_wanted: impl Fn(&str) -> bool) -> Vec<(String, Segment)> {
+    let descriptions = file.entries().filter(|entry| entry.name.starts_with('M'));
+    let segments = descriptions.filter_map(|entry| {
+        let description = file.stream(entry)?;
+        let header = Header::read(&description).filter(|header| is_wanted(&header.name))?;
+        let segment = header.open(&stream(file, &format!("B{}", &entry.name[1..]))?)?;
+        Some((header.name, segment))
+    });
+    segments.collect()
+}
+
 struct Header<'a> {
     name: String,
     version: u8,
+    id: [u8; 16],
     /// How it is compressed, and the rest of the stream.
     body: (u8, &'a [u8]),
 }
@@ -78,7 +106,8 @@ impl<'a> Header<'a> {
         let format = reader.u16()?;
         let version = reader.take(16)?[10];
         let name = reader.text()?;
-        reader.take(16 + 12)?;
+        let id = *reader.take(16)?.first_chunk()?;
+        reader.take(12)?;
         for _ in 0..2 {
             // When it was saved, as text.
             if format <= 5 {
@@ -87,7 +116,7 @@ impl<'a> Header<'a> {
             let length = reader.count()?;
             reader.take(length)?;
         }
-        Some(Self { name, version, body: (reader.u8()?, &stream[reader.at..]) })
+        Some(Self { name, version, id, body: (reader.u8()?, &stream[reader.at..]) })
     }
 
     fn open(&self, stream: &[u8]) -> Option<Segment> {
@@ -136,8 +165,34 @@ impl<'a> Header<'a> {
             }
         }
         let is_lost = records.is_empty() && stored().next().is_some();
-        (!is_lost).then_some(Segment { version: self.version, data, records })
+        let links = links(&tables).unwrap_or_default();
+        (!is_lost).then_some(Segment { version: self.version, id: self.id, links, data, records })
     }
+}
+
+/// The references to other segments. They are in the last of the tables, which
+/// each have their length behind them, before a list of a fixed length.
+fn links(tables: &[u8]) -> Option<Vec<Link>> {
+    const LAST: usize = 4 + 18 * 4 + 16;
+    let mut end = tables.len().checked_sub(LAST)?;
+    let mut before = || {
+        let length = u32_at(tables, end.checked_sub(4)?)? as usize;
+        let table = tables.get((end - 4).checked_sub(length)?..end - 4)?;
+        end -= 4 + length;
+        Some(table)
+    };
+    let (records, _, targets, segments) = (before()?, before()?, before()?, before()?);
+    // Each names a target and the record in it, a target names a segment, and
+    // that one comes with the identifier of the file.
+    let segments: Vec<[u8; 16]> = segments.get(4..)?.chunks_exact(32).filter_map(|item| item.first_chunk().copied()).collect();
+    let segment = |item: &[u8]| segments.get(usize::from(u16_at(item, 16)?)).copied();
+    let targets: Vec<_> = targets.get(4..)?.chunks_exact(20).map(segment).collect();
+    let link = |item: &[u8]| {
+        let number = |at| u16_at(item, at).map(u32::from);
+        let segment = targets.get(usize::from(u16_at(item, 0)?)).copied().flatten().unwrap_or_default();
+        Some(Link { segment, record: (number(2)? | number(4)? << 16, u16_at(item, 6)?) })
+    };
+    records.get(4..)?.chunks_exact(8).map(link).collect()
 }
 
 /// `size` is how long the result should be. No more room than the packed data

@@ -32,7 +32,9 @@ impl std::fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 const NOT_INVENTOR: ReadError = ReadError("This file is not an Autodesk Inventor part or assembly, or it is damaged.");
-const DRAWING: ReadError = ReadError("This is an Autodesk Inventor drawing or presentation. Only parts and assemblies can be shown.");
+const DRAWING: ReadError = ReadError("This is an Autodesk Inventor drawing. Rename it to .idw to open it.");
+const PRESENTATION: ReadError =
+    ReadError("This is an Autodesk Inventor presentation. Only parts, assemblies and drawings can be shown.");
 const DAMAGED: ReadError = ReadError("This Inventor file is damaged: the data that it draws from cannot be read.");
 const NO_BODY: ReadError = ReadError("This Inventor file has no bodies to show. It may hold only sketches.");
 /// The viewer knows the mark at the front and opens the file with the slower
@@ -43,8 +45,11 @@ const NO_MESH: ReadError =
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let file = Compound::open(bytes).ok_or(NOT_INVENTOR)?;
     let (which, segment) = Segment::find(&file, &["PmGraphics", "AmGraphics"]).ok_or_else(|| {
-        let is_other = Segment::find(&file, &["Dl", "Dt", "Dx", "Dm", "Fw", "Pn"]).is_some();
-        if is_other { DRAWING } else { NOT_INVENTOR }
+        match Segment::find(&file, &["Dl", "Dt", "Dx", "Dm", "Fw", "Pn"]) {
+            Some((0, _)) => DRAWING,
+            Some(_) => PRESENTATION,
+            None => NOT_INVENTOR,
+        }
     })?;
     let is_assembly = which == 1;
     let segment = segment.ok_or(DAMAGED)?;
