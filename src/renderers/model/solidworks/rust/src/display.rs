@@ -477,7 +477,7 @@ fn next(reader: &mut Reader, end: usize, text_end: &mut usize, version: u32, obj
         {
             reader.at += 1;
             return Some(Found::NoBodies);
-        } else if byte != 0 && data[..at].ends_with(&[0; 2]) && objects.is_nothing(data, at) {
+        } else if byte != 0 && (at == *text_end || data[..at].ends_with(&[0; 2])) && objects.is_nothing(data, at) {
             reader.at += 8;
             return Some(Found::Nothing);
         } else if version < OWN_STREAMS {

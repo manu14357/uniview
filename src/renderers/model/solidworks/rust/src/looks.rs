@@ -11,6 +11,8 @@ pub type Color = [u8; 4];
 
 const PART_CLASS: &[u8] = b"uoTempPartTessData_c";
 const PROPERTY_CLASS: &[u8] = b"\xff\xff\x01\x00\x10\x00uoBodyPropInfo_c";
+/// The name of the appearance with the picture of a thread.
+const THREAD: &[u8] = b"T\0h\0r\0e\0a\0d\0";
 /// Marks a tag as one of a class, with a new object of it after that.
 const NEW_OBJECT: u16 = 0x8000;
 const NEW_CLASS: u16 = 0xffff;
@@ -183,7 +185,11 @@ impl Objects {
     /// A list with an appearance for every display state; the first one is that
     /// the file was saved with.
     fn list(&mut self, reader: &mut Reader) -> Option<Slot> {
-        let count = reader.u32().filter(|n| (1..MOST_STATES).contains(n))?;
+        let count = reader.u32().filter(|n| *n < MOST_STATES)?;
+        if count == 0 {
+            self.ends_in_appearance = false;
+            return Some(Slot::Empty);
+        }
         let mut first = None;
         for i in 0..count {
             let key = reader.u32()?;
@@ -237,7 +243,7 @@ fn appearance(reader: &mut Reader) -> Option<Slot> {
     let [red, green, blue, 0..16] = *reader.take(4)? else { return None };
     reader.skip(8)?;
     // The names of the appearance and the material.
-    reader.raw_text()?;
+    let is_thread = reader.raw_text()? == THREAD;
     reader.raw_text()?;
     let shading = reader.take(48)?;
     let transparency = f64_at(shading, 32).filter(|share| (0.0..=1.0).contains(share))?;
@@ -252,8 +258,9 @@ fn appearance(reader: &mut Reader) -> Option<Slot> {
     } else if shading.iter().all(|byte| *byte == 0) {
         return Some(Slot::Empty);
     }
+    // The picture of a thread is on the colour that is there without it.
     let [red, green, blue] = color;
-    Some(Slot::Color([red, green, blue, alpha]))
+    Some(if is_thread { Slot::Empty } else { Slot::Color([red, green, blue, alpha]) })
 }
 
 /// Where the picture of an appearance has its colour, and that.
@@ -454,8 +461,12 @@ fn face_slot(reader: &mut Reader, version: u32, objects: &mut Objects) -> Option
         reader.skip(count.checked_mul(4)?)?;
     }
     reader.flag()?;
-    if reader.flag()? {
-        reader.skip(if version < 4700 { 88 } else { 80 })?; // its size
+    // Its size is there at times without the flag for it. There is a table after it.
+    let size = if version < 4700 { 88 } else { 80 };
+    let is_table = |at: usize| u32_at(reader.data, at) == Some(1) && table(&mut Reader::new(reader.data, at + 4), 8, 100).is_some();
+    let after = reader.at + 4 + size + 36;
+    if reader.flag()? || is_table(after) {
+        reader.skip(size)?;
     }
     reader.flag()?;
     if table(&mut reader.clone(), 4, 8) == Some(1) {
@@ -475,8 +486,35 @@ fn face_slot(reader: &mut Reader, version: u32, objects: &mut Objects) -> Option
         reader.skip(if version < 3400 { 2 } else { 0 })?;
         return objects.slot(reader);
     }
+    if let Some(end) = thread(reader.clone()) {
+        reader.at = end;
+    }
     surface(reader)?;
     objects.list(reader)
+}
+
+/// Where the second mesh of a face ends that starts here. It has the picture
+/// of a thread.
+fn thread(mut reader: Reader) -> Option<usize> {
+    if !reader.flag()? {
+        return None;
+    }
+    reader.skip(8)?;
+    table(&mut reader, 4, 100)?;
+    // One of these can be missing.
+    if u32_at(reader.data, reader.at)? == 0 {
+        reader.skip(4)?;
+    } else {
+        table(&mut reader, 4, 100)?;
+    }
+    reader.skip(4)?;
+    table(&mut reader, 4, 8)?;
+    table(&mut reader, 12, 100)?;
+    table(&mut reader, 12, 100)?;
+    if reader.flag()? {
+        reader.skip(72)?;
+    }
+    Some(reader.at)
 }
 
 /// Skips a table, and gives its third number.
@@ -512,9 +550,14 @@ fn surface(reader: &mut Reader) -> Option<()> {
     reader.raw_text()?;
     // The ends of the edges, which newer versions put more around. Drawings
     // have none, or a time and a number after them.
-    let start = reader.at;
+    let mut start = reader.at;
     if is_list(data, start) {
         return Some(());
+    }
+    // Around holes, the first of two flags says that there are places on a thread.
+    let mut places = Reader::new(data, start + 1);
+    if data.get(start) == Some(&1) && table(&mut places, 8, 100).is_some() {
+        start = places.at - 1;
     }
     for (before, after) in [(0, 4), (2, 4), (2, 20), (2, TIME)] {
         let count = u32_at(data, start + before)?;
@@ -522,7 +565,7 @@ fn surface(reader: &mut Reader) -> Option<()> {
             continue;
         }
         let end = start + before + 4 + count as usize * 28 + after;
-        if is_list(data, end) {
+        if is_list(data, end) || is_no_list(data, end) {
             reader.at = end;
             return Some(());
         }
@@ -572,6 +615,12 @@ fn body(reader: &mut Reader, next: usize, objects: &mut Objects) -> Option<(Opti
 /// Whether there is the count of a list here, and a first key.
 fn is_list(data: &[u8], at: usize) -> bool {
     u32_at(data, at).is_some_and(|count| (1..MOST_STATES).contains(&count)) && u32_at(data, at + 4).is_some_and(is_key)
+}
+
+/// Whether there is the count of an empty list of a face, and what follows it.
+fn is_no_list(data: &[u8], at: usize) -> bool {
+    let zeros = [0, 12, 20].iter().all(|after| u32_at(data, at + after) == Some(0));
+    zeros && Reader::new(data, at + 24).raw_text().is_some()
 }
 
 fn find_property(data: &[u8], start: usize, end: usize, tag: u16) -> Option<usize> {

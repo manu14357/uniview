@@ -26,9 +26,13 @@ impl Bytes {
             .table(1, 8, &[])
     }
 
-    fn appearance(self, [r, g, b, a]: Color) -> Self {
+    fn appearance(self, color: Color) -> Self {
+        self.named_appearance("", color)
+    }
+
+    fn named_appearance(self, name: &str, [r, g, b, a]: Color) -> Self {
         let transparency = 1.0 - f64::from(a) / 255.0;
-        self.raw(&[r, g, b, 0]).zeros(8).text("").text("Steel").f64s(&[1.0, 1.0, 0.5, 0.3, transparency, 0.0])
+        self.raw(&[r, g, b, 0]).zeros(8).text(name).text("Steel").f64s(&[1.0, 1.0, 0.5, 0.3, transparency, 0.0])
     }
 
     /// What follows the triangles of a face, with its appearance.
@@ -103,7 +107,9 @@ fn takes_the_color_of_a_body_for_faces_without_one() {
 
 #[test]
 fn finds_the_color_of_a_face_after_its_surface() {
-    let ends: [fn(Bytes) -> Bytes; 5] = [
+    let ends: [fn(Bytes) -> Bytes; 6] = [
+        // The places on a thread.
+        |b| b.raw(&[1]).table(8, 100, &[0; 80]).raw(&[1]).u32s(&[2]).zeros(4 + 2 * 28),
         |b| b,
         |b| b.u32s(&[1]).zeros(4 + 28),
         |b| b.u16(0).u32s(&[1]).zeros(4 + 28 + 16),
@@ -117,6 +123,50 @@ fn finds_the_color_of_a_face_after_its_surface() {
         let scene = read(&block_file(&[("ModelStamps", &[]), ("_DL_VERSION_9000/Stamp", &[0]), ("Contents/DisplayLists", &data.0)])).unwrap();
         assert_eq!(scene.meshes[0].colors, [RED; 4], "case {i}");
     }
+}
+
+#[test]
+fn counts_what_comes_with_threads() {
+    // A second mesh with the picture of the thread, and one of its tables less.
+    let thread = |b: Bytes, is_less: bool| {
+        let b = b.zeros(8).u32s(&[0]).f64s(&[0.5; 10]).u32s(&[0, 0]).zeros(28);
+        let b = b.u32s(&[1]).table(8, 100, &[]).u32s(&[1]).table(12, 100, &[]).table(12, 100, &[]).u32s(&[0]);
+        let b = b.u32s(&[1, 20, 2]).table(4, 100, &[0; 8]);
+        let b = if is_less { b.u32s(&[0]) } else { b.u32s(&[4, 100, 1, 2]).zeros(8) };
+        let b = b.u32s(&[1]).table(4, 8, &4u32.to_le_bytes()).table(12, 100, &[0; 48]).table(12, 100, &[0; 48]);
+        b.u32s(&[1]).zeros(72).zeros(8 + 28).u32s(&[4001]).zeros(64).u32s(&[0]).zeros(20).text("").u32s(&[1, u32::MAX])
+    };
+    for is_less in [false, true] {
+        // The classes are 4, 6, 8 and 12, the appearances 9, 11 and 14.
+        let data = Bytes::default().zeros(64).first_body(2, 2).square(0.0).after_face(|b| b.class("moVisualProperties_c").appearance(RED));
+        let data = thread(data.zeros(40).u16(0x8006).square(1.0), is_less).u16(0x8008).named_appearance("Thread", RED);
+        let data = data.after_body("", |b| b.u16(0x8008).appearance(BLUE)).u16(0x8004).u16(1).u16(0x8006);
+        let data = data.square(2.0).after_face(|b| b.u16(14));
+        let file = block_file(&[("ModelStamps", &[]), ("_DL_VERSION_9000/Stamp", &[0]), ("Contents/DisplayLists", &data.0)]);
+        let scene = read(&file).unwrap();
+        // The thread has the colour of the body.
+        assert_eq!((scene.meshes[0].colors[0], scene.meshes[0].colors[4]), (RED, BLUE));
+        assert_eq!(scene.meshes[1].colors, [BLUE; 4]);
+    }
+}
+
+#[test]
+fn counts_parts_that_have_nothing() {
+    let bolt = |b: Bytes, slot: &dyn Fn(Bytes) -> Bytes| {
+        let b = slot(b.u16(0x8001).text("Bolt-1@Top").raw(&[0]).zeros(24).f64s(&[1.0]).zeros(81));
+        b.text("Default").zeros(12).text("").text("Bolt.SLDPRT").zeros(16)
+    };
+    // The class of parts is 2, those of bodies and faces are 4 and 6. The body
+    // has the numbers up to 10, and the appearance of the first use is 13.
+    let data = Bytes::default().zeros(6).class("uoTempPartTessData_c").first_body(1, 2).square(0.0).after_face(|b| b.u16(0));
+    let data = data.zeros(40).u16(0x8006).square(1.0).after_face(|b| b.u16(0)).after_body("Body", |b| b.u16(0)).zeros(16);
+    let data = bolt(data, &|b| b.class("moVisualProperties_c").appearance(RED));
+    // This part has nothing. It comes right after a text that is empty.
+    let data = data.text("").u16(0x8002).zeros(6).u32s(&[7, 7]);
+    let data = bolt(bolt(data, &|b| b.u16(0x800c).appearance(BLUE)), &|b| b.u16(16));
+    let mut scene = Scene::default();
+    let display = display::Display::read(None, Window::whole(data.0.into()), 12000, &mut scene, None);
+    assert_eq!(display.uses.iter().map(|one| one.color).collect::<Vec<_>>(), [Some(RED), Some(BLUE), Some(BLUE)]);
 }
 
 #[test]
