@@ -205,7 +205,7 @@ the engines for DWG files and Inventor drawings use them, too.
 `src/renderers/cad/inventor/rust/` reads `.idw` files for the 2D viewer. It is a
 workspace of its own, and takes the files that read the container and its
 segments from the reader for Inventor parts (`src/renderers/model/inventor/rust`)
-and the letters from the SolidWorks drawing engine: after a change to one of
+and the letters and the writer of PNG files from the SolidWorks drawing engine: after a change to one of
 these, build this engine as well. The build output in
 `src/renderers/cad/inventor/engine/` is committed:
 

@@ -31,11 +31,14 @@ const BORE: f64 = 20.0;
 const RECESS: f64 = 28.0;
 const FLOOR: f64 = 8.0;
 
+/// On the sheet, in the newer versions.
+pub const BEND: [P; 2] = [[60.0, 170.0], [190.0, 170.0]];
+
 /// Parts of a full circle.
 const PARTS: usize = 48;
 const TEXT: f64 = 3.5;
 
-type P = [f64; 2];
+pub type P = [f64; 2];
 
 fn metres(p: Point) -> Point {
     p.map(|v| v / 1000.0)
@@ -517,7 +520,11 @@ fn display(sheets: [(&str, Commands); 2], views: Vec<View>, version: u32) -> Byt
         ..4700 => bytes.f64s(&[1.0]).zeros(195 - 8),
         4700..=8000 => bytes.zeros(32).text("Default").u32s(&[0]),
         8001..WITH_MORE_COMMANDS => bytes.zeros(32).text("Default").u32s(&[0, 0, u32::MAX]),
-        _ => bytes.zeros(32).text("Default").u32s(&[0, 0, u32::MAX]).u16(0),
+        // A bend line in the sketches of the part.
+        _ => {
+            let bend = Commands::new(version).pen(GREY, 0, CENTRES, "HIDDEN").line(BEND[0], BEND[1]);
+            bytes.zeros(32).text("Default").u32s(&[0, 0, u32::MAX]).raw(&bend.list().0)
+        }
     };
     let is_old = version < WITH_OUTLINES_APART;
     bytes = after(places(if is_old { bytes.u16(0) } else { bytes.u32s(&[0]) }, &views[0], 0));
@@ -529,7 +536,7 @@ fn display(sheets: [(&str, Commands); 2], views: Vec<View>, version: u32) -> Byt
         };
         bytes = places(bytes.raw(&view.commands.clone().list().0), view, u32::from(i == last));
         // What comes after the last one is something else.
-        bytes = if i < last { after(bytes) } else { bytes.zeros(64) };
+        bytes = if i < last { after(bytes) } else if version < WITH_MORE_COMMANDS { bytes.zeros(64) } else { after(bytes).zeros(64) };
     }
     bytes
 }

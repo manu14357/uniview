@@ -22,6 +22,8 @@ mod letters;
 mod nodes;
 mod pictures;
 mod plot;
+#[path = "../../../solidworks/rust/src/png.rs"]
+mod png;
 mod scene;
 #[allow(dead_code)]
 #[path = "../../../../model/inventor/rust/src/segment.rs"]

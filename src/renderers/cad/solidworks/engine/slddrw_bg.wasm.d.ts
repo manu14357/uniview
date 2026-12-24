@@ -7,6 +7,7 @@ export const sheetscene_bounds: (a: number) => [number, number];
 export const sheetscene_fills: (a: number) => any;
 export const sheetscene_labels: (a: number) => [number, number];
 export const sheetscene_layer_names: (a: number) => [number, number];
+export const sheetscene_notes: (a: number) => [number, number];
 export const sheetscene_origin: (a: number) => [number, number];
 export const sheetscene_paper: (a: number) => [number, number];
 export const sheetscene_pattern_elements: (a: number) => [number, number];

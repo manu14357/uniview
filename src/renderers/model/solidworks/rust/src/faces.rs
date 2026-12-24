@@ -8,6 +8,7 @@ use uniview_model::Mesh;
 
 use crate::bytes::{u16_at, u32_at, vector, Reader};
 use crate::display::find_use;
+use crate::looks::is_list;
 
 pub const BODY_CLASS: &[u8] = b"\xff\xff\x01\x00\x14\x00uoTempBodyTessData_c";
 pub const FACE_CLASS: &[u8] = b"\xff\xff\x01\x00\x14\x00uoTempFaceTessData_c";
@@ -109,7 +110,7 @@ fn add<'a>(data: &'a [u8], mut at: usize, count: usize, bodies: &mut Bodies<'a>)
         let end = next_use.unwrap_or(end);
         let known = next.as_ref().and_then(|((tag, _), _)| u16_at(data, *tag));
         let left = count - bodies.faces.len();
-        bodies.faces.extend((at..end).filter(|at| is_hidden(data, *at, known)).take(left).map(|_| Vec::new()));
+        bodies.faces.extend((at..end).filter(|at| after_hidden(data, *at, known).is_some()).take(left).map(|_| Vec::new()));
         if bodies.faces.len() == count {
             break;
         }
@@ -119,8 +120,11 @@ fn add<'a>(data: &'a [u8], mut at: usize, count: usize, bodies: &mut Bodies<'a>)
         body.push(first);
         for _ in 1..faces {
             let face = next_face(data, at)?;
-            // A wrong count would go on through all parts that follow.
+            // Some faces have no triangles. Going on for them would take those
+            // of the parts that follow.
             if body_tag(data, &face).is_some() && find_use(data, at, face.start).is_some() {
+                bodies.starts.push((bodies.faces.len(), start));
+                bodies.faces.push(body);
                 return None;
             }
             at = face.end;
@@ -132,15 +136,29 @@ fn add<'a>(data: &'a [u8], mut at: usize, count: usize, bodies: &mut Bodies<'a>)
     Some(())
 }
 
-/// Whether the body here has a count of faces, but none of them.
-fn is_hidden(data: &[u8], at: usize, tag: Option<u16>) -> bool {
+/// Whether a part starts with a body that is not shown: the count of the bodies
+/// is at `at`, and `tag` is that of bodies.
+pub fn starts_hidden(data: &[u8], at: usize, tag: Option<u16>) -> bool {
+    u16_at(data, at) != Some(0) && after_hidden(data, at + 2, tag).is_some()
+}
+
+/// The place after the count of faces of the body here, if it has none of them.
+pub fn after_hidden(data: &[u8], at: usize, tag: Option<u16>) -> Option<usize> {
     const ZEROS: [u8; 64] = [0; 64];
-    let after = match data.get(at..).unwrap_or_default() {
+    let count = match data.get(at..)? {
         rest if rest.starts_with(BODY_CLASS) => at + BODY_CLASS.len(),
         _ if tag != Some(0xffff) && tag.is_some() && u16_at(data, at) == tag => at + 2,
-        _ => return false,
+        _ => return None,
     };
-    u16_at(data, after) != Some(0) && data.get(after + 2..).is_some_and(|rest| rest.starts_with(&ZEROS))
+    let after = count + 2;
+    let rest = data.get(after..).filter(|_| u16_at(data, count) != Some(0))?;
+    if rest.starts_with(&ZEROS) {
+        return Some(after);
+    }
+    // Newer ones have their name and appearance after a number.
+    let number = 4 * (0..8).take_while(|i| u32_at(rest, 4 * i) == Some(0)).count();
+    let is_new_object = u16_at(rest, number + 16).is_some_and(|tag| tag & 0x8000 != 0);
+    (number >= 12 && u32_at(rest, number + 4) == Some(0) && is_list(rest, number + 8) && is_new_object).then_some(after)
 }
 
 fn next_face(data: &[u8], mut at: usize) -> Option<Face<'_>> {

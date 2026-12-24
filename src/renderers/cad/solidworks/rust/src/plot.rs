@@ -133,6 +133,8 @@ pub struct Plot<'a> {
     pub lines: usize,
     /// What is not drawn because it is not known.
     pub skipped: usize,
+    /// Views of which only the lines are drawn.
+    pub without_shading: usize,
 }
 
 impl<'a> Plot<'a> {
@@ -156,6 +158,7 @@ impl<'a> Plot<'a> {
             labels: Vec::new(),
             lines: 0,
             skipped: 0,
+            without_shading: 0,
         }
     }
 
@@ -302,9 +305,10 @@ impl<'a> Plot<'a> {
     /// The parts in a view that was saved shaded.
     pub fn shade(&mut self, shaded: Shaded) {
         let pen = self.kind("Visible", 1);
-        self.fills.extend(shaded.triangles.into_iter().flatten().map(|Corner { at, rgb }| {
+        self.fills.extend(shaded.triangles.into_iter().flatten().map(|Corner { at, rgba }| {
             let at = [at[0] - self.middle[0] * MM, at[1] - self.middle[1] * MM];
-            vertex(at, Pen { rgb, ..pen }, 0)
+            let [r, g, b, _] = rgba;
+            Vertex { rgba, ..vertex(at, Pen { rgb: [r, g, b], ..pen }, 0) }
         }));
         for line in shaded.lines {
             let points: Vec<P> = line.iter().map(|p| [p[0] - self.middle[0] * MM, p[1] - self.middle[1] * MM]).collect();
@@ -322,12 +326,16 @@ impl<'a> Plot<'a> {
             Tangents::Solid => Some([visible, self.kind("TanHidden", 0)]),
             Tangents::Removed => None,
         };
-        let [hidden, hatch, border] = ["Hidden", "Crosshatch", "Detail"].map(|name| self.kind(name, 0));
+        let [hidden, hatch, border, explode] = ["Hidden", "Crosshatch", "Detail", "Explodelines"].map(|name| self.kind(name, 0));
         let mut points: Vec<P> = Vec::new();
         each_edge(data, head, version, |kind, line| {
             // The edges of a shaded view come with it: these are also there
             // where they cannot be seen.
-            if view.model.is_some() && !matches!(kind, Edge::SectionHatch | Edge::DetailBorder) {
+            if view.model.is_some() && !matches!(kind, Edge::SectionHatch | Edge::DetailBorder | Edge::Explode) {
+                return;
+            }
+            // Nothing shows through a shaded part, also when only its lines are known.
+            if view.is_shaded && matches!(kind, Edge::Hidden | Edge::HiddenTangent) {
                 return;
             }
             let pen = match (kind, tangents) {
@@ -335,6 +343,7 @@ impl<'a> Plot<'a> {
                 (Edge::Hidden, _) => hidden,
                 (Edge::SectionHatch, _) => hatch,
                 (Edge::DetailBorder, _) => border,
+                (Edge::Explode, _) => explode,
                 (Edge::Tangent, Some([seen, _])) => seen,
                 (Edge::HiddenTangent, Some([_, hidden])) => hidden,
                 (Edge::Tangent | Edge::HiddenTangent, None) => return,

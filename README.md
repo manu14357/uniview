@@ -522,8 +522,12 @@ too.
 
 A SolidWorks drawing (`.slddrw`) is shown as it was last saved, with all its
 sheets; the parts and assemblies it was made from are not needed. This works for
-files saved with SolidWorks 2008 and later. Views that were saved shaded are
-shown shaded. Of older files, only the saved preview picture is shown.
+files saved with SolidWorks 2008 and later. It has the views with their
+dimensions and notes, sketches, bend lines and explode lines, and the logos.
+Views that were saved shaded are shown shaded, with a light of the viewer's own.
+The status bar says what of a sheet could not be read, if there is anything. Of
+older files, and of drawings that were saved without their views or notes, only
+the saved preview picture is shown.
 
 An Inventor drawing (`.idw`) is shown as it was last saved too, with its sheets,
 views, dimensions, notes, hatches, logos and the shading of views; the models are
@@ -635,7 +639,7 @@ engine is fetched only when its format is opened:
 |---|---|---|
 | Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
 | DWG and DXF | 7.5 MB | 2.4 MB |
-| SolidWorks drawings | 0.4 MB | 0.2 MB |
+| SolidWorks drawings | 0.5 MB | 0.2 MB |
 | PDF | 4.9 MB | 2.0 MB |
 | Word and RTF | 2.2 MB | 0.9 MB |
 | Excel and CSV | 2.4 MB | 0.9 MB |

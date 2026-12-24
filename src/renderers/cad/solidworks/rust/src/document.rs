@@ -62,6 +62,8 @@ pub struct Sheet {
 pub struct View {
     /// Missing for a view that waits beside the sheet.
     pub commands: Option<List>,
+    /// Sketches and bend lines of the parts. `None` when they cannot be read.
+    pub sketches: Option<List>,
     /// From the model to the view, and from there to the sheet.
     pub to_view: Transform,
     pub to_sheet: Transform,
@@ -217,26 +219,36 @@ fn sheet(reader: &mut Reader, version: u32) -> Option<Sheet> {
 }
 
 fn view(reader: &mut Reader, version: u32, is_last: bool) -> Option<View> {
-    let view = start_of_view(reader, version)?;
-    if is_last {
+    let mut view = start_of_view(reader, version)?;
+    if is_last && version < WITH_MORE_COMMANDS {
         return Some(view);
     }
     // What follows differs from version to version, and from view to view.
-    let is_view = |at: usize| start_of_view(&mut Reader::new(reader.data, at), version).is_some();
+    let is_next = |at: usize| is_last || start_of_view(&mut Reader::new(reader.data, at), version).is_some();
     let mut at = reader.at;
-    reader.at = if version < WITH_NAMES {
+    if version < WITH_NAMES {
         let mut ends = (at..reader.data.len()).filter(|at| reader.data[..*at].ends_with(&[0; 8]) && reader.data[*at] < 2);
-        ends.find(|at| is_view(*at))?
-    } else {
-        loop {
-            at = find(reader.data, &TEXT, at, reader.data.len())?;
-            if let Some(end) = ends_of_view(reader.data, at, version).into_iter().flatten().flatten().find(|at| is_view(*at)) {
-                break end;
+        reader.at = ends.find(|at| is_next(*at))?;
+        return Some(view);
+    }
+    while let Some(text) = find(reader.data, &TEXT, at, reader.data.len()) {
+        at = text + TEXT.len();
+        let Some(numbers) = after_name(reader.data, text, version) else { continue };
+        let mut end = Reader::new(reader.data, numbers);
+        if version >= WITH_MORE_COMMANDS {
+            if let Some(sketches) = List::read(&mut end, version).filter(|_| is_next(end.at)) {
+                reader.at = end.at;
+                view.sketches = Some(sketches);
+                return Some(view);
             }
-            at += TEXT.len();
+            view.sketches = None;
         }
-    };
-    Some(view)
+        if !is_last && is_next(numbers) {
+            reader.at = numbers;
+            return Some(view);
+        }
+    }
+    is_last.then_some(view)
 }
 
 fn start_of_view(reader: &mut Reader, version: u32) -> Option<View> {
@@ -252,22 +264,17 @@ fn places_of_view(reader: &mut Reader) -> Option<View> {
     let corners = [f64_of(reader)?, f64_of(reader)?, f64_of(reader)?, f64_of(reader)?];
     reader.skip(32)?;
     let (sheet, kind) = (reader.u32()?, reader.u32()?);
-    let view = View { commands: None, to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None };
+    let view = View { commands: None, sketches: Some(List::default()), to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None };
     (sheet <= MOST && kind < 10).then_some(view)
 }
 
-/// The places where a view can end when the text at `at` is its last one: the
-/// name of a configuration, numbers, and at times more commands.
-fn ends_of_view(data: &[u8], at: usize, version: u32) -> Option<[Option<usize>; 2]> {
+/// The place after the last text of a view, if it is the one at `at`: the name
+/// of a configuration, with numbers. Sketches can come next.
+fn after_name(data: &[u8], at: usize, version: u32) -> Option<usize> {
     let mut reader = Reader::new(data, at);
     reader.raw_text()?;
     let numbers = if version > 8000 { [reader.u32()?, reader.u32()?, reader.u32()?] } else { [reader.u32()?, 0, u32::MAX] };
-    if !(-1..5000).contains(&(numbers[0] as i32)) || numbers[1..] != [0, u32::MAX] {
-        return None;
-    }
-    let short = reader.at;
-    let long = if version >= WITH_MORE_COMMANDS { List::read(&mut reader, version).map(|_| reader.at) } else { None };
-    Some([long, Some(short)])
+    ((-1..5000).contains(&(numbers[0] as i32)) && numbers[1..] == [0, u32::MAX]).then_some(reader.at)
 }
 
 /// A view with its outlines before the commands. One that waits beside the

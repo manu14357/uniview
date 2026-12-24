@@ -93,6 +93,13 @@ impl<'a> Container<'a> {
         }
     }
 
+    /// A stream of an object in a compound file. Several objects have streams
+    /// with the same name, so one from another folder will not do.
+    pub fn stream_of(&self, object: &str, name: &str) -> Option<Cow<'a, [u8]>> {
+        let Streams::Compound(file) = &self.streams else { return None };
+        file.stream(file.entries().find(|entry| entry.folder == object && entry.name == name)?)
+    }
+
     pub fn packed(&self, folder: &str, name: &str) -> Option<Packed<'a>> {
         match &self.streams {
             Streams::Compound(file) => {

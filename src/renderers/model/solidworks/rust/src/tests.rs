@@ -185,9 +185,13 @@ fn reads_the_models_of_a_drawing() {
     // The classes were 25 and 27 there, and the appearance had the number 30.
     let data = model(data, "C:\\w\\Nut.SLDPRT").u16(0x8016).zeros(90).u16(1).u16(0x8000 | 25).u16(1).u16(0x8000 | 27);
     let data = data.square(1.0).after_face(|b| b.u16(30)).zeros(60);
+    // This one has the light of the first model.
+    let data = model(data, "C:\\w\\Pin.SLDPRT").u16(23).zeros(90).u16(1).u16(0x8000 | 25).u16(1).u16(0x8000 | 27);
+    let data = data.square(2.0).after_face(|b| b.u16(30)).zeros(60);
     // Triangles are in the same data, also in versions where parts have them elsewhere.
     for version in [12000, 17000] {
-        let [assembly, part] = &shaded::models(&data.0, 0, version)[..] else { panic!("not two models") };
+        let [assembly, part, other] = &shaded::models(&data.0, 0, version)[..] else { panic!("not three models") };
+        assert_eq!((other.nodes.len(), other.meshes[0].positions[0][0]), (1, 2000.0));
         assert_eq!((assembly.meshes.len(), &*assembly.meshes[0].colors), (1, &[RED; 4][..]));
         let places: Vec<_> = assembly.nodes.iter().map(|node| (node.placement[0][3], &*node.meshes)).collect();
         assert_eq!(places, [(1.0, &[0][..]), (5.0, &[0])]);
@@ -320,6 +324,34 @@ fn a_wrong_count_of_bodies_does_not_take_those_of_the_next_part() {
     let scene = assembly(&part(data.use_of("Nut-1@Top", [0.0; 3], "C:\\w\\Nut.SLDPRT"), 1, 1.0));
     assert_eq!((&scene.nodes[1].meshes, &scene.nodes[3].meshes), (&vec![0], &vec![1]));
     assert_eq!((scene.meshes[0].positions[0][0], scene.meshes[1].positions[0][0]), (0.0, 1000.0));
+}
+
+#[test]
+fn keeps_a_body_when_some_of_its_faces_have_no_triangles() {
+    let part = |data: Bytes, faces, x| data.first_body(1, faces).square(x).after_face(|b| b.u16(0)).after_body("Body", |b| b.u16(0)).zeros(16);
+    let data = part(Bytes::default().use_of("Bolt-1@Top", [0.0; 3], "C:\\w\\Bolt.SLDPRT"), 3, 0.0);
+    let scene = assembly(&part(data.use_of("Nut-1@Top", [0.0; 3], "C:\\w\\Nut.SLDPRT"), 1, 1.0));
+    assert_eq!((&scene.nodes[1].meshes, &scene.nodes[3].meshes), (&vec![0], &vec![1]));
+    assert_eq!((scene.meshes[0].triangles.len(), scene.meshes[1].triangles.len()), (2, 2));
+}
+
+#[test]
+fn finds_a_part_whose_first_body_is_hidden() {
+    let shape = |b: Bytes, x| b.square(x).after_face(|b| b.u16(0));
+    // The classes of parts, bodies, faces and properties are 2, 4, 6 and 8.
+    let data = Bytes::default().zeros(6).class("uoTempPartTessData_c").first_body(1, 2);
+    let data = shape(shape(data, 0.0).zeros(40).u16(0x8006), 1.0).after_body("Body", |b| b.u16(0)).zeros(16);
+    for zeros in [12, 16] {
+        // Of two bodies, the first has six faces but no triangles.
+        let data = data.clone().use_of("Bolt-1@Top", [0.0; 3], "C:\\w\\Bolt.SLDPRT").text("State 1").u16(0x8002).u16(2);
+        let data = data.u16(0x8004).u16(6).zeros(zeros).u32s(&[0x74, 0, 1, u32::MAX]).u16(0x8008).u16(0).u32s(&[0, 6, 1, 0, 0]).text("Old").zeros(4);
+        let data = shape(data.u16(0x8004).u16(1).u16(0x8006), 2.0).zeros(60);
+        let mut scene = Scene::default();
+        let display = display::Display::read(None, Window::whole(data.0.into()), 12000, &mut scene, None);
+        let part = &display.parts[display.uses[0].part.unwrap()];
+        let [(mesh, _)] = part.meshes.as_deref().unwrap() else { panic!("not one body") };
+        assert_eq!(scene.meshes[*mesh as usize].positions[0][0], 2000.0);
+    }
 }
 
 #[test]

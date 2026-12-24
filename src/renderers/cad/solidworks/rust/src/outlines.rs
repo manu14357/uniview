@@ -30,6 +30,8 @@ pub enum Edge {
     DetailBorder,
     Tangent,
     HiddenTangent,
+    /// Shows where a part of an exploded view belongs.
+    Explode,
 }
 
 const KINDS: [Option<Edge>; 15] = [
@@ -42,8 +44,9 @@ const KINDS: [Option<Edge>; 15] = [
     Some(Edge::DetailBorder),
     Some(Edge::Tangent),
     Some(Edge::HiddenTangent),
-    None,
-    None,
+    Some(Edge::Explode),
+    // These have parts before them.
+    Some(Edge::Explode),
     None,
     None,
     None,

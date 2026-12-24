@@ -43,12 +43,14 @@ fn model(data: &[u8], version: u32, objects: &mut Objects) -> Scene {
 
 struct Start {
     at: usize,
+    /// Those that no model before it has.
     lights: u16,
     is_assembly: bool,
 }
 
 /// Where each model starts: the path of its file, then two numbers, how many
-/// lights there are, and the first of these.
+/// lights there are, and the first of these. A model with the lights of one
+/// before it only has their numbers.
 fn starts(data: &[u8], mut at: usize) -> Vec<Start> {
     let mut starts = Vec::new();
     while let Some(start) = find(data, &TEXT, at, data.len()) {
@@ -58,9 +60,13 @@ fn starts(data: &[u8], mut at: usize) -> Vec<Start> {
         let path = utf16(&text[text.len().saturating_sub(14)..]).to_lowercase();
         let is_assembly = path.ends_with(".sldasm");
         let end = reader.at;
-        let has_light = || u16_at(data, end + 8).is_some_and(|tag| tag & 0x8000 != 0);
-        if (is_assembly || path.ends_with(".sldprt")) && u16_at(data, end) == Some(0) && u32_at(data, end + 2) == Some(1) && has_light() {
-            starts.push(Start { at: end, lights: u16_at(data, end + 6).unwrap_or(0), is_assembly });
+        if !(is_assembly || path.ends_with(".sldprt")) || u16_at(data, end) != Some(0) || u32_at(data, end + 2) != Some(1) {
+            continue;
+        }
+        let (Some(lights), Some(first)) = (u16_at(data, end + 6), u16_at(data, end + 8)) else { continue };
+        let is_new = first & 0x8000 != 0;
+        if is_new || (first != 0 && lights < 100) {
+            starts.push(Start { at: end, lights: if is_new { lights } else { 0 }, is_assembly });
         }
     }
     starts

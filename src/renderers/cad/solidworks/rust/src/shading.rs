@@ -8,7 +8,7 @@ use crate::curves::P;
 use crate::document::View;
 
 /// The colour of a part that has none, as in SolidWorks.
-const USUAL: [u8; 3] = [202, 209, 238];
+const USUAL: [u8; 4] = [202, 209, 238, 255];
 /// How far a model can be from the lines of its view, in millimetres.
 const NEAR: f64 = 1.0;
 /// The box of a view is larger where dimensions are around it. A model that
@@ -27,7 +27,14 @@ const SMALLEST: f64 = 2.0;
 pub struct Corner {
     /// In millimetres on the sheet; the third is towards the viewer.
     pub at: Point,
-    pub rgb: [u8; 3],
+    /// The last one is the opacity.
+    pub rgba: [u8; 4],
+}
+
+impl Corner {
+    fn is_opaque(&self) -> bool {
+        self.rgba[3] == u8::MAX
+    }
 }
 
 #[derive(Default)]
@@ -61,9 +68,16 @@ pub fn find(models: &[Scene], view: &View, lines: Option<[f64; 4]>) -> Option<us
 
 /// A view of a model.
 pub fn shade(model: &Scene, view: &View) -> Shaded {
-    let (triangles, edges) = project(model, view);
+    let (mut triangles, edges) = project(model, view);
     let mut depths = Depths::new(&triangles);
-    triangles.iter().for_each(|triangle| depths.add(triangle));
+    // Others can be seen through what is not opaque, so that comes last, the
+    // nearest at the end.
+    let place = |triangle: &[Corner; 3]| match triangle[0].is_opaque() {
+        true => f64::MIN,
+        false => triangle.iter().map(|corner| corner.at[2]).sum(),
+    };
+    triangles.sort_by(|a, b| place(a).total_cmp(&place(b)));
+    triangles.iter().filter(|triangle| triangle[0].is_opaque()).for_each(|triangle| depths.add(triangle));
     let mut shaded = Shaded::default();
     triangles.iter().for_each(|triangle| depths.add_visible(*triangle, &mut shaded.triangles));
     edges.iter().for_each(|edge| depths.add_visible_line(edge, &mut shaded.lines));
@@ -97,7 +111,7 @@ fn project(model: &Scene, view: &View) -> Projected {
     let place = placing(view);
     for (node, mesh) in meshes(model) {
         let points: Vec<Point> = mesh.positions.iter().map(|p| place(&node.placement, p)).collect();
-        let color = |i: usize| node.color.or(mesh.colors.get(i).copied()).filter(|color| color[3] > 0).map_or(USUAL, |[r, g, b, _]| [r, g, b]);
+        let color = |i: usize| node.color.or(mesh.colors.get(i).copied()).filter(|color| color[3] > 0).unwrap_or(USUAL);
         let light = |i: usize| {
             let normal = mesh.normals.get(i)?.map(f64::from);
             let turned = node.placement.map(|row| row[0] * normal[0] + row[1] * normal[1] + row[2] * normal[2]);
@@ -109,7 +123,9 @@ fn project(model: &Scene, view: &View) -> Projected {
             let flat = brightness(cross(minus(b, a), minus(c, a)));
             triangles.push(corners.map(|i| {
                 let light = light(i).unwrap_or(flat);
-                Corner { at: points[i], rgb: color(i).map(|v| (f64::from(v) * light) as u8) }
+                let [r, g, b, opacity] = color(i);
+                let [r, g, b] = [r, g, b].map(|v| (f64::from(v) * light) as u8);
+                Corner { at: points[i], rgba: [r, g, b, opacity] }
             }));
         }
         edges.extend(mesh.edges.iter().flatten().map(|edge| edge.iter().map(|p| place(&node.placement, p)).collect()));
@@ -272,8 +288,8 @@ impl Depths {
 }
 
 fn half_way(a: Corner, b: Corner) -> Corner {
-    let middle = |i: usize| ((u16::from(a.rgb[i]) + u16::from(b.rgb[i])) / 2) as u8;
-    Corner { at: [0, 1, 2].map(|i| (a.at[i] + b.at[i]) / 2.0), rgb: [middle(0), middle(1), middle(2)] }
+    let middle = |i: usize| ((u16::from(a.rgba[i]) + u16::from(b.rgba[i])) / 2) as u8;
+    Corner { at: [0, 1, 2].map(|i| (a.at[i] + b.at[i]) / 2.0), rgba: [middle(0), middle(1), middle(2), middle(3)] }
 }
 
 #[cfg(test)]
@@ -299,7 +315,7 @@ mod tests {
     fn view(corners: [f64; 4]) -> View {
         let transform = Transform { axes: Transform::UPRIGHT, offset: [0.0; 3], scale: 1.0 };
         let corners = corners.map(|v| v / 1000.0);
-        View { commands: None, to_view: transform.clone(), to_sheet: transform, sheet: 0, outlines: Vec::new(), is_shaded: true, corners, model: None }
+        View { commands: None, sketches: None, to_view: transform.clone(), to_sheet: transform, sheet: 0, outlines: Vec::new(), is_shaded: true, corners, model: None }
     }
 
     fn area(triangles: &[[Corner; 3]]) -> f64 {
@@ -311,12 +327,24 @@ mod tests {
         // A square before the middle of a larger one, and one that is all behind.
         let model = model(vec![square([0.0; 3], 100.0), square([25.0, 25.0, 10.0], 50.0), square([10.0, 10.0, -5.0], 30.0)]);
         let shaded = shade(&model, &view([0.0, 0.0, 100.0, 100.0]));
-        let (red, other): (Vec<_>, Vec<_>) = shaded.triangles.iter().partition(|triangle| triangle[0].rgb[1] == 0);
+        let (red, other): (Vec<_>, Vec<_>) = shaded.triangles.iter().partition(|triangle| triangle[0].rgba[1] == 0);
         assert!((area(&red) - 2500.0).abs() < 1.0 && (area(&other) - 7500.0).abs() < 30.0, "{} {}", area(&red), area(&other));
         assert!(shaded.triangles.iter().all(|triangle| triangle[0].at[2] >= 0.0));
         let length = |line: &Vec<P>| line.windows(2).map(|pair| crate::curves::length(pair[0], pair[1])).sum::<f64>();
         let lengths: Vec<f64> = shaded.lines.iter().map(length).collect();
         assert!(lengths.len() == 2 && (lengths[0] - 400.0).abs() < 1.0 && (lengths[1] - 200.0).abs() < 1.0, "{lengths:?}");
+    }
+
+    #[test]
+    fn shows_what_is_behind_a_clear_part() {
+        // The red square is before the other one, but can be seen through.
+        let mut model = model(vec![square([0.0; 3], 100.0), square([25.0, 25.0, 10.0], 50.0)]);
+        model.nodes[1].color = Some([255, 0, 0, 100]);
+        let shaded = shade(&model, &view([0.0, 0.0, 100.0, 100.0]));
+        let [.., first, second] = &shaded.triangles[..] else { panic!("too few") };
+        assert_eq!([first, second].map(|triangle| triangle[0].rgba[3]), [100; 2]);
+        let (red, other): (Vec<_>, Vec<_>) = shaded.triangles.iter().partition(|triangle| !triangle[0].is_opaque());
+        assert!((area(&red) - 2500.0).abs() < 1.0 && (area(&other) - 10000.0).abs() < 1.0, "{} {}", area(&red), area(&other));
     }
 
     #[test]
