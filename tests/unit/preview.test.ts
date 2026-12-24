@@ -90,14 +90,14 @@ describe('readPreview', () => {
 });
 
 /** A server of one file that counts what is asked of it, and how often one request had to wait for others. */
-function serve(file: Uint8Array) {
+function serve(file: Uint8Array, takesEndForStart = false) {
   const asked: { part: string; round: number }[] = [];
   let bytes = 0;
   let round = 0;
   let answers: (() => void)[] = [];
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
     const part = new Headers(init.headers).get('range')!.replace('bytes=', '');
-    const [from, to] = part.split('-').map((text) => (text ? Number(text) : NaN));
+    const [from, to] = part.split('-').map((text) => (text ? Number(text) : takesEndForStart ? 0 : NaN));
     const start = Number.isNaN(from) ? Math.max(file.length - to, 0) : from;
     const sent = file.subarray(start, Number.isNaN(from) ? file.length : to + 1);
     bytes += sent.length;
@@ -138,6 +138,12 @@ describe('a file on a server', () => {
     const { asked } = serve(file);
     expect(await readPreview(url)).toMatchObject({ width: 640 });
     expect(asked.every(({ part }) => /^\d+-\d+$/.test(part))).toBe(true);
+  });
+
+  it('is read all the same if its server takes the last bytes for the first ones', async () => {
+    const { asked } = serve(file, true);
+    expect(await readPreview(url)).toMatchObject({ width: 640, height: 480 });
+    expect(asked.map(({ part }) => part)).toContain('-131072');
   });
 
   const INVENTOR = '\x05Zrxrt4arFafyu34gYa3l3ohgHg';

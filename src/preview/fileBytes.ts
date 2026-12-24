@@ -155,6 +155,7 @@ const PLACES: [name: RegExp, start: number, end: number][] = [
 /** Another site has to be asked first whether it allows a request for the end of a file. */
 function isOwnSite(url: string): boolean {
   const { location } = globalThis;
+  if (!URL.canParse(url, location?.href)) return false;
   const { origin, protocol } = new URL(url, location?.href);
   return /^https?:$/.test(protocol) && (!location || origin === location.origin);
 }
@@ -207,7 +208,9 @@ async function openUrl(url: string, { signal, fileName = nameFromUrl(url), most 
     const start = Math.max(size - atEnd, 0);
     const again = () => load(start, size);
     const sent = async (part: Response) => {
-      if (part.status === PART) return new Uint8Array(await part.arrayBuffer());
+      // Some servers take "the last bytes" for the first ones.
+      const isEnd = part.headers.get('content-range')?.startsWith(`bytes ${start}-`);
+      if (part.status === PART && isEnd) return new Uint8Array(await part.arrayBuffer());
       part.body?.cancel().catch(() => undefined);
       return again();
     };
