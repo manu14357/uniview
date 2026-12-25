@@ -144,7 +144,7 @@ impl Sheets {
 /// The pictures of every sheet. Each has as many embedded ones as the others,
 /// as they come from its template; when that does not fit they are all on the
 /// sheet that was open.
-pub fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Vec<(u32, Option<Picture>)>) -> Vec<Vec<Option<Picture>>> {
+fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Vec<(u32, Option<Picture>)>) -> Vec<Vec<Option<Picture>>> {
     let count = document.sheets.len();
     let active = document.sheets.iter().position(|sheet| sheet.active).unwrap_or(0);
     let mut sheets: Vec<Vec<Option<Picture>>> = (0..count).map(|_| Vec::new()).collect();
@@ -156,13 +156,8 @@ pub fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched
     for (number, picture) in sketched {
         let sheet = (number as usize).checked_sub(1).filter(|sheet| *sheet < count);
         // One without a known sheet is not drawn on a wrong one.
-        let placed = picture.zip(sheet).map(|(picture, sheet)| {
-            let place = |x: f64, y: f64| document.sheets[sheet].to_sheet.apply([x, y, 0.0]);
-            let [x0, y0, x1, y1] = picture.corners;
-            let ([x0, y0, _], [x1, y1, _]) = (place(x0, y0), place(x1, y1));
-            Picture { corners: [x0, y0, x1, y1], ..picture }
-        });
-        sheets[sheet.unwrap_or(active)].push(placed);
+        let picture = picture.filter(|_| sheet.is_some());
+        sheets[sheet.unwrap_or(active)].push(picture);
     }
     sheets
 }

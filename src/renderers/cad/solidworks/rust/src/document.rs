@@ -61,8 +61,6 @@ pub struct Sheet {
     pub width: f64,
     pub height: f64,
     pub commands: List,
-    /// From sketches on it to the sheet.
-    pub to_sheet: Transform,
 }
 
 pub struct View {
@@ -97,11 +95,7 @@ pub struct Transform {
 impl Transform {
     pub const UPRIGHT: [Point; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-    pub fn none() -> Self {
-        Self { axes: Self::UPRIGHT, offset: [0.0; 3], scale: 1.0 }
-    }
-
-    fn read(reader: &mut Reader) -> Option<Self> {
+    pub fn read(reader: &mut Reader) -> Option<Self> {
         let axes = match reader.u8()? {
             0 => Self::UPRIGHT,
             1 => [point(reader)?, point(reader)?, point(reader)?],
@@ -219,10 +213,9 @@ fn sheet(reader: &mut Reader, version: u32) -> Option<Sheet> {
     let commands = List::read(reader, version)?;
     let (height, width, name) = (f64_of(reader)?, f64_of(reader)?, reader.text()?);
     reader.skip(8)?;
-    let to_sheet = match version {
-        ..WITH_OUTLINES_APART => Transform::none(),
-        _ => Transform::read(reader)?,
-    };
+    if version >= WITH_OUTLINES_APART {
+        Transform::read(reader)?;
+    }
     let size = 1e-6..1e4;
     if !size.contains(&width) || !size.contains(&height) {
         return None;
@@ -231,7 +224,7 @@ fn sheet(reader: &mut Reader, version: u32) -> Option<Sheet> {
         Some(short) => (short.to_owned(), true),
         None => (name, false),
     };
-    Some(Sheet { name, active, width, height, commands, to_sheet })
+    Some(Sheet { name, active, width, height, commands })
 }
 
 fn view(reader: &mut Reader, version: u32, is_last: bool) -> Option<View> {

@@ -90,7 +90,9 @@ fn sketch_pictures(version: u32, all: &[(u32, &str, Option<[u8; 4]>)]) -> Vec<u8
         let bytes = bytes.f64s(&[0.1, 0.05, 0.0, 0.01, 0.02, 0.0]).u32s(&[2, 2, 0]).text(name);
         let bytes = bytes.zeros(if version < 7000 { 20 } else { 24 }).raw(&[opacity.is_some().into()]);
         let bytes = bytes.raw(opacity.as_ref().map_or(&[], |opacity| &opacity[..]));
-        bytes.zeros(if version < 8000 { 72 } else { 76 }).u32s(&[*sheet])
+        // At half its size in a view, and moved with that.
+        let placings = bytes.zeros(if version < 8000 { 4 } else { 8 }).raw(&[0]).f64s(&[0.0, 0.01, 0.0, 0.5]).raw(&[0, 0]).f64s(&[0.1, 0.0, 0.0, 1.0]);
+        placings.raw(&[0]).u32s(&[*sheet])
     };
     all.iter().enumerate().fold(start, add).text("").zeros(9).0
 }
@@ -106,7 +108,7 @@ fn takes_out_the_pictures_in_sketches() {
         let found = pictures::sketched(&file, &data, 10, version);
         assert_eq!(found.iter().map(|(sheet, picture)| (*sheet, picture.is_some())).collect::<Vec<_>>(), [(1, true), (2, true), (2, false), (1, false)]);
         let picture = |i: usize| found[i].1.as_ref().unwrap();
-        assert!(picture(0).corners.iter().zip([0.1, 0.05, 0.12, 0.09]).all(|(a, b)| (a - b).abs() < 1e-12));
+        assert!(picture(0).corners.iter().zip([0.15, 0.035, 0.16, 0.055]).all(|(a, b)| (a - b).abs() < 1e-12));
         assert_eq!(pictures::size(&picture(0).file), Some([2, 2]));
         // Two rows, each after a zero. The fourth of four bytes is not used.
         let has = |i: usize, rows: &[u8]| picture(i).file.windows(rows.len()).any(|bytes| bytes == rows);
@@ -120,18 +122,6 @@ fn takes_out_the_pictures_in_sketches() {
         broken[40..44].fill(0xff);
         assert_eq!(pictures::sketched(&file, &broken, 10, version).len(), 5);
     }
-}
-
-#[test]
-fn places_sketch_pictures_at_the_scale_of_their_sheet() {
-    let to_sheet = document::Transform { offset: [0.01, 0.0, 0.0], scale: 0.5, ..document::Transform::none() };
-    let sheet = document::Sheet { name: String::new(), active: true, width: 0.4, height: 0.3, commands: commands::List::default(), to_sheet };
-    let (line_styles, line_fonts) = Default::default();
-    let document = Document { line_styles, line_fonts, layers: Vec::new(), sheets: vec![sheet], views: Vec::new(), end: 0 };
-    let picture = || Some(pictures::Picture { corners: [0.1, 0.2, 0.3, 0.4], file: [].into() });
-    let placed = sheets::pictures_on(&document, Vec::new(), vec![(1, picture()), (7, picture())]);
-    let [Some(first), None] = &placed[0][..] else { panic!("not one picture") };
-    assert!(first.corners.iter().zip([0.06, 0.1, 0.16, 0.2]).all(|(a, b)| (a - b).abs() < 1e-12), "{:?}", first.corners);
 }
 
 #[test]
