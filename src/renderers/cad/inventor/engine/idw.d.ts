@@ -58,6 +58,7 @@ export interface InitOutput {
     readonly sheetscene_layer_names: (a: number) => [number, number];
     readonly sheetscene_notes: (a: number) => [number, number];
     readonly sheetscene_origin: (a: number) => [number, number];
+    readonly sheetscene_paper: (a: number) => [number, number];
     readonly sheetscene_pattern_elements: (a: number) => [number, number];
     readonly sheetscene_pattern_offsets: (a: number) => [number, number];
     readonly sheetscene_picture: (a: number, b: number) => [number, number];
@@ -65,7 +66,6 @@ export interface InitOutput {
     readonly sheetscene_points: (a: number) => any;
     readonly sheetscene_segments: (a: number) => any;
     readonly sheetscene_stats: (a: number) => [number, number];
-    readonly sheetscene_paper: (a: number) => [number, number];
     readonly __wbg_inventordrawing_free: (a: number, b: number) => void;
     readonly inventordrawing_compile: (a: number, b: number, c: number) => number;
     readonly inventordrawing_info: (a: number) => [number, number];

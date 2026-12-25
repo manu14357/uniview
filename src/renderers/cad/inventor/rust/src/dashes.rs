@@ -3,6 +3,9 @@
 /// Continuous. The numbers of the others follow it in the order of ISO 128-20.
 pub const CONTINUOUS: u32 = 28100;
 
+/// Stands for the width of a line whose dashes do not depend on it, in centimetres.
+pub const UNSCALED: f64 = 0.038;
+
 /// Dashes, and gaps below zero, in widths of the line.
 const DASH: f64 = 12.0;
 const LONG: f64 = 24.0;

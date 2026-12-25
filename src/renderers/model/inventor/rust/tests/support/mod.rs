@@ -72,7 +72,7 @@ impl Segment {
         &mut self.records[index].1
     }
 
-    fn is_wide(&self) -> bool {
+    pub fn is_wide(&self) -> bool {
         self.version <= 14
     }
 

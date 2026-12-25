@@ -34,7 +34,9 @@ const MOST_NODES: usize = 5_000_000;
 /// The weight of what is on no layer, in centimetres.
 const USUAL_WEIGHT: f64 = 0.025;
 /// The place of the lists in the records of the objects.
-const LISTS: usize = 15;
+fn lists(segment: &Segment) -> usize {
+    15 + 2 * nodes::gap(segment)
+}
 
 #[derive(Clone, Copy)]
 struct Pen {
@@ -60,6 +62,8 @@ pub struct Plot<'a> {
     pub labels: Vec<Label>,
     pub pictures: Vec<Picture>,
     pub lines: usize,
+    /// For pictures whose file is missing.
+    searches: usize,
     /// What is not drawn because it is not known.
     pub skipped: usize,
 }
@@ -80,7 +84,7 @@ pub fn count(sheet: &Sheet) -> usize {
 
 fn objects(segment: &Segment) -> Vec<u32> {
     let sheet = segment.records().find(|(kind, _)| *kind == SHEET);
-    sheet.and_then(|(_, record)| references(&mut Reader::new(record, LISTS))).unwrap_or_default()
+    sheet.and_then(|(_, record)| references(&mut Reader::new(record, lists(segment)))).unwrap_or_default()
 }
 
 impl<'a> Plot<'a> {
@@ -101,6 +105,7 @@ impl<'a> Plot<'a> {
             labels: Vec::new(),
             pictures: Vec::new(),
             lines: 0,
+            searches: 0,
             skipped: 0,
         }
     }
@@ -120,19 +125,22 @@ impl<'a> Plot<'a> {
         /// among what the views show.
         const OWN: u32 = 1 << 31;
         let (kind, record) = segment.record(reference)?;
-        let mut reader = Reader::new(record, LISTS);
+        let gap = nodes::gap(segment);
+        let mut reader = Reader::new(record, lists(segment));
         for part in references(&mut reader)? {
             match segment.record(part)? {
-                (PICTURE, record) => self.picture(record)?,
+                (PICTURE, record) => self.picture(record, lists(segment))?,
                 (HATCHING, _) => {}
                 (SKETCH, _) => self.object(segment, part)?,
                 _ => self.skipped += 1,
             }
         }
+        reader.take(gap)?;
         let group = reader.u32()?;
-        let (place, is_visible) = place_of(reader, record.len());
+        reader.take(gap)?;
+        let (place, is_visible) = place_of(reader, record.len(), gap);
         let mut look = Look::default();
-        look.read(segment, u32_at(record, 10)?);
+        look.read(segment, u32_at(record, 10 + gap)?);
         if !is_visible || look.is_hidden {
             return Some(());
         }
@@ -194,12 +202,12 @@ impl<'a> Plot<'a> {
             }
             Shape::Text { text, at, direction, font } => {
                 let pen = self.pen(segment, &look);
-                let direction = place.turn(direction);
-                let scale = direction[0].hypot(direction[1]);
-                let angle = direction[1].atan2(direction[0]);
+                // In a view from a corner, letters lean with the face they are on.
+                let [x, y, _] = direction;
+                let axes = [direction, [-y, x, 0.0]].map(|axis| place.turn(axis)).map(|[x, y, _]| [x, y]);
                 let at = self.place(place.apply(at));
                 let document = self.document;
-                return self.text(&text, at, angle, scale, document.fonts.get(&font)?, pen);
+                return self.text(&text, (at, axes), document.fonts.get(&font)?, pen);
             }
         };
         self.line(segment, &points, true, place, &look);
@@ -239,20 +247,24 @@ impl<'a> Plot<'a> {
             }
         }
         let pen = self.pen(segment, look);
-        let (pattern, start, stretch) = self.pattern(segment, look, &flat, pen);
+        let (pattern, start, stretch) = self.pattern(segment, look, &flat);
         self.stroke(&flat, is_curve, pen, (pattern, start, stretch));
     }
 
     /// The row of the dashes in the pattern table, 0 for a solid line; where
     /// in it the line starts, and how much it is stretched.
-    fn pattern(&mut self, segment: &Segment, look: &Look, points: &[P], pen: Pen) -> (u16, f64, f64) {
+    fn pattern(&mut self, segment: &Segment, look: &Look, points: &[P]) -> (u16, f64, f64) {
         const SOLID: (u16, f64, f64) = (0, 0.0, 1.0);
         let layer = look.layer.and_then(|number| self.document.layer(segment, number)).map(|i| &self.document.layers[i]);
-        let usual = |kind: u32, weight: f64| dashes::dashes(kind).iter().map(|dash| dash * weight * MM).collect::<Vec<f64>>();
+        let width = match layer {
+            Some(layer) if !layer.is_scaled => dashes::UNSCALED,
+            _ => look.weight.or(layer.map(|layer| layer.weight)).unwrap_or(USUAL_WEIGHT),
+        };
+        let usual = |kind: u32| dashes::dashes(kind).iter().map(|dash| dash * width * MM).collect::<Vec<f64>>();
         let (pattern, start) = match (&look.line, layer) {
             (Some(line), _) if !line.dashes.is_empty() => (line.dashes.iter().map(|dash| dash * MM).collect(), line.start),
-            (Some(line), _) => (usual(line.kind, f64::from(pen.weight) / 100.0 / MM), None),
-            (None, Some(layer)) => (usual(layer.line, layer.weight), None),
+            (Some(line), _) => (usual(line.kind), None),
+            (None, Some(layer)) => (usual(layer.line), None),
             (None, None) => return SOLID,
         };
         if !pattern.iter().any(|dash| *dash < 0.0) || pattern.iter().any(|dash| !dash.is_finite()) {
@@ -302,18 +314,23 @@ impl<'a> Plot<'a> {
 
     // ── Text ─────────────────────────────────────────────────────────────
 
-    fn text(&mut self, text: &str, at: P, angle: f64, scale: f64, font: &Font, pen: Pen) -> Option<()> {
-        let height = font.height * scale * MM;
-        if !height.is_finite() || height <= 0.0 {
+    fn text(&mut self, text: &str, place: TextPlace, font: &Font, pen: Pen) -> Option<()> {
+        let height = font.height * MM;
+        let [along, up] = place.1.map(|[x, y]| x.hypot(y));
+        // One that is seen from its side is not there.
+        if along * up < 1e-9 {
+            return Some(());
+        }
+        if !(height * along * up).is_finite() || height <= 0.0 {
             return None;
         }
         if font.name.eq_ignore_ascii_case(symbols::FONT) {
-            return self.symbols(text, at, angle, height, font.width, pen);
+            return self.symbols(text, place, height, font.width, pen);
         }
         if text.trim().is_empty() {
             return Some(());
         }
-        let thin = pen_of_letters(pen, height, font.bold);
+        let thin = pen_of_letters(pen, height * up, font.bold);
         let strokes = strokes_of(&font.name);
         let letters = match strokes {
             Some(Strokes::Round) => Some(self.round.get_or_insert_with(Letters::round)),
@@ -327,11 +344,11 @@ impl<'a> Plot<'a> {
                 font: font.name.clone(),
                 bold: font.bold,
                 italic: font.italic,
-                at,
-                angle,
-                height,
-                em: height / capital(&font.name),
-                width: font.width,
+                at: place.0,
+                axes: [place.1[0].map(|v| v / along), place.1[1].map(|v| v / up)],
+                height: height * up,
+                em: height * up / capital(&font.name),
+                width: font.width * along / up,
                 rgb: pen.rgb,
                 layer: pen.layer,
             });
@@ -342,7 +359,7 @@ impl<'a> Plot<'a> {
         let mut x = 0.0;
         for shape in shapes {
             for stroke in &shape.strokes {
-                let points: Vec<P> = stroke.iter().map(|[u, v]| turned(at, angle, [(x + u) * width, v * unit])).collect();
+                let points: Vec<P> = stroke.iter().map(|[u, v]| on_text(place, [(x + u) * width, v * unit])).collect();
                 self.stroke(&points, false, thin, (0, 0.0, 1.0));
             }
             x += if strokes == Some(Strokes::Even) { CAPITAL } else { shape.width + SPACE };
@@ -351,11 +368,11 @@ impl<'a> Plot<'a> {
     }
 
     /// Letters of the font that has the symbols of dimensions and tolerances.
-    fn symbols(&mut self, text: &str, at: P, angle: f64, height: f64, width: f64, pen: Pen) -> Option<()> {
+    fn symbols(&mut self, text: &str, whole: TextPlace, height: f64, width: f64, pen: Pen) -> Option<()> {
         let mut x = 0.0;
-        let thin = pen_of_letters(pen, height, false);
+        let thin = pen_of_letters(pen, height * whole.1[1][0].hypot(whole.1[1][1]), false);
         for letter in text.chars().filter(|letter| !letter.is_control()) {
-            let place = |[u, v]: P| turned(at, angle, [(x + u * height) * width, v * height]);
+            let place = |[u, v]: P| on_text(whole, [(x + u * height) * width, v * height]);
             let (glyph, advance) = symbols::glyph(letter)?;
             match glyph {
                 Glyph::Strokes { lines, circles } => {
@@ -371,7 +388,7 @@ impl<'a> Plot<'a> {
                 }
                 Glyph::Letter(letter) => {
                     let font = Font { name: "Arial".into(), bold: false, italic: false, height: height / MM, width };
-                    self.text(&letter.to_string(), place([0.0, 0.0]), angle, 1.0, &font, pen)?;
+                    self.text(&letter.to_string(), (place([0.0, 0.0]), whole.1), &font, pen)?;
                 }
             }
             x += advance * height;
@@ -384,11 +401,12 @@ impl<'a> Plot<'a> {
     /// The shading of a view, which lies under its lines.
     fn shading(&mut self, segment: &Segment, record: &[u8], place: &Matrix) -> Option<()> {
         // The end of the record: which picture, how the view is drawn, the
-        // corners of its content, and what was added in 2022 and gone in 2019.
+        // corners of its content, and what was added in 2022, and gone in 2019.
         let rest = match segment.version {
             26.. => 16,
             23..=25 => 0,
-            _ => 2,
+            16..=22 => 2,
+            _ => 1,
         };
         let start = record.len().checked_sub(4 + 4 + 48 + rest)?;
         let picture = match u32_at(record, start)? {
@@ -406,19 +424,29 @@ impl<'a> Plot<'a> {
     }
 
     /// A picture in the title block or a sketch. Its place is that of its upper left corner.
-    fn picture(&mut self, record: &[u8]) -> Option<()> {
-        let mut reader = Reader::new(record, LISTS);
-        let [height, width] = [reader.f64()?, reader.f64()?];
-        reader.u32()?;
-        let place = Matrix::read(&mut reader)?;
-        reader.take(5)?;
-        let file = (self.files)(reader.u32()?);
-        let corners = [[0.0; 3], [width, -height, 0.0]].map(|corner| self.place(place.apply(corner)));
-        match file.filter(|file| is_upright(&place) && pictures::is_known(file)) {
+    fn picture(&mut self, record: &[u8], start: usize) -> Option<()> {
+        let stored = Stored::read(record, start)?;
+        let [height, width] = stored.size;
+        let corners = [[0.0; 3], [width, -height, 0.0]].map(|corner| self.place(stored.place.apply(corner)));
+        let file = (self.files)(stored.file).or_else(|| self.same_elsewhere(&stored, start));
+        match file.filter(|file| is_upright(&stored.place) && pictures::is_known(file)) {
             Some(file) => self.show(corners, file),
             None => self.skipped += 1,
         }
         Some(())
+    }
+
+    /// Inventor may keep the logo of only one of several equal title blocks.
+    fn same_elsewhere(&mut self, picture: &Stored, start: usize) -> Option<Vec<u8>> {
+        /// Each search goes through the whole drawing.
+        const MOST: usize = 100;
+        self.searches += 1;
+        if self.searches > MOST {
+            return None;
+        }
+        let records = self.document.sheets.iter().flat_map(|sheet| sheet.objects.records());
+        let others = records.filter(|(kind, _)| *kind == PICTURE).filter_map(|(_, record)| Stored::read(record, start));
+        others.filter(|other| other.size == picture.size && other.place == picture.place).find_map(|other| (self.files)(other.file))
     }
 
     fn show(&mut self, [a, b]: [P; 2], file: Vec<u8>) {
@@ -431,19 +459,40 @@ impl<'a> Plot<'a> {
     }
 }
 
+struct Stored {
+    /// Height and width.
+    size: [f64; 2],
+    place: Matrix,
+    file: u32,
+}
+
+impl Stored {
+    fn read(record: &[u8], start: usize) -> Option<Self> {
+        let mut reader = Reader::new(record, start);
+        let size = [reader.f64()?, reader.f64()?];
+        reader.u32()?;
+        let place = Matrix::read(&mut reader)?;
+        // The number of the file is the last; newer drawings have two others before it.
+        let file = u32_at(record, record.len().checked_sub(4).filter(|at| *at >= reader.at)?)?;
+        Some(Self { size, place, file })
+    }
+}
+
 /// Where an object is, and whether it is visible. There are three ways to
 /// store an object, which their lengths tell apart.
-fn place_of(mut reader: Reader, end: usize) -> (Matrix, bool) {
+fn place_of(mut reader: Reader, end: usize, gap: usize) -> (Matrix, bool) {
     // The number of what the object stands for comes before both.
     let mut moved = reader.clone();
     let mut read = || {
-        moved.take(5)?;
-        Some((Matrix::read(&mut moved)?, moved.u8()? != 0))
+        moved.take(5 + gap)?;
+        let place = Matrix::read(&mut moved)?;
+        // A sketch in space, as a part of a view has it, ends here.
+        Some((place, moved.u8() != Some(0)))
     };
     if let Some(found) = read() {
         return found;
     }
-    let number = match end - reader.at {
+    let number = match end.saturating_sub(reader.at + 2 * gap) {
         5 | 9 => 4,
         6 => 5,
         _ => return (Matrix::NONE, true),
@@ -458,9 +507,11 @@ fn is_upright(place: &Matrix) -> bool {
     x[0] > 0.0 && y[1] > 0.0 && x[1].abs() < 1e-6 * x[0]
 }
 
-fn turned(at: P, angle: f64, [x, y]: P) -> P {
-    let (sin, cos) = angle.sin_cos();
-    [at[0] + x * cos - y * sin, at[1] + x * sin + y * cos]
+/// Where a text starts, and where a length of 1 along it and up leads to.
+type TextPlace = (P, [P; 2]);
+
+fn on_text((at, [along, up]): TextPlace, [x, y]: P) -> P {
+    [0, 1].map(|i| at[i] + x * along[i] + y * up[i])
 }
 
 fn flags(pen: Pen) -> u8 {

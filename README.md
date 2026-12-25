@@ -538,10 +538,10 @@ the saved preview picture is shown.
 
 An Inventor drawing (`.idw`) is shown as it was last saved too, with its sheets,
 views, dimensions, notes, hatches, logos and the shading of views; the models are
-not needed. It was tested with files of Inventor 2017 to 2025. The status bar
-says how many objects of a sheet could not be read, if there are any. Of files of
-Inventor 2010 and before only the saved preview picture is shown. Presentations
-(`.ipn`) are not shown.
+not needed. It was tested with files of Inventor 2010 to 2027, but there were none
+of 2011, 2013, 2015 and 2026 to test with. The status bar says how many objects of
+a sheet could not be read, if there are any. Of files of Inventor 2009 and before
+only the saved preview picture is shown. Presentations (`.ipn`) are not shown.
 
 The format is detected from the file name, then the MIME type, then the
 file's first bytes. Pass `format` to override it.

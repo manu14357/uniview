@@ -53,7 +53,8 @@ pub struct Label {
     pub italic: bool,
     /// The start of the base line.
     pub at: P,
-    pub angle: f64,
+    /// The directions along the text and up, both of the length 1.
+    pub axes: [P; 2],
     /// The height of a capital letter, and the size of the font.
     pub height: f64,
     pub em: f64,
@@ -89,14 +90,13 @@ pub struct SheetScene {
 }
 
 fn label_json(json: &mut Json, label: &Label) {
-    let (sin, cos) = label.angle.sin_cos();
     let [x, y] = label.at.map(|v| v as f32);
     let direction = |json: &mut Json, v: f64| {
         json.value(v as f32);
     };
     json.key("t").string(&label.text).key("f").string(&label.font).key("em").value(label.em as f32);
     json.key("x").value(x).key("y").value(y);
-    json.key("ax").list([cos, sin], direction).key("ay").list([-sin, cos], direction);
+    json.key("ax").list(label.axes[0], direction).key("ay").list(label.axes[1], direction);
     json.key("h").value(label.height as f32).key("w").value(label.width as f32);
     if label.bold {
         json.key("b").value(true);
