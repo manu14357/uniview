@@ -1,6 +1,7 @@
 //! Files made here from the parts of the format that are read.
 
 use super::*;
+use crate::document::Document;
 use crate::outlines::{each_edge, Edge};
 use crate::sample::{drawing, BEND, LAYERS, SHEET, VERSION};
 use crate::testing::{block_file, compound, Bytes};
@@ -33,6 +34,8 @@ fn reads_sheets_layers_and_version() {
     for (name, off) in LAYERS.into_iter().zip([false, false, false, true]).chain([(NO_LAYER, false)]) {
         assert!(info.contains(&format!(r##"{{"name":"{name}","color":"#000000","off":{off},"frozen":false}}"##)), "{info}");
     }
+    // Of older files only a part is known.
+    assert!(Document::read(&Container::open(&drawing(3800)).unwrap().stream("Contents", "DisplayLists").unwrap(), 3400).is_none());
     for (version, year) in [(3800, 2008), (4400, 2010), (8000, 2015), (NEWER, 2023)] {
         assert!(open(&drawing(version)).info().contains(&format!("SolidWorks {year}")));
     }
@@ -82,12 +85,14 @@ fn draws_sketches_and_bend_lines_of_newer_files() {
 fn sketch_pictures(version: u32, all: &[(u32, &str, Option<[u8; 4]>)]) -> Vec<u8> {
     let start = Bytes::default().zeros(40).u32s(&[all.len() as u32]).class("moSketchBitmap_c");
     let add = |bytes: Bytes, (i, (sheet, name, opacity)): (usize, &(u32, &str, Option<[u8; 4]>))| {
-        let bytes = if i > 0 { bytes.u16(0x8021) } else { bytes }.zeros(90);
+        let bytes = if i > 0 { bytes.u16(0x8121) } else { bytes }.zeros(90);
         let bytes = if i > 0 { bytes.u16(0x8023) } else { bytes.class("moSketchBitmapData_c") };
         let bytes = bytes.f64s(&[0.1, 0.05, 0.0, 0.01, 0.02, 0.0]).u32s(&[2, 2, 0]).text(name);
         let bytes = bytes.zeros(if version < 7000 { 20 } else { 24 }).raw(&[opacity.is_some().into()]);
         let bytes = bytes.raw(opacity.as_ref().map_or(&[], |opacity| &opacity[..]));
-        bytes.zeros(if version < 8000 { 72 } else { 76 }).u32s(&[*sheet])
+        // At half its size in a view, and moved with that.
+        let placings = bytes.zeros(if version < 8000 { 4 } else { 8 }).raw(&[0]).f64s(&[0.0, 0.01, 0.0, 0.5]).raw(&[0, 0]).f64s(&[0.1, 0.0, 0.0, 1.0]);
+        placings.raw(&[0]).u32s(&[*sheet])
     };
     all.iter().enumerate().fold(start, add).text("").zeros(9).0
 }
@@ -103,7 +108,7 @@ fn takes_out_the_pictures_in_sketches() {
         let found = pictures::sketched(&file, &data, 10, version);
         assert_eq!(found.iter().map(|(sheet, picture)| (*sheet, picture.is_some())).collect::<Vec<_>>(), [(1, true), (2, true), (2, false), (1, false)]);
         let picture = |i: usize| found[i].1.as_ref().unwrap();
-        assert!(picture(0).corners.iter().zip([0.1, 0.05, 0.12, 0.09]).all(|(a, b)| (a - b).abs() < 1e-12));
+        assert!(picture(0).corners.iter().zip([0.15, 0.035, 0.16, 0.055]).all(|(a, b)| (a - b).abs() < 1e-12));
         assert_eq!(pictures::size(&picture(0).file), Some([2, 2]));
         // Two rows, each after a zero. The fourth of four bytes is not used.
         let has = |i: usize, rows: &[u8]| picture(i).file.windows(rows.len()).any(|bytes| bytes == rows);
@@ -120,6 +125,14 @@ fn takes_out_the_pictures_in_sketches() {
 }
 
 #[test]
+fn reads_commands_without_content() {
+    let data = Bytes::default().u16(2).u32s(&[24, 22]).u32s(&[24, 16]).u16(7).0;
+    let mut reader = uniview_solidworks::bytes::Reader::new(&data, 0);
+    let list = commands::List::read(&mut reader, VERSION).unwrap();
+    assert_eq!((list.len(), reader.u16()), (2, Some(7)));
+}
+
+#[test]
 fn finds_the_objects_of_older_files() {
     let item = |bytes: Bytes, number: u32| {
         let corners = [0.1, 0.2, 0.0, 0.3, 0.1, 0.0];
@@ -131,6 +144,7 @@ fn finds_the_objects_of_older_files() {
     let file = compound(&[("CONTENTS", "Embedding 2", &bitmap.0), ("Workbook", "Embedding 5", &[1; 9]), ("OleItems", "Contents", &list.0)]);
     let found = pictures::embedded(&Container::open(&file).unwrap());
     // The other one is a table of another program.
+    assert_eq!(notes(1, 0, 0, 0, 0), ["1 picture or embedded table (Excel) of this sheet cannot be shown."]);
     assert_eq!(found.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false]);
     assert_eq!(found[0].as_ref().unwrap().corners, [0.1, 0.1, 0.3, 0.2]);
 }
@@ -166,7 +180,7 @@ fn edges_of_shaded_views_stay_straight() {
     let mut plot = plot::Plot::new(&document, &[], 0.0, 0.0);
     // The top of a box as it is in an isometric view: two of its corners turn by 60 degrees.
     let top = vec![[0.0, 0.0], [8.66, 5.0], [0.0, 10.0], [-8.66, 5.0], [0.0, 0.0]];
-    plot.shade(shading::Shaded { triangles: Vec::new(), lines: vec![top] });
+    plot.shade(shading::Shaded { lines: vec![top], ..Default::default() });
     assert_eq!(plot.segments.iter().map(|segment| segment.bend).collect::<Vec<_>>(), [0; 4]);
 }
 
@@ -307,6 +321,43 @@ fn prefers_the_preview_to_a_drawing_without_some_views() {
     assert!(with(&streams[1], &sheet, 4).contains(PREVIEW));
     // Without a picture there is nothing better.
     assert!(with(half, b"", 4).contains("Plate"));
+}
+
+#[test]
+fn shows_the_picture_of_a_sheet_whose_views_have_no_lines() {
+    const FRONT: [f64; 3] = [0.0, 0.0, 1.0];
+    let file = drawing(VERSION);
+    let container = Container::open(&file).unwrap();
+    let display = container.stream("Contents", "DisplayLists").unwrap();
+    let mark = format!("_DL_VERSION_{VERSION}/Stamp");
+    let picture = |side: u8| [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[0, 0, 0, side, 0, 0, 0, side]].concat();
+    let names = Bytes::default().u16(2).text("Section").text("Plate").u32s(&[1]).0;
+    let pictures = [picture(8), picture(9)];
+    let with = |lists: [usize; 4], pictures: &[Vec<u8>]| {
+        // An edge in a list, or none at all.
+        let edges = views(&lists.map(|list| (FRONT, list, &[][..])));
+        let mut parts: Vec<(&str, &[u8])> = vec![
+            ("ModelStamps", &[0]),
+            (&mark, &[0]),
+            ("Contents/DisplayLists", &display),
+            ("Contents/VBLists", &edges),
+            ("SheetPreviews/SheetNames", &names),
+        ];
+        parts.extend(["Images/Sheet_0", "Images/Sheet_1"].into_iter().zip(pictures).map(|(name, file)| (name, &**file)));
+        open(&block_file(&parts))
+    };
+    const NONE: usize = 99;
+    // The first three views are on the plate's sheet, and the last one on the other.
+    let file = with([NONE, NONE, 3, 3], &pictures);
+    let mut plate = file.compile("Plate");
+    assert_eq!((plate.picture(0), &*plate.notes[0]), (pictures[1].clone(), ONLY_PICTURE));
+    assert!(plate.segments.is_empty() && file.compile("Section").notes.is_empty());
+    // With only a few, or without a picture, the drawing says it.
+    for (file, note) in [(with([NONE, 3, 3, 3], &pictures), "1 view was saved without its lines."), (with([NONE, NONE, 3, 3], &[]), "2 views were saved without their lines.")] {
+        let plate = file.compile("Plate");
+        assert!(!plate.segments.is_empty());
+        assert_eq!(plate.notes, [note]);
+    }
 }
 
 #[test]

@@ -8,9 +8,13 @@ use uniview_solidworks::bytes::{find, u16_at, Reader};
 
 use crate::commands::{f64_of, point, List, Point, TEXT};
 use crate::outlines::{self, Head};
+use crate::shading::Circle;
 
 /// What the name of the sheet that was open last ends with.
 const ACTIVE: &str = "-Active";
+/// SolidWorks 2008. Older files can be read in part, but without the lines of
+/// their views.
+const FIRST: u32 = 3800;
 /// SolidWorks 2009. Before that the outlines of a view come with it.
 pub const WITH_OUTLINES_APART: u32 = 4100;
 /// SolidWorks 2011. Views end with the name of a configuration from here on.
@@ -76,6 +80,8 @@ pub struct View {
     pub corners: [f64; 4],
     /// Which of the models that the drawing has it shows, if it is shaded.
     pub model: Option<usize>,
+    /// What a detail shows of it.
+    pub clip: Option<Circle>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -89,7 +95,7 @@ pub struct Transform {
 impl Transform {
     pub const UPRIGHT: [Point; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-    fn read(reader: &mut Reader) -> Option<Self> {
+    pub fn read(reader: &mut Reader) -> Option<Self> {
         let axes = match reader.u8()? {
             0 => Self::UPRIGHT,
             1 => [point(reader)?, point(reader)?, point(reader)?],
@@ -113,6 +119,9 @@ impl Transform {
 
 impl Document {
     pub fn read(data: &[u8], version: u32) -> Option<Self> {
+        if version < FIRST {
+            return None;
+        }
         let mut reader = after(data, b"uiLayerMgr_c")?;
         let layers = layers(&mut reader, version)?;
         let sheets = few(reader.u32()?)?.map(|_| sheet(&mut reader, version)).collect::<Option<Vec<_>>>()?;
@@ -264,7 +273,7 @@ fn places_of_view(reader: &mut Reader) -> Option<View> {
     let corners = [f64_of(reader)?, f64_of(reader)?, f64_of(reader)?, f64_of(reader)?];
     reader.skip(32)?;
     let (sheet, kind) = (reader.u32()?, reader.u32()?);
-    let view = View { commands: None, sketches: Some(List::default()), to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None };
+    let view = View { commands: None, sketches: Some(List::default()), to_view, to_sheet, sheet: sheet as usize, outlines: Vec::new(), is_shaded: kind == SHADED, corners, model: None, clip: None };
     (sheet <= MOST && kind < 10).then_some(view)
 }
 

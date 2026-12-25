@@ -10,6 +10,7 @@ use uniview_solidworks::compound::Compound;
 use uniview_solidworks::container::Container;
 
 use crate::commands::TEXT;
+use crate::document::Transform;
 use crate::png;
 
 const OLE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -144,16 +145,26 @@ impl<'a> Sketched<'a> {
         let name = reader.text()?;
         reader.skip(if version < WITH_KINDS { 20 } else { 24 })?;
         let opacity = if reader.u8()? == 1 { Some(reader.take((size[0] as usize).checked_mul(size[1] as usize)?)?) } else { None };
-        // The sheet is the last number, before the next picture or an empty text.
-        let after = |length: usize| {
-            let end = reader.at + length;
-            let is_end = data.get(end + 4..)?.starts_with(&TEXT) || *data.get(end + 5)? == 0x80;
-            u32_at(data, end).filter(|sheet| is_end && (1..=MOST).contains(sheet))
+        // To the view it is in and to the sheet, and the number of that. Next is
+        // another picture or an empty text.
+        let end = |start: usize| {
+            let mut reader = Reader::new(data, reader.at + start);
+            let placings = [Transform::read(&mut reader)?, Transform::read(&mut reader)?];
+            let sheet = reader.u32().filter(|sheet| (1..=MOST).contains(sheet))?;
+            let is_end = data.get(reader.at..)?.starts_with(&TEXT) || *data.get(reader.at + 1)? & 0x80 != 0;
+            is_end.then_some((placings, sheet))
         };
-        let sheet = after(72).or_else(|| after(76)).unwrap_or(0);
+        let placed = end(4).or_else(|| end(8));
         *at = reader.at;
-        let corners = [x, y, x + width * f64::from(size[0]), y + height * f64::from(size[1])];
-        Some(Self { corners: is_place(&corners).then_some(corners), size, name, opacity, sheet })
+        let corner = |x: f64, y: f64| {
+            let ([to_view, to_sheet], _) = placed.as_ref()?;
+            let [x, y, _] = to_sheet.apply(to_view.apply([x, y, 0.0]));
+            Some([x, y])
+        };
+        let corners = corner(x, y).zip(corner(x + width * f64::from(size[0]), y + height * f64::from(size[1])));
+        let corners = corners.map(|([x0, y0], [x1, y1])| [x0, y0, x1, y1]).filter(is_place);
+        let sheet = placed.map_or(0, |(_, sheet)| sheet);
+        Some(Self { corners, size, name, opacity, sheet })
     }
 
     /// Its colours, which start after a mark and their length, as a PNG file.

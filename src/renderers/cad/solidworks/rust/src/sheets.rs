@@ -16,6 +16,7 @@ use crate::shading::{self, with, NOTHING};
 const FEW: usize = 3;
 
 pub struct Sheets {
+    version: u32,
     document: Document,
     /// The data the document was read from.
     display: Vec<u8>,
@@ -62,13 +63,19 @@ impl Sheets {
         if document.views.iter().any(|view| view.is_shaded) {
             let edges = outlines.as_ref().unwrap_or(&display);
             models = shaded::models(edges, models_at, version);
-            for view in document.views.iter_mut().filter(|view| view.is_shaded) {
+            for i in (0..document.views.len()).filter(|i| document.views[*i].is_shaded).collect::<Vec<_>>() {
+                let view = &document.views[i];
                 let lines = size_of_lines(view, edges, version);
-                view.model = shading::find(&models, view, lines);
-                is_whole &= lines.is_some() || view.model.is_some();
+                let model = shading::find(&models, view, lines).map(|model| (model, None));
+                let detail = || shading::find_detail(&models, view, &shading::circles(&document.views, i, &display));
+                let found = model.or_else(|| detail().map(|(model, circle)| (model, Some(circle))));
+                is_whole &= lines.is_some() || found.is_some();
+                if let Some((model, clip)) = found {
+                    (document.views[i].model, document.views[i].clip) = (Some(model), clip);
+                }
             }
         }
-        Some(Self { document, display, outlines, pictures, is_whole, missing_notes, models })
+        Some(Self { version, document, display, outlines, pictures, is_whole, missing_notes, models })
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -113,6 +120,20 @@ impl Sheets {
             }
         }
         plot
+    }
+
+    /// How many views of a sheet were saved without any line, and how many there are.
+    pub fn without_lines(&self, sheet: usize) -> [usize; 2] {
+        let data = self.outlines.as_ref().unwrap_or(&self.display);
+        let is_empty = |view: &&View| {
+            let mut count = 0;
+            view.outlines.iter().for_each(|head| {
+                outlines::each_edge(data, *head, self.version, |_, _| count += 1);
+            });
+            count == 0
+        };
+        let views = self.document.views.iter().filter(|view| view.sheet == sheet);
+        [views.clone().filter(|view| !view.is_shaded).filter(is_empty).count(), views.count()]
     }
 
     pub fn pictures(&self, sheet: usize) -> &[Option<Picture>] {

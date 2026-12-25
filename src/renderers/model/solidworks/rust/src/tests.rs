@@ -188,9 +188,13 @@ fn reads_the_models_of_a_drawing() {
     // This one has the light of the first model.
     let data = model(data, "C:\\w\\Pin.SLDPRT").u16(23).zeros(90).u16(1).u16(0x8000 | 25).u16(1).u16(0x8000 | 27);
     let data = data.square(2.0).after_face(|b| b.u16(30)).zeros(60);
+    // An imported one has no path. Empty texts are also elsewhere.
+    let data = model(data.text("").u16(0).u32s(&[1]).u16(3).zeros(9), "").u16(0x8016).zeros(90).u16(1).u16(0x8000 | 25).u16(1).u16(0x8000 | 27);
+    let data = data.square(3.0).after_face(|b| b.u16(30)).zeros(60);
     // Triangles are in the same data, also in versions where parts have them elsewhere.
     for version in [12000, 17000] {
-        let [assembly, part, other] = &shaded::models(&data.0, 0, version)[..] else { panic!("not three models") };
+        let [assembly, part, other, imported] = &shaded::models(&data.0, 0, version)[..] else { panic!("not four models") };
+        assert_eq!((imported.nodes.len(), imported.meshes[0].positions[0][0]), (1, 3000.0));
         assert_eq!((other.nodes.len(), other.meshes[0].positions[0][0]), (1, 2000.0));
         assert_eq!((assembly.meshes.len(), &*assembly.meshes[0].colors), (1, &[RED; 4][..]));
         let places: Vec<_> = assembly.nodes.iter().map(|node| (node.placement[0][3], &*node.meshes)).collect();

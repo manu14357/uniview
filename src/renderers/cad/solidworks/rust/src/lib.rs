@@ -27,6 +27,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+use uniview_solidworks::bytes::Reader;
 use uniview_solidworks::container::{self, Container};
 use wasm_bindgen::prelude::*;
 
@@ -40,6 +41,9 @@ const NOTHING_SAVED: &str = "This SolidWorks drawing has nothing saved to show. 
 
 const ONLY_PREVIEW: &str =
     "Only the preview saved in this file can be shown. Export the drawing as PDF or DWG, or save it again in SolidWorks, to see all of it.";
+
+const ONLY_PICTURE: &str =
+    "The lines of the views on this sheet were not saved, so its saved picture is shown. Save the drawing again in SolidWorks with this sheet open to see all of it.";
 
 /// The layer list has this for what is on no layer, as SolidWorks does.
 const NO_LAYER: &str = "-None-";
@@ -58,7 +62,8 @@ pub struct SolidWorksDrawing {
 }
 
 enum Content {
-    Sheets(Box<Sheets>),
+    /// With the saved picture of each sheet, where there is one.
+    Sheets(Box<Sheets>, Vec<Option<Vec<u8>>>),
     /// Pictures of the sheets, when there is nothing better.
     Previews(Vec<Vec<u8>>),
 }
@@ -77,7 +82,11 @@ impl SolidWorksDrawing {
         let is_enough = |sheets: &Sheets, count: usize| sheets.is_whole && (sheets.missing_notes == 0 || sheets.names().count() > count);
         let content = match previews(&file).filter(|files| !sheets.as_ref().is_some_and(|sheets| is_enough(sheets, files.len()))) {
             Some(files) => Content::Previews(files),
-            None => Content::Sheets(Box::new(sheets.ok_or(NOTHING_SAVED)?)),
+            None => {
+                let sheets = sheets.ok_or(NOTHING_SAVED)?;
+                let pictures = sheets.names().map(|name| sheet_picture(&file, name)).collect();
+                Content::Sheets(Box::new(sheets), pictures)
+            }
         };
         Ok(Self { version, content })
     }
@@ -96,7 +105,7 @@ impl SolidWorksDrawing {
         json.key("version").string(&container::version_name(self.version)).key("units").value(UNITS);
         let (mut names, mut layers, mut count) = (Vec::new(), Vec::new(), 0);
         match &self.content {
-            Content::Sheets(sheets) => {
+            Content::Sheets(sheets, _) => {
                 names.extend(sheets.names().map(str::to_owned));
                 layers.extend(sheets.layers().map(|layer| (&*layer.name, layer.visible)));
                 count = sheets.command_count();
@@ -119,8 +128,16 @@ impl SolidWorksDrawing {
     /// Draw the sheet with this name, or the first one.
     pub fn compile(&self, layout: &str) -> SheetScene {
         match &self.content {
-            Content::Sheets(sheets) => {
+            Content::Sheets(sheets, pictures) => {
                 let index = sheets.names().position(|name| name == layout).unwrap_or(0);
+                let [without_lines, views] = sheets.without_lines(index);
+                if let Some(picture) = pictures[index].as_ref().filter(|_| without_lines > 0 && 2 * without_lines >= views) {
+                    let mut scene = SheetScene::of_picture(picture);
+                    // The list of layers belongs to all sheets.
+                    scene.layers = sheets.layers().map(|layer| layer.name.clone()).chain([NO_LAYER.into()]).collect();
+                    scene.notes.push(ONLY_PICTURE.into());
+                    return scene;
+                }
                 let [width, height] = sheets.size(index);
                 let mut scene = SheetScene::new(width * 500.0, height * 500.0);
                 let plot = sheets.plot(index, self.version);
@@ -136,16 +153,14 @@ impl SolidWorksDrawing {
                         None => scene.skipped += 1,
                     }
                 }
+                let objects = scene.skipped;
                 scene.take(plot);
-                scene.notes = notes(sheets.missing_notes, scene.skipped, without_shading);
+                scene.notes = notes(objects, sheets.missing_notes, scene.skipped - objects, without_shading, without_lines);
                 scene
             }
             Content::Previews(files) => {
                 let index = (0..files.len()).find(|i| preview_name(*i) == layout).unwrap_or(0);
-                let half = pictures::size(&files[index]).unwrap_or([1; 2]).map(|side| f64::from(side) * PREVIEW_DOT / 2.0);
-                let mut scene = SheetScene::new(half[0], half[1]);
-                let [x, y] = half.map(|side| side as f32);
-                scene.pictures.push(([-x, -y, x, y], files[index].clone()));
+                let mut scene = SheetScene::of_picture(&files[index]);
                 scene.layers.push(NO_LAYER.into());
                 scene.notes.push(ONLY_PREVIEW.into());
                 scene
@@ -155,8 +170,13 @@ impl SolidWorksDrawing {
 }
 
 /// What is missing on a sheet, in sentences to show.
-fn notes(missing: usize, skipped: usize, without_shading: usize) -> Vec<String> {
+fn notes(objects: usize, missing: usize, skipped: usize, without_shading: usize, without_lines: usize) -> Vec<String> {
     let mut notes = Vec::new();
+    match objects {
+        0 => {}
+        1 => notes.push("1 picture or embedded table (Excel) of this sheet cannot be shown.".into()),
+        count => notes.push(format!("{count} pictures or embedded tables (Excel) of this sheet cannot be shown.")),
+    }
     if missing > 0 {
         notes.push(format!("{missing} notes of this drawing, and dimensions with them, were not saved in a way that can be shown."));
     }
@@ -170,6 +190,11 @@ fn notes(missing: usize, skipped: usize, without_shading: usize) -> Vec<String> 
         1 => notes.push("The shading of 1 view cannot be shown.".into()),
         count => notes.push(format!("The shading of {count} views cannot be shown.")),
     }
+    match without_lines {
+        0 => {}
+        1 => notes.push("1 view was saved without its lines.".into()),
+        count => notes.push(format!("{count} views were saved without their lines.")),
+    }
     notes
 }
 
@@ -178,6 +203,15 @@ fn preview_name(index: usize) -> String {
         0 => PREVIEW.into(),
         _ => format!("{PREVIEW} {}", index + 1),
     }
+}
+
+/// The saved picture of a sheet. They are numbered as in a list of names.
+fn sheet_picture(file: &Container, name: &str) -> Option<Vec<u8>> {
+    let list = file.stream("SheetPreviews", "SheetNames")?;
+    let mut reader = Reader::new(&list, 2);
+    let index = std::iter::from_fn(|| reader.text()).position(|other| other == name)?;
+    let picture = file.stream("Images", &format!("Sheet_{index}"))?.into_owned();
+    pictures::size(&picture).is_some().then_some(picture)
 }
 
 /// The pictures of the sheets, or else the one of the file. The oldest kind
@@ -215,6 +249,14 @@ pub struct SheetScene {
 }
 
 impl SheetScene {
+    fn of_picture(file: &[u8]) -> Self {
+        let half = pictures::size(file).unwrap_or([1; 2]).map(|side| f64::from(side) * PREVIEW_DOT / 2.0);
+        let mut scene = Self::new(half[0], half[1]);
+        let [x, y] = half.map(|side| side as f32);
+        scene.pictures.push(([-x, -y, x, y], file.to_vec()));
+        scene
+    }
+
     fn new(half_width: f64, half_height: f64) -> Self {
         Self {
             half: [half_width, half_height],
@@ -239,6 +281,7 @@ impl SheetScene {
         self.fills = plot.fills;
         self.pattern_elements = plot.pattern_elements;
         self.pattern_offsets = plot.pattern_offsets;
+        self.pictures.extend(plot.pictures);
         self.lines = plot.lines;
         self.skipped += plot.skipped;
     }
