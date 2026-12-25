@@ -459,6 +459,15 @@ fn frame(version: u32, number: &str, scale: &str) -> Commands {
 
 /// A drawing as the display data of this version of SolidWorks has it.
 pub fn drawing(version: u32) -> Vec<u8> {
+    let pictures = (0..2).fold(Bytes::default().u32s(&[2]), |bytes, _| {
+        let corners = [232.0, 48.5, 0.0, 243.0, 37.5, 0.0].map(|v| v / 1000.0);
+        bytes.raw(&compound(&[("CONTENTS", "Picture", &logo())])).u16(0).f64s(&corners)
+    });
+    drawing_with(version, &[("Contents/OleItems", &pictures.0)])
+}
+
+/// The drawing without its logo, but with other streams.
+pub fn drawing_with(version: u32, more: &[(&str, &[u8])]) -> Vec<u8> {
     let mut views = plate(version);
     views.push(cut(version));
     let sheets = [("Plate-Active", frame(version, "1 OF 2", "1 : 1")), ("Section", frame(version, "2 OF 2", "2 : 1"))];
@@ -466,20 +475,18 @@ pub fn drawing(version: u32) -> Vec<u8> {
     for (i, view) in views.iter().enumerate() {
         outlines = view.outlines(if i > 0 { outlines.u16(0x8001) } else { outlines }, version);
     }
-    let pictures = (0..sheets.len()).fold(Bytes::default().u32s(&[sheets.len() as u32]), |bytes, _| {
-        let corners = [232.0, 48.5, 0.0, 243.0, 37.5, 0.0].map(|v| v / 1000.0);
-        bytes.raw(&compound(&[("CONTENTS", "Picture", &logo())])).u16(0).f64s(&corners)
-    });
-    let version_number = version;
+    let display = display(sheets, views, version);
     let version = |name: &str| format!("_{name}_VERSION_{version}/Stamp");
-    block_file(&[
-        (&version("MO"), &[0]),
-        (&version("DL"), &[0]),
+    let (model_version, display_version) = (version("MO"), version("DL"));
+    let mut streams: Vec<(&str, &[u8])> = vec![
+        (&model_version, &[0]),
+        (&display_version, &[0]),
         ("DrawingViews/Stamp", &[0]),
-        ("Contents/DisplayLists", &display(sheets, views, version_number).0),
+        ("Contents/DisplayLists", &display.0),
         ("Contents/VBLists", &outlines.0),
-        ("Contents/OleItems", &pictures.0),
-    ])
+    ];
+    streams.extend(more);
+    block_file(&streams)
 }
 
 fn display(sheets: [(&str, Commands); 2], views: Vec<View>, version: u32) -> Bytes {

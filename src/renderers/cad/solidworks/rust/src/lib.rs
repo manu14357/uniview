@@ -9,6 +9,7 @@ mod commands;
 mod curves;
 mod document;
 mod fill;
+mod grey;
 mod json;
 mod keywords;
 mod letters;
@@ -19,6 +20,7 @@ mod png;
 mod shading;
 mod sheets;
 mod symbols;
+mod tables;
 #[cfg(test)]
 mod sample;
 #[cfg(test)]
@@ -32,8 +34,10 @@ use uniview_solidworks::container::{self, Container};
 use wasm_bindgen::prelude::*;
 
 use json::Json;
+use pictures::Object;
 use plot::{Label, Plot, Segment, Vertex, Width};
 use sheets::Sheets;
+use tables::Side;
 
 const NOT_A_DRAWING: &str = "This file is not a SolidWorks drawing, or it is damaged.";
 const A_MODEL: &str = "This is a SolidWorks part or assembly, not a drawing. Rename it to .sldprt or .sldasm to open it.";
@@ -143,14 +147,16 @@ impl SolidWorksDrawing {
                 let plot = sheets.plot(index, self.version);
                 let without_shading = plot.without_shading;
                 scene.layers = sheets.layers().map(|layer| layer.name.clone()).chain([NO_LAYER.into()]).collect();
-                for picture in sheets.pictures(index) {
-                    match picture {
-                        Some(picture) => {
+                for object in sheets.objects(index) {
+                    match object {
+                        Object::Picture(picture) => {
                             let [x0, y0, x1, y1] = picture.corners;
                             let box_ = [x0 - width / 2.0, y0 - height / 2.0, x1 - width / 2.0, y1 - height / 2.0];
                             scene.pictures.push((box_.map(|v| (v * 1000.0) as f32), picture.file.to_vec()));
                         }
-                        None => scene.skipped += 1,
+                        // Its charts and pictures are not drawn.
+                        Object::Table(_, table) => scene.skipped += usize::from(table.has_drawings),
+                        Object::Unknown(_) => scene.skipped += 1,
                     }
                 }
                 let objects = scene.skipped;
@@ -319,7 +325,11 @@ fn label_json(json: &mut Json, label: &Label) {
         Width::Fit(width) => {
             json.key("w").value(1).key("ha").value(5).key("fx").value(x).key("fy").value(y).key("fl").value(width as f32)
         }
-        Width::Factor(factor) => json.key("w").value(factor as f32).key("ha").value(0),
+        Width::Factor(factor) => json.key("w").value(factor as f32).key("ha").value(match label.side {
+            Side::Left => 0,
+            Side::Middle => 1,
+            Side::Right => 2,
+        }),
     };
     if label.bold {
         json.key("b").value(true);
