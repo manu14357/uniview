@@ -453,7 +453,9 @@ fn place_of(mut reader: Reader, end: usize, gap: usize) -> (Matrix, bool) {
     let mut moved = reader.clone();
     let mut read = || {
         moved.take(5 + gap)?;
-        Some((Matrix::read(&mut moved)?, moved.u8()? != 0))
+        let place = Matrix::read(&mut moved)?;
+        // A sketch in space, as a part of a view has it, ends here.
+        Some((place, moved.u8() != Some(0)))
     };
     if let Some(found) = read() {
         return found;

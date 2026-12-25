@@ -188,6 +188,20 @@ fn writes_texts_with_their_fonts() {
     assert!((right + 90.0 - 10.0 / 6.0 * 2.5 * 0.8).abs() < 1e-3, "{right}");
 }
 
+/// The place of a sketch in space, as a part of a view has it, is the last thing stored.
+#[test]
+fn moves_a_sketch_in_space_with_its_view() {
+    let scene = draw(|page| {
+        let line = page.objects.polyline(0, &[[0.0; 3], [6.0, 3.0, 9.0]]);
+        let group = page.objects.group(0, &[line], None);
+        let third = [[1.0 / 3.0, 0.0, 0.0, 5.0], [0.0, 1.0 / 3.0, 0.0, 2.0], [0.0, 0.0, 1.0 / 3.0, 0.0]];
+        page.object("fe034ef07e4db50a", Ok(group), Some(third), true, Vec::new());
+        let last = page.objects.0.len() - 1;
+        page.objects.0.record(last).pop();
+    });
+    assert!(passes(&scene, [5.0, 2.0]) && passes(&scene, [7.0, 3.0]));
+}
+
 /// As on the face of a part that is seen from a corner.
 #[test]
 fn leans_letters_with_their_plane() {
