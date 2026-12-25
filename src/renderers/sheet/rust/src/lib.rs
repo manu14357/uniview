@@ -1,7 +1,7 @@
 //! Spreadsheet engine of UniView: reads workbooks and gives the page the cells
 //! that are in view.
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "engine"))]
 mod api;
 pub mod art;
 pub mod book;
