@@ -147,7 +147,7 @@ impl<'a> Sketched<'a> {
         // The sheet is the last number, before the next picture or an empty text.
         let after = |length: usize| {
             let end = reader.at + length;
-            let is_end = data.get(end + 4..)?.starts_with(&TEXT) || *data.get(end + 5)? == 0x80;
+            let is_end = data.get(end + 4..)?.starts_with(&TEXT) || *data.get(end + 5)? & 0x80 != 0;
             u32_at(data, end).filter(|sheet| is_end && (1..=MOST).contains(sheet))
         };
         let sheet = after(72).or_else(|| after(76)).unwrap_or(0);

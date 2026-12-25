@@ -82,7 +82,7 @@ fn draws_sketches_and_bend_lines_of_newer_files() {
 fn sketch_pictures(version: u32, all: &[(u32, &str, Option<[u8; 4]>)]) -> Vec<u8> {
     let start = Bytes::default().zeros(40).u32s(&[all.len() as u32]).class("moSketchBitmap_c");
     let add = |bytes: Bytes, (i, (sheet, name, opacity)): (usize, &(u32, &str, Option<[u8; 4]>))| {
-        let bytes = if i > 0 { bytes.u16(0x8021) } else { bytes }.zeros(90);
+        let bytes = if i > 0 { bytes.u16(0x8121) } else { bytes }.zeros(90);
         let bytes = if i > 0 { bytes.u16(0x8023) } else { bytes.class("moSketchBitmapData_c") };
         let bytes = bytes.f64s(&[0.1, 0.05, 0.0, 0.01, 0.02, 0.0]).u32s(&[2, 2, 0]).text(name);
         let bytes = bytes.zeros(if version < 7000 { 20 } else { 24 }).raw(&[opacity.is_some().into()]);

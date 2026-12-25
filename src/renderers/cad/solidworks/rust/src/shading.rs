@@ -171,7 +171,9 @@ pub fn shade(model: &Scene, view: &View) -> Shaded {
     } else {
         triangles.iter().for_each(|triangle| depths.add_visible(*triangle, &mut shaded.triangles));
     }
-    edges.iter().for_each(|edge| depths.add_visible_line(edge, &mut shaded.lines));
+    // Lines are not finer than the picture they are on.
+    let shortest = if is_many { depths.dot } else { 0.0 };
+    edges.iter().for_each(|edge| depths.add_visible_line(edge, shortest, &mut shaded.lines));
     shaded
 }
 
@@ -384,8 +386,9 @@ impl Depths {
         }
     }
 
-    /// Adds the parts of a line on the surface that can be seen.
-    fn add_visible_line(&self, line: &[Point], found: &mut Vec<Vec<P>>) {
+    /// Adds the parts of a line on the surface that can be seen, without points
+    /// that are nearer to each other than `shortest`.
+    fn add_visible_line(&self, line: &[Point], shortest: f64, found: &mut Vec<Vec<P>>) {
         let near = self.dot as f32;
         let mut open: Vec<P> = Vec::new();
         let mut close = |open: &mut Vec<P>, last: Option<P>| {
@@ -406,7 +409,7 @@ impl Depths {
                 }
                 let p = [p[0], p[1]];
                 // A straight run needs no more than its ends.
-                if open.is_empty() || i == steps {
+                if open.last().is_none_or(|last| i == steps && curves::length(*last, p) >= shortest) {
                     open.push(p);
                 }
                 last = Some(p);
@@ -501,6 +504,19 @@ mod tests {
         let mixed = dot(side / 2, side / 2);
         let wanted = (0.2 * 255.0 * light + 0.8 * f64::from(usual[0])) as i32;
         assert!((i32::from(mixed[0]) - wanted).abs() < 3 && mixed[1] < usual[1] && mixed[3] == 255, "{mixed:?}");
+    }
+
+    #[test]
+    fn leaves_out_points_that_are_too_near() {
+        let depths = Depths::new(&[], None, DOTS);
+        let line: Vec<Point> = (0..=10).map(|i| [f64::from(i) / 10.0, 0.0, 0.0]).collect();
+        let points = |shortest: f64| {
+            let mut found = Vec::new();
+            depths.add_visible_line(&line, shortest, &mut found);
+            found.concat()
+        };
+        assert_eq!(points(0.0).len(), 11);
+        assert_eq!(points(0.35), [[0.0, 0.0], [0.4, 0.0], [0.8, 0.0], [1.0, 0.0]]);
     }
 
     #[test]
