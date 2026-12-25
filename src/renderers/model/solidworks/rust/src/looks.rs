@@ -5,12 +5,14 @@
 //! faces, appearances, and the classes they are of.
 
 use crate::bytes::{f64_at, find, u16_at, u32_at, Reader};
-use crate::faces::{Face, BODY_CLASS, FACE_CLASS};
+use crate::faces::{after_hidden, Face, BODY_CLASS, FACE_CLASS};
 
 pub type Color = [u8; 4];
 
 const PART_CLASS: &[u8] = b"uoTempPartTessData_c";
 const PROPERTY_CLASS: &[u8] = b"\xff\xff\x01\x00\x10\x00uoBodyPropInfo_c";
+/// The name of the appearance with the picture of a thread.
+const THREAD: &[u8] = b"T\0h\0r\0e\0a\0d\0";
 /// Marks a tag as one of a class, with a new object of it after that.
 const NEW_OBJECT: u16 = 0x8000;
 const NEW_CLASS: u16 = 0xffff;
@@ -27,6 +29,8 @@ const SURFACES: std::ops::Range<u32> = 4001..4030;
 const MOST_STATES: u32 = 1000;
 /// More ends of edges than a surface has. A number that is larger is something else.
 const MOST_ENDS: u32 = 1 << 15;
+/// The size of a time and a number.
+const TIME: usize = 12;
 /// An empty text and a flag. One more flag says whether a picture follows.
 const BEFORE_PICTURE: [u8; 8] = [0xff, 0xfe, 0xff, 0, 1, 0, 0, 0];
 
@@ -56,14 +60,19 @@ pub struct Looks {
     pub faces: Vec<Option<Color>>,
 }
 
-/// The appearances so far, with the numbers of their objects.
+/// The appearances so far, with the numbers of their objects. Those count from
+/// where the data starts to be read; what was before is only known once there is
+/// the number of a class.
 #[derive(Default)]
 pub struct Objects {
-    /// The number of the last object, if that is known.
-    last: Option<u32>,
+    /// The number of the last object.
+    last: u32,
+    /// How many objects were before these.
+    before: Option<u32>,
     appearances: Vec<(u32, Slot)>,
-    /// The number of the class of bodies.
-    body_class: Option<u16>,
+    /// The numbers of the classes of faces and of what bodies have.
+    face_class: Option<u32>,
+    property_class: Option<u32>,
     property_tag: Option<u16>,
     /// The tag of the objects that have the bodies of a part.
     part_tag: Option<u16>,
@@ -74,33 +83,79 @@ pub struct Objects {
 
 /// What [`Objects`] were at some time.
 pub struct Before {
-    last: Option<u32>,
+    last: u32,
     appearances: usize,
-    tags: [Option<u16>; 3],
+    numbers: [Option<u32>; 3],
+    tags: [Option<u16>; 2],
     ends_in_appearance: bool,
 }
 
 impl Objects {
     pub fn now(&self) -> Before {
-        let Self { last, body_class, property_tag, part_tag, ends_in_appearance, .. } = *self;
-        Before { last, appearances: self.appearances.len(), tags: [body_class, property_tag, part_tag], ends_in_appearance }
+        Before {
+            last: self.last,
+            appearances: self.appearances.len(),
+            numbers: [self.before, self.face_class, self.property_class],
+            tags: [self.property_tag, self.part_tag],
+            ends_in_appearance: self.ends_in_appearance,
+        }
     }
 
     /// Forgets all that came since then.
     pub fn go_back(&mut self, before: Before) {
         self.appearances.truncate(before.appearances);
         (self.last, self.ends_in_appearance) = (before.last, before.ends_in_appearance);
-        [self.body_class, self.property_tag, self.part_tag] = before.tags;
+        [self.before, self.face_class, self.property_class] = before.numbers;
+        [self.property_tag, self.part_tag] = before.tags;
     }
 
     fn skip(&mut self, count: u32) {
-        self.last = self.last.map(|last| last.saturating_add(count));
+        self.last = self.last.saturating_add(count);
     }
 
-    /// Starts to count before the class of bodies, from the tag of a face.
-    fn start(&mut self, face: u16) {
-        self.body_class = (face & !NEW_OBJECT).checked_sub(2);
-        self.last = self.body_class.and_then(|class| class.checked_sub(1)).map(u32::from);
+    /// Comes before the first body: the classes of bodies and faces are next,
+    /// with an object of the first in between.
+    fn start(&mut self) {
+        self.face_class = Some(self.last.saturating_add(3));
+    }
+
+    /// Learns the numbers of all objects from the tag of a face, which is the
+    /// number of its class.
+    fn see_face(&mut self, tag: Option<u16>) {
+        let tag = tag.filter(|tag| tag & NEW_OBJECT != 0 && *tag != NEW_CLASS);
+        if let (None, Some(tag), Some(class)) = (self.before, tag, self.face_class) {
+            self.before = u32::from(tag & !NEW_OBJECT).checked_sub(class);
+        }
+    }
+
+    /// The tag of the objects of a class.
+    fn tag(&self, class: u32) -> Option<u16> {
+        u16::try_from(self.before?.saturating_add(class)).ok().map(|class| class | NEW_OBJECT)
+    }
+
+    /// That of the bodies. Their class comes before that of faces, with the first
+    /// body in between.
+    pub fn body_tag(&self) -> Option<u16> {
+        self.tag(self.face_class?.checked_sub(2)?)
+    }
+
+    /// Whether the tag of a part is known, and is the one before `at`.
+    pub fn is_known_part(&self, data: &[u8], at: usize) -> bool {
+        self.part_tag.is_some() && self.is_part(data, at)
+    }
+
+    fn property_tag(&self) -> Option<u16> {
+        self.property_tag.or_else(|| self.tag(self.property_class?))
+    }
+
+    /// Whether there were bodies. Their classes are written out only once.
+    pub fn knows_bodies(&self) -> bool {
+        self.face_class.is_some()
+    }
+
+    /// Counts what is before the next model of a drawing.
+    pub fn skip_model(&mut self, lights: u16, is_assembly: bool) {
+        self.skip(u32::from(lights) + 1 + u32::from(is_assembly));
     }
 
     /// Counts a use of a part, and its class where that is new.
@@ -120,8 +175,8 @@ impl Objects {
             return;
         }
         let tag = || at.checked_sub(2).and_then(|at| u16_at(data, at));
-        self.part_tag = match self.body_class {
-            Some(class) if data[..at].ends_with(PART_CLASS) => class.checked_sub(2).map(|class| class | NEW_OBJECT),
+        self.part_tag = match self.face_class.and_then(|class| self.tag(class)) {
+            Some(face) if data[..at].ends_with(PART_CLASS) => (face & !NEW_OBJECT).checked_sub(4).map(|class| class | NEW_OBJECT),
             _ => tag().filter(|tag| tag & NEW_OBJECT != 0 && *tag != NEW_CLASS),
         };
     }
@@ -143,11 +198,14 @@ impl Objects {
     }
 
     fn get(&self, number: u32) -> Slot {
-        match (&*self.appearances, self.last) {
+        match (&*self.appearances, self.before) {
             // With one only, its number is not needed.
             ([(_, slot)], None) => *slot,
             (_, None) => Slot::Unknown,
-            (list, Some(_)) => list.binary_search_by_key(&number, |(number, _)| *number).map_or(Slot::Unknown, |i| list[i].1),
+            (list, Some(before)) => {
+                let find = |number| list.binary_search_by_key(&number, |(number, _)| *number).ok();
+                number.checked_sub(before).and_then(find).map_or(Slot::Unknown, |i| list[i].1)
+            }
         }
     }
 
@@ -174,14 +232,18 @@ impl Objects {
     fn appearance(&mut self, reader: &mut Reader) -> Option<Slot> {
         let slot = appearance(reader)?;
         self.skip(1);
-        self.appearances.push((self.last.unwrap_or(0), slot));
+        self.appearances.push((self.last, slot));
         Some(slot)
     }
 
     /// A list with an appearance for every display state; the first one is that
     /// the file was saved with.
     fn list(&mut self, reader: &mut Reader) -> Option<Slot> {
-        let count = reader.u32().filter(|n| (1..MOST_STATES).contains(n))?;
+        let count = reader.u32().filter(|n| *n < MOST_STATES)?;
+        if count == 0 {
+            self.ends_in_appearance = false;
+            return Some(Slot::Empty);
+        }
         let mut first = None;
         for i in 0..count {
             let key = reader.u32()?;
@@ -235,7 +297,7 @@ fn appearance(reader: &mut Reader) -> Option<Slot> {
     let [red, green, blue, 0..16] = *reader.take(4)? else { return None };
     reader.skip(8)?;
     // The names of the appearance and the material.
-    reader.raw_text()?;
+    let is_thread = reader.raw_text()? == THREAD;
     reader.raw_text()?;
     let shading = reader.take(48)?;
     let transparency = f64_at(shading, 32).filter(|share| (0.0..=1.0).contains(share))?;
@@ -250,8 +312,9 @@ fn appearance(reader: &mut Reader) -> Option<Slot> {
     } else if shading.iter().all(|byte| *byte == 0) {
         return Some(Slot::Empty);
     }
+    // The picture of a thread is on the colour that is there without it.
     let [red, green, blue] = color;
-    Some(Slot::Color([red, green, blue, alpha]))
+    Some(if is_thread { Slot::Empty } else { Slot::Color([red, green, blue, alpha]) })
 }
 
 /// Where the picture of an appearance has its colour, and that.
@@ -274,32 +337,41 @@ fn picture(reader: &Reader) -> Option<(usize, [u8; 3])> {
 
 /// Reads the colours and names of the bodies, and the colour of their part.
 /// `bodies` has their faces. `is_new_class` tells whether the classes are new here.
-pub fn read(data: &[u8], bodies: &[Vec<Face>], version: u32, objects: &mut Objects, mut is_new_class: bool) -> (Vec<Looks>, Option<Color>) {
-    read_first(data, bodies, bodies.len(), version, objects, &mut is_new_class)
+/// They start at `at`.
+pub fn read(data: &[u8], at: usize, bodies: &[Vec<Face>], version: u32, objects: &mut Objects, mut is_new_class: bool) -> (Vec<Looks>, Option<Color>) {
+    read_first(data, at, bodies, bodies.len(), version, objects, &mut is_new_class)
 }
 
 /// The same for the first `count` of the bodies, where the part has more. Its
 /// colour comes after the last one.
 pub fn read_first(
     data: &[u8],
+    at: usize,
     bodies: &[Vec<Face>],
     count: usize,
     version: u32,
     objects: &mut Objects,
     is_new_class: &mut bool,
 ) -> (Vec<Looks>, Option<Color>) {
-    // A tag of a class has the number of that class, which is an object as well.
-    let later_face = bodies.iter().flatten().nth(1).and_then(|face| u16_at(data, face.start.checked_sub(2)?));
-    if let Some(tag) = later_face.filter(|tag| *is_new_class && tag & NEW_OBJECT != 0 && *tag != NEW_CLASS) {
-        objects.start(tag);
+    if *is_new_class {
+        objects.start();
     }
-    let mut part = None;
+    let later_face = bodies.iter().flatten().nth(usize::from(*is_new_class));
+    objects.see_face(later_face.and_then(|face| u16_at(data, face.start.checked_sub(2)?)));
+    let (mut part, mut end) = (None, at);
     let mut all = Vec::with_capacity(count);
     for (i, faces) in bodies.iter().enumerate().take(count) {
         objects.skip(if *is_new_class { 2 } else { 1 });
         let mut looks = Looks { faces: Vec::with_capacity(faces.len()), ..Looks::default() };
-        let mut reader = Reader::new(data, 0);
+        let next = bodies.get(i + 1).and_then(|faces| faces.first()).map_or(usize::MAX, |face| face.start);
+        let mut reader = Reader::new(data, end);
         let mut is_clear = true;
+        if faces.is_empty() {
+            let tag = objects.body_tag();
+            let after = (end..next.min(end + APPEARANCE)).find_map(|at| after_hidden(data, at, tag));
+            is_clear = after.is_some();
+            reader.at = after.unwrap_or(end);
+        }
         for face in faces {
             objects.skip(if *is_new_class { 2 } else { 1 });
             *is_new_class = false;
@@ -308,7 +380,6 @@ pub fn read_first(
             is_clear = slot.is_some();
             looks.faces.push(slot.and_then(Slot::color));
         }
-        let next = bodies.get(i + 1).and_then(|faces| faces.first()).map_or(usize::MAX, |face| face.start);
         let mut rest = || if version < DISPLAY_STATES { old_body(&mut reader, objects) } else { body(&mut reader, next, objects) };
         if let Some((name, slot)) = is_clear.then(|| rest()).flatten() {
             looks.name = name;
@@ -317,6 +388,7 @@ pub fn read_first(
                 part = part_slot(&mut reader, version, slot, objects).and_then(Slot::color);
             }
         }
+        end = reader.at;
         all.push(looks);
     }
     (all, part)
@@ -378,19 +450,17 @@ fn listed(reader: &mut Reader, objects: &mut Objects, all: &mut Vec<Looks>) -> O
             reader.skip(BODY_CLASS.len() - 2)?;
         }
         let faces = reader.u16()?;
-        reader.skip(2)?;
+        let face = reader.u16()?;
         if is_new_class {
             reader.skip(FACE_CLASS.len() - 2)?;
-            // A tag of a class has the number of that class, which is an object as well.
             let mut ahead = reader.clone();
             listed_face(&mut ahead, &mut Objects::default())?;
             let later_face = ahead.u16().filter(|tag| faces > 1 && tag & NEW_OBJECT != 0);
-            objects.last = None;
-            if let Some(tag) = later_face {
-                objects.start(tag);
-            }
+            objects.start();
+            objects.see_face(later_face);
             known_tag = later_face.and_then(|tag| tag.checked_sub(2));
         } else {
+            objects.see_face(Some(face));
             known_tag = Some(tag);
         }
         objects.skip(if is_new_class { 2 } else { 1 });
@@ -452,8 +522,12 @@ fn face_slot(reader: &mut Reader, version: u32, objects: &mut Objects) -> Option
         reader.skip(count.checked_mul(4)?)?;
     }
     reader.flag()?;
-    if reader.flag()? {
-        reader.skip(if version < 4700 { 88 } else { 80 })?; // its size
+    // Its size is there at times without the flag for it. There is a table after it.
+    let size = if version < 4700 { 88 } else { 80 };
+    let is_table = |at: usize| u32_at(reader.data, at) == Some(1) && table(&mut Reader::new(reader.data, at + 4), 8, 100).is_some();
+    let after = reader.at + 4 + size + 36;
+    if reader.flag()? || is_table(after) {
+        reader.skip(size)?;
     }
     reader.flag()?;
     if table(&mut reader.clone(), 4, 8) == Some(1) {
@@ -473,8 +547,35 @@ fn face_slot(reader: &mut Reader, version: u32, objects: &mut Objects) -> Option
         reader.skip(if version < 3400 { 2 } else { 0 })?;
         return objects.slot(reader);
     }
+    if let Some(end) = thread(reader.clone()) {
+        reader.at = end;
+    }
     surface(reader)?;
     objects.list(reader)
+}
+
+/// Where the second mesh of a face ends that starts here. It has the picture
+/// of a thread.
+fn thread(mut reader: Reader) -> Option<usize> {
+    if !reader.flag()? {
+        return None;
+    }
+    reader.skip(8)?;
+    table(&mut reader, 4, 100)?;
+    // One of these can be missing.
+    if u32_at(reader.data, reader.at)? == 0 {
+        reader.skip(4)?;
+    } else {
+        table(&mut reader, 4, 100)?;
+    }
+    reader.skip(4)?;
+    table(&mut reader, 4, 8)?;
+    table(&mut reader, 12, 100)?;
+    table(&mut reader, 12, 100)?;
+    if reader.flag()? {
+        reader.skip(72)?;
+    }
+    Some(reader.at)
 }
 
 /// Skips a table, and gives its third number.
@@ -490,7 +591,12 @@ fn table(reader: &mut Reader, size: u32, kind: u32) -> Option<u32> {
 /// Skips the surface a face is on, and its edges.
 fn surface(reader: &mut Reader) -> Option<()> {
     let (data, at) = (reader.data, reader.at);
-    let has_surface = |start: &usize| u32_at(data, start + 28).is_some_and(|kind| SURFACES.contains(&kind));
+    // One of another kind has no number, but like all of them a direction.
+    let length = |at: usize| (0..3).try_fold(0.0, |sum, i| Some(sum + f64_at(data, at + 8 * i)?.powi(2)));
+    let has_surface = |start: &usize| match u32_at(data, start + 28) {
+        Some(u32::MAX) => length(start + 4).is_some_and(|length| (length - 1.0).abs() < 1e-6),
+        kind => kind.is_some_and(|kind| SURFACES.contains(&kind)),
+    };
     let Some(start) = [at + 12, at + 8].into_iter().find(has_surface) else {
         for _ in 0..5 {
             if u32_at(data, reader.at)? == 0 {
@@ -508,15 +614,24 @@ fn surface(reader: &mut Reader) -> Option<()> {
     }
     reader.skip(4)?;
     reader.raw_text()?;
-    // The ends of the edges, which newer versions put more around.
-    let start = reader.at;
-    for (before, after) in [(0, 0), (2, 0), (2, 16)] {
+    // The ends of the edges, which newer versions put more around. Drawings
+    // have none, or a time and a number after them.
+    let mut start = reader.at;
+    if is_list(data, start) {
+        return Some(());
+    }
+    // Around holes, the first of two flags says that there are places on a thread.
+    let mut places = Reader::new(data, start + 1);
+    if data.get(start) == Some(&1) && table(&mut places, 8, 100).is_some() {
+        start = places.at - 1;
+    }
+    for (before, after) in [(0, 4), (2, 4), (2, 20), (2, TIME)] {
         let count = u32_at(data, start + before)?;
-        if count > MOST_ENDS || u32_at(data, start + before + 4) != Some(0) {
+        if count > MOST_ENDS || after != TIME && u32_at(data, start + before + 4) != Some(0) {
             continue;
         }
-        let end = start + before + 8 + count as usize * 28 + after;
-        if is_list(data, end) {
+        let end = start + before + 4 + count as usize * 28 + after;
+        if is_list(data, end) || is_no_list(data, end) {
             reader.at = end;
             return Some(());
         }
@@ -528,9 +643,9 @@ fn surface(reader: &mut Reader) -> Option<()> {
 fn body(reader: &mut Reader, next: usize, objects: &mut Objects) -> Option<(Option<String>, Slot)> {
     let end = next.min(reader.at + 2 * APPEARANCE);
     let start = reader.at;
-    let is_new_class = objects.property_tag.is_none();
+    let is_new_class = objects.property_tag().is_none();
     // Both follow a count and a key.
-    let known = objects.property_tag.and_then(|tag| find_property(reader.data, start, end, tag));
+    let known = objects.property_tag().and_then(|tag| find_property(reader.data, start, end, tag));
     let at = known.or_else(|| find(reader.data, PROPERTY_CLASS, start, end))?;
     reader.at = at - 8;
     let count = reader.u32().filter(|n| (1..MOST_STATES).contains(n))?;
@@ -543,7 +658,7 @@ fn body(reader: &mut Reader, next: usize, objects: &mut Objects) -> Option<(Opti
         if tag == NEW_CLASS {
             reader.skip(PROPERTY_CLASS.len() - 2)?;
             objects.skip(1);
-            objects.property_tag = objects.last.and_then(|last| u16::try_from(last).ok()).map(|last| last | NEW_OBJECT);
+            objects.property_class = Some(objects.last);
         } else if is_new_class && i == 1 {
             objects.property_tag.get_or_insert(tag);
         }
@@ -564,8 +679,14 @@ fn body(reader: &mut Reader, next: usize, objects: &mut Objects) -> Option<(Opti
 }
 
 /// Whether there is the count of a list here, and a first key.
-fn is_list(data: &[u8], at: usize) -> bool {
+pub fn is_list(data: &[u8], at: usize) -> bool {
     u32_at(data, at).is_some_and(|count| (1..MOST_STATES).contains(&count)) && u32_at(data, at + 4).is_some_and(is_key)
+}
+
+/// Whether there is the count of an empty list of a face, and what follows it.
+fn is_no_list(data: &[u8], at: usize) -> bool {
+    let zeros = [0, 12, 20].iter().all(|after| u32_at(data, at + after) == Some(0));
+    zeros && Reader::new(data, at + 24).raw_text().is_some()
 }
 
 fn find_property(data: &[u8], start: usize, end: usize, tag: u16) -> Option<usize> {

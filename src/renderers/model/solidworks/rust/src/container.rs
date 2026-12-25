@@ -93,6 +93,13 @@ impl<'a> Container<'a> {
         }
     }
 
+    /// A stream of an object in a compound file. Several objects have streams
+    /// with the same name, so one from another folder will not do.
+    pub fn stream_of(&self, object: &str, name: &str) -> Option<Cow<'a, [u8]>> {
+        let Streams::Compound(file) = &self.streams else { return None };
+        file.stream(file.entries().find(|entry| entry.folder == object && entry.name == name)?)
+    }
+
     pub fn packed(&self, folder: &str, name: &str) -> Option<Packed<'a>> {
         match &self.streams {
             Streams::Compound(file) => {
@@ -118,6 +125,18 @@ impl<'a> Container<'a> {
                 Some(Packed::Deflate(packed, member.size))
             }
         }
+    }
+}
+
+/// What a version of the display data is called.
+pub fn version_name(version: u32) -> String {
+    match version {
+        5000..40000 => format!("SolidWorks {}", version / 1000 + 2007),
+        4700..5000 => "SolidWorks 2011".into(),
+        4400..4700 => "SolidWorks 2010".into(),
+        4100..4400 => "SolidWorks 2009".into(),
+        3800..4100 => "SolidWorks 2008".into(),
+        _ => "SolidWorks".into(),
     }
 }
 

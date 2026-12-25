@@ -18,6 +18,8 @@ enum V {
 /// Writes nodes in the order of the fields of the base schema.
 struct Writer {
     out: String,
+    /// Types whose fields are said to be those of the schema, where they first come up.
+    stated: Option<Vec<u16>>,
 }
 
 impl Writer {
@@ -25,7 +27,13 @@ impl Writer {
         let mut out = String::from("**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz**************************\n");
         out += "**PART1;\n**END_OF_HEADER*****************************************************\n";
         out += "T10 : test box17 SCH_1300000_13006 0 ";
-        Self { out }
+        Self { out, stated: None }
+    }
+
+    /// As xtopen writes files: without the base schema, and without the sides of edges.
+    fn stating() -> Self {
+        let out = Self::new().out.replace("17 SCH_1300000_13006", "9 sch_12000");
+        Self { out, stated: Some(Vec::new()) }
     }
 
     fn node(&mut self, kind: u16, index: u32, set: &[(Name, V)]) {
@@ -33,8 +41,9 @@ impl Writer {
         let fields = layout::fields(kind, BASE).expect("a type of the base schema");
         let mut values = String::new();
         let mut stated = None;
+        let is_left_out = |name| self.stated.is_some() && matches!((kind, name), (kind::EDGE | kind::VERTEX, Name::Halfedge));
         for field in &fields {
-            let given = field.name.and_then(find);
+            let given = field.name.filter(|name| !is_left_out(*name)).and_then(find);
             let width = match field.value {
                 Some(Value::Reals(count)) => usize::from(count),
                 _ => 1,
@@ -70,9 +79,14 @@ impl Writer {
             assert_eq!(list.len(), count, "type {kind}");
             write!(values, "{} ", list.join(" ")).unwrap();
         }
+        write!(self.out, "{kind} ").unwrap();
+        if let Some(kinds) = self.stated.as_mut().filter(|kinds| !kinds.contains(&kind)) {
+            kinds.push(kind);
+            self.out += "255 ";
+        }
         match stated {
-            Some(count) => write!(self.out, "{kind} {count} {index} {values}").unwrap(),
-            None => write!(self.out, "{kind} {index} {values}").unwrap(),
+            Some(count) => write!(self.out, "{count} {index} {values}").unwrap(),
+            None => write!(self.out, "{index} {values}").unwrap(),
         }
     }
 
@@ -95,8 +109,11 @@ fn v(p: [f64; 3]) -> V {
 
 /// A box of 40 x 30 x 10 mm with a hole of radius 5 through it, and a red face.
 pub(crate) fn holed_box() -> String {
+    write_box(Writer::new())
+}
+
+fn write_box(mut w: Writer) -> String {
     use Name as N;
-    let mut w = Writer::new();
     let corners: Vec<[f64; 3]> = (0..8).map(|i| [[0.0, 40.0, 40.0, 0.0][i % 4], [0.0, 0.0, 30.0, 30.0][i % 4], if i < 4 { 0.0 } else { 10.0 }]).collect();
     // Nodes are numbered in blocks.
     let (body, shell, region) = (1, 2, 3);
@@ -218,6 +235,17 @@ fn reads_a_box_with_a_hole() {
     assert!((volume - want_volume).abs() < want_volume * 0.01, "{volume} {want_volume}");
     assert!(mesh.colors.contains(&[255, 0, 0, 255]));
     assert_eq!(mesh.edges.as_ref().map(Vec::len), Some(14));
+}
+
+#[test]
+fn reads_files_that_state_fields_without_a_base_schema() {
+    let text = write_box(Writer::stating());
+    let scene = read(text.as_bytes()).unwrap();
+    assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+    let usual = read(holed_box().as_bytes()).unwrap();
+    assert_eq!(scene.meshes[0].triangles, usual.meshes[0].triangles);
+    assert_eq!(scene.meshes[0].positions, usual.meshes[0].positions);
+    assert_eq!(scene.meshes[0].edges, usual.meshes[0].edges);
 }
 
 #[test]

@@ -48,8 +48,14 @@ pub fn symbol(library: &str, name: &str) -> Option<Symbol> {
         ("WELD" | "WLD" | "WLDSA", "GB") => lines("0.36,0.1 0.36,0.82; 0.36,0.1 0.82,0.82"),
         ("WELD" | "WLD" | "WLDSA", "GFLB") => lines("0.36,0.1 0.36,0.82; 0.82,0.82 0.6,0.72 0.5,0.55 0.46,0.35 0.46,0.1"),
         ("WLDSA", "FLT") => lines("0.1,0.2 0.9,0.2"),
+        _ if number_in_flag(library, name).is_some() => lines("0.08,-0.6 0.08,1.6 1.9,0.5 0.08,-0.6"),
         _ => None,
     }
+}
+
+/// A flag points to a note by the number in it.
+pub fn number_in_flag<'a>(library: &str, name: &'a str) -> Option<&'a str> {
+    name.strip_prefix("Flag-").filter(|_| library.starts_with("FlagNotes"))
 }
 
 #[cfg(test)]
@@ -64,5 +70,6 @@ mod tests {
             assert!(lines_of(symbol.lines).iter().all(|line| line.len() > 1), "{name}");
         }
         assert!(symbol("MOD", "OTHER").is_none());
+        assert!(symbol("FlagNotes", "Flag-4").is_some() && symbol("MOD", "Flag-4").is_none());
     }
 }

@@ -57,8 +57,11 @@ impl Bodies {
                 }
             }
             for (_, edge) in &wires[part(&wires, body)] {
-                let edge = all.edge(*edge, &mut made);
-                all.shape.wire(edge);
+                // Not one of a face that does not name its sides.
+                if made.edges[edge.index as usize] == NONE {
+                    let edge = all.edge(*edge, None, &mut made);
+                    all.shape.wire(edge);
+                }
             }
         }
         all
@@ -82,7 +85,7 @@ impl Bodies {
             let mut fin = first;
             while let Some(side) = fin.filter(|_| sides.len() <= made.edges.len()) {
                 if let Some(edge) = side.follow_to(Name::Edge, kind::EDGE) {
-                    sides.push(Coedge::new(self.edge(edge, made), side.letter(Name::Sense) == b'-'));
+                    sides.push(Coedge::new(self.edge(edge, Some(side), made), side.letter(Name::Sense) == b'-'));
                 }
                 fin = side.follow_to(Name::Forward, kind::FIN).filter(|fin| Some(fin.index) != first.map(|first| first.index));
             }
@@ -98,12 +101,12 @@ impl Bodies {
         true
     }
 
-    fn edge(&mut self, edge: Node, made: &mut Made) -> u32 {
+    fn edge(&mut self, edge: Node, side: Option<Node>, made: &mut Made) -> u32 {
         let done = made.edges[edge.index as usize];
         if done != NONE {
             return done;
         }
-        let fins = fins(edge);
+        let fins = fins(edge.follow_to(Name::Halfedge, kind::FIN).or(side));
         let direct = edge.follow(Name::Curve).and_then(|curve| curves::curve(curve, &mut made.stock, DEEPEST));
         // An edge that only roughly fits has a curve on each of its faces,
         // which runs the way of that side.
@@ -174,9 +177,8 @@ fn place(vertex: Node) -> Option<Point> {
     vertex.follow_to(Name::Point, kind::POINT).map(|point| millimetres(point.vector(Name::Position)))
 }
 
-/// A side of an edge in each direction.
-fn fins<'a>(edge: Node<'a>) -> [Option<Node<'a>>; 2] {
-    let first = edge.follow_to(Name::Halfedge, kind::FIN);
+/// A side of an edge in each direction, from any of its sides.
+fn fins(first: Option<Node<'_>>) -> [Option<Node<'_>>; 2] {
     let mut found = [None; 2];
     let mut fin = first;
     // Where more than two faces meet, the sides form a ring.
@@ -209,7 +211,7 @@ fn body_of_shell(shell: Node) -> Option<u32> {
 
 /// The body of an edge that no face has.
 fn body_of_wire(edge: Node) -> Option<u32> {
-    if fins(edge).iter().flatten().any(|fin| fin.follow(Name::Loop).is_some()) {
+    if fins(edge.follow_to(Name::Halfedge, kind::FIN)).iter().flatten().any(|fin| fin.follow(Name::Loop).is_some()) {
         return None;
     }
     let owner = edge.follow(Name::Owner)?;

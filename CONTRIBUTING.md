@@ -72,6 +72,11 @@ stand in for them, and calls `start_nodes_again()` before it adds the real ones.
 `tests/unit/looks.test.ts` checks for every format that a model that grew is the
 same as one read in one go.
 
+Of a file from 64 MB on, an engine only gets what it reads. `needs` in the
+format's `index.ts` matches the names of these streams, or files in an archive;
+change it when the engine reads another one. `src/core/needed/` makes a smaller
+file of the same kind with them, so the engine does not notice.
+
 Where making the meshes takes most of the time, make the largest first:
 `largest_first` in the `brep` crate gives the order, and `reorder_meshes` tells
 the scene about it if its nodes have their mesh numbers already.
@@ -181,8 +186,8 @@ the first file is opened. They are generated too:
 ### The SolidWorks drawing engine
 
 `src/renderers/cad/solidworks/rust/` reads `.slddrw` files for the 2D viewer. It
-belongs to the workspace of the 3D engines and uses the file containers of the
-SolidWorks reader there. The build output in `src/renderers/cad/solidworks/engine/`
+belongs to the workspace of the 3D engines and uses the SolidWorks reader there:
+its file containers, and what it knows of display data for the shaded views. The build output in `src/renderers/cad/solidworks/engine/`
 is committed:
 
 ```bash
@@ -190,10 +195,32 @@ cd src/renderers/model && cargo test -p uniview-slddrw
 node scripts/build-model-engines.mjs slddrw   # in the root folder
 ```
 
-The tests write a drawing of their own (`src/sample.rs`), which is also the demo
-sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
+The tests write a drawing of their own (`src/sample.rs`) as each version of
+SolidWorks keeps it; one of them is the demo sample `plate.slddrw`. After a change to it, run them once with `WRITE_SAMPLE=1`.
 `src/letters.txt` has the strokes of the letters that stand in for SHX fonts;
-the DWG engine uses them, too.
+the engines for DWG files and Inventor drawings use them, too.
+
+### The Inventor drawing engine
+
+`src/renderers/cad/inventor/rust/` reads `.idw` files for the 2D viewer. It is a
+workspace of its own, and takes the files that read the container and its
+segments from the reader for Inventor parts (`src/renderers/model/inventor/rust`)
+and the letters and the writer of PNG files from the SolidWorks drawing engine: after a change to one of
+these, build this engine as well. The build output in
+`src/renderers/cad/inventor/engine/` is committed:
+
+```bash
+cd src/renderers/cad/inventor/rust && cargo test
+node scripts/build-model-engines.mjs idw   # in the root folder
+```
+
+A sheet has three segments. `...SMSegment` lists the objects on it in the order
+they are drawn, each with its place and a group of nodes; the groups of views and
+of the title block are in `...DLSegment`. The nodes are lines, curves, texts and
+triangles, and lists beside them say the layer, the weight, the dashes and whether
+they are visible. Whatever is not known is counted and shown as a note, never
+left out in silence. The tests write a drawing of their own (`src/sample.rs`),
+which is also the demo sample `bracket.idw`; `WRITE_SAMPLE=1` writes it again.
 
 ### Samples
 

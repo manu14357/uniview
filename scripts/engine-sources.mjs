@@ -23,6 +23,7 @@ const modelFolders = readdirSync(models).filter((name) => {
 export const ENGINES = {
   cad_engine: { crate: resolve(root, 'cad-engine'), out: resolve(renderers, 'cad/engine') },
   slddrw: { crate: resolve(renderers, 'cad/solidworks/rust'), out: resolve(renderers, 'cad/solidworks/engine') },
+  idw: { crate: resolve(renderers, 'cad/inventor/rust'), out: resolve(renderers, 'cad/inventor/engine') },
   tiff: { crate: resolve(renderers, 'image/rust'), out: resolve(renderers, 'image/engine') },
   ...Object.fromEntries(
     [
@@ -37,10 +38,14 @@ export const ENGINES = {
  * folders of the computer that builds are not to be part of an engine.
  */
 export function cargoEnv(flags = []) {
+  const { CARGO_HOME, CARGO_TARGET_DIR, RUSTUP_HOME } = process.env;
   const folders = [
-    [homedir(), '/home'],
-    [process.env.CARGO_HOME ?? resolve(homedir(), '.cargo'), '/cargo'],
-    [root, '/uniview'], // the last one that fits counts
+    [homedir(), '~'],
+    [RUSTUP_HOME ?? resolve(homedir(), '.rustup'), '/rustup'],
+    [CARGO_HOME ?? resolve(homedir(), '.cargo'), '/cargo'],
+    [root, '/uniview'],
+    // Build scripts of packages write sources there. The last one that fits counts.
+    ...(CARGO_TARGET_DIR ? [[resolve(CARGO_TARGET_DIR), '/target']] : []),
   ];
   const remap = folders.map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
   return { ...process.env, CARGO_ENCODED_RUSTFLAGS: [...flags, ...remap].join('\x1f') };

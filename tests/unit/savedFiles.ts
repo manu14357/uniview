@@ -151,3 +151,70 @@ export function compound(path: string, content: Uint8Array): Buffer {
   body.set(content);
   return Buffer.concat([head, links, directory, miniLinks, body]);
 }
+
+/** The number of links in a sector. */
+const LINKS = SECTOR / 4;
+const HEADER_TABLES = 109;
+
+export interface Grown {
+  file: Buffer;
+  /** The sectors of the lists that say where the tables of links are. */
+  lists: number[];
+}
+
+/**
+ * A large compound file as it is after a program saved it many times: tables
+ * of links lie all over it, more than the header can name, and the directory
+ * and the content are at its end. A file with the same stream is embedded, and
+ * comes first in the directory. `moveLists` puts the lists where no other file has them.
+ */
+export function grown(path: string, content: Uint8Array, embedded: Uint8Array, moveLists = false): Grown {
+  const count = 45_000;
+  const file = Buffer.alloc((count + 1) * SECTOR);
+  const tables = Array.from({ length: Math.ceil(count / LINKS) }, (_, table) => Math.max(table * LINKS - (table % 8), 0));
+  const eachList = LINKS - 1;
+  const lists = Array.from({ length: Math.ceil((tables.length - HEADER_TABLES) / eachList) }, (_, list) =>
+    moveLists ? 900 + list * 2000 : (HEADER_TABLES + list * eachList) * LINKS - 9,
+  );
+  const link = (from: number, to: number) => file.writeUInt32LE(to, (tables[Math.floor(from / LINKS)] + 1) * SECTOR + (from % LINKS) * 4);
+  const chain = (sectors: number[]) => sectors.forEach((sector, i) => link(sector, sectors[i + 1] ?? END));
+  for (const table of tables) file.fill(0xff, (table + 1) * SECTOR, (table + 2) * SECTOR);
+
+  const store = (data: Uint8Array, start: number) => {
+    const sectors = Array.from({ length: Math.ceil(data.length / SECTOR) }, (_, i) => start + i);
+    sectors.forEach((sector, i) => file.set(data.subarray(i * SECTOR, (i + 1) * SECTOR), (sector + 1) * SECTOR));
+    chain(sectors);
+    return start;
+  };
+  const folders = [1, 2, count - 300, count - 260];
+  chain(folders);
+  const entry = (index: number, name: string, kind: number, [left, right, child]: number[], start = 0, size = 0) => {
+    const at = (folders[index >> 2] + 1) * SECTOR + (index % 4) * 128;
+    Buffer.from(name, 'utf16le').copy(file, at);
+    file.writeUInt16LE((name.length + 1) * 2, at + 64);
+    file[at + 66] = kind;
+    [left, right, child, start, size].forEach((value, i) => file.writeUInt32LE(value, at + [68, 72, 76, 116, 120][i]));
+  };
+  entry(0, 'Root Entry', 5, [FREE, FREE, 5]);
+  entry(1, 'LocalDocs', 1, [FREE, FREE, 2]);
+  entry(2, path, 2, [FREE, FREE, FREE], store(embedded, 40), embedded.length);
+  entry(5, 'RSeStorage', 1, [1, 13, FREE]);
+  entry(13, path, 2, [FREE, FREE, FREE], store(content, count - 200), content.length);
+
+  const names = (list: number) => tables.slice(HEADER_TABLES + list * eachList, HEADER_TABLES + (list + 1) * eachList);
+  lists.forEach((sector, list) => {
+    const at = (sector + 1) * SECTOR;
+    file.fill(0xff, at, at + SECTOR);
+    names(list).forEach((table, i) => file.writeUInt32LE(table, at + i * 4));
+    file.writeUInt32LE(lists[list + 1] ?? END, at + eachList * 4);
+  });
+  file.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  file.writeUInt16LE(9, 30);
+  file.writeUInt16LE(6, 32);
+  file.writeUInt32LE(folders[0], 48);
+  file.writeUInt32LE(4096, 56);
+  file.writeUInt32LE(END, 60);
+  file.writeUInt32LE(lists[0], 68);
+  for (let i = 0; i < HEADER_TABLES; i++) file.writeUInt32LE(tables[i], 76 + i * 4);
+  return { file, lists };
+}

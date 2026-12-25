@@ -54,11 +54,14 @@ pub struct Segment {
     name: &'static str,
     version: u8,
     records: Vec<(&'static str, Vec<u8>)>,
+    /// What other segments know it by, and what it knows of others.
+    pub id: u8,
+    pub links: Vec<(u8, u16)>,
 }
 
 impl Segment {
     pub fn new(name: &'static str, version: u8) -> Self {
-        Self { name, version, records: Vec::new() }
+        Self { name, version, records: Vec::new(), id: 0, links: Vec::new() }
     }
 
     pub fn len(&self) -> usize {
@@ -69,7 +72,7 @@ impl Segment {
         &mut self.records[index].1
     }
 
-    fn is_wide(&self) -> bool {
+    pub fn is_wide(&self) -> bool {
         self.version <= 14
     }
 
@@ -156,6 +159,24 @@ impl Segment {
         self.add(PLACED, record.concat());
     }
 
+    /// The tables at the end, each with its length behind it: the segments
+    /// that are linked to, the targets in them, one that is not read, the
+    /// links, and one of a fixed length with an identifier.
+    fn links(&self) -> Vec<u8> {
+        let number = |v: u16| v.to_le_bytes();
+        let table = |items: Vec<Vec<u8>>| {
+            let data = [u32s(&[items.len() as u32]), items.concat()].concat();
+            [&data[..], &u32s(&[data.len() as u32])].concat()
+        };
+        let mut segments: Vec<u8> = self.links.iter().map(|(segment, _)| *segment).collect();
+        segments.dedup();
+        let place = |wanted: u8| segments.iter().position(|segment| *segment == wanted).unwrap() as u16;
+        let targets = segments.iter().map(|segment| [&[7; 16][..], &number(place(*segment)), &number(1)].concat());
+        let links = self.links.iter().map(|(segment, record)| [place(*segment), 0, 0, *record].map(number).concat());
+        let segments = segments.iter().map(|segment| [&[*segment; 16][..], &[0; 16]].concat());
+        [table(segments.collect()), table(targets.collect()), table(Vec::new()), table(links.collect()), vec![0; 4 + 18 * 4 + 16]].concat()
+    }
+
     /// The two streams of the segment.
     pub fn streams(&self, names: [&'static str; 2], zstd: bool) -> Streams {
         let pack = |data: Vec<u8>| match zstd {
@@ -177,6 +198,7 @@ impl Segment {
             table(0, Vec::new()),
             table(0, Vec::new()),
             table(kinds.len(), ids.collect()),
+            self.links(),
         ];
         let title = b"RSe Meta Stream Version 8";
         let mut numbers = [0; 16];
@@ -188,7 +210,8 @@ impl Segment {
             &8u16.to_le_bytes(),
             &numbers,
             &text(self.name),
-            &[0; 28],
+            &[self.id; 16],
+            &[0; 12],
             &u32s(&[2]),
             b"on",
             &u32s(&[0]),
@@ -258,6 +281,7 @@ pub fn file(segments: &[Streams], document: Vec<u8>) -> Vec<u8> {
 }
 
 const SECTOR: usize = 512;
+const PICTURES: &str = "RefdFiles";
 
 /// Adds data to a list of sectors of this size, the last one first so that it
 /// is in pieces, and gives back the first. `next` says what follows each.
@@ -273,8 +297,9 @@ fn add_chain(sectors: &mut Vec<u8>, next: &mut Vec<u32>, size: usize, data: &[u8
 }
 
 /// A compound file. Streams that begin with M and B are in the folder of the
-/// document; those with a path are in a folder of another one.
-fn compound(streams: &Streams) -> Vec<u8> {
+/// document, and pictures in one of their own in it; others with a path are in
+/// a folder of another document.
+pub fn compound(streams: &Streams) -> Vec<u8> {
     let (mut sectors, mut next) = (Vec::new(), Vec::new());
     let (mut small, mut next_small) = (Vec::new(), Vec::new());
     let entry = |name: &str, kind: u8, [right, child]: [u32; 2], start: u32, size: usize| {
@@ -288,17 +313,23 @@ fn compound(streams: &Streams) -> Vec<u8> {
         entry.extend(u32s(&[start, size as u32, 0]));
         entry
     };
-    // The root, its two folders, and the streams one beside the other.
+    // The root, its folders, and the streams one beside the other.
     let folder = |name: &str| match name.split_once('/') {
+        Some((PICTURES, _)) => 3,
         Some(_) => 0,
         None if name.starts_with(['M', 'B']) => 1,
         None => 2,
     };
     let in_folder = |wanted: usize| (0..streams.len()).filter(move |i| folder(streams[*i].0) == wanted);
-    let first = |wanted: usize| in_folder(wanted).next().map_or(u32::MAX, |i| i as u32 + 3);
-    let mut entries = [entry("Other", 1, [2, first(0)], 0, 0), entry("RSeStorage", 1, [first(2), first(1)], 0, 0)].concat();
+    let first = |wanted: usize| in_folder(wanted).next().map_or(u32::MAX, |i| i as u32 + 4);
+    let folders = [
+        entry("Other", 1, [2, first(0)], 0, 0),
+        entry("RSeStorage", 1, [first(2), 3], 0, 0),
+        entry(PICTURES, 1, [first(1), first(3)], 0, 0),
+    ];
+    let mut entries = folders.concat();
     for (i, (name, data)) in streams.iter().enumerate() {
-        let right = in_folder(folder(name)).find(|other| *other > i).map_or(u32::MAX, |i| i as u32 + 3);
+        let right = in_folder(folder(name)).find(|other| *other > i).map_or(u32::MAX, |i| i as u32 + 4);
         let start = match data.len() {
             ..4096 => add_chain(&mut small, &mut next_small, 64, data),
             _ => add_chain(&mut sectors, &mut next, SECTOR, data),

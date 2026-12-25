@@ -44,6 +44,7 @@ describe('SolidWorks drawings', () => {
     expect(scene.fillCount).toBe(39); // thirteen arrow heads
     expect(scene.patternCount).toBe(2);
     expect(scene.stats.skipped).toBe(0);
+    expect(scene.notes).toEqual([]);
     const title = scene.labels.find((label) => label.t === 'PLATE WITH RECESS');
     expect(title).toMatchObject({ f: 'Arial', x: 38, ax: [1, 0], l: 0 });
     expect(title?.em).toBeCloseTo(7 * (4 / 3), 3);

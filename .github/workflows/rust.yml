@@ -40,6 +40,7 @@ jobs:
       matrix:
         include:
           - { name: 3D models, folder: src/renderers/model }
+          - { name: Inventor drawings, folder: src/renderers/cad/inventor/rust }
           - { name: Documents, folder: src/renderers }
           - { name: PDF library, folder: src/renderers/pdf/pagerust }
           - { name: PDF engine, folder: src/renderers/pdf/rust }

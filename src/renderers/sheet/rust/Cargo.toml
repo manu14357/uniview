@@ -9,6 +9,11 @@ description = "Spreadsheet engine of UniView"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["engine"]
+# What the page calls. Other engines leave it out.
+engine = []
+
 [dependencies]
 js-sys.workspace = true
 memchr.workspace = true

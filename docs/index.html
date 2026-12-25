@@ -291,7 +291,7 @@
       <p class="eyebrow">Open-source React component &middot; MIT</p>
       <h1>Preview CAD models and documents in any React app.</h1>
       <p class="lead">
-        UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG and SolidWorks drawings, PDF,
+        UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG, SolidWorks and Inventor drawings, PDF,
         Word, Excel, PowerPoint, images and email with one component. It reads them with its own Rust
         engines, in the browser: no plugin, no conversion server, and the file is never uploaded.
       </p>
@@ -423,6 +423,7 @@
             <li><span class="name"><span class="mark" style="--logo:url(logos/autocad.svg);--brand:#E51050"></span>AutoCAD DWG</span><span>.dwg .dwt .dws</span></li>
             <li><span class="name"><span class="mark" style="--logo:url(logos/autocad.svg);--brand:#E51050"></span>DXF</span><span>.dxf</span></li>
             <li><span class="name"><span class="mark" style="--logo:url(logos/dassaultsystemes.svg);--brand:#005386"></span>SolidWorks drawings</span><span>.slddrw</span></li>
+            <li><span class="name"><span class="mark" style="--logo:url(logos/autodesk.svg);--brand:#000000"></span>Inventor drawings</span><span>.idw</span></li>
           </ul>
           <p class="note">Layers, model space, paper layouts and sheets, linetypes and lineweights. Export to vector PDF, SVG or PNG.</p>
         </div>
@@ -477,7 +478,7 @@
           <li><strong>In a worker</strong>Files are read away from the page, so your app keeps responding, also with a file of several hundred megabytes.</li>
           <li><strong>Only what is needed</strong>An engine is downloaded the first time its format is opened, or <a href="#preload">earlier if you ask for it</a>. The engine of a 3D format is 0.06 to 0.3 MB.</li>
           <li><strong>Large models grow</strong>The first parts of a 160 MB STEP file appear after about a second. It can be turned while the rest is read.</li>
-          <li><strong>Gigabytes are fine</strong>STEP, text and CSV files are read in pieces: a STEP file of 2.2 GB opens in 17 seconds. The other formats can have up to 2.1 GB.</li>
+          <li><strong>Gigabytes are fine</strong>STEP, text and CSV files are read in pieces: a STEP file of 2.2 GB opens in 17 seconds. Of SolidWorks, NX, JT, Inventor, Solid Edge, Fusion, USDZ and GLB files only the parts that are shown are read, and only these count. TIFF images can have any size. The other formats can have up to 2.1 GB.</li>
         </ul>
       </div>
     </div>
@@ -527,7 +528,7 @@
 
       <div class="doc" id="picture">
         <h3>A picture instead of the 3D model</h3>
-        <p>Most CAD programs save a small picture of a part or assembly in its file. <code>previewImg</code> shows that picture as large as the view, with an icon in the toolbar that opens the model. Until then only a few small parts of the file are read, and no engine is loaded. For files up to 25 MB without a picture, such as STEP and JT, one is drawn from the model.</p>
+        <p>Most CAD programs save a small picture of a part or assembly in its file. <code>previewImg</code> shows that picture as large as the view, with an icon in the toolbar that opens the model. Until then only a few small parts of the file are read, and no engine is loaded. For files without a picture, such as STEP, up to 25 MB, or 150 MB on the user's computer, one is drawn from the model, and for most larger JT files from their coarse shapes.</p>
 <pre><code>&lt;UniView file={fileOrUrl} previewImg /&gt;
 
 <span class="m">// or only the picture, for your own cards and search results; also in Node.js</span>
@@ -565,7 +566,7 @@ setModelCacheLimit(500_000_000); <span class="m">// in bytes; 0 keeps nothing</s
 <span class="k">const</span> base = <span class="s">'https://cdn.example.com/uniview/engines/'</span>;
 setDocumentEngineBase(base); <span class="m">// pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, ...</span>
 setModelEngineBase(base);    <span class="m">// step_bg.wasm, nx_bg.wasm, ...</span>
-setCadEngineUrl(base + <span class="s">'cad_engine_bg.wasm'</span>); <span class="m">// DWG and DXF; slddrw_bg.wasm is looked for next to it</span></code></pre>
+setCadEngineUrl(base + <span class="s">'cad_engine_bg.wasm'</span>); <span class="m">// DWG and DXF; slddrw_bg.wasm and idw_bg.wasm are looked for next to it</span></code></pre>
         <p class="after">Serve <code>.wasm</code> files compressed (gzip or Brotli) with a long cache lifetime.</p>
       </div>
 
@@ -607,6 +608,7 @@ setCadFonts({
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
               <tr><td><code>allowReport</code></td><td><code>boolean</code></td><td>When a file cannot be shown, offer a link that opens a new issue on UniView's GitHub page, without the file's name or content. Default <code>true</code></td></tr>
               <tr><td><code>previewImg</code></td><td><code>boolean</code></td><td>3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model. Default <code>false</code></td></tr>
+              <tr><td><code>previewLimit</code></td><td><code>number</code></td><td>With <code>previewImg</code>: how many bytes may be read to draw a picture of a model whose file holds none. Default 25 MB, or 150 MB for a file on the user's computer</td></tr>
               <tr><td><code>initialPage</code></td><td><code>number</code></td><td>First page for PDF, Word, PowerPoint and multi-page TIFF</td></tr>
               <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on screen: format, size, pages, layers, load time</td></tr>
               <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>It could not be shown, with a code and a message</td></tr>

@@ -30,12 +30,13 @@ export const FLAG_ADAPTIVE = 1;
 export const FLAG_BACKGROUND = 2;
 
 /** The kinds of drawings, each with a reader of its own. */
-export type CadKind = 'dwg' | 'dxf' | 'slddrw';
+export type CadKind = 'dwg' | 'dxf' | 'slddrw' | 'idw';
 
 /**
  * Text drawn by the browser with a system font: what the stroke font for DWG
  * files lacks (Japanese, Chinese, Korean, full-width Latin; see
- * `cad-engine/src/labels.rs`), and the text of SolidWorks drawings. Positions
+ * `cad-engine/src/labels.rs`), and the text of SolidWorks and
+ * Inventor drawings. Positions
  * are relative to the scene origin.
  */
 export interface CadLabel {
@@ -113,6 +114,8 @@ export interface CadScene {
   labels: CadLabel[];
   pictures: CadPicture[];
   layerNames: string[];
+  /** What is missing of the layout, in sentences to show. */
+  notes: string[];
   stats: { strokes: number; fills: number; skipped: number; truncated: boolean };
   compileMs: number;
 }

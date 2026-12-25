@@ -86,6 +86,7 @@ function makeScene(parts: {
     labels: parts.labels ?? [],
     pictures: [],
     layerNames: ['0', 'NOTES'],
+    notes: [],
     stats: { strokes: 0, fills: 0, skipped: 0, truncated: false },
     compileMs: 0,
   };

@@ -10,9 +10,10 @@ import {
 import { ControlsContext, createControlsStore } from './controls';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
-import { MOST_BYTES, TooLargeError } from './largeFile';
+import { largeBlob, MOST_BYTES, TooLargeError } from './largeFile';
 import { FetchError, loadSource, nameFromUrl, type LoadedSource } from './loadSource';
 import type { DocumentInfo, FormatFamily, RendererProps, SupportedFormat, UniViewProps, ViewerError } from './types';
+import { isZip } from '../preview/archive';
 import { previewModel, type ModelPreview } from '../preview/readPreview';
 import { ErrorPanel, LoadingPanel, RendererBoundary } from '../ui/Panels';
 import { createLoadClock } from '../ui/LoadTime';
@@ -134,19 +135,25 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
   };
 }
 
-/** Larger models without a picture are not read for one: the user decides whether to open them. */
+/** No more than this is downloaded for a picture: the user decides whether to open a larger model without one. */
 const LARGEST_DRAWN = 25e6;
+/** The same for a file on the user's computer, which is only read. */
+const LARGEST_LOCAL_DRAWN = 150e6;
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
 /** Web pages larger than this are shown as their source. */
 const LARGEST_PAGE = 256 * 1024 * 1024;
 
+/** Names of all files in a document but films and sounds. */
+const NO_MEDIA = /^(?!.*\.(mp4|m4v|mov|avi|wmv|asf|mpe?g|mkv|webm|mp3|m4a|wav|wma|aac|aiff?)$)/i;
+
 /** The viewer that reads a large file in pieces, if one does. */
 function largeFamily(format: SupportedFormat, size: number): FormatFamily | null {
   const family = formatFamily(format);
   if (family === 'html') return size > LARGEST_PAGE ? 'text' : null;
   if (format === 'csv' || format === 'tsv') return size > MOST_BYTES ? 'text' : family;
+  if (format === 'tiff') return family;
   return family === 'model' || (family === 'text' && format !== 'rtf') ? family : null;
 }
 
@@ -168,6 +175,7 @@ export function UniView({
   allowDownload = true,
   allowReport = true,
   previewImg = false,
+  previewLimit,
   initialPage = 1,
   onLoad,
   onError,
@@ -198,6 +206,7 @@ export function UniView({
   const told = useRef({ loadId: 0, ready: false, failed: false });
   const firstPage = useLatest(initialPage);
   const themeRef = useLatest(resolvedTheme);
+  const resolver = useLatest(resolveFile);
 
   const fail = useCallback(
     (error: ViewerError, source?: LoadedSource) => {
@@ -226,7 +235,8 @@ export function UniView({
     if (wantsPicture && mayBeModel) {
       // Most pictures are there sooner than this takes to be drawn.
       const slow = setTimeout(showLoading, 100);
-      previewModel(file, { fileName, explicit: explicitFormat, signal: controller.signal })
+      const most = previewLimit ?? (file instanceof Blob ? LARGEST_LOCAL_DRAWN : LARGEST_DRAWN);
+      previewModel(file, { fileName, explicit: explicitFormat, most, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
           if (!preview) {
@@ -234,7 +244,7 @@ export function UniView({
             return;
           }
           const shown = { phase: 'preview', preview, startedAt, loadId: ++loadCounter.current } as const;
-          if (preview.picture || preview.size > LARGEST_DRAWN || typeof Worker === 'undefined') {
+          if (preview.picture || typeof Worker === 'undefined') {
             setState(shown);
             return;
           }
@@ -242,7 +252,15 @@ export function UniView({
           clock.set({ startedAt });
           const { signal } = controller;
           import('../preview/drawnPicture')
-            .then(({ drawPicture }) => drawPicture(file, preview, { fileName, explicit: explicitFormat, theme: themeRef.current, signal }))
+            .then(({ drawPicture }) => drawPicture(file, preview, {
+                fileName,
+                explicit: explicitFormat,
+                theme: themeRef.current,
+                resolveFile: resolver.current,
+                most,
+                signal,
+              }),
+            )
             .catch(() => null) // opening the model tells what is wrong with it
             .then((picture) => {
               if (signal.aborted) picture?.image.close();
@@ -278,18 +296,28 @@ export function UniView({
         const known = recall.found;
         let format = known?.format ?? detectFormat({ ...source, explicit: explicitFormat });
         if (source.large && !(format && largeFamily(format, source.large.size))) {
-          const { size } = source.large;
-          if (size > MOST_BYTES) {
-            const cause = new TooLargeError(size);
+          const { large } = source;
+          // Films and sounds are most of a large presentation, and not played.
+          const needs = isZip(new Uint8Array(source.data)) ? NO_MEDIA : undefined;
+          const { neededBlock } = await import('./needed');
+          const onProgress = (progress: number) => setState({ phase: 'loading', progress });
+          const block = neededBlock(large, needs, onProgress).then((piece) => (piece instanceof Blob ? large.whole(onProgress) : piece));
+          const data = await block.catch((cause: unknown) => {
+            if (!(cause instanceof TooLargeError)) throw cause;
             fail({ code: 'PARSE_FAILED', message: cause.message, format: format ?? undefined, cause }, source);
-            return;
-          }
-          const data = await source.large.whole((progress) => setState({ phase: 'loading', progress }));
+          });
+          if (!data) return;
           if (controller.signal.aborted) return;
-          source = { ...source, data, large: undefined };
+          source = { ...source, data, large: undefined, original: data.byteLength < large.size ? large : undefined };
           format = detectFormat({ ...source, explicit: explicitFormat });
         }
-        const size = known?.fileSize ?? source.large?.size ?? source.data.byteLength;
+        if (source.large && !source.large.blob && format === 'tiff') {
+          // Its engine takes what it shows from a file that the browser keeps.
+          const blob = await source.large.toBlob((progress) => setState({ phase: 'loading', progress }));
+          if (controller.signal.aborted) return;
+          source = { ...source, large: await largeBlob(blob, controller.signal) };
+        }
+        const size = known?.fileSize ?? (source.large ?? source.original)?.size ?? source.data.byteLength;
         if (!size && !(format && MAY_BE_EMPTY.has(formatFamily(format)))) {
           fail({ code: 'PARSE_FAILED', message: 'This file is empty.', format: format ?? undefined }, source);
           return;
@@ -342,7 +370,7 @@ export function UniView({
       if (drawing) dropCadRead(drawing); // also when the viewer has it, which is about to go
       dropRead?.(); // nothing to drop once the viewer took it
     };
-  }, [file, fileName, explicitFormat, wantsPicture, attempt, fail, firstPage, themeRef, clock]);
+  }, [file, fileName, explicitFormat, wantsPicture, previewLimit, attempt, fail, firstPage, themeRef, resolver, clock]);
 
   // Report page and zoom changes published by the active renderer.
   useEffect(() => {
@@ -373,9 +401,9 @@ export function UniView({
   const download = useCallback(() => {
     const name = source?.name ?? preview?.name;
     if (!name) return;
-    const save = async ({ data, large, mime }: LoadedSource) =>
-      downloadBlob(new Blob([large ? await large.toBlob() : data], { type: mime ?? undefined }), name);
-    if (source && ((!isRemembered && !source.large) || !file)) {
+    const save = async ({ data, large, original = large, mime }: LoadedSource) =>
+      downloadBlob(new Blob([original ? await original.toBlob() : data], { type: mime ?? undefined }), name);
+    if (source && ((!isRemembered && !source.large && !source.original) || !file)) {
       void save(source);
       return;
     }

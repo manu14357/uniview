@@ -5,11 +5,13 @@ use std::collections::HashMap;
 
 use crate::commands::{Command, Font, List, Point, Style};
 use crate::curves::{self, length, Curve, P};
-use crate::document::{Document, Transform};
+use crate::document::{Document, View};
 use crate::fill;
 use crate::letters::{lines_of, Letter, Letters, CAPITAL, SPACE};
 use crate::outlines::{each_edge, Edge, Head, Tangents};
+use crate::shading::{Corner, Painted, Shaded};
 use crate::symbols;
+use crate::tables::{Side, Stroke, Table, Text};
 
 /// Vertex flag: the colour follows the background, as black does.
 const FLAG_ADAPTIVE: u8 = 1;
@@ -24,7 +26,7 @@ const DASH_UNIT: f64 = 5.08;
 const INCH: f64 = 25.4;
 /// The size of a font for a text height of 1.
 const EM: f64 = 4.0 / 3.0;
-/// The size of text before the first font.
+/// In points.
 const USUAL_POINTS: u32 = 12;
 /// What an `i16` turn of the largest size stands for, in radians.
 const FULL_TURN: f64 = 0.5;
@@ -69,8 +71,10 @@ pub struct Label {
     pub text: String,
     pub font: String,
     pub bold: bool,
-    /// The start of the base line.
+    /// A place on the base line, and which one of the text that is. It counts
+    /// where the width is not known.
     pub at: P,
+    pub side: Side,
     pub angle: f64,
     /// The size of the font.
     pub em: f64,
@@ -129,9 +133,14 @@ pub struct Plot<'a> {
     pub dots: Vec<Vertex>,
     pub fills: Vec<Vertex>,
     pub labels: Vec<Label>,
+    /// Views with many triangles: their corners from the middle of the sheet, and
+    /// picture files.
+    pub pictures: Vec<([f32; 4], Vec<u8>)>,
     pub lines: usize,
     /// What is not drawn because it is not known.
     pub skipped: usize,
+    /// Views of which only the lines are drawn.
+    pub without_shading: usize,
 }
 
 impl<'a> Plot<'a> {
@@ -153,8 +162,10 @@ impl<'a> Plot<'a> {
             dots: Vec::new(),
             fills: Vec::new(),
             labels: Vec::new(),
+            pictures: Vec::new(),
             lines: 0,
             skipped: 0,
+            without_shading: 0,
         }
     }
 
@@ -200,8 +211,7 @@ impl<'a> Plot<'a> {
 
     pub fn draw(&mut self, list: List) {
         let pen = Pen { rgb: [0; 3], layer: self.no_layer, pattern: 0, weight: WEIGHTS[0] };
-        let font = Font { height: -1.0, points: USUAL_POINTS, angle: 0.0, flags: 0, name: "Arial".into(), width: 1.0 };
-        self.run(list, &mut State { pen, font, area: None });
+        self.run(list, &mut State { pen, font: usual_font(), area: None });
     }
 
     fn run(&mut self, list: List, state: &mut State) {
@@ -299,24 +309,96 @@ impl<'a> Plot<'a> {
         self.fills.extend(fill::triangles(area).into_iter().map(|p| vertex(p, pen, FLAG_LINEWORK)));
     }
 
+    /// The parts in a view that was saved shaded.
+    pub fn shade(&mut self, shaded: Shaded) {
+        let pen = self.kind("Visible", 1);
+        if let Some(Painted { corners: [x0, y0, x1, y1], file }) = shaded.picture {
+            let [x, y] = self.middle.map(|v| v * MM);
+            self.pictures.push(([x0 - x, y0 - y, x1 - x, y1 - y].map(|v| v as f32), file));
+        }
+        self.fills.extend(shaded.triangles.into_iter().flatten().map(|Corner { at, rgba }| {
+            let at = [at[0] - self.middle[0] * MM, at[1] - self.middle[1] * MM];
+            let [r, g, b, _] = rgba;
+            Vertex { rgba, ..vertex(at, Pen { rgb: [r, g, b], ..pen }, 0) }
+        }));
+        for line in shaded.lines {
+            let points: Vec<P> = line.iter().map(|p| [p[0] - self.middle[0] * MM, p[1] - self.middle[1] * MM]).collect();
+            // A chain of edges goes around corners, and the triangles below are
+            // not round either.
+            self.line(&points, Curve::Straight, pen);
+        }
+    }
+
+    /// An embedded table in its rectangle: left, bottom, right and top in metres.
+    pub fn table(&mut self, table: &Table, [x0, y0, x1, y1]: [f64; 4]) {
+        let (across, up) = ((x1 - x0) * MM / table.width, (y1 - y0) * MM / table.height);
+        let [left, top] = self.place([x0, y1, 0.0]);
+        let place = |[x, y]: P| [left + x * across, top - y * up];
+        let layer = self.no_layer;
+        let pen = |rgb: [u8; 3], width: f64| Pen { rgb, layer, pattern: 0, weight: (width * up * 100.0).clamp(1.0, 255.0) as u8 };
+        for ([x0, y0, x1, y1], rgb) in &table.fills {
+            let [a, b, c, d] = [[*x0, *y0], [*x1, *y0], [*x1, *y1], [*x0, *y1]].map(|p| vertex(place(p), pen(*rgb, 1.0), 0));
+            self.fills.extend([a, b, c, a, c, d]);
+        }
+        for Stroke { from, to, width, rgb } in &table.lines {
+            self.line(&[place(*from), place(*to)], Curve::Straight, pen(*rgb, *width));
+        }
+        for Text { text, font, size, bold, at, side, angle, rgb, underline } in &table.texts {
+            let em = size * up;
+            if let Some(width) = underline {
+                let start = match side {
+                    Side::Left => 0.0,
+                    Side::Middle => width / 2.0,
+                    Side::Right => *width,
+                };
+                let ends = [-start, width - start].map(|x| place([at[0] + x, at[1] + 0.12 * size]));
+                self.line(&ends, Curve::Straight, pen(*rgb, 0.05 * size));
+            }
+            self.labels.push(Label {
+                text: text.clone(),
+                font: font.clone(),
+                bold: *bold,
+                at: place(*at),
+                side: *side,
+                angle: *angle,
+                em,
+                width: Width::Factor(across / up),
+                rgb: *rgb,
+                layer,
+            });
+        }
+    }
+
     /// The edges of the parts in a view.
-    pub fn edges(&mut self, data: &[u8], head: Head, version: u32, to_view: &Transform, to_sheet: &Transform) {
+    pub fn edges(&mut self, data: &[u8], head: Head, version: u32, view: &View) {
         let visible = self.kind("Visible", 1);
         let tangents = match head.tangents {
             Tangents::Styled => Some([self.kind("TanVisible", 0), self.kind("TanHidden", 0)]),
             Tangents::Solid => Some([visible, self.kind("TanHidden", 0)]),
             Tangents::Removed => None,
         };
-        let [hidden, hatch, border] = ["Hidden", "Crosshatch", "Detail"].map(|name| self.kind(name, 0));
-        // Views that show a part of another view have their edges in view coordinates.
-        let is_flat = head.direction == [0.0, 0.0, 1.0] && to_view.axes[2] != head.direction;
+        let [hidden, hatch, border, explode] = ["Hidden", "Crosshatch", "Detail", "Explodelines"].map(|name| self.kind(name, 0));
         let mut points: Vec<P> = Vec::new();
         each_edge(data, head, version, |kind, line| {
+            // The edges of a shaded view come with it: these are also there
+            // where they cannot be seen.
+            if view.model.is_some() && !matches!(kind, Edge::SectionHatch | Edge::DetailBorder | Edge::Explode) {
+                return;
+            }
+            // A shaded detail ends without a line.
+            if view.clip.is_some() && kind == Edge::DetailBorder {
+                return;
+            }
+            // Nothing shows through a shaded part, also when only its lines are known.
+            if view.is_shaded && matches!(kind, Edge::Hidden | Edge::HiddenTangent) {
+                return;
+            }
             let pen = match (kind, tangents) {
                 (Edge::Visible, _) => visible,
                 (Edge::Hidden, _) => hidden,
                 (Edge::SectionHatch, _) => hatch,
                 (Edge::DetailBorder, _) => border,
+                (Edge::Explode, _) => explode,
                 (Edge::Tangent, Some([seen, _])) => seen,
                 (Edge::HiddenTangent, Some([_, hidden])) => hidden,
                 (Edge::Tangent | Edge::HiddenTangent, None) => return,
@@ -332,8 +414,8 @@ impl<'a> Plot<'a> {
             };
             points.clear();
             for point in line.points() {
-                let point = if is_flat { [0, 1, 2].map(|i| point[i] + to_sheet.offset[i]) } else { to_sheet.apply(to_view.apply(point)) };
-                let point = self.place(point);
+                let point = if head.is_flat { point } else { view.to_view.apply(point) };
+                let point = self.place(view.to_sheet.apply(point));
                 if points.last().is_none_or(|last| length(*last, point) > SAME) {
                     points.push(point);
                 }
@@ -402,6 +484,7 @@ impl<'a> Plot<'a> {
                 font: font.name.trim_start_matches('@').to_owned(),
                 bold,
                 at: start,
+                side: Side::Left,
                 angle: font.angle,
                 em,
                 width: if width > 0.0 { Width::Fit(width) } else { Width::Factor(font.width) },
@@ -439,7 +522,16 @@ impl<'a> Plot<'a> {
             let points: Vec<P> = (0..=PARTS).map(on).map(|(sin, cos)| place([x + radius * cos, y + radius * sin])).collect();
             self.line(&points, Curve::Even(turn * height.signum()), pen);
         }
+        if let Some(number) = symbols::number_in_flag(library, name) {
+            let font = Font { height: 0.52 * height / MM, angle, ..usual_font() };
+            self.text(place([0.42, 0.1]), number, None, &State { pen, font, area: None });
+        }
     }
+}
+
+/// The font of text before the first one.
+fn usual_font() -> Font {
+    Font { height: -1.0, points: USUAL_POINTS, angle: 0.0, flags: 0, name: "Arial".into(), width: 1.0 }
 }
 
 fn vertex(at: P, pen: Pen, flags: u8) -> Vertex {

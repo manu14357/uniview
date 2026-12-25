@@ -50,6 +50,28 @@ test('shows and finds the end of a very long line', async ({ page }) => {
   await expect(page.locator('.uv-wline', { hasText: 'second line' }).locator('.uv-line-no')).toHaveText('2');
 });
 
+test('scrolls sideways to a match in a line that is not wrapped', async ({ page }) => {
+  const line = (words: string) => `${'lorem ipsum '.repeat(700)}${words}${' dolor sit'.repeat(30)}`;
+  // The last line is longer than a row, and cut into several.
+  const lines = [...Array.from({ length: 2000 }, (_, i) => `entry ${i + 1}`), line('FAR AWAY'), 'near the start', 'lorem ipsum '.repeat(5500) + 'THE END'];
+  await open(page, 'long.log', lines.join('\n'));
+  await expect(page.getByRole('button', { name: 'Wrap long lines' })).toBeVisible();
+  const mark = page.locator('.uv-mark-active');
+  const scrolled = () => page.locator('.uv-text-scroll').evaluate((el) => el.scrollLeft);
+  for (const words of ['far away', 'the end']) {
+    await find(page).fill(words);
+    await expect(mark).toHaveText(words.toUpperCase());
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    expect(await scrolled()).toBeGreaterThan(1000);
+  }
+  // Back to the left, and not under the line numbers.
+  await find(page).fill('near the');
+  await expect(mark).toHaveText('near the');
+  await expect.poll(scrolled).toBe(0);
+  await find(page).fill('far away');
+  await expect(mark).toBeInViewport({ ratio: 1 });
+});
+
 test('stays at a match while the text around it is laid out', async ({ page }) => {
   await open(page, 'bundle.txt', `${'lorem ipsum '.repeat(50_000)}THE END\n${'dolor sit '.repeat(50_000)}`);
   // Safari does not keep the place when text above the view gets another height, and

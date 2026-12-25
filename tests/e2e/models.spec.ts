@@ -320,16 +320,22 @@ test('a large model keeps all parts while it moves, with fewer triangles', async
     /** Placed meshes and triangles of each picture. */
     const pictures: [number, number][] = [];
     let isReady = false;
-    const { clear, drawElementsInstanced } = WebGL2RenderingContext.prototype;
+    const { clear, drawElementsInstanced, getExtension } = WebGL2RenderingContext.prototype;
+    // As in Firefox: each part is then drawn with a call of its own.
+    WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+      return name === 'WEBGL_multi_draw' ? null : Reflect.apply(getExtension, this, [name]);
+    } as typeof getExtension;
     WebGL2RenderingContext.prototype.clear = function (mask) {
       // The view of drawings, which gets ready meanwhile, has no depth.
       if (mask & WebGL2RenderingContext.DEPTH_BUFFER_BIT) pictures.push([0, 0]);
       clear.call(this, mask);
     };
     WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
-      const picture = pictures.at(-1)!;
-      picture[0] += instances;
-      picture[1] += (count / 3) * instances;
+      if (mode === WebGL2RenderingContext.TRIANGLES) {
+        const picture = pictures.at(-1)!;
+        picture[0] += instances;
+        picture[1] += (count / 3) * instances;
+      }
       drawElementsInstanced.call(this, mode, count, type, offset, instances);
     };
     window.Worker = class extends Worker {

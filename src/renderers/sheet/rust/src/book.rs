@@ -23,6 +23,8 @@ pub struct Book {
     pub active: usize,
     /// Names for places of the workbook, which links can lead to.
     pub names: Vec<Name>,
+    /// The cells that another document shows which the workbook is embedded in.
+    pub shown: Option<Range>,
 }
 
 /// A name that a workbook gives to cells or to a formula.

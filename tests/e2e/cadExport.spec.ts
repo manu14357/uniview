@@ -37,3 +37,25 @@ test('exports a drawing as a PDF whose text can be searched, without hidden laye
   expect(words).toContain('熱処理：真空焼き入れ');
   expect(words).not.toContain('図面番号');
 });
+
+test('draws the lines of a view over its shading', async ({ page }) => {
+  await page.goto('./?file=bracket.idw');
+  await expect(page.locator('.info, .uv-problem').first()).toBeVisible({ timeout: 45_000 });
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export drawing' }).click();
+  await page.getByRole('dialog', { name: 'Export drawing' }).getByRole('button', { name: /^PNG/ }).click();
+  const file = readFileSync(await (await saved).path()).toString('base64');
+  // The middle of the bore and its upper edge, in millimetres on the sheet of 420 by 297.
+  const [middle, edge] = await page.evaluate(async (png) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const scale = Math.min((image.width * 0.94) / 420, (image.height * 0.94) / 297);
+    const place = (x: number, y: number) => [image.width / 2 + (x - 210) * scale, image.height / 2 - (y - 148.5) * scale];
+    return [place(332.02, 201.02), place(332.02, 209.19)].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+  }, file);
+  expect(middle.map((v, i) => Math.abs(v - [165, 180, 195, 255][i]) < 4)).toEqual([true, true, true, true]);
+  expect(Math.max(...edge.slice(0, 3))).toBeLessThan(60);
+});

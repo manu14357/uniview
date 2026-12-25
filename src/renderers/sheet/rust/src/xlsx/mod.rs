@@ -22,6 +22,7 @@ use crate::book::{refused, Book, Name, Opened, Source};
 use crate::chart_cells::Answers;
 use crate::color::Colors;
 use crate::drawing::Drawing;
+use crate::grid::Range;
 use crate::parts::Parts;
 use crate::sheet::{Sheet, SheetInfo, Visibility};
 use crate::strings::{excel_escapes, SharedStrings};
@@ -54,10 +55,18 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
     if main.ends_with(".bin") {
         return crate::xlsb::open(parts, &main);
     }
-    let rels = parts.rels(&main);
+    let (book, sheets, theme_part) = read(&parts, &main)?;
+    let people = People::read(&parts, &parts.rels(&main));
+    Ok((book, Box::new(Xlsx { parts, sheets, art: Art::new(theme_part), people })))
+}
+
+/// The workbook without its sheets, the part of each of them and that of the
+/// theme. `main` is the main part.
+pub fn read(parts: &Parts, main: &str) -> Result<(Book, Vec<String>, String), String> {
+    let rels = parts.rels(main);
     let mut book = Book::default();
     let mut sheets = Vec::new();
-    let text = parts.xml(&main).unwrap_or_default();
+    let text = parts.xml(main).unwrap_or_default();
     let mut reader = Reader::new(&text);
     reader.root();
     while let Some(tag) = reader.child(1) {
@@ -82,6 +91,7 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
                     sheets.push(part);
                 }
             }
+            "oleSize" => book.shown = tag.attr("ref").and_then(|text| Range::parse(&text)),
             "definedNames" => {
                 while let Some(tag) = reader.child(2) {
                     let Some(name) = tag.attr("name") else { continue };
@@ -112,8 +122,7 @@ pub fn open(parts: Parts) -> Result<(Book, Box<dyn Source>), String> {
     let colors = Colors { theme: styles::theme_colors(theme.as_ref()), ..Colors::default() };
     book.styles = styles::read(&parts.xml(&of("styles", "xl/styles.xml")).unwrap_or_default(), colors);
     book.shared = SharedStrings::new(parts.feed(&of("sharedStrings", "xl/sharedStrings.xml")));
-    let people = People::read(&parts, &rels);
-    Ok((book, Box::new(Xlsx { parts, sheets, art: Art::new(theme_part), people })))
+    Ok((book, sheets, theme_part))
 }
 
 impl Source for Xlsx {

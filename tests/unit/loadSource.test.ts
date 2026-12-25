@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LARGE, PIECE, piecesOf } from '../../src/core/largeFile';
+import { LARGE, PIECE, piecesOf, type Part } from '../../src/core/largeFile';
 import { FetchError, identityOfResponse, loadSource, nameFromDisposition, nameFromUrl } from '../../src/core/loadSource';
 
 const signal = () => new AbortController().signal;
@@ -202,6 +202,55 @@ describe('a large file', () => {
     vi.stubGlobal('fetch', async () => new Response(body, { headers: { 'content-length': String(LARGE) } }));
     const { large } = await loadSource('https://example.com/a.step', { signal: signal() });
     await expect(large!.whole()).rejects.toThrow(FetchError);
+  });
+
+  describe('of which only parts are needed', () => {
+    const PARTS: Part[] = [new Uint8Array([1, 2, 3]), [4000, 5000], [5000, 9000], [10_000, 10_004], [40_000_000, 60_000_000]];
+    const expected = Buffer.concat(PARTS.map((part) => (part instanceof Uint8Array ? part : bytes.subarray(...part))));
+
+    /** A server that sends parts, as `change` says. */
+    function serveParts(change: (range: Response) => Response = (range) => range) {
+      const cancel = vi.fn();
+      const ranges: string[] = [];
+      const answer = async (_url: string, { headers }: { headers?: Record<string, string> }) => {
+        const common = { etag: '"1"', 'accept-ranges': 'bytes' };
+        if (!headers) {
+          const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(bytes.slice(0, 100_000)), cancel });
+          return new Response(body, { headers: { ...common, 'content-length': String(bytes.byteLength) } });
+        }
+        ranges.push(headers.Range);
+        const [from, to] = headers.Range.match(/\d+/g)!.map(Number);
+        const range = { ...common, 'content-range': `bytes ${from}-${to}/${bytes.byteLength}` };
+        return change(new Response(bytes.slice(from, to + 1), { status: 206, headers: range }));
+      };
+      vi.stubGlobal('fetch', answer);
+      return { ranges, cancel };
+    }
+    const open = async () => (await loadSource('https://example.com/a.jt', { signal: signal() })).large!;
+
+    it('asks for these, neighbours together, and stops the download', async () => {
+      const { ranges, cancel } = serveParts();
+      const seen: number[] = [];
+      const block = await (await open()).take!(PARTS, (fraction) => seen.push(fraction));
+      expect(Buffer.compare(new Uint8Array(block as ArrayBuffer), expected)).toBe(0);
+      expect(ranges).toEqual(['bytes=4000-10003', 'bytes=40000000-56777215', 'bytes=56777216-59999999']);
+      expect(cancel).toHaveBeenCalled();
+      expect(seen.at(-1)).toBe(1);
+    });
+
+    it.each<[string, (range: Response) => Response]>([
+      ['sends the whole file', () => new Response('all of it')],
+      ['has another version by now', ({ body, status, headers }) => new Response(body, { status, headers: { ...Object.fromEntries(headers), etag: '"2"' } })],
+      ['sends less', ({ status, headers }) => new Response('less', { status, headers })],
+    ])('fails when the server %s', async (_title, change) => {
+      serveParts(change);
+      await expect((await open()).take!(PARTS)).rejects.toThrow(FetchError);
+    });
+
+    it('does not ask a server that does not offer it', async () => {
+      serve();
+      expect((await open()).take).toBeUndefined();
+    });
   });
 
   it('is not downloaded further when nobody reads on', async () => {

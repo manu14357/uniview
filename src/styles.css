@@ -705,6 +705,17 @@
   opacity: 0.7;
 }
 
+/* What is missing of a sheet. The tabs beside it shrink before it does. */
+.uv-cad-notes {
+  flex: 0 1 auto;
+  min-width: 40%;
+  overflow: hidden;
+  color: var(--uv-muted);
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .uv-status-info {
   flex: none;
   font-variant-numeric: tabular-nums;

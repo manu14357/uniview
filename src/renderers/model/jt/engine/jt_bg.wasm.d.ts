@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const open: (a: number, b: number) => [number, number, number];
+export const outline: (a: number, b: number, c: number) => [number, number, number, number];
 export const warmUp: () => void;
 export const __wbg_packedmodel_free: (a: number, b: number) => void;
 export const onLook: (a: number) => void;

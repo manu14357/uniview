@@ -13,10 +13,12 @@ const MOST = 32 * 1024 * 1024;
 
 /** NX up to 11, SolidWorks up to 2014, Inventor and Solid Edge. */
 const STREAMS: [path: string, read: (data: Uint8Array) => Picture | null][] = [
+  // The document properties of Inventor, with a thumbnail among them. Its files are
+  // the largest, and have this early in their list; the others need all of the list.
+  ['\x05Zrxrt4arFafyu34gYa3l3ohgHg', pictureIn],
   ['PreviewPNG', pictureOf],
   ['images/preview', pictureOf],
-  // The document properties of Inventor, and then of Solid Edge, with a thumbnail among them.
-  ['\x05Zrxrt4arFafyu34gYa3l3ohgHg', pictureIn],
+  // The document properties of Solid Edge.
   ['\x05C3teagxwOttdbfkuIaamtae3Ie', pictureIn],
   // SolidWorks up to about 2005, after the size.
   ['Preview', (data) => bitmap(data.subarray(4))],
@@ -59,7 +61,7 @@ const NX_LONGEST_LIST = 4 * 1024 * 1024;
 
 /** NX since 11: a list of streams follows the header. */
 async function fromNx(file: FileBytes): Promise<Picture | null> {
-  for (let length = 32 * 1024; ; length = NX_LONGEST_LIST) {
+  for (let length = 16 * 1024 - NX_LIST; ; length = NX_LONGEST_LIST) {
     const list = await file.read(NX_LIST, length);
     if (!startsWith(list, ascii('HEADER')) || list.length < 10) return null;
     const view = viewOf(list);

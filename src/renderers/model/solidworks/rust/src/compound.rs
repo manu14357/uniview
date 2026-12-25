@@ -114,7 +114,8 @@ impl<'a> Compound<'a> {
     fn tables(&self) -> Option<Vec<u32>> {
         let mut tables: Vec<u32> = (0..HEADER_TABLES).map_while(|i| u32_at(self.data, 76 + 4 * i)).take_while(|s| *s < LAST_SECTOR).collect();
         let mut next = u32_at(self.data, 68)?;
-        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector {
+        let mut lists = 0..self.data.len() / self.sector; // a damaged one can lead back to itself
+        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector && lists.next().is_some() {
             let (more, link) = self.sector_at(next).split_at_checked(self.sector - 4)?;
             tables.extend(more.chunks_exact(4).filter_map(|b| u32_at(b, 0)).take_while(|s| *s < LAST_SECTOR));
             next = u32_at(link, 0)?;
@@ -166,4 +167,20 @@ fn folders(raws: &[&[u8]]) -> Vec<Option<String>> {
         }
     }
     folders
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table that says where the tables are is empty and names itself as the next one.
+    #[test]
+    fn ends_with_a_list_that_leads_to_itself() {
+        let mut data = vec![0xff; 200 * 512];
+        data[..512].fill(0);
+        data[..8].copy_from_slice(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+        data[30] = 9;
+        data[1020..1024].fill(0);
+        Compound::open(&data);
+    }
 }

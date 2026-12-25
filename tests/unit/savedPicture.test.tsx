@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { Blob as NodeBlob } from 'node:buffer';
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { StrictMode } from 'react';
 import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UniView } from '../../src/core/UniView';
 import { png, solidWorks } from './savedFiles';
+
+const drawPicture = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+vi.mock('../../src/preview/drawnPicture', () => ({ drawPicture }));
 
 const drawn = vi.fn();
 /** What the canvas of the test shows: a picture, or only white. */
@@ -111,5 +114,21 @@ describe('previewImg', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(onError.mock.calls[0][0]).toMatchObject({ code: 'FETCH_FAILED' });
     await picture(container);
+  });
+});
+
+describe('previewLimit', () => {
+  const step = () => new TextEncoder().encode(`ISO-10303-21;\nHEADER;${' '.repeat(100)}\nENDSEC;`);
+  it.each([
+    ['25 MB', 'from the page', step, undefined, 25e6],
+    ['150 MB', "on the user's computer", () => new NodeFile([step()], 'a.stp') as unknown as File, undefined, 150e6],
+    ['what the app says', 'from the page', step, 200e6, 200e6],
+  ])('allows %s for a picture of a file %s', async (_, __, file, limit, most) => {
+    vi.stubGlobal('Worker', class {});
+    drawPicture.mockClear();
+    render(<UniView file={file()} fileName="a.stp" previewImg previewLimit={limit} />);
+    await waitFor(() => expect(drawPicture).toHaveBeenCalledTimes(1));
+    expect(drawPicture.mock.calls[0][2]).toMatchObject({ most });
+    await screen.findByText('No preview picture in this file');
   });
 });

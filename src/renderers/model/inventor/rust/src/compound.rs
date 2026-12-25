@@ -19,6 +19,8 @@ const STORAGE: u8 = 1;
 const STREAM: u8 = 2;
 /// The only folder that belongs to the document itself.
 const FOLDER: &str = "RSeStorage";
+/// The folders in it, and in them, that have the pictures of a drawing.
+const PICTURES: [&str; 3] = ["RefdFiles", "RSeEmbeddings", "Embedding "];
 
 pub struct Compound<'a> {
     data: &'a [u8],
@@ -33,6 +35,9 @@ pub struct Compound<'a> {
 
 pub struct Entry {
     pub name: String,
+    /// The folder of a picture; empty for all others.
+    #[allow(dead_code)]
+    pub folder: String,
     start: u32,
     size: usize,
 }
@@ -61,18 +66,21 @@ impl<'a> Compound<'a> {
         // The entries of a folder are a tree: each names one to its left, one to
         // its right and, for a folder, one in it.
         let mut is_seen = vec![false; directory.len() / DIRECTORY_ENTRY];
-        let mut waiting = vec![(u32_at(root, 76)?, false)];
-        while let Some((index, in_folder)) = waiting.pop() {
+        let mut waiting = vec![(u32_at(root, 76)?, false, String::new())];
+        while let Some((index, in_folder, folder)) = waiting.pop() {
             let index = index as usize;
             let Some(false) = is_seen.get(index) else { continue };
             is_seen[index] = true;
             let raw = &directory[index * DIRECTORY_ENTRY..][..DIRECTORY_ENTRY];
-            waiting.extend([(u32_at(raw, 68)?, in_folder), (u32_at(raw, 72)?, in_folder)]);
+            waiting.extend([68, 72].map(|at| (u32_at(raw, at).unwrap_or(u32::MAX), in_folder, folder.clone())));
             let length = usize::from(u16_at(raw, 64)?).saturating_sub(2).min(64);
             let name = utf16(&raw[..length]);
             match raw[66] {
-                STREAM => file.entries.push(Entry { name, start: u32_at(raw, 116)?, size: u32_at(raw, 120)? as usize }),
-                STORAGE if !in_folder && name == FOLDER => waiting.push((u32_at(raw, 76)?, true)),
+                STREAM => file.entries.push(Entry { name, folder, start: u32_at(raw, 116)?, size: u32_at(raw, 120)? as usize }),
+                STORAGE if !in_folder && name == FOLDER => waiting.push((u32_at(raw, 76)?, true, folder)),
+                STORAGE if in_folder && PICTURES.iter().any(|start| name.starts_with(start)) => {
+                    waiting.push((u32_at(raw, 76)?, true, name));
+                }
                 _ => {}
             }
         }
@@ -121,7 +129,8 @@ impl<'a> Compound<'a> {
         let mut tables: Vec<u32> =
             (0..HEADER_TABLES).map_while(|i| u32_at(self.data, 76 + 4 * i)).take_while(|s| *s < LAST_SECTOR).collect();
         let mut next = u32_at(self.data, 68)?;
-        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector {
+        let mut lists = 0..self.data.len() / self.sector; // a damaged one can lead back to itself
+        while tables.len() >= HEADER_TABLES && next < LAST_SECTOR && tables.len() <= self.data.len() / self.sector && lists.next().is_some() {
             let (more, link) = self.sector_at(next).split_at_checked(self.sector - 4)?;
             tables.extend(more.chunks_exact(4).filter_map(|b| u32_at(b, 0)).take_while(|s| *s < LAST_SECTOR));
             next = u32_at(link, 0)?;
@@ -152,5 +161,21 @@ impl<'a> Compound<'a> {
         runs().for_each(|run| bytes.extend_from_slice(run));
         bytes.truncate(size);
         Cow::Owned(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table that says where the tables are is empty and names itself as the next one.
+    #[test]
+    fn ends_with_a_list_that_leads_to_itself() {
+        let mut data = vec![0xff; 200 * 512];
+        data[..512].fill(0);
+        data[..8].copy_from_slice(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+        data[30] = 9;
+        data[1020..1024].fill(0);
+        Compound::open(&data);
     }
 }

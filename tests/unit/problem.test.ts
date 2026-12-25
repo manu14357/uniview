@@ -12,14 +12,22 @@ const fetched = (status?: number) => {
 
 describe('what a person is told', () => {
   it('keeps the words of an engine that explains itself', () => {
-    const message = 'This PDF is damaged or not a PDF file.';
-    expect(explain(error(message))).toEqual({ tone: 'fault', title: 'This file could not be opened', text: message, canRetry: true });
+    for (const message of [
+      'This PDF is damaged or not a PDF file.',
+      'This is not an IGES file, or it is damaged.',
+      'This is not a Parasolid file that can be read.',
+      'This file is not a SolidWorks part or assembly, or it is damaged.',
+    ]) {
+      expect(explain(error(message))).toEqual({ tone: 'fault', title: 'This file could not be opened', text: message, canRetry: true });
+    }
   });
 
   it('keeps the words of programmers for the details', () => {
     for (const message of [
       "Cannot read properties of undefined (reading 'x')",
       'data.toBlob is not a function',
+      'model is not iterable',
+      'null is not an object (evaluating x.y)',
       'unreachable',
       'memory access out of bounds',
       'Maximum call stack size exceeded',

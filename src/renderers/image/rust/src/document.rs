@@ -1,15 +1,18 @@
 //! A file with its pages, drawn in pieces and in smaller sizes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::color::{is_same, needs_levels, value, Levels, RowReader};
 use crate::file::{tag, Directory, Tiff};
 use crate::image::{Block, Color, Format, Image, Role};
 use crate::shrink::Sums;
+use crate::source::Source;
 use crate::turn::{is_backwards, stored_area, turned, Area};
 use crate::DAMAGED;
 
+/// More directories than any real document has pages.
+const MAX_DIRECTORIES: usize = 20_000;
 /// Unpacked strips and tiles kept for the next piece of the page, in bytes.
 const KEPT: usize = 256 << 20;
 /// Most pixels drawn at a time.
@@ -102,15 +105,23 @@ impl Page {
 }
 
 impl Document {
-    pub fn open(data: Vec<u8>) -> Result<Document, String> {
-        let (tiff, directories) = Tiff::open(data)?;
-        let about = |tag| directories.iter().map(|directory| directory.text(&tiff, tag)).find(|text| !text.is_empty());
-        let (title, author) = (about(tag::DESCRIPTION).unwrap_or_default(), about(tag::ARTIST).unwrap_or_default());
+    pub fn open(source: impl Into<Source>) -> Result<Document, String> {
+        let (tiff, mut next) = Tiff::open(source.into())?;
+        let (mut title, mut author) = (String::new(), String::new());
         let mut images: Vec<Image> = Vec::new();
-        for directory in directories {
+        let mut seen = HashSet::new();
+        // Each is read completely before the next one, so that a large file is gone through only once.
+        while next != 0 && seen.len() < MAX_DIRECTORIES && seen.insert(next) {
+            let Some((directory, after)) = tiff.directory(next) else { break };
+            next = after;
+            for (text, tag) in [(&mut title, tag::DESCRIPTION), (&mut author, tag::ARTIST)] {
+                if text.is_empty() {
+                    *text = directory.text(&tiff, tag);
+                }
+            }
             // Small versions may hang below their page instead of following it.
             let below: Vec<Directory> = (directory.numbers(&tiff, tag::SUB_DIRECTORIES, 32).into_iter())
-                .filter_map(|at| tiff.directory(at as usize).map(|(directory, _)| directory))
+                .filter_map(|at| tiff.directory(at).map(|(directory, _)| directory))
                 .collect();
             let Some(image) = Image::read(&tiff, directory) else { continue };
             images.push(image);

@@ -6,6 +6,7 @@ export type SupportedFormat =
   | 'dwg'
   | 'dxf'
   | 'slddrw'
+  | 'idw'
   | 'step'
   | 'glb'
   | 'gltf'
@@ -116,10 +117,16 @@ export interface UniViewProps {
   /**
    * 3D parts and assemblies only: show the picture that the CAD program saved in the file, with a
    * button that opens the model. Only the picture is read, not the whole file. For a file without
-   * one, such as STEP or JT, a picture is drawn from the model if the file is not larger than 25 MB.
+   * one, such as STEP or JT, a picture is drawn from the model if the file is not larger than
+   * 25 MB, or 150 MB on the user's computer.
    * Other files are shown as always. Default `false`.
    */
   previewImg?: boolean;
+  /**
+   * With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none.
+   * Default 25 MB from a server and 150 MB for a file on the user's computer.
+   */
+  previewLimit?: number;
   /** First page to show for paged documents (1-based). */
   initialPage?: number;
   /** Called once the document is displayed. */
@@ -198,7 +205,7 @@ export interface ViewerError {
 /** Props every renderer receives. */
 export interface RendererProps {
   data: ArrayBuffer;
-  /** 3D models, text and CSV only: all of a file of which `data` is just the start. */
+  /** 3D models, TIFF images, text and CSV only: all of a file of which `data` is just the start. */
   large?: LargeFile;
   fileName: string;
   format: SupportedFormat;

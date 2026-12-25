@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../../src/renderers/model/shared/modelClient';
-import type { MeshRange, ModelScene } from '../../src/renderers/model/shared/protocol';
-import { SimpleVersions, type Uploaded } from '../../src/renderers/model/shared/simpleVersions';
+import type { Arrays, Place, Pool } from '../../src/renderers/model/shared/geometry';
+import type { MeshRange, ModelBlock, ModelScene } from '../../src/renderers/model/shared/protocol';
+import { SimpleVersions } from '../../src/renderers/model/shared/simpleVersions';
 import { AS_BEFORE, CELLS, simplifyBlock, type SimpleBlock } from '../../src/renderers/model/shared/simplify';
 
 const RED = 0xff0000ff;
@@ -50,10 +51,14 @@ describe('simplifyBlock', () => {
     let before = mesh[1];
     let points = mesh[3];
     simple.ranges[0].forEach(([first, count, firstEdge, edgeCount], i) => {
+      const cell = (100 * Math.SQRT2) / CELLS[i];
+      if (i === 0) {
+        expect([count, edgeCount]).toEqual([AS_BEFORE, AS_BEFORE]); // the plate is as simple as that itself
+        return;
+      }
       expect(count).toBeGreaterThan(0);
       expect(count).toBeLessThan(before / 2);
       before = count;
-      const cell = (100 * Math.SQRT2) / CELLS[i];
       const area = areaOf(block.vertices, simple.indices.subarray(first, first + count));
       expect(Math.abs(area - 1e4)).toBeLessThan(4 * 100 * cell);
       if (i === CELLS.length - 1) {
@@ -62,8 +67,7 @@ describe('simplifyBlock', () => {
       }
       expect(edgeCount).toBeLessThan(points);
       points = edgeCount;
-      const line = simple.edges.subarray(firstEdge * 3, (firstEdge + edgeCount) * 3);
-      const xs = [...line].filter((_, k) => k % 3 === 0);
+      const xs = [...simple.edges.subarray(firstEdge, firstEdge + edgeCount)].map((point) => block.edges[point * 3]);
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(100 - 2 * cell);
     });
   });
@@ -71,7 +75,7 @@ describe('simplifyBlock', () => {
   it('keeps the colours of faces and the sides they show to', () => {
     const { block, mesh } = plate(100, 100, BLUE);
     const colors = new Uint32Array(block.vertices.buffer);
-    const [first, count] = simplifyBlock(block, [mesh]).ranges[0][2];
+    const [first, count] = simplifyBlock(block, [mesh]).ranges[0][4];
     const simple = simplifyBlock(block, [mesh]).indices.subarray(first, first + count);
     const used = new Set([...simple].map((vertex) => colors[vertex * 5 + 4]));
     expect(used).toEqual(new Set([RED, BLUE]));
@@ -84,9 +88,17 @@ describe('simplifyBlock', () => {
     const vertices = new Uint8Array([...both.block.vertices, ...under]);
     const indices = new Uint32Array([...both.block.indices, ...both.block.indices.map((i) => i + corners)]);
     const sides = simplifyBlock({ ...both.block, vertices, indices }, [[0, indices.length, 0, 0, 50, 50, 0, 0]]);
-    const [start, length] = sides.ranges[0][1];
+    const [start, length] = sides.ranges[0][3];
     const upper = sides.indices.subarray(start, start + length).filter((vertex) => vertex < corners);
     expect(upper).toHaveLength(length / 2);
+  });
+
+  it('has finer versions of dense edges than of faces', () => {
+    const { block, mesh } = plate(2000, 100);
+    const [[finest, next]] = simplifyBlock({ ...block, indices: new Uint32Array(0) }, [[0, 0, ...mesh.slice(2)] as MeshRange]).ranges;
+    expect(finest[1]).toBe(AS_BEFORE);
+    expect(finest[3]).toBeLessThan(mesh[3] / 2);
+    expect(next[3]).toBeLessThan(finest[3] / 2);
   });
 
   it('stores nothing for meshes that are simple already', () => {
@@ -94,6 +106,15 @@ describe('simplifyBlock', () => {
     const simple = simplifyBlock(block, [mesh, [0, 0, 0, 0, 0, 0, 0, 0]]);
     expect(simple.ranges[0].map((range) => [range[1], range[3]])).toEqual(CELLS.map(() => [AS_BEFORE, AS_BEFORE]));
     expect(simple.indices.length + simple.edges.length).toBe(0);
+  });
+
+  it('puts versions of the same kind next to each other, to draw them in one go', () => {
+    const { block, mesh } = plate(200, 100);
+    const { ranges } = simplifyBlock(block, [mesh, mesh]);
+    ranges[0].slice(1).forEach(([first, count, firstEdge, edgeCount], i) => {
+      expect(ranges[1][i + 1][0]).toBe(first + count);
+      if (edgeCount !== AS_BEFORE) expect(ranges[1][i + 1][2]).toBe(firstEdge + edgeCount);
+    });
   });
 });
 
@@ -104,12 +125,14 @@ describe('SimpleVersions', () => {
 
   const ranges: SimpleBlock['ranges'] = [
     [
+      [0, AS_BEFORE, 0, AS_BEFORE],
       [0, 30, 0, 8],
+      [30, AS_BEFORE, 8, AS_BEFORE],
       [30, AS_BEFORE, 8, AS_BEFORE],
       [30, 6, 8, AS_BEFORE],
     ],
   ];
-  const simple: SimpleBlock = { indices: new Uint32Array(36), edges: new Float32Array(24), ranges };
+  const simple: SimpleBlock = { indices: new Uint32Array(36), edges: new Uint32Array(8), ranges };
   const sceneOf = (count: number): ModelScene => ({
     info: {
       version: '',
@@ -124,21 +147,34 @@ describe('SimpleVersions', () => {
     matrices: new Float32Array(0),
     links: new Uint32Array(0),
   });
-  const gpu = () => ({ faces: 'faces', lines: 'lines', buffers: [] }) as unknown as Uploaded;
+  /** The GPU with a pool for each `size` blocks. */
+  const gpu = ({ blocks }: ModelScene, size = 1) => {
+    const arrays = { faces: 'faces', lines: 'lines', buffers: [] } as unknown as Arrays;
+    const pools = blocks.flatMap((_, i) => (i % size ? [] : [{ blocks: blocks.slice(i, i + size) } as unknown as Pool]));
+    return {
+      placeOf: (block: ModelBlock) => ({ pool: pools.find((pool) => pool.blocks.includes(block))! }) as Place,
+      addSimple: vi.fn(() => arrays),
+      release: vi.fn(),
+    };
+  };
 
   it('gives the simplest version that looks the same at a size', async () => {
     vi.spyOn(client, 'simplifyModelBlock').mockResolvedValue(simple);
-    const versions = new SimpleVersions(gpu, vi.fn());
-    const scene = sceneOf(1);
-    expect(versions.find(scene.blocks[0], 0, 5, 0)).toBeNull();
+    const scene = sceneOf(2);
+    const versions = new SimpleVersions(gpu(scene, 2));
+    const [block, other] = scene.blocks;
+    expect(versions.find(block, 0, 5, 0)).toBeNull();
     expect(versions.areReady(scene.blocks)).toBe(false);
     await new Promise<void>((done) => versions.make(scene, () => 1, done));
     expect(versions.areReady(scene.blocks)).toBe(true);
-    expect(versions.find(scene.blocks[0], 0, 5, 0)).toEqual([30, 6, 'faces']);
+    expect(versions.find(block, 0, 5, 0)).toEqual([30, 6, 'faces']);
     // One that is not there is drawn like the one before it.
-    expect(versions.find(scene.blocks[0], 0, 20, 0)).toEqual([0, 30, 'faces']);
-    expect(versions.find(scene.blocks[0], 0, 20, 2)).toEqual([0, 8, 'lines']);
-    expect(versions.find(scene.blocks[0], 0, 500, 0)).toBeNull();
+    expect(versions.find(block, 0, 20, 0)).toEqual([0, 30, 'faces']);
+    expect(versions.find(block, 0, 20, 2)).toEqual([0, 8, 'lines']);
+    expect(versions.find(block, 0, 500, 0)).toBeNull();
+    // The next block follows in the same arrays.
+    expect(versions.find(other, 0, 5, 0)).toEqual([66, 6, 'faces']);
+    expect(versions.find(other, 0, 20, 2)).toEqual([8, 8, 'lines']);
   });
 
   it('starts where it saves most, and stops when the model goes', async () => {
@@ -148,9 +184,9 @@ describe('SimpleVersions', () => {
       asked.push(block);
       return new Promise((resolve) => answers.push(() => resolve(simple)));
     });
-    const [upload, release] = [vi.fn(gpu), vi.fn()];
-    const versions = new SimpleVersions(upload, release);
     const scene = sceneOf(6);
+    const { addSimple, release, placeOf } = gpu(scene);
+    const versions = new SimpleVersions({ addSimple, release, placeOf });
     const done = vi.fn();
     versions.make(scene, (mesh) => mesh, done);
     expect(asked).toEqual([5, 4, 3, 2].map((i) => scene.blocks[i]));
@@ -160,7 +196,7 @@ describe('SimpleVersions', () => {
     expect(release).toHaveBeenCalledTimes(1);
     answers.slice(1).forEach((answer) => answer());
     await new Promise((resolve) => setTimeout(resolve));
-    expect(upload).toHaveBeenCalledTimes(1);
+    expect(addSimple).toHaveBeenCalledTimes(1);
     expect(asked).toHaveLength(5);
     expect(done).not.toHaveBeenCalled();
   });

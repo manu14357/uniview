@@ -94,8 +94,8 @@ plugin or conversion server.
 - **Models grow on the screen.** The first parts of a large model appear while
   the others are still being read. It can be turned and measured in the meantime.
 - **2D drawings.** DWG (AutoCAD 2000 to 2018 and later) and DXF, read by
-  [caddyrust](https://github.com/manu14357/caddyrust), and SolidWorks drawings
-  (SLDDRW). Layers, model space, paper layouts and sheets, linetypes and
+  [caddyrust](https://github.com/manu14357/caddyrust), and the drawings of
+  SolidWorks (SLDDRW) and Inventor (IDW). Layers, model space, paper layouts and sheets, linetypes and
   lineweights, and export to vector PDF, SVG or PNG. Japanese, Chinese, Korean and full-width text is shown with the system's
   fonts.
 
@@ -135,13 +135,14 @@ A usual CAD part opens in about 20 to 40 ms once its engine is ready: Inventor
 Large models are drawn by several workers together. A 160 MB STEP file shows
 its first parts after about 1.1 seconds and is complete after 1.7; a 260 MB
 SolidWorks assembly of 10,000 components after about 0.4 and 4. A model keeps
-all its parts while you turn, move or zoom it. Only when the graphics card needs
-more than 250 ms per picture are the smallest ones left out until it is at rest.
-Models of more than a million triangles get simple versions of their parts after
-they are shown. While such a model moves, a small part is drawn with one of them,
-which looks the same to about a pixel. At rest, everything is drawn in full, a
-little per frame, so that the next movement never has to wait for it: with that
-assembly a turn starts after about 20 ms.
+all its parts while you turn, move or zoom it. Models of more than a million
+triangles get simple versions of their parts after they are shown. While such a
+model moves, a small part is drawn with one of them, which looks the same to about
+a pixel. If the graphics card is too slow for that, the parts get simpler still,
+until its pictures come in time; only when a picture then takes more than 100 ms
+are the smallest parts left out. At rest, everything is drawn in full, a little per
+frame, so that the next movement never has to wait for it: with that assembly a
+turn starts after about 20 ms.
 
 Models made of exact solids, such as Fusion, STEP and Parasolid files, are drawn
 with their largest parts first, so that the whole can be recognised early.
@@ -164,7 +165,24 @@ take is the limit:
 | STEP | what fits into 4 GB once it is packed; we expect about 5 GB | 2.2 GB: first parts after 11 s, complete after 17 s |
 | Text, logs, JSON, XML | the memory of the device | 2.2 GB: 11 s |
 | CSV and TSV | 2.1 GB as a table with up to 100 million rows; larger ones are shown as text | 2 GB: 5 s |
-| All other formats | 2.1 GB, if the engine's 4 GB are enough for what is in it | |
+| SolidWorks, NX, JT, Inventor, Solid Edge, Fusion, USDZ, GLB | 2.1 GB of parts that are shown, whatever the size of the others | JT of 3 GB, of which 1.2 GB are shown: 6 s |
+| Word, Excel and PowerPoint | the same: films and sounds in a document do not count | |
+| TIFF and BigTIFF | any size: only the strips and tiles on the screen are read | 500 MB with small versions in it: 0.1 s |
+| All other formats, such as PDF, DWG and CATIA | 2.1 GB | |
+
+The formats in the fourth row list what is in a file and where. From 64 MB on, the
+viewer reads that list first and then only what it shows: it leaves out saved
+pictures, textures, the exact shapes in a JT file, and the history of a part. How
+much that is depends on the file. In our test files, 10% of a USDZ file with
+textures was needed, 40% of a Solid Edge file and of a JT assembly with exact
+shapes, but nearly all of a JT file with meshes only and of most large SolidWorks,
+NX and Fusion files. A download gets shorter as well if the server answers `Range`
+requests; from another site, it also has to expose the header `Accept-Ranges`.
+SolidWorks files since 2015, GLB and JT up to version 9 end at 4.3 GB. What is
+shown has to fit into the 4 GB of an engine once it is unpacked.
+
+A huge TIFF page without small versions of itself has to be read once to be shown
+as a whole, which can take several seconds.
 
 A file that is too large says so instead of a preview, and can still be downloaded.
 
@@ -282,10 +300,33 @@ export default function DrawingPage() {
 ```
 
 UniView is a client component: the server sends its frame, and the file is read
-in the browser. To pass it functions such as `onReady`, or a file that the user
+in the browser. To pass it functions such as `onLoad`, or a file that the user
 picks, use it in a file of your own that starts with `'use client'`, as with
 any client component. The same goes for the package's other exports, such as
 `ACCEPTED_EXTENSIONS`.
+
+```tsx
+// app/viewer/page.tsx
+'use client';
+
+import { useState } from 'react';
+import { UniView } from 'univiewer';
+
+export default function ViewerPage() {
+  const [file, setFile] = useState<File | null>(null);
+  return (
+    <main>
+      <input type="file" accept=".dwg,.dxf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+      <div style={{ height: '80vh' }}>
+        <UniView file={file} onError={(error) => console.error(error.code, error.message)} />
+      </div>
+    </main>
+  );
+}
+```
+
+In the Pages Router, import the styles in `pages/_app.tsx` instead; the rest is
+the same.
 
 ### Options
 
@@ -413,12 +454,27 @@ list of files or a first look, show that picture instead of the model:
 The cube icon in the toolbar opens the 3D model (without a toolbar it is on the
 picture). Until then neither the whole file nor an engine is loaded: the picture
 is found by reading a few small parts of the file, so its size makes little
-difference. For a file on the user's computer that takes about 5 to 10 ms.
+difference. For a file on the user's computer that takes about 5 to 10 ms. From a
+server it mostly takes one to four requests of together 100 to 300 KB, also for
+files of a gigabyte.
 
 Some formats, such as STEP and JT, never hold a picture. For a file without one
-that is not larger than 25 MB, the viewer reads the model and draws a picture of
-it, two files at a time. That takes as long as opening the model: well under a
-second for most files, a few seconds for the largest.
+that is not larger than 25 MB, or 150 MB for a file on the user's computer, the
+viewer reads the model and draws a picture of it, two files at a time. That takes as long as opening the model: well under a
+second for most files, a few seconds for the largest. Set `previewLimit` to
+allow more or less, for example `previewLimit={200e6}` in an app whose files are
+on a fast server of your own; `0` draws none.
+
+A larger model is drawn if the viewer has
+[kept it](#large-models-open-faster-the-second-time) from the last time it was
+open. Two kinds of files can be drawn although they are larger:
+
+- JT files hold most shapes also in a coarse version, and only those are read:
+  mostly 3 to 10 MB of a file of 60 to 250 MB, and never more than the limit. Some
+  files of 500 MB and more need more than that and get no picture.
+- An assembly whose parts are in other files is drawn if `resolveFile`, or a
+  folder that the user has granted before, gives all the parts that can be seen,
+  up to 100 files and the same limit for all together. The user is not asked for a folder.
 
 For your own cards or search results, `readPreview` gives you only the picture:
 
@@ -438,15 +494,17 @@ stored, neither in the browser nor by `readPreview`.
 | Never with a picture | STEP, IGES, JT, Parasolid, ACIS, glTF, OpenUSD, Onshape bundles, CGR |
 
 - Not every file has one; NX files often have none, or an empty white one. The
-  viewer then draws one, as for STEP. If it cannot, because the file is larger
-  than 25 MB or its parts are in other files, it says that there is no picture,
-  with the same button.
+  viewer then draws one, as for STEP. If it cannot, because too much would have
+  to be read or parts of an assembly are not there, it says that there is no
+  picture, with the same button.
 - `readPreview` never draws: it returns `null` for a file without a picture.
   Node.js cannot look at the picture, so there it also returns white ones.
 - The picture is as large as the program made it, from about 130 × 110 (CATIA)
   to 640 × 480 (SolidWorks), and shows the model as it was last saved.
 - For a URL, only parts are downloaded if the server answers `Range` requests.
-  Otherwise the download stops as soon as the picture is there.
+  Otherwise the download stops as soon as the picture is there, and in the viewer
+  after 25 MB. A server that takes long to answer each request makes the most
+  difference; the name of the file, as `fileName` or in the URL, saves one of them.
 - Drawings and documents are not affected by `previewImg`.
 
 ## Supported formats
@@ -454,7 +512,7 @@ stored, neither in the browser nor by `readPreview`.
 | Family | Formats | Built on |
 |---|---|---|
 | 3D CAD | SolidWorks (SLDPRT, SLDASM), Inventor (IPT, IAM), Siemens NX (PRT), Creo and Pro/ENGINEER (PRT, ASM), CATIA V5 (CATPart, CATProduct, CGR), Solid Edge (PAR, PSM, ASM), Fusion 360 (F3D, F3Z), Rhino (3DM), FreeCAD (FCStd), Onshape bundles, eDrawings (EPRT, EASM), Parasolid (X_T, X_B), ACIS (SAT, SAB), STEP (STEP, STP, STPZ), IGES (IGES, IGS), JT, glTF (GLB, GLTF), OpenUSD (USD, USDA, USDC, USDZ) | UniView's own Rust engines (→ WebAssembly), WebGL2 |
-| 2D CAD | AutoCAD (DWG, DXF, DWT, DWS), SolidWorks drawings (SLDDRW) | caddyrust (Rust → WebAssembly) for AutoCAD files, UniView's own Rust engine (→ WebAssembly) for SolidWorks, WebGL2 |
+| 2D CAD | AutoCAD (DWG, DXF, DWT, DWS), SolidWorks drawings (SLDDRW), Inventor drawings (IDW) | caddyrust (Rust → WebAssembly) for AutoCAD files, UniView's own Rust engines (→ WebAssembly) for SolidWorks and Inventor, WebGL2 |
 | PDF | PDF | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Word | DOCX, DOCM, DOTX, DOTM, DOC, DOT | UniView's own Rust engine (→ WebAssembly), with selectable text and links |
 | Presentations | PPTX, PPSX, PPTM, POTX, PPT, PPS | UniView's own Rust engine (→ WebAssembly): charts, SmartArt, EMF and WMF pictures, selectable text and links |
@@ -466,12 +524,26 @@ stored, neither in the browser nor by `readPreview`.
 
 Creo and NX both use `.prt`, and Creo and Solid Edge both use `.asm`; UniView
 tells them apart by their bytes. Creo's numbered versions (`bolt.prt.3`) open
-too. Inventor drawings (`.idw`) are not shown: export them as PDF or DWG.
+too.
 
 A SolidWorks drawing (`.slddrw`) is shown as it was last saved, with all its
-sheets; the parts and assemblies it was made from are not needed. Two things can
-be missing: the outlines of a view that was saved shaded, and everything but the
-saved preview picture in files of about 2010 and before.
+sheets; the parts and assemblies it was made from are not needed. This works for
+files saved with SolidWorks 2008 and later. It has the views with their
+dimensions and notes, sketches, bend lines and explode lines, and the logos.
+Views that were saved shaded are shown shaded, with a light of the viewer's own.
+Excel tables that are embedded in a sheet (`.xlsx`, as Excel 2007 and later keep
+them) are drawn from their cells, without charts, pictures, table styles and
+conditional formats. Other embedded objects are not shown.
+The status bar says what of a sheet could not be read, if there is anything. Of
+older files, and of drawings that were saved without their views or notes, only
+the saved preview picture is shown.
+
+An Inventor drawing (`.idw`) is shown as it was last saved too, with its sheets,
+views, dimensions, notes, hatches, logos and the shading of views; the models are
+not needed. It was tested with files of Inventor 2010 to 2027, but there were none
+of 2011, 2013, 2015 and 2026 to test with. The status bar says how many objects of
+a sheet could not be read, if there are any. Of files of Inventor 2009 and before
+only the saved preview picture is shown. Presentations (`.ipn`) are not shown.
 
 The format is detected from the file name, then the MIME type, then the
 file's first bytes. Pass `format` to override it.
@@ -488,6 +560,7 @@ file's first bytes. Pass `format` to override it.
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
 | `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
+| `previewLimit` | `number` | 25 MB, or 150 MB for a file on the user's computer | With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |
@@ -536,13 +609,13 @@ interface ViewerError {
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `FILE_PICKER_TYPES` | The same for `showOpenFilePicker({ types: FILE_PICKER_TYPES })`. Chrome takes no extension with `_` there, so Parasolid files (`.x_t`) are found under "All files" |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
-| `preloadCad(format?)` | Load the 2D CAD viewer and engine before a drawing is opened; `preloadCad('slddrw')` for SolidWorks drawings |
+| `preloadCad(format?)` | Load the 2D CAD viewer and engine before a drawing is opened; `preloadCad('slddrw')` for SolidWorks and `preloadCad('idw')` for Inventor drawings |
 | `preloadPdf()`, `preloadWord()`, `preloadSheet()`, `preloadSlides()`, `preloadEmail()`, `preloadImage(format?)` | The same for the other formats; `preloadImage('tiff')` also loads the TIFF engine |
 | `setModelEngineBase(url)` | Load the 3D engines (`step_bg.wasm`, `nx_bg.wasm` and so on) from your own folder, such as a CDN; `null` goes back to the bundled copies |
 | `setDocumentEngineBase(url)` | The same for the document engines (`pdf_bg.wasm`, `word_bg.wasm`, `sheet_bg.wasm`, `slides_bg.wasm`, `email_bg.wasm`, `tiff_bg.wasm`) |
 | `setModelCacheLimit(bytes)`, `clearModelCache()` | How much of the opened 3D models stays on the user's device, and removing it; see [Large models open faster the second time](#large-models-open-faster-the-second-time) |
 | `setCadFonts(fonts)` | Draw DWG and DXF text with your own AutoCAD `.shx` fonts; see [CAD text and fonts](#cad-text-and-fonts) |
-| `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN. `slddrw_bg.wasm` is then loaded from the same folder |
+| `setCadEngineUrl(url)` | Load `cad_engine_bg.wasm` from your own URL, such as a CDN. `slddrw_bg.wasm` and `idw_bg.wasm` are then loaded from the same folder |
 | `setFileHandle(handle)` | Tell UniView where an opened file is (a `FileSystemFileHandle`), so an assembly finds its parts in a folder the user granted; see [3D assemblies](#3d-assemblies) |
 
 ## Keyboard and mouse
@@ -576,7 +649,7 @@ engine is fetched only when its format is opened:
 |---|---|---|
 | Each 3D format | 0.2 to 0.8 MB | 0.06 to 0.3 MB |
 | DWG and DXF | 7.5 MB | 2.4 MB |
-| SolidWorks drawings | 0.3 MB | 0.1 MB |
+| SolidWorks drawings | 0.8 MB | 0.3 MB |
 | PDF | 4.9 MB | 2.0 MB |
 | Word and RTF | 2.2 MB | 0.9 MB |
 | Excel and CSV | 2.4 MB | 0.9 MB |
@@ -664,7 +737,7 @@ import { setCadEngineUrl, setDocumentEngineBase, setModelEngineBase } from 'univ
 const base = 'https://cdn.example.com/uniview/engines/';
 setDocumentEngineBase(base); // pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, ...
 setModelEngineBase(base); // step_bg.wasm, nx_bg.wasm, ...
-setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF; slddrw_bg.wasm is looked for next to it
+setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF; slddrw_bg.wasm and idw_bg.wasm are looked for next to it
 ```
 
 ## CAD text and fonts
@@ -750,6 +823,7 @@ with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.121.
 | 3D | `src/renderers/model/<format>/rust/` | `npm run build:model-engines`, or `node scripts/build-model-engines.mjs step nx` for some |
 | DWG and DXF | `cad-engine/` | `npm run build:engine` |
 | SolidWorks drawings | `src/renderers/cad/solidworks/rust/` | `node scripts/build-model-engines.mjs slddrw` |
+| Inventor drawings | `src/renderers/cad/inventor/rust/` | `node scripts/build-model-engines.mjs idw` |
 
 The DWG and DXF engine is built on
 [caddyrust](https://github.com/manu14357/caddyrust), which Cargo downloads from
@@ -759,8 +833,9 @@ crates.io. Its text layout font `cad-engine/fonts/uv-metrics.ttf` is generated b
 The demo samples in `demo/public/samples/` are generated: `npm run samples`
 writes the documents, and
 `cargo run --release --example sample_drawing -- ../demo/public/samples`
-in `cad-engine/` writes the floor plan DWG and DXF. `plate.slddrw` is written by
-the tests of the SolidWorks drawing engine. The `nist-*` 3D models are
+in `cad-engine/` writes the floor plan DWG and DXF. `plate.slddrw` and
+`bracket.idw` are written by the tests of the engines for SolidWorks and Inventor
+drawings. The `nist-*` 3D models are
 test models by NIST, in the public domain.
 
 ```

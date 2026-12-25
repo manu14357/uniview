@@ -9,10 +9,17 @@ const AHEAD = 4;
 /** The most that a browser, WebAssembly, and a message to a worker can take in one block. */
 export const MOST_BYTES = 2 ** 31 - 1;
 
-/** For kinds of files whose reader needs all of it in one block. */
+const gigabytes = (size: number) => `${(size / 1e9).toFixed(1)} GB`;
+
+/** For files whose reader needs more in one block than a browser can give, all of it or the `needed` bytes. */
 export class TooLargeError extends Error {
-  constructor(size: number) {
-    super(`This file has ${(size / 1e9).toFixed(1)} GB. In a browser, files of its kind can have up to 2.1 GB.`);
+  constructor(size: number, needed?: number) {
+    const has = `This file has ${gigabytes(size)}`;
+    super(
+      needed
+        ? `${has}, and ${gigabytes(needed)} of them are needed to show it. A browser can take up to 2.1 GB.`
+        : `${has}. In a browser, files of its kind can have up to 2.1 GB.`,
+    );
     this.name = 'TooLargeError';
   }
 }
@@ -20,6 +27,20 @@ export class TooLargeError extends Error {
 export type OnProgress = (fraction: number) => void;
 /** A piece that is in memory, or one that is still in its file. */
 export type Piece = ArrayBuffer | Blob;
+
+/** Bytes made anew, or those of a file from one place to another. */
+export type Part = Uint8Array<ArrayBuffer> | readonly [start: number, end: number];
+/** Puts parts of a file, or of its bytes, together to one block. */
+export type Take = (parts: readonly Part[], onProgress?: OnProgress) => Promise<ArrayBuffer>;
+
+/** What tells which parts of a file are needed. */
+export interface Source {
+  readonly size: number;
+  read(parts: readonly Part[]): Promise<Uint8Array<ArrayBuffer>>;
+}
+
+export const sizeOf = (parts: readonly Part[]) =>
+  parts.reduce((sum, part) => sum + (part instanceof Uint8Array ? part.byteLength : part[1] - part[0]), 0);
 
 /**
  * A file that is better not held in memory as a whole. Browsers do not pass
@@ -35,7 +56,9 @@ export class LargeFile {
     /** The file itself, if the page has it. */
     readonly blob?: Blob,
     /** Aborted when nobody wants the file any more. */
-    private readonly signal?: AbortSignal,
+    readonly signal?: AbortSignal,
+    /** Missing if the file can only be read from its start on. */
+    readonly take?: Take,
   ) {}
 
   /** All of the file, in order. Each call reads it anew. */
@@ -98,13 +121,76 @@ export class LargeFile {
   }
 
   /** The file for saving, or for passing it on whatever its size. */
-  async toBlob(): Promise<Blob> {
+  async toBlob(onProgress?: OnProgress): Promise<Blob> {
     if (this.blob) return this.blob;
     const pieces: Piece[] = [];
     // The browser keeps blobs outside of the page's memory.
-    for await (const piece of this.pieces()) pieces.push(piece instanceof Blob ? piece : new Blob([piece]));
+    let size = 0;
+    for await (const piece of this.pieces()) {
+      const blob = piece instanceof Blob ? piece : new Blob([piece]);
+      pieces.push(blob);
+      size += blob.size;
+      onProgress?.(Math.min(size / this.size, 1));
+    }
     return new Blob(pieces);
   }
+}
+
+/** How parts of a file are read. */
+interface Reads {
+  /** Parts this close to one another are read together with what is between them. */
+  close: number;
+  atOnce: number;
+  /** With more reads than this it fails. */
+  most: number;
+}
+const LONGEST_READ = 16 * 1024 * 1024;
+/** For a file on a disk: a read takes about as long as half a megabyte more. */
+const READS: Reads = { close: 512 * 1024, atOnce: AHEAD, most: Infinity };
+
+/** Takes parts of a file with as few calls of `read` as make sense. */
+export function takeParts(read: (from: number, to: number) => Promise<ArrayBuffer | Uint8Array>, { close, atOnce, most }: Reads): Take {
+  return async (parts, onProgress) => {
+    const out = new Uint8Array(sizeOf(parts));
+    const reads: { from: number; to: number; copies: [from: number, to: number, at: number][] }[] = [];
+    let at = 0;
+    let wanted = 0;
+    for (const part of parts) {
+      if (part instanceof Uint8Array) {
+        out.set(part, at);
+        at += part.byteLength;
+        continue;
+      }
+      for (let from = part[0]; from < part[1]; ) {
+        let last = reads.at(-1);
+        if (!last || from < last.to || from - last.to > close || from - last.from >= LONGEST_READ) {
+          last = { from, to: from, copies: [] };
+          reads.push(last);
+        }
+        last.to = Math.min(part[1], last.from + LONGEST_READ);
+        last.copies.push([from, last.to, at]);
+        at += last.to - from;
+        wanted += last.to - from;
+        from = last.to;
+      }
+    }
+    if (reads.length > most) throw new Error('The parts of the file are too scattered.');
+    let next = 0;
+    let done = 0;
+    const readOn = async () => {
+      while (next < reads.length) {
+        const { from, to, copies } = reads[next++];
+        const bytes = new Uint8Array(await read(from, to));
+        for (const [start, end, place] of copies) {
+          out.set(bytes.subarray(start - from, end - from), place);
+          done += end - start;
+        }
+        onProgress?.(done / wanted);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(atOnce, reads.length) }, readOn));
+    return out.buffer;
+  };
 }
 
 /** A file on the computer. Its pieces are read by whoever gets them. */
@@ -120,17 +206,23 @@ export async function largeBlob(blob: Blob, signal: AbortSignal): Promise<LargeF
     },
     blob,
     signal,
+    takeParts((from, to) => {
+      signal.throwIfAborted();
+      return blob.slice(from, to).arrayBuffer();
+    }, READS),
   );
 }
 
 /** Bytes that the host has in memory. They are copied one piece at a time. */
 export function largeBytes(bytes: Uint8Array, signal: AbortSignal): LargeFile {
-  return new LargeFile(bytes.byteLength, bytes.slice(0, HEAD).buffer as ArrayBuffer, async function* () {
+  const pieces = async function* () {
     for (let at = 0; at < bytes.byteLength; at += PIECE) {
       signal.throwIfAborted();
       yield bytes.slice(at, at + PIECE).buffer as ArrayBuffer;
     }
-  });
+  };
+  const take = takeParts(async (from, to) => bytes.subarray(from, to), READS);
+  return new LargeFile(bytes.byteLength, bytes.slice(0, HEAD).buffer as ArrayBuffer, pieces, undefined, signal, take);
 }
 
 /** What comes from `reader`, after `first`, in pieces of the usual size. */

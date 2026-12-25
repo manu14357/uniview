@@ -1,4 +1,5 @@
 import { formatFamily, formatFromBytes } from '../../core/formats';
+import type { LargeFile } from '../../core/largeFile';
 import type { SupportedFormat } from '../../core/types';
 import { openPicture, type Picture } from './picture';
 import { openTiff, prepareTiffEngine, type TiffFile } from './tiffClient';
@@ -7,10 +8,11 @@ import { openTiff, prepareTiffEngine, type TiffFile } from './tiffClient';
 export type OpenImage = { picture: Picture; tiff?: undefined } | { tiff: TiffFile; picture?: undefined };
 
 /** The content decides, not the name: scans are often named `.jpg`, and drawings `.png`. */
-async function openImage(data: ArrayBuffer, format: SupportedFormat, signal: AbortSignal): Promise<OpenImage> {
+async function openImage(data: ArrayBuffer, format: SupportedFormat, signal: AbortSignal, large?: LargeFile): Promise<OpenImage> {
   const found = formatFromBytes(data);
   const kind = found && formatFamily(found) === 'image' ? found : format;
-  return kind === 'tiff' ? { tiff: await openTiff(data, signal) } : { picture: await openPicture(data, kind) };
+  if (kind === 'tiff') return { tiff: await openTiff(large ? await large.toBlob() : data, signal) };
+  return { picture: await openPicture(large ? await large.whole() : data, kind) };
 }
 
 /** An image on its way to be open. */
@@ -20,9 +22,9 @@ export interface ImageOpening {
   drop: () => void;
 }
 
-function beginImage(data: ArrayBuffer, format: SupportedFormat): ImageOpening {
+function beginImage(data: ArrayBuffer, format: SupportedFormat, large?: LargeFile): ImageOpening {
   const controller = new AbortController();
-  const image = openImage(data, format, controller.signal);
+  const image = openImage(data, format, controller.signal, large);
   const drop = () => {
     controller.abort();
     image.then(
@@ -36,7 +38,7 @@ function beginImage(data: ArrayBuffer, format: SupportedFormat): ImageOpening {
 /** Images opened before the viewer was shown, by their bytes. */
 const started = new WeakMap<ArrayBuffer, ImageOpening>();
 
-/** Open an image as soon as its bytes are there; the viewer takes it with {@link takeImageRead}. */
+/** Open an image as soon as its bytes are there, or the start of a `large` one; the viewer takes it with {@link takeImageRead}. */
 export function startImageRead(data: ArrayBuffer, format: SupportedFormat): void {
   if (typeof Image === 'undefined') return; // server rendering
   const opening = beginImage(data, format);
@@ -45,8 +47,8 @@ export function startImageRead(data: ArrayBuffer, format: SupportedFormat): void
 }
 
 /** The image that {@link startImageRead} opened for these bytes, once; or one opened now. */
-export function takeImageRead(data: ArrayBuffer, format: SupportedFormat): ImageOpening {
-  const opening = started.get(data) ?? beginImage(data, format);
+export function takeImageRead(data: ArrayBuffer, format: SupportedFormat, large?: LargeFile): ImageOpening {
+  const opening = started.get(data) ?? beginImage(data, format, large);
   started.delete(data);
   return opening;
 }

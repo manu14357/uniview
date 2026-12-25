@@ -193,9 +193,10 @@ self.onmessage = async ({ data: message }: MessageEvent<Message>) => {
       post({ type: 'ready', id });
       return;
     }
-    if (message.type === 'digest') {
-      const { digest } = await load(message.engine);
-      const { buffer } = digest!(await bytesOf(message.bytes!), message.isFirst ?? false);
+    if (message.type === 'digest' || message.type === 'outline') {
+      const { digest, outline } = await load(message.engine);
+      const bytes = await bytesOf(message.bytes!);
+      const { buffer } = message.type === 'outline' ? outline!(bytes, message.most ?? 0) : digest!(bytes, message.isFirst ?? false);
       post({ type: 'digest', id, bytes: buffer as ArrayBuffer }, [buffer]);
       return;
     }
