@@ -4,13 +4,15 @@ use uniview_model::Scene;
 use uniview_solidworks::container::Container;
 use uniview_solidworks::shaded;
 
-use crate::commands::Command;
-use crate::document::{Document, Layer, View, WITH_OUTLINES_APART};
+use crate::commands::{Command, Point};
+use crate::document::{Document, Layer, Sheet, View, WITH_OUTLINES_APART};
+use crate::grey;
 use crate::keywords;
 use crate::outlines::{self, Edge};
-use crate::pictures::{self, Picture};
+use crate::pictures::{self, Object};
 use crate::plot::Plot;
 use crate::shading::{self, with, NOTHING};
+use crate::tables::Table;
 
 /// Less than this many missing notes say nothing.
 const FEW: usize = 3;
@@ -23,7 +25,7 @@ pub struct Sheets {
     /// The data with the edges, where that is another one.
     outlines: Option<Vec<u8>>,
     /// Those on every sheet, `None` for one that cannot be shown.
-    pictures: Vec<Vec<Option<Picture>>>,
+    objects: Vec<Vec<Object>>,
     /// Whether there is something to draw for every view.
     pub is_whole: bool,
     /// How many notes were not saved in a way that can be drawn.
@@ -58,7 +60,7 @@ impl Sheets {
             is_whole &= read.is_whole;
             (outlines, models_at) = (Some(data), read.end);
         }
-        let pictures = pictures_on(&document, pictures::embedded(file), pictures::sketched(file, &display, document.end, version));
+        let objects = objects_on(file, &document, &display, version);
         let mut models = Vec::new();
         if document.views.iter().any(|view| view.is_shaded) {
             let edges = outlines.as_ref().unwrap_or(&display);
@@ -75,7 +77,7 @@ impl Sheets {
                 }
             }
         }
-        Some(Self { version, document, display, outlines, pictures, is_whole, missing_notes, models })
+        Some(Self { version, document, display, outlines, objects, is_whole, missing_notes, models })
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -100,6 +102,11 @@ impl Sheets {
     pub fn plot(&self, sheet: usize, version: u32) -> Plot<'_> {
         let [width, height] = self.size(sheet);
         let mut plot = Plot::new(&self.document, &self.display, width, height);
+        for object in &self.objects[sheet] {
+            if let Object::Table(corners, table) = object {
+                plot.table(table, *corners);
+            }
+        }
         plot.draw(self.document.sheets[sheet].commands);
         let edges = self.outlines.as_ref().unwrap_or(&self.display);
         for view in self.document.views.iter().filter(|view| view.sheet == sheet) {
@@ -136,30 +143,94 @@ impl Sheets {
         [views.clone().filter(|view| !view.is_shaded).filter(is_empty).count(), views.count()]
     }
 
-    pub fn pictures(&self, sheet: usize) -> &[Option<Picture>] {
-        &self.pictures[sheet]
+    pub fn objects(&self, sheet: usize) -> &[Object] {
+        &self.objects[sheet]
     }
 }
 
-/// The pictures of every sheet. Each has as many embedded ones as the others,
-/// as they come from its template; when that does not fit they are all on the
-/// sheet that was open.
-fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Vec<(u32, Option<Picture>)>) -> Vec<Vec<Option<Picture>>> {
+/// The objects on every sheet.
+fn objects_on(file: &Container, document: &Document, display: &[u8], version: u32) -> Vec<Vec<Object>> {
+    let (embedded, sketched) = (pictures::embedded(file), pictures::sketched(file, display, document.end, version));
     let count = document.sheets.len();
     let active = document.sheets.iter().position(|sheet| sheet.active).unwrap_or(0);
-    let mut sheets: Vec<Vec<Option<Picture>>> = (0..count).map(|_| Vec::new()).collect();
+    let mut sheets: Vec<Vec<Object>> = (0..count).map(|_| Vec::new()).collect();
+    let places: Vec<_> = embedded.iter().map(Object::corners).collect();
+    // Those of the template are on every sheet, at the same place.
     let each = embedded.len() / count;
-    let is_even = embedded.len() % count == 0;
-    for (i, picture) in embedded.into_iter().enumerate() {
-        sheets[if is_even { i / each } else { active }].push(picture);
+    let is_template = each > 0 && embedded.len() % count == 0 && places.chunks(each).all(|chunk| chunk == &places[..each]);
+    for (i, object) in embedded.into_iter().enumerate() {
+        let sheet = match places[i] {
+            _ if count == 1 => Some(0),
+            _ if is_template => Some(i / each),
+            None => None,
+            Some(corners) => find_sheet(file, document, display, &sheets, &object, corners),
+        };
+        match sheet {
+            Some(sheet) => sheets[sheet].push(object),
+            // One without a known sheet is not drawn on a wrong one.
+            None => sheets[active].push(Object::Unknown(None)),
+        }
     }
     for (number, picture) in sketched {
         let sheet = (number as usize).checked_sub(1).filter(|sheet| *sheet < count);
-        // One without a known sheet is not drawn on a wrong one.
         let picture = picture.filter(|_| sheet.is_some());
-        sheets[sheet.unwrap_or(active)].push(picture);
+        sheets[sheet.unwrap_or(active)].push(picture.map_or(Object::Unknown(None), Object::Picture));
     }
     sheets
+}
+
+/// The sheet that an object is on. The file does not say it, but nothing else is
+/// drawn there. Where that is so on several sheets, the small pictures of them
+/// show which one has the lines of the table.
+fn find_sheet(file: &Container, document: &Document, display: &[u8], sheets: &[Vec<Object>], object: &Object, corners: [f64; 4]) -> Option<usize> {
+    /// Compared with the sheet where the least is drawn, which has the frame.
+    const FEW: usize = 8;
+    const VIEW: usize = 1000;
+    const FITS: f64 = 0.05;
+    let has = |p: &Point| p[0] > corners[0] && p[0] < corners[2] && p[1] > corners[1] && p[1] < corners[3];
+    let meets = |other: &[f64; 4]| {
+        // A little of it does not count.
+        let [width, height] = [0, 1].map(|i| corners[i + 2].min(other[i + 2]) - corners[i].max(other[i]));
+        width > 0.05 * (other[2] - other[0]) && height > 0.05 * (other[3] - other[1])
+    };
+    let drawn = |sheet: usize| {
+        let points = document.sheets[sheet].commands.commands(display).filter(|command| match command {
+            Command::Line(a, b) => has(a) || has(b),
+            Command::Text { at, .. } => has(at),
+            Command::Lines(points) | Command::Polygon { points, .. } => points.iter().any(has),
+            _ => false,
+        });
+        let views = document.views.iter().filter(|view| view.sheet == sheet && meets(&view.corners));
+        points.count() + VIEW * views.count()
+    };
+    let drawn: Vec<usize> = (0..sheets.len()).map(drawn).collect();
+    let least = drawn.iter().min().copied().unwrap_or(0);
+    let is_free = |sheet: &usize| {
+        let is_covered = sheets[*sheet].iter().filter_map(Object::corners).any(|other| meets(&other));
+        drawn[*sheet] <= least + FEW && drawn[*sheet] < VIEW && !is_covered
+    };
+    let free: Vec<usize> = (0..sheets.len()).filter(is_free).collect();
+    if let (Object::Table(_, table), true) = (object, free.len() > 1) {
+        let fits = free.iter().map(|&sheet| (sheet, fit(file, document, sheet, table, corners).unwrap_or(0.0)));
+        if let Some((sheet, _)) = fits.filter(|(_, fit)| *fit > FITS).max_by(|a, b| a.1.total_cmp(&b.1)) {
+            return Some(sheet);
+        }
+    }
+    // Tables are mostly on sheets without views.
+    let has_views = |sheet: usize| document.views.iter().any(|view| view.sheet == sheet);
+    free.iter().copied().find(|&sheet| !has_views(sheet)).or(free.first().copied())
+}
+
+/// How well a table fits to the picture that SolidWorks saved of a sheet.
+fn fit(file: &Container, document: &Document, sheet: usize, table: &Table, corners: [f64; 4]) -> Option<f64> {
+    let picture = grey::read(&file.stream("Images", &format!("Sheet_{sheet}"))?)?;
+    let Sheet { width, height, .. } = document.sheets[sheet];
+    let scale = (picture.width as f64 / width).min(picture.height as f64 / height);
+    let across = [(corners[2] - corners[0]) / table.width, (corners[3] - corners[1]) / table.height];
+    Some(table.fit(&picture, |[x, y]| {
+        let (x, y) = (corners[0] + x * across[0] - width / 2.0, height / 2.0 - corners[3] + y * across[1]);
+        [picture.width as f64 / 2.0 + scale * x, picture.height as f64 / 2.0 + scale * y]
+    }))
 }
 
 /// All texts that are drawn, on any sheet.

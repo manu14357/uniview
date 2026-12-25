@@ -3,7 +3,7 @@
 use super::*;
 use crate::document::Document;
 use crate::outlines::{each_edge, Edge};
-use crate::sample::{drawing, BEND, LAYERS, SHEET, VERSION};
+use crate::sample::{drawing, drawing_with, BEND, LAYERS, SHEET, VERSION};
 use crate::testing::{block_file, compound, Bytes};
 
 const NEWER: u32 = 16000;
@@ -145,8 +145,153 @@ fn finds_the_objects_of_older_files() {
     let found = pictures::embedded(&Container::open(&file).unwrap());
     // The other one is a table of another program.
     assert_eq!(notes(1, 0, 0, 0, 0), ["1 picture or embedded table (Excel) of this sheet cannot be shown."]);
-    assert_eq!(found.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false]);
-    assert_eq!(found[0].as_ref().unwrap().corners, [0.1, 0.1, 0.3, 0.2]);
+    let [Object::Picture(picture), Object::Unknown(Some(_))] = &found[..] else { panic!("not a picture and something else") };
+    assert_eq!(picture.corners, [0.1, 0.1, 0.3, 0.2]);
+}
+
+/// A workbook that shows the cells B2 to D5 of its second sheet.
+fn workbook(range: &str) -> Vec<u8> {
+    const KINDS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let rels = |list: &[(&str, &str)]| {
+        let each = list.iter().zip(1..).map(|((kind, target), i)| format!("<Relationship Id='r{i}' Type='{KINDS}/{kind}' Target='{target}'/>"));
+        format!("<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>{}</Relationships>", each.collect::<String>())
+    };
+    let book = format!("<workbook xmlns='{MAIN}' xmlns:r='{KINDS}'><bookViews><workbookView activeTab='1'/></bookViews><sheets><sheet name='A' sheetId='1' r:id='r1'/><sheet name='B' sheetId='2' r:id='r2'/></sheets><oleSize ref='{range}'/></workbook>");
+    let styles = format!("<styleSheet xmlns='{MAIN}'><fonts><font><sz val='10'/><name val='Arial'/></font><font><b/><sz val='15'/><name val='Arial'/></font></fonts>\
+        <fills><fill><patternFill/></fill><fill><patternFill patternType='solid'><fgColor rgb='FFFFCC00'/></patternFill></fill></fills>\
+        <borders><border/><border><left style='thin'/><right style='thin'/><top style='thin'/><bottom style='medium'/></border></borders>\
+        <cellXfs><xf/><xf fontId='1' borderId='1'><alignment horizontal='center' vertical='center'/></xf><xf numFmtId='2' fillId='1'/><xf><alignment wrapText='1' vertical='top'/></xf></cellXfs></styleSheet>");
+    // The third column is 100 pixels wide, the others 50. The rows are 20 high, but the last one 40.
+    let sheet = format!("<worksheet xmlns='{MAIN}'><sheetViews><sheetView showGridLines='0'/></sheetViews><sheetFormatPr defaultRowHeight='15'/>\
+        <cols><col min='1' max='2' width='7.142857' customWidth='1'/><col min='3' max='3' width='14.285714' customWidth='1'/><col min='4' max='9' width='7.142857' customWidth='1'/></cols><sheetData>\
+        <row r='1'><c r='B1'><v>111</v></c></row>\
+        <row r='2'><c r='B2' s='1' t='s'><v>1</v></c><c r='C2' s='1'/><c r='D2' s='1'/></row>\
+        <row r='3'><c r='B3'><v>7</v></c><c r='C3' s='2'><v>2.5</v></c><c r='D3'><v>12345678901</v></c></row>\
+        <row r='4'><c r='B4' t='s'><v>2</v></c><c r='D4'><v>4</v></c></row>\
+        <row r='5' ht='30' customHeight='1'><c r='C5' s='3' t='s'><v>0</v></c></row>\
+        </sheetData><mergeCells><mergeCell ref='B2:D2'/></mergeCells></worksheet>");
+    let strings = format!("<sst xmlns='{MAIN}'><si><t>two lines of text here</t></si><si><t>TITLE</t></si><si><t>goes on until the next number</t></si></sst>");
+    uniview_opc::testing::zip(&[
+        ("[Content_Types].xml", "<Types/>"),
+        ("_rels/.rels", &rels(&[("officeDocument", "xl/workbook.xml")])),
+        ("xl/workbook.xml", &book),
+        ("xl/_rels/workbook.xml.rels", &rels(&[("worksheet", "a.xml"), ("worksheet", "b.xml"), ("styles", "styles.xml"), ("sharedStrings", "strings.xml")])),
+        ("xl/a.xml", "<worksheet/>"),
+        ("xl/b.xml", &sheet),
+        ("xl/styles.xml", &styles),
+        ("xl/strings.xml", &strings),
+    ])
+}
+
+#[test]
+fn lays_out_the_table_of_a_workbook() {
+    let file = workbook("B2:D5");
+    let table = tables::read(&file).unwrap();
+    assert_eq!((table.width, table.height, table.has_drawings), (200.0, 100.0, false));
+    assert_eq!(table.fills, [([50.0, 20.0, 150.0, 40.0], [0xff, 0xcc, 0])]);
+    // The border is around the merged cells, not in them.
+    let ends: Vec<_> = table.lines.iter().map(|line| (line.from, line.to, line.width)).collect();
+    assert!(ends.contains(&([0.0, 0.0], [0.0, 20.0], 1.0)) && ends.contains(&([200.0, 0.0], [200.0, 20.0], 1.0)), "{ends:?}");
+    assert!(ends.contains(&([50.0, 20.0], [150.0, 20.0], 2.0)) && !ends.iter().any(|(from, to, _)| from[0] == to[0] && from[0] == 50.0));
+
+    let texts: Vec<_> = table.texts.iter().map(|text| (&*text.text, text.side, text.at[0])).collect();
+    assert_eq!(texts[0], ("TITLE", tables::Side::Middle, 100.0));
+    assert!(table.texts[0].bold && table.texts[0].size == 20.0 && !table.texts[1].bold);
+    // A number at the right, with two decimals, and one that is too long for its cell.
+    assert_eq!(texts[1..3], [("7", tables::Side::Right, 47.0), ("2.50", tables::Side::Right, 147.0)]);
+    assert!(texts[3].0.starts_with("###") && texts[3].0.trim_matches('#').is_empty(), "{texts:?}");
+    // A text goes on over the empty cell, but not over the number.
+    assert!(texts[4].0.starts_with("goes on until the") && !texts[4].0.ends_with("number"), "{texts:?}");
+    let lines: Vec<_> = table.texts[6..].iter().map(|text| &*text.text).collect();
+    assert!(lines.len() == 2 && lines.concat().replace(' ', "") == "twolinesoftexthere", "{lines:?}");
+    assert!(table.texts[6].at[1] > 60.0 && table.texts[7].at[1] < 100.0);
+
+    // Without a range that is known, all cells are shown.
+    assert_eq!(tables::read(&workbook("?")).unwrap().width, 250.0);
+    assert!(tables::read(&workbook("A1:XFD1048576")).is_none());
+    for at in (0..file.len()).step_by(7) {
+        let mut broken = file.clone();
+        broken[at] ^= 0x55;
+        tables::read(&broken);
+        tables::read(&file[..at]);
+    }
+}
+
+/// The list of objects with one at this place in millimetres, which holds a file.
+fn object([left, bottom, right, top]: [f64; 4], package: &[u8]) -> Vec<u8> {
+    let file = compound(&[("Package", "", package)]);
+    let list = Bytes::default().u32s(&[1, file.len() as u32]).raw(&file).u16(0x5500);
+    list.f64s(&[left, top, 0.0, right, bottom, 0.0].map(|v| v / 1000.0)).zeros(40).0
+}
+
+#[test]
+fn draws_a_table_on_the_sheet_it_is_on() {
+    const SCALE: f64 = 2.0;
+    let make = |streams: &[(&str, &[u8])]| {
+        let mut file = drawing_with(VERSION, streams);
+        // The isometric view with the box around it, which the sample leaves out.
+        let view = Bytes::default().f64s(&[0.313, 0.19]).0;
+        let start = file.windows(16).position(|bytes| bytes == view).unwrap();
+        let mark = Bytes::default().u32s(&[1]).zeros(64).0;
+        let place = start + 4 + file[start..].windows(68).position(|bytes| bytes == mark).unwrap();
+        file[place..place + 32].copy_from_slice(&Bytes::default().f64s(&[0.24, 0.13, 0.39, 0.25]).0);
+        file
+    };
+    let sheets = |streams: &[(&str, &[u8])]| {
+        let file = open(&make(streams));
+        ["Plate", "Section"].map(|sheet| {
+            let scene = file.compile(sheet);
+            (scene.labels.contains("TITLE"), scene.notes() != "[]")
+        })
+    };
+    let (yes, no) = ((true, false), (false, false));
+    // Only the first sheet has a view here.
+    let table = object([250.0, 150.0, 400.0, 250.0], &workbook("B2:D5"));
+    assert_eq!(sheets(&[("Contents/OleItems", &table)]), [no, yes]);
+    let labels = open(&make(&[("Contents/OleItems", &table)])).compile("Section").labels;
+    let title = &labels[labels.find("TITLE").unwrap()..];
+    assert!(title.contains(r#""x":115,"#) && title.contains(r#""w":0.75,"ha":1,"b":true"#), "{title}");
+
+    // Here both are empty, and the picture of the second one shows the table.
+    let place = [60.0, 40.0, 360.0, 100.0];
+    let table = object(place, &workbook("B2:D5"));
+    let [width, height] = SHEET.map(|side| (side * SCALE) as usize);
+    let blank = vec![vec![255; 4 * width]; height];
+    let mut lined = blank.clone();
+    for line in tables::read(&workbook("B2:D5")).unwrap().lines {
+        let ends = [line.from, line.to].map(|[x, y]| [(place[0] + x * 1.5) * SCALE, (SHEET[1] - place[3] + y * 0.6) * SCALE].map(|v| v as usize));
+        for y in ends[0][1]..=ends[1][1] {
+            lined[y][4 * ends[0][0]..4 * ends[1][0] + 4].fill(0);
+        }
+    }
+    let [blank, lined] = [blank, lined].map(|rows| png::file(width as u32, height as u32, rows.iter().map(|row| &row[..])));
+    assert_eq!(sheets(&[("Contents/OleItems", &table), ("Images/Sheet_0", &blank), ("Images/Sheet_1", &lined)]), [no, yes]);
+    assert_eq!(sheets(&[("Contents/OleItems", &table), ("Images/Sheet_0", &lined), ("Images/Sheet_1", &blank)]), [yes, no]);
+
+    // What is on every sheet is no reason against it. What is not a workbook is only counted.
+    assert_eq!(sheets(&[("Contents/OleItems", &object([5.0, 5.0, 415.0, 290.0], &workbook("B2:D5")))]), [no, yes]);
+    assert_eq!(sheets(&[("Contents/OleItems", &object(place, b"PK"))]), [(false, true), no]);
+}
+
+#[test]
+fn reads_the_pictures_of_sheets() {
+    // Two rows of two pixels in 24 bits: with the left one, and with all three neighbours.
+    let rows = [1, 10, 20, 30, 1, 1, 1, 4, 1, 2, 3, 0, 0, 0];
+    let chunk = |bytes: Bytes, name: &[u8], data: &[u8]| bytes.raw(&(data.len() as u32).to_be_bytes()).raw(name).raw(data).zeros(4);
+    let head = Bytes::default().raw(b"\x89PNG\r\n\x1a\n");
+    let head = chunk(head, b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
+    let data = Bytes::default().raw(&[0x78, 1]).raw(&crate::testing::stored(&rows)).zeros(4).0;
+    // The data can come in several pieces.
+    let file = chunk(chunk(chunk(head, b"IDAT", &data[..9]), b"IDAT", &data[9..]), b"IEND", &[]).0;
+    let picture = grey::read(&file).unwrap();
+    assert_eq!((picture.width, picture.height, picture.pixels), (2, 2, vec![20, 21, 22, 22]));
+    for at in 0..file.len() {
+        let mut broken = file.clone();
+        broken[at] = 0xff;
+        grey::read(&broken);
+        grey::read(&file[..at]);
+    }
 }
 
 #[test]

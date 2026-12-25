@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 js-sys = "=0.3.98"
+uniview-sheet = { path = "../../../sheet/rust", default-features = false }
 uniview-model = { path = "../../../model/shared/rust" }
 uniview-solidworks = { path = "../../../model/solidworks/rust", default-features = false }
 wasm-bindgen = "=0.2.121"
+
+[dev-dependencies]
+uniview-opc = { path = "../../../office/opc/rust", features = ["testing"] }

@@ -11,6 +11,7 @@ use crate::letters::{lines_of, Letter, Letters, CAPITAL, SPACE};
 use crate::outlines::{each_edge, Edge, Head, Tangents};
 use crate::shading::{Corner, Painted, Shaded};
 use crate::symbols;
+use crate::tables::{Side, Stroke, Table, Text};
 
 /// Vertex flag: the colour follows the background, as black does.
 const FLAG_ADAPTIVE: u8 = 1;
@@ -70,8 +71,10 @@ pub struct Label {
     pub text: String,
     pub font: String,
     pub bold: bool,
-    /// The start of the base line.
+    /// A place on the base line, and which one of the text that is. It counts
+    /// where the width is not known.
     pub at: P,
+    pub side: Side,
     pub angle: f64,
     /// The size of the font.
     pub em: f64,
@@ -326,6 +329,46 @@ impl<'a> Plot<'a> {
         }
     }
 
+    /// An embedded table in its rectangle: left, bottom, right and top in metres.
+    pub fn table(&mut self, table: &Table, [x0, y0, x1, y1]: [f64; 4]) {
+        let (across, up) = ((x1 - x0) * MM / table.width, (y1 - y0) * MM / table.height);
+        let [left, top] = self.place([x0, y1, 0.0]);
+        let place = |[x, y]: P| [left + x * across, top - y * up];
+        let layer = self.no_layer;
+        let pen = |rgb: [u8; 3], width: f64| Pen { rgb, layer, pattern: 0, weight: (width * up * 100.0).clamp(1.0, 255.0) as u8 };
+        for ([x0, y0, x1, y1], rgb) in &table.fills {
+            let [a, b, c, d] = [[*x0, *y0], [*x1, *y0], [*x1, *y1], [*x0, *y1]].map(|p| vertex(place(p), pen(*rgb, 1.0), 0));
+            self.fills.extend([a, b, c, a, c, d]);
+        }
+        for Stroke { from, to, width, rgb } in &table.lines {
+            self.line(&[place(*from), place(*to)], Curve::Straight, pen(*rgb, *width));
+        }
+        for Text { text, font, size, bold, at, side, angle, rgb, underline } in &table.texts {
+            let em = size * up;
+            if let Some(width) = underline {
+                let start = match side {
+                    Side::Left => 0.0,
+                    Side::Middle => width / 2.0,
+                    Side::Right => *width,
+                };
+                let ends = [-start, width - start].map(|x| place([at[0] + x, at[1] + 0.12 * size]));
+                self.line(&ends, Curve::Straight, pen(*rgb, 0.05 * size));
+            }
+            self.labels.push(Label {
+                text: text.clone(),
+                font: font.clone(),
+                bold: *bold,
+                at: place(*at),
+                side: *side,
+                angle: *angle,
+                em,
+                width: Width::Factor(across / up),
+                rgb: *rgb,
+                layer,
+            });
+        }
+    }
+
     /// The edges of the parts in a view.
     pub fn edges(&mut self, data: &[u8], head: Head, version: u32, view: &View) {
         let visible = self.kind("Visible", 1);
@@ -441,6 +484,7 @@ impl<'a> Plot<'a> {
                 font: font.name.trim_start_matches('@').to_owned(),
                 bold,
                 at: start,
+                side: Side::Left,
                 angle: font.angle,
                 em,
                 width: if width > 0.0 { Width::Fit(width) } else { Width::Factor(font.width) },

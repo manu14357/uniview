@@ -12,6 +12,7 @@ use uniview_solidworks::container::Container;
 use crate::commands::TEXT;
 use crate::document::Transform;
 use crate::png;
+use crate::tables::{self, Table};
 
 const OLE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const BMP_HEADER: usize = 14;
@@ -31,27 +32,56 @@ pub struct Picture {
     pub file: Rc<[u8]>,
 }
 
-/// The objects of other programs on all sheets. Those that only these programs
-/// can show are left out, but counted: their place is empty.
-pub fn embedded(file: &Container) -> Vec<Option<Picture>> {
+/// What another program put on a sheet.
+pub enum Object {
+    Picture(Picture),
+    /// With its corners, as in [`Picture`].
+    Table([f64; 4], Table),
+    /// Only that program can show it. The corners, if they are known.
+    Unknown(Option<[f64; 4]>),
+}
+
+impl Object {
+    pub fn corners(&self) -> Option<[f64; 4]> {
+        match self {
+            Object::Picture(picture) => Some(picture.corners),
+            Object::Table(corners, _) => Some(*corners),
+            Object::Unknown(corners) => *corners,
+        }
+    }
+}
+
+/// The objects of other programs on all sheets.
+pub fn embedded(file: &Container) -> Vec<Object> {
     let data = file.stream("Contents", "OleItems").unwrap_or_default();
-    let mut pictures = Vec::new();
+    let mut objects = Vec::new();
     let mut at = 0;
     while let Some(start) = find(&data, &OLE, at, data.len()) {
-        let Some(end) = end_of_compound(&data[start..]).map(|length| start + length) else { break };
-        let object = Compound::open(&data[start..end.min(data.len())]);
-        let bitmap = object.and_then(|object| bitmap(|name| object.stream(object.entry_in("", name)?)));
-        pictures.push(picture(bitmap, corners(&data, end + 2)));
+        // Its size comes before it.
+        let size = start.checked_sub(4).and_then(|at| u32_at(&data, at)).map(|size| size as usize);
+        let is_size = |size: &usize| *size >= 1024 && *size < data.len() - start;
+        let Some(end) = size.filter(is_size).or_else(|| end_of_compound(&data[start..])).map(|length| start + length) else { break };
+        let streams = Compound::open(&data[start..end.min(data.len())]);
+        let stream = |name: &str| streams.as_ref().and_then(|streams| streams.stream(streams.entry_in("", name)?));
+        objects.push(object(stream, corners(&data, end + 2)));
         at = end;
     }
     // In older files each has a folder of its own.
-    if pictures.is_empty() {
+    if objects.is_empty() {
         for (number, place) in items(&data) {
-            let bitmap = bitmap(|name| file.stream_of(&format!("Embedding {number}"), name));
-            pictures.push(picture(bitmap, corners(&data, place)));
+            objects.push(object(|name| file.stream_of(&format!("Embedding {number}"), name), corners(&data, place)));
         }
     }
-    pictures
+    objects
+}
+
+fn object<'a>(stream: impl Fn(&str) -> Option<Cow<'a, [u8]>>, corners: Option<[f64; 4]>) -> Object {
+    let Some(corners) = corners.filter(is_place) else { return Object::Unknown(None) };
+    if let Some(file) = bitmap(&stream) {
+        return Object::Picture(Picture { corners, file: file.into() });
+    }
+    let table = stream("Package").and_then(|workbook| tables::read(&workbook));
+    table.map_or(Object::Unknown(Some(corners)), |table| Object::Table(corners, table))
 }
 
 /// The number of every object that is not in the list itself, and where its
@@ -74,10 +104,6 @@ fn items(data: &[u8]) -> Vec<(u32, usize)> {
 fn corners(data: &[u8], at: usize) -> Option<[f64; 4]> {
     let [x0, y0, x1, y1] = [f64_at(data, at)?, f64_at(data, at + 8)?, f64_at(data, at + 24)?, f64_at(data, at + 32)?];
     Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
-}
-
-fn picture(file: Option<Vec<u8>>, corners: Option<[f64; 4]>) -> Option<Picture> {
-    Some(Picture { corners: corners.filter(is_place)?, file: file?.into() })
 }
 
 fn is_place(corners: &[f64; 4]) -> bool {

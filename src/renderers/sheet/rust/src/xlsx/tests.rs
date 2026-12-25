@@ -202,3 +202,11 @@ fn a_large_sheet_comes_in_pieces() {
     while !reader.read(&mut sheet, &mut book) {}
     assert_eq!((sheet.grid.used_rows(), sheet.grid.cell_count(), sheet.merges.len()), (50_000, 100_000, 1));
 }
+
+#[test]
+fn the_cells_another_document_shows() {
+    let root = rels(&[("rId1", "officeDocument", "xl/workbook.xml")]);
+    let main = format!("<workbook {MAIN}><sheets><sheet name='A' sheetId='1' r:id='rId1'/></sheets><oleSize ref='B2:C9'/></workbook>");
+    let (book, sheets, _) = super::read(&Parts::open(zip(&[("_rels/.rels", &root), ("xl/workbook.xml", &main)])).unwrap(), "xl/workbook.xml").unwrap();
+    assert_eq!((book.shown, sheets.len()), (Range::parse("B2:C9"), 1));
+}
