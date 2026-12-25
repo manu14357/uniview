@@ -347,7 +347,8 @@ test('a large model keeps all parts while it moves, with fewer triangles', async
     Object.assign(window, { pictures, isReady: () => isReady });
   });
   type Page = { pictures: [number, number][]; isReady: () => boolean };
-  const last = () => page.evaluate(() => (window as unknown as Page).pictures.at(-1));
+  // One part alone is not a picture for the screen: the view looks for what is under the pointer, also once in advance.
+  const last = () => page.evaluate(() => (window as unknown as Page).pictures.filter(([parts]) => parts !== 1).at(-1));
   await page.goto('./');
   await page.setInputFiles('input[type=file]', { name: 'plates.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from(plates(225)) });
   await expect(page.locator('.uv-coords')).toHaveText(/mm$/, { timeout: 45_000 });
@@ -365,9 +366,10 @@ test('a large model keeps all parts while it moves, with fewer triangles', async
   // At rest, all of it is drawn again.
   await expect.poll(last, { timeout: 45_000 }).toEqual([225, 4_500_000]);
   await page.mouse.up();
-  const moving = await page.evaluate(() => (window as unknown as Page).pictures.slice(0, -1));
+  const drawn = await page.evaluate(() => (window as unknown as Page).pictures);
   // What is under the pointer is looked for in the parts that are there, and not in all.
-  expect(moving.shift()![0]).toBe(1);
+  expect(drawn[0][0]).toBe(1);
+  const moving = drawn.filter(([parts]) => parts !== 1).slice(0, -1);
   // Between two moves, a slow machine can already start with the full picture.
   expect(moving[0][1]).toBeLessThan(2_300_000);
   for (const [parts] of moving) expect(parts).toBe(225);
