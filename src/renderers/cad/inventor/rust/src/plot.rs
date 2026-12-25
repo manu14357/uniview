@@ -62,6 +62,8 @@ pub struct Plot<'a> {
     pub labels: Vec<Label>,
     pub pictures: Vec<Picture>,
     pub lines: usize,
+    /// For pictures whose file is missing.
+    searches: usize,
     /// What is not drawn because it is not known.
     pub skipped: usize,
 }
@@ -103,6 +105,7 @@ impl<'a> Plot<'a> {
             labels: Vec::new(),
             pictures: Vec::new(),
             lines: 0,
+            searches: 0,
             skipped: 0,
         }
     }
@@ -422,18 +425,28 @@ impl<'a> Plot<'a> {
 
     /// A picture in the title block or a sketch. Its place is that of its upper left corner.
     fn picture(&mut self, record: &[u8], start: usize) -> Option<()> {
-        let mut reader = Reader::new(record, start);
-        let [height, width] = [reader.f64()?, reader.f64()?];
-        reader.u32()?;
-        let place = Matrix::read(&mut reader)?;
-        // The number of the file is the last; newer drawings have two others before it.
-        let file = (self.files)(u32_at(record, record.len().checked_sub(4).filter(|at| *at >= reader.at)?)?);
-        let corners = [[0.0; 3], [width, -height, 0.0]].map(|corner| self.place(place.apply(corner)));
-        match file.filter(|file| is_upright(&place) && pictures::is_known(file)) {
+        let stored = Stored::read(record, start)?;
+        let [height, width] = stored.size;
+        let corners = [[0.0; 3], [width, -height, 0.0]].map(|corner| self.place(stored.place.apply(corner)));
+        let file = (self.files)(stored.file).or_else(|| self.same_elsewhere(&stored, start));
+        match file.filter(|file| is_upright(&stored.place) && pictures::is_known(file)) {
             Some(file) => self.show(corners, file),
             None => self.skipped += 1,
         }
         Some(())
+    }
+
+    /// Inventor may keep the logo of only one of several equal title blocks.
+    fn same_elsewhere(&mut self, picture: &Stored, start: usize) -> Option<Vec<u8>> {
+        /// Each search goes through the whole drawing.
+        const MOST: usize = 100;
+        self.searches += 1;
+        if self.searches > MOST {
+            return None;
+        }
+        let records = self.document.sheets.iter().flat_map(|sheet| sheet.objects.records());
+        let others = records.filter(|(kind, _)| *kind == PICTURE).filter_map(|(_, record)| Stored::read(record, start));
+        others.filter(|other| other.size == picture.size && other.place == picture.place).find_map(|other| (self.files)(other.file))
     }
 
     fn show(&mut self, [a, b]: [P; 2], file: Vec<u8>) {
@@ -443,6 +456,25 @@ impl<'a> Plot<'a> {
         } else {
             self.skipped += 1;
         }
+    }
+}
+
+struct Stored {
+    /// Height and width.
+    size: [f64; 2],
+    place: Matrix,
+    file: u32,
+}
+
+impl Stored {
+    fn read(record: &[u8], start: usize) -> Option<Self> {
+        let mut reader = Reader::new(record, start);
+        let size = [reader.f64()?, reader.f64()?];
+        reader.u32()?;
+        let place = Matrix::read(&mut reader)?;
+        // The number of the file is the last; newer drawings have two others before it.
+        let file = u32_at(record, record.len().checked_sub(4).filter(|at| *at >= reader.at)?)?;
+        Some(Self { size, place, file })
     }
 }
 

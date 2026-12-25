@@ -338,3 +338,26 @@ fn the_demo_has_this_drawing() {
     }
     assert!(std::fs::read(path).unwrap() == file, "demo/public/samples/bracket.idw is not the one written here");
 }
+
+#[test]
+fn takes_the_logo_of_an_equal_title_block() {
+    let names = [["DLSheet1SMSegment", "DLSheet1DLSegment"], ["DLSheet2SMSegment", "DLSheet2DLSegment"]];
+    let [one, two] = [0, 1].map(|i| {
+        let mut page = Page::new(names[i], VERSION, [20.0, 10.0]);
+        let mut show = |x: f64, file: u32| {
+            let picture = page.picture([1.0, 2.0], [x, 3.0], file);
+            let group = page.objects.group(0, &[], None);
+            page.object_with("28dcd8d2d1110fae", &[picture], Ok(group), None, true, Vec::new());
+        };
+        // Neither file is there for the second sheet, and only one picture has the place of another.
+        if i == 0 { show(15.0, 1) } else { [15.0, 16.0].into_iter().for_each(|x| show(x, 9)) }
+        page.segments()
+    });
+    let sheets = document(VERSION, &[("DLSheet1", "Sheet"), ("DLSheet2", "Sheet")]);
+    let segments = [&[settings(VERSION), fonts(VERSION), sheets][..], &one, &two].concat();
+    let drawing = open(&file(&segments, &[("RefdFiles/RefdFile_1", b"BM logo".to_vec())]));
+    let [first, second] = ["Sheet:1", "Sheet:2"].map(|name| drawing.compile(name));
+    assert_eq!((first.pictures.len(), first.skipped), (1, 0));
+    assert_eq!((second.pictures.len(), second.skipped), (1, 1));
+    assert!(second.pictures[0].corners == first.pictures[0].corners && second.pictures[0].file == b"BM logo");
+}

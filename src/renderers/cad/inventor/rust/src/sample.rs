@@ -311,6 +311,13 @@ impl Page {
         self.object(VIEW, Err(group), Some(moved(x, y, scale)), true, end);
     }
 
+    /// `file` is the number of what it shows.
+    pub fn picture(&mut self, size: [f64; 2], [x, y]: [f64; 2], file: u32) -> u32 {
+        let more: &[u8] = if self.version > 20 { &[0, 0, 0, 0, 2] } else { &[] };
+        let picture = [&[0; 4][..], &[9; 10], &[1], &f64s(&size), &u32s(&[11]), &matrix(moved(x, y, 1.0)), more, &u32s(&[file])];
+        self.objects.0.add(PICTURE, picture.concat())
+    }
+
     /// Lines and texts on the sheet itself.
     pub fn note(&mut self, group: u32) {
         self.object(OBJECT, Ok(group), None, true, Vec::new());
@@ -488,10 +495,7 @@ fn frame(page: &mut Page, [width, height]: [f64; 2], title: &str, scale: &str) {
     // The logo is on the sheet, and not in the block. How the oldest files
     // have pictures is not known.
     let is_known = !page.objects.0.is_wide();
-    let more: &[u8] = if page.version > 20 { &[0, 0, 0, 0, 2] } else { &[] };
-    let corner = moved(width - 3.6, 3.8, 1.0);
-    let logo = [&[0; 4][..], &[9; 10], &[1], &f64s(&[1.1, 2.4]), &u32s(&[11]), &matrix(corner), more, &u32s(&[1])].concat();
-    let logo = if is_known { vec![page.objects.0.add(PICTURE, logo)] } else { Vec::new() };
+    let logo = if is_known { vec![page.picture([1.1, 2.4], [width - 3.6, 3.8], 1)] } else { Vec::new() };
     let place = moved(width - 1.0 - w, 1.0, 1.0);
     page.object_with(TITLE_BLOCK, &logo, Err(block), Some(place), true, Vec::new());
 }

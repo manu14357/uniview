@@ -51,11 +51,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
-    readonly __wbg_inventordrawing_free: (a: number, b: number) => void;
     readonly __wbg_sheetscene_free: (a: number, b: number) => void;
-    readonly inventordrawing_compile: (a: number, b: number, c: number) => number;
-    readonly inventordrawing_info: (a: number) => [number, number];
-    readonly inventordrawing_new: (a: number, b: number) => [number, number, number];
     readonly sheetscene_bounds: (a: number) => [number, number];
     readonly sheetscene_fills: (a: number) => any;
     readonly sheetscene_labels: (a: number) => [number, number];
@@ -70,6 +66,10 @@ export interface InitOutput {
     readonly sheetscene_points: (a: number) => any;
     readonly sheetscene_segments: (a: number) => any;
     readonly sheetscene_stats: (a: number) => [number, number];
+    readonly __wbg_inventordrawing_free: (a: number, b: number) => void;
+    readonly inventordrawing_compile: (a: number, b: number, c: number) => number;
+    readonly inventordrawing_info: (a: number) => [number, number];
+    readonly inventordrawing_new: (a: number, b: number) => [number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
