@@ -239,6 +239,7 @@ impl SheetScene {
         self.fills = plot.fills;
         self.pattern_elements = plot.pattern_elements;
         self.pattern_offsets = plot.pattern_offsets;
+        self.pictures.extend(plot.pictures);
         self.lines = plot.lines;
         self.skipped += plot.skipped;
     }

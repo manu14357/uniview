@@ -9,7 +9,7 @@ use crate::document::{Document, View};
 use crate::fill;
 use crate::letters::{lines_of, Letter, Letters, CAPITAL, SPACE};
 use crate::outlines::{each_edge, Edge, Head, Tangents};
-use crate::shading::{Corner, Shaded};
+use crate::shading::{Corner, Painted, Shaded};
 use crate::symbols;
 
 /// Vertex flag: the colour follows the background, as black does.
@@ -130,6 +130,9 @@ pub struct Plot<'a> {
     pub dots: Vec<Vertex>,
     pub fills: Vec<Vertex>,
     pub labels: Vec<Label>,
+    /// Views with many triangles: their corners from the middle of the sheet, and
+    /// picture files.
+    pub pictures: Vec<([f32; 4], Vec<u8>)>,
     pub lines: usize,
     /// What is not drawn because it is not known.
     pub skipped: usize,
@@ -156,6 +159,7 @@ impl<'a> Plot<'a> {
             dots: Vec::new(),
             fills: Vec::new(),
             labels: Vec::new(),
+            pictures: Vec::new(),
             lines: 0,
             skipped: 0,
             without_shading: 0,
@@ -305,6 +309,10 @@ impl<'a> Plot<'a> {
     /// The parts in a view that was saved shaded.
     pub fn shade(&mut self, shaded: Shaded) {
         let pen = self.kind("Visible", 1);
+        if let Some(Painted { corners: [x0, y0, x1, y1], file }) = shaded.picture {
+            let [x, y] = self.middle.map(|v| v * MM);
+            self.pictures.push(([x0 - x, y0 - y, x1 - x, y1 - y].map(|v| v as f32), file));
+        }
         self.fills.extend(shaded.triangles.into_iter().flatten().map(|Corner { at, rgba }| {
             let at = [at[0] - self.middle[0] * MM, at[1] - self.middle[1] * MM];
             let [r, g, b, _] = rgba;

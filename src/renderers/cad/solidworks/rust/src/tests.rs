@@ -166,7 +166,7 @@ fn edges_of_shaded_views_stay_straight() {
     let mut plot = plot::Plot::new(&document, &[], 0.0, 0.0);
     // The top of a box as it is in an isometric view: two of its corners turn by 60 degrees.
     let top = vec![[0.0, 0.0], [8.66, 5.0], [0.0, 10.0], [-8.66, 5.0], [0.0, 0.0]];
-    plot.shade(shading::Shaded { triangles: Vec::new(), lines: vec![top] });
+    plot.shade(shading::Shaded { lines: vec![top], ..Default::default() });
     assert_eq!(plot.segments.iter().map(|segment| segment.bend).collect::<Vec<_>>(), [0; 4]);
 }
 

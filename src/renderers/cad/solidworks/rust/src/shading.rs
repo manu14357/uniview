@@ -8,6 +8,7 @@ use uniview_model::{Mesh, Node, Placement, Scene};
 use crate::commands::{Command, Point};
 use crate::curves::{self, Curve, P};
 use crate::document::View;
+use crate::png;
 
 /// The colour of a part that has none, as in SolidWorks.
 const USUAL: [u8; 4] = [202, 209, 238, 255];
@@ -18,6 +19,11 @@ const NEAR: f64 = 1.0;
 const LEAST: f64 = 0.4;
 /// Dots along the longer side of a view when looking for what is hidden.
 const DOTS: f64 = 1000.0;
+/// A model with more triangles becomes a picture: so many small areas would
+/// keep the viewer busy at every movement.
+const MANY: usize = 30_000;
+/// Dots along the longer side of that picture.
+const PICTURE_DOTS: f64 = 1600.0;
 /// Smaller dots than this only take time, in millimetres.
 const SMALLEST_DOT: f64 = 0.05;
 /// With more dots than this in all triangles together it would take too long.
@@ -44,6 +50,15 @@ pub struct Shaded {
     pub triangles: Vec<[Corner; 3]>,
     /// The edges of the model that can be seen.
     pub lines: Vec<Vec<P>>,
+    /// Instead of triangles, if there are many.
+    pub picture: Option<Painted>,
+}
+
+pub struct Painted {
+    /// Left, bottom, right and top in millimetres on the sheet.
+    pub corners: [f64; 4],
+    /// A PNG file.
+    pub file: Vec<u8>,
 }
 
 /// The part of a model that a detail shows, in millimetres on the sheet.
@@ -140,7 +155,8 @@ pub fn shade(model: &Scene, view: &View) -> Shaded {
         let is_in = |[x0, y0, x1, y1]: [f64; 4]| x0 <= x1 && y0 <= y1;
         triangles.retain(|triangle| is_in(circle.cut(triangle.iter().fold(NOTHING, |size, corner| with(size, corner.at)))));
     }
-    let mut depths = Depths::new(&triangles, view.clip);
+    let is_many = triangles.len() > MANY;
+    let mut depths = Depths::new(&triangles, view.clip, if is_many { PICTURE_DOTS } else { DOTS });
     // Others can be seen through what is not opaque, so that comes last, the
     // nearest at the end.
     let place = |triangle: &[Corner; 3]| match triangle[0].is_opaque() {
@@ -150,7 +166,11 @@ pub fn shade(model: &Scene, view: &View) -> Shaded {
     triangles.sort_by(|a, b| place(a).total_cmp(&place(b)));
     triangles.iter().filter(|triangle| triangle[0].is_opaque()).for_each(|triangle| depths.add(triangle));
     let mut shaded = Shaded::default();
-    triangles.iter().for_each(|triangle| depths.add_visible(*triangle, &mut shaded.triangles));
+    if is_many {
+        shaded.picture = Some(depths.paint(&triangles));
+    } else {
+        triangles.iter().for_each(|triangle| depths.add_visible(*triangle, &mut shaded.triangles));
+    }
     edges.iter().for_each(|edge| depths.add_visible_line(edge, &mut shaded.lines));
     shaded
 }
@@ -236,13 +256,14 @@ struct Depths {
 }
 
 impl Depths {
-    fn new(triangles: &[[Corner; 3]], clip: Option<Circle>) -> Self {
+    fn new(triangles: &[[Corner; 3]], clip: Option<Circle>, dots: f64) -> Self {
         let size = triangles.iter().flatten().fold(NOTHING, |size, corner| with(size, corner.at));
         let [x0, y0, x1, y1] = clip.map_or(size, |circle| circle.cut(size));
         let area: f64 = triangles.iter().map(|[a, b, c]| cross(minus(b.at, a.at), minus(c.at, a.at))[2].abs() / 2.0).sum();
-        let dot = ((x1 - x0).max(y1 - y0) / DOTS).max(SMALLEST_DOT).max((area / MOST_DOTS).sqrt());
+        let dot = ((x1 - x0).max(y1 - y0) / dots).max(SMALLEST_DOT).max((area / MOST_DOTS).sqrt());
         let [width, height] = [x1 - x0, y1 - y0].map(|side| (side / dot) as usize + 3);
-        let corner = [x0 - dot, y0 - dot];
+        // Not a whole dot: on the edge between two triangles, dots would be in both.
+        let corner = [x0 - 1.0137 * dot, y0 - 1.0071 * dot];
         let is_seen = |i: usize| clip.is_none_or(|circle| circle.has([corner[0] + (i % width) as f64 * dot, corner[1] + (i / width) as f64 * dot, 0.0]));
         let depths = (0..width * height).map(|i| if is_seen(i) { f32::MIN } else { f32::MAX }).collect();
         Self { corner, dot, width, height, depths, clip }
@@ -252,8 +273,9 @@ impl Depths {
         [(p[0] - self.corner[0]) / self.dot, (p[1] - self.corner[1]) / self.dot, p[2]]
     }
 
-    /// Calls `see` with every dot in a triangle and the depth there.
-    fn each_dot(&self, triangle: &[Corner; 3], mut see: impl FnMut(usize, f32)) {
+    /// Calls `see` with every dot in a triangle, the depth there, and how much
+    /// the second and the third corner count.
+    fn each_dot(&self, triangle: &[Corner; 3], mut see: impl FnMut(usize, f32, [f64; 2])) {
         let [a, b, c] = triangle.map(|corner| self.on_grid(corner.at));
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         if area.abs() < 1e-9 {
@@ -279,15 +301,37 @@ impl Depths {
             }
             for x in from as usize..(to + 1.0).max(from) as usize {
                 let (v, w) = (v + x as f64 * dv, w + x as f64 * dw);
-                see(y * self.width + x, (a[2] + v * (b[2] - a[2]) + w * (c[2] - a[2])) as f32);
+                see(y * self.width + x, (a[2] + v * (b[2] - a[2]) + w * (c[2] - a[2])) as f32, [v, w]);
             }
         }
     }
 
     fn add(&mut self, triangle: &[Corner; 3]) {
         let mut depths = std::mem::take(&mut self.depths);
-        self.each_dot(triangle, |i, depth| depths[i] = depths[i].max(depth));
+        self.each_dot(triangle, |i, depth, _| depths[i] = depths[i].max(depth));
         self.depths = depths;
+    }
+
+    /// What can be seen of the triangles, which are in the order of `shade`.
+    fn paint(&self, triangles: &[[Corner; 3]]) -> Painted {
+        // The colours are multiplied with their opacity.
+        let mut dots = vec![[0f32; 4]; self.depths.len()];
+        for triangle in triangles {
+            let [a, b, c] = triangle.map(|corner| corner.rgba.map(f32::from));
+            let opacity = a[3] / 255.0;
+            self.each_dot(triangle, |i, depth, [v, w]| {
+                if depth >= self.depths[i] {
+                    let (v, w) = (v as f32, w as f32);
+                    let color = [0, 1, 2].map(|k| a[k] + v * (b[k] - a[k]) + w * (c[k] - a[k]));
+                    let [r, g, b] = color.map(|v| v * opacity);
+                    dots[i] = [0, 1, 2, 3].map(|k| [r, g, b, a[3]][k] + (1.0 - opacity) * dots[i][k]);
+                }
+            });
+        }
+        let pixels: Vec<u8> = dots.into_iter().flat_map(|[r, g, b, a]| [r, g, b].map(|v| (v * 255.0 / a.max(1.0)) as u8).into_iter().chain([a as u8])).collect();
+        let [x, y] = self.corner.map(|v| v - self.dot / 2.0);
+        let corners = [x, y, x + self.width as f64 * self.dot, y + self.height as f64 * self.dot];
+        Painted { corners, file: png::file(self.width as u32, self.height as u32, pixels.chunks_exact(4 * self.width).rev()) }
     }
 
     fn is_cut(&self, p: Point) -> bool {
@@ -311,7 +355,7 @@ impl Depths {
         let mut left = vec![triangle];
         while let Some(triangle) = left.pop() {
             let (mut all, mut seen) = (0, 0);
-            self.each_dot(&triangle, |i, depth| {
+            self.each_dot(&triangle, |i, depth, _| {
                 all += 1;
                 seen += usize::from(depth + near >= self.depths[i]);
             });
@@ -434,6 +478,29 @@ mod tests {
         assert_eq!([first, second].map(|triangle| triangle[0].rgba[3]), [100; 2]);
         let (red, other): (Vec<_>, Vec<_>) = shaded.triangles.iter().partition(|triangle| !triangle[0].is_opaque());
         assert!((area(&red) - 2500.0).abs() < 1.0 && (area(&other) - 10000.0).abs() < 1.0, "{} {}", area(&red), area(&other));
+    }
+
+    #[test]
+    fn paints_a_model_with_many_triangles() {
+        // Red that can be seen through on the usual colour, both around the middle.
+        let mut model = model(vec![square([0.0; 3], 100.0), square([25.0, 25.0, 10.0], 50.0)]);
+        model.nodes[1].color = Some([255, 0, 0, 51]);
+        let view = view([0.0, 0.0, 100.0, 100.0]);
+        let (triangles, _) = project(&model, &view);
+        let mut depths = Depths::new(&triangles, Some(Circle { centre: [50.0, 50.0], radius: 45.0 }), 100.0);
+        triangles[..2].iter().for_each(|triangle| depths.add(triangle));
+        let painted = depths.paint(&triangles);
+        assert!(painted.corners.iter().zip([5.0, 5.0, 95.0, 95.0]).all(|(a, b)| (a - b).abs() < 2.0), "{:?}", painted.corners);
+        // The rows come right after the first chunk and the heads of the others.
+        let (side, start) = (depths.width, 8 + 25 + 8 + 2 + 5);
+        assert_eq!((painted.file[start], side, depths.height), (0, 103, 103));
+        let dot = |x: usize, y: usize| painted.file[start + y * (4 * side + 1) + 1 + 4 * x..].first_chunk::<4>().copied().unwrap();
+        let light = brightness([0.0, 0.0, 1.0]);
+        let usual = USUAL.map(|v| (f64::from(v) * light) as u8);
+        assert_eq!((dot(1, 1)[3], dot(side / 2, 5)), (0, [usual[0], usual[1], usual[2], 255]));
+        let mixed = dot(side / 2, side / 2);
+        let wanted = (0.2 * 255.0 * light + 0.8 * f64::from(usual[0])) as i32;
+        assert!((i32::from(mixed[0]) - wanted).abs() < 3 && mixed[1] < usual[1] && mixed[3] == 255, "{mixed:?}");
     }
 
     #[test]
