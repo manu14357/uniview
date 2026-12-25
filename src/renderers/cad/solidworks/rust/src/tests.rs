@@ -1,6 +1,7 @@
 //! Files made here from the parts of the format that are read.
 
 use super::*;
+use crate::document::Document;
 use crate::outlines::{each_edge, Edge};
 use crate::sample::{drawing, BEND, LAYERS, SHEET, VERSION};
 use crate::testing::{block_file, compound, Bytes};
@@ -33,6 +34,8 @@ fn reads_sheets_layers_and_version() {
     for (name, off) in LAYERS.into_iter().zip([false, false, false, true]).chain([(NO_LAYER, false)]) {
         assert!(info.contains(&format!(r##"{{"name":"{name}","color":"#000000","off":{off},"frozen":false}}"##)), "{info}");
     }
+    // Of older files only a part is known.
+    assert!(Document::read(&Container::open(&drawing(3800)).unwrap().stream("Contents", "DisplayLists").unwrap(), 3400).is_none());
     for (version, year) in [(3800, 2008), (4400, 2010), (8000, 2015), (NEWER, 2023)] {
         assert!(open(&drawing(version)).info().contains(&format!("SolidWorks {year}")));
     }
@@ -117,6 +120,26 @@ fn takes_out_the_pictures_in_sketches() {
         broken[40..44].fill(0xff);
         assert_eq!(pictures::sketched(&file, &broken, 10, version).len(), 5);
     }
+}
+
+#[test]
+fn places_sketch_pictures_at_the_scale_of_their_sheet() {
+    let to_sheet = document::Transform { offset: [0.01, 0.0, 0.0], scale: 0.5, ..document::Transform::none() };
+    let sheet = document::Sheet { name: String::new(), active: true, width: 0.4, height: 0.3, commands: commands::List::default(), to_sheet };
+    let (line_styles, line_fonts) = Default::default();
+    let document = Document { line_styles, line_fonts, layers: Vec::new(), sheets: vec![sheet], views: Vec::new(), end: 0 };
+    let picture = || Some(pictures::Picture { corners: [0.1, 0.2, 0.3, 0.4], file: [].into() });
+    let placed = sheets::pictures_on(&document, Vec::new(), vec![(1, picture()), (7, picture())]);
+    let [Some(first), None] = &placed[0][..] else { panic!("not one picture") };
+    assert!(first.corners.iter().zip([0.06, 0.1, 0.16, 0.2]).all(|(a, b)| (a - b).abs() < 1e-12), "{:?}", first.corners);
+}
+
+#[test]
+fn reads_commands_without_content() {
+    let data = Bytes::default().u16(2).u32s(&[24, 22]).u32s(&[24, 16]).u16(7).0;
+    let mut reader = uniview_solidworks::bytes::Reader::new(&data, 0);
+    let list = commands::List::read(&mut reader, VERSION).unwrap();
+    assert_eq!((list.len(), reader.u16()), (2, Some(7)));
 }
 
 #[test]
@@ -307,6 +330,43 @@ fn prefers_the_preview_to_a_drawing_without_some_views() {
     assert!(with(&streams[1], &sheet, 4).contains(PREVIEW));
     // Without a picture there is nothing better.
     assert!(with(half, b"", 4).contains("Plate"));
+}
+
+#[test]
+fn shows_the_picture_of_a_sheet_whose_views_have_no_lines() {
+    const FRONT: [f64; 3] = [0.0, 0.0, 1.0];
+    let file = drawing(VERSION);
+    let container = Container::open(&file).unwrap();
+    let display = container.stream("Contents", "DisplayLists").unwrap();
+    let mark = format!("_DL_VERSION_{VERSION}/Stamp");
+    let picture = |side: u8| [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[0, 0, 0, side, 0, 0, 0, side]].concat();
+    let names = Bytes::default().u16(2).text("Section").text("Plate").u32s(&[1]).0;
+    let pictures = [picture(8), picture(9)];
+    let with = |lists: [usize; 4], pictures: &[Vec<u8>]| {
+        // An edge in a list, or none at all.
+        let edges = views(&lists.map(|list| (FRONT, list, &[][..])));
+        let mut parts: Vec<(&str, &[u8])> = vec![
+            ("ModelStamps", &[0]),
+            (&mark, &[0]),
+            ("Contents/DisplayLists", &display),
+            ("Contents/VBLists", &edges),
+            ("SheetPreviews/SheetNames", &names),
+        ];
+        parts.extend(["Images/Sheet_0", "Images/Sheet_1"].into_iter().zip(pictures).map(|(name, file)| (name, &**file)));
+        open(&block_file(&parts))
+    };
+    const NONE: usize = 99;
+    // The first three views are on the plate's sheet, and the last one on the other.
+    let file = with([NONE, NONE, 3, 3], &pictures);
+    let mut plate = file.compile("Plate");
+    assert_eq!((plate.picture(0), &*plate.notes[0]), (pictures[1].clone(), ONLY_PICTURE));
+    assert!(plate.segments.is_empty() && file.compile("Section").notes.is_empty());
+    // With only a few, or without a picture, the drawing says it.
+    for (file, note) in [(with([NONE, 3, 3, 3], &pictures), "1 view was saved without its lines."), (with([NONE, NONE, 3, 3], &[]), "2 views were saved without their lines.")] {
+        let plate = file.compile("Plate");
+        assert!(!plate.segments.is_empty());
+        assert_eq!(plate.notes, [note]);
+    }
 }
 
 #[test]

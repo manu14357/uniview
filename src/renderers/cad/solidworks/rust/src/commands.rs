@@ -227,6 +227,7 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
             Command::Symbol { at, angle, height, library, name, strokes }
         }
         20 | 21 => Command::NextLoop,
+        22 => Command::Other,
         23 => {
             // Up to about 2010 there is nothing before the name.
             if !reader.data.get(reader.at..)?.starts_with(&TEXT) {

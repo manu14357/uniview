@@ -16,6 +16,7 @@ use crate::shading::{self, with, NOTHING};
 const FEW: usize = 3;
 
 pub struct Sheets {
+    version: u32,
     document: Document,
     /// The data the document was read from.
     display: Vec<u8>,
@@ -74,7 +75,7 @@ impl Sheets {
                 }
             }
         }
-        Some(Self { document, display, outlines, pictures, is_whole, missing_notes, models })
+        Some(Self { version, document, display, outlines, pictures, is_whole, missing_notes, models })
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -121,6 +122,20 @@ impl Sheets {
         plot
     }
 
+    /// How many views of a sheet were saved without any line, and how many there are.
+    pub fn without_lines(&self, sheet: usize) -> [usize; 2] {
+        let data = self.outlines.as_ref().unwrap_or(&self.display);
+        let is_empty = |view: &&View| {
+            let mut count = 0;
+            view.outlines.iter().for_each(|head| {
+                outlines::each_edge(data, *head, self.version, |_, _| count += 1);
+            });
+            count == 0
+        };
+        let views = self.document.views.iter().filter(|view| view.sheet == sheet);
+        [views.clone().filter(|view| !view.is_shaded).filter(is_empty).count(), views.count()]
+    }
+
     pub fn pictures(&self, sheet: usize) -> &[Option<Picture>] {
         &self.pictures[sheet]
     }
@@ -129,7 +144,7 @@ impl Sheets {
 /// The pictures of every sheet. Each has as many embedded ones as the others,
 /// as they come from its template; when that does not fit they are all on the
 /// sheet that was open.
-fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Vec<(u32, Option<Picture>)>) -> Vec<Vec<Option<Picture>>> {
+pub fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Vec<(u32, Option<Picture>)>) -> Vec<Vec<Option<Picture>>> {
     let count = document.sheets.len();
     let active = document.sheets.iter().position(|sheet| sheet.active).unwrap_or(0);
     let mut sheets: Vec<Vec<Option<Picture>>> = (0..count).map(|_| Vec::new()).collect();
@@ -141,8 +156,13 @@ fn pictures_on(document: &Document, embedded: Vec<Option<Picture>>, sketched: Ve
     for (number, picture) in sketched {
         let sheet = (number as usize).checked_sub(1).filter(|sheet| *sheet < count);
         // One without a known sheet is not drawn on a wrong one.
-        let picture = picture.filter(|_| sheet.is_some());
-        sheets[sheet.unwrap_or(active)].push(picture);
+        let placed = picture.zip(sheet).map(|(picture, sheet)| {
+            let place = |x: f64, y: f64| document.sheets[sheet].to_sheet.apply([x, y, 0.0]);
+            let [x0, y0, x1, y1] = picture.corners;
+            let ([x0, y0, _], [x1, y1, _]) = (place(x0, y0), place(x1, y1));
+            Picture { corners: [x0, y0, x1, y1], ..picture }
+        });
+        sheets[sheet.unwrap_or(active)].push(placed);
     }
     sheets
 }
