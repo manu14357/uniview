@@ -525,6 +525,7 @@ sheets; the parts and assemblies it was made from are not needed. This works for
 files saved with SolidWorks 2008 and later. It has the views with their
 dimensions and notes, sketches, bend lines and explode lines, and the logos.
 Views that were saved shaded are shown shaded, with a light of the viewer's own.
+Excel tables that are embedded in a sheet are not shown yet.
 The status bar says what of a sheet could not be read, if there is anything. Of
 older files, and of drawings that were saved without their views or notes, only
 the saved preview picture is shown.

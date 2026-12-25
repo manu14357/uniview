@@ -144,6 +144,7 @@ fn finds_the_objects_of_older_files() {
     let file = compound(&[("CONTENTS", "Embedding 2", &bitmap.0), ("Workbook", "Embedding 5", &[1; 9]), ("OleItems", "Contents", &list.0)]);
     let found = pictures::embedded(&Container::open(&file).unwrap());
     // The other one is a table of another program.
+    assert_eq!(notes(1, 0, 0, 0, 0), ["1 picture or embedded table (Excel) of this sheet cannot be shown."]);
     assert_eq!(found.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false]);
     assert_eq!(found[0].as_ref().unwrap().corners, [0.1, 0.1, 0.3, 0.2]);
 }

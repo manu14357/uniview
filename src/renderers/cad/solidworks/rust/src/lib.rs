@@ -153,8 +153,9 @@ impl SolidWorksDrawing {
                         None => scene.skipped += 1,
                     }
                 }
+                let objects = scene.skipped;
                 scene.take(plot);
-                scene.notes = notes(sheets.missing_notes, scene.skipped, without_shading, without_lines);
+                scene.notes = notes(objects, sheets.missing_notes, scene.skipped - objects, without_shading, without_lines);
                 scene
             }
             Content::Previews(files) => {
@@ -169,8 +170,13 @@ impl SolidWorksDrawing {
 }
 
 /// What is missing on a sheet, in sentences to show.
-fn notes(missing: usize, skipped: usize, without_shading: usize, without_lines: usize) -> Vec<String> {
+fn notes(objects: usize, missing: usize, skipped: usize, without_shading: usize, without_lines: usize) -> Vec<String> {
     let mut notes = Vec::new();
+    match objects {
+        0 => {}
+        1 => notes.push("1 picture or embedded table (Excel) of this sheet cannot be shown.".into()),
+        count => notes.push(format!("{count} pictures or embedded tables (Excel) of this sheet cannot be shown.")),
+    }
     if missing > 0 {
         notes.push(format!("{missing} notes of this drawing, and dimensions with them, were not saved in a way that can be shown."));
     }
