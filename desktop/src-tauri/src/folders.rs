@@ -7,6 +7,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::index::Root;
+
 /// A folder with more entries is cut off, so that the window stays quick.
 const MOST: usize = 20_000;
 
@@ -158,6 +160,13 @@ pub fn free_path(folder: &Path, name: &Path) -> PathBuf {
     let extension = name.extension().map_or_else(String::new, |extension| format!(".{}", extension.to_string_lossy()));
     let names = std::iter::once(format!("{stem}{extension}")).chain((1..).map(|n| format!("{stem} ({n}){extension}")));
     names.map(|name| folder.join(name)).find(|path| !path.exists()).unwrap_or_else(|| folder.join(name))
+}
+
+/// The drives to look for parts on: those of this computer first.
+pub fn roots() -> Vec<Root> {
+    let mut disks: Vec<Place> = disks().into_iter().filter(|disk| disk.kind != Kind::Removable).collect();
+    disks.sort_by_key(|disk| disk.kind == Kind::Network);
+    disks.into_iter().map(|disk| Root { is_shared: disk.kind == Kind::Network, path: disk.path }).collect()
 }
 
 pub fn places() -> Vec<Place> {

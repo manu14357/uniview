@@ -8,25 +8,47 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR_STR};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::folders::{self, Entry};
+use serde::Serialize;
 
-/// How far up from the folder of the assembly, and how many of the stored folders down.
+use crate::folders::{self, Entry};
+use crate::index::Index;
+use crate::projects;
+
+/// How far up from the folder of the assembly a part counts that is in none of its stored folders.
 const UP: usize = 3;
-const DOWN: usize = 4;
 /// What is in a folder is looked at again after this time.
 const FRESH: Duration = Duration::from_secs(60);
 /// A drive or server that takes longer is not there.
 const PATIENCE: Duration = Duration::from_secs(4);
-/// The last search goes through the folders below the assembly, but not through a whole drive.
-const MOST_FOLDERS: usize = 400;
 
-/// The files in a folder, by their names in small letters.
+/// How a part was found.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Way {
+    /// Where the assembly says, or in the folders around it.
+    Near,
+    /// In another place, and more than its name fits.
+    Elsewhere,
+    /// Only by its name, which other files can have too.
+    Guess,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Part {
+    pub entry: Entry,
+    pub way: Way,
+}
+
+/// The files and folders in a folder, by their names in small letters.
 type Names = Arc<HashMap<String, PathBuf>>;
 
 #[derive(Default)]
 pub struct Finder {
+    /// The drives and the folder of the user, where a project or its libraries can be too.
+    roots: Vec<PathBuf>,
+    /// Where the parts of an assembly in this folder can start from.
+    bases: Mutex<HashMap<PathBuf, (Instant, Arc<Vec<PathBuf>>)>>,
     known: Mutex<HashMap<PathBuf, (Instant, Names)>>,
-    below: Mutex<HashMap<PathBuf, (Instant, Names)>>,
     /// Roots that did not answer.
     silent: Mutex<HashSet<PathBuf>>,
     /// Roots that projects were seen to move between, the last one first.
@@ -41,19 +63,28 @@ struct Move {
 }
 
 /// The pieces of a stored path, whichever separator it has.
-fn pieces(path: &str) -> Vec<&str> {
+pub fn pieces(path: &str) -> Vec<&str> {
     path.split(['\\', '/']).filter(|piece| !piece.is_empty()).collect()
 }
 
-fn is_same(a: &str, b: &str) -> bool {
+pub fn is_same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
 impl Finder {
-    pub fn find(&self, stored: &str, assembly: &Path) -> Option<Entry> {
-        let path = self.path_of(stored, assembly.parent()?)?;
+    pub fn new(roots: Vec<PathBuf>) -> Self {
+        Self { roots, ..Self::default() }
+    }
+
+    /// By the stored path or near the assembly, and else wherever the index knows a file with this name.
+    pub fn find(&self, stored: &str, assembly: &Path, index: &Index) -> Option<Part> {
+        let path = self.path_of(stored, assembly.parent()?).map(|path| (path, Way::Near));
         // An assembly that names itself would load for ever.
-        (path != assembly).then(|| folders::entry(&path).ok()).flatten().filter(|entry| !entry.is_folder)
+        let path = path.filter(|(path, _)| path != assembly);
+        let elsewhere = || index.find(stored, assembly).map(|found| (found.path, if found.is_sure { Way::Elsewhere } else { Way::Guess }));
+        let (path, way) = path.or_else(elsewhere)?;
+        let entry = folders::entry(&path).ok().filter(|entry| !entry.is_folder)?;
+        Some(Part { entry, way })
     }
 
     fn path_of(&self, stored: &str, folder: &Path) -> Option<PathBuf> {
@@ -70,19 +101,56 @@ impl Finder {
         if moved.is_some() {
             return moved;
         }
-        for (base, kept) in nearby(above, folder) {
-            let place = base.join(above[above.len() - kept..].join(MAIN_SEPARATOR_STR));
-            let Some(found) = self.in_folder(&place, name) else { continue };
-            if let Some(learnt) = move_of(above, &base, kept) {
-                let mut moves = self.moves.lock().unwrap();
-                if !moves.contains(&learnt) {
-                    moves.push_front(learnt);
-                    moves.truncate(8);
+        let (found, base, kept) = self.follow(above, name, folder)?;
+        // It says where the others went as well.
+        if let Some(learnt) = move_of(above, &base, kept) {
+            let mut moves = self.moves.lock().unwrap();
+            if !moves.contains(&learnt) {
+                moves.push_front(learnt);
+                moves.truncate(8);
+            }
+        }
+        Some(found)
+    }
+
+    /// Follows the stored folders from each folder above the assembly, and from
+    /// the drives: `W:\Projects\job\Parts` can be `job\Parts` in one of them.
+    /// Of several, the one with most of the stored folders is the right one.
+    /// Gives also where they start, and how many of them are there.
+    fn follow(&self, above: &[&str], name: &str, folder: &Path) -> Option<(PathBuf, PathBuf, usize)> {
+        let bases = self.bases(folder);
+        for start in 0..above.len() {
+            for base in bases.iter() {
+                // What is in the folders above is known after one look: most of the places need none.
+                if self.names(base).contains_key(&above[start].to_lowercase()) {
+                    let place = base.join(above[start..].join(MAIN_SEPARATOR_STR));
+                    if let Some(found) = self.in_folder(&place, name) {
+                        return Some((found, base.to_path_buf(), above.len() - start));
+                    }
                 }
             }
-            return Some(found);
         }
-        in_names(&self.below(folder), name)
+        folder.ancestors().take(UP + 1).find_map(|base| Some((self.in_folder(base, name)?, base.to_path_buf(), 0)))
+    }
+
+    /// The folders above the assembly, then those that its project names, and then the drives.
+    fn bases(&self, folder: &Path) -> Arc<Vec<PathBuf>> {
+        if let Some((_, bases)) = self.bases.lock().unwrap().get(folder).filter(|(at, _)| at.elapsed() < FRESH) {
+            return bases.clone();
+        }
+        let mut bases: Vec<PathBuf> = folder.ancestors().map(Path::to_path_buf).collect();
+        for above in folder.ancestors() {
+            for (_, project) in self.names(above).iter().filter(|(name, _)| name.ends_with(".ipj")) {
+                let named = projects::folders(project);
+                bases.extend(named.iter().flat_map(|path| same_places(&path.to_string_lossy())));
+            }
+        }
+        bases.extend(self.roots.iter().cloned());
+        let mut seen = HashSet::new();
+        bases.retain(|base| seen.insert(base.clone()));
+        let bases = Arc::new(bases);
+        self.bases.lock().unwrap().insert(folder.to_path_buf(), (Instant::now(), bases.clone()));
+        bases
     }
 
     fn in_folder(&self, folder: &Path, name: &str) -> Option<PathBuf> {
@@ -116,31 +184,6 @@ impl Finder {
             Names::default()
         })
     }
-
-    /// The files in all folders below this one. The nearest of those with the same name counts.
-    fn below(&self, folder: &Path) -> Names {
-        // The others wait for the first who asks.
-        let mut below = self.below.lock().unwrap();
-        if let Some((_, names)) = below.get(folder).filter(|(at, _)| at.elapsed() < FRESH) {
-            return names.clone();
-        }
-        let mut all = HashMap::new();
-        let mut waiting = VecDeque::from([folder.to_path_buf()]);
-        for _ in 0..MOST_FOLDERS {
-            let Some(next) = waiting.pop_front() else { break };
-            for (name, path) in self.names(&next).iter() {
-                // Only a folder can lack an ending that a CAD program knows.
-                if !name.contains('.') && path.is_dir() {
-                    waiting.push_back(path.clone());
-                } else {
-                    all.entry(name.clone()).or_insert_with(|| path.clone());
-                }
-            }
-        }
-        let names = Names::new(all);
-        below.insert(folder.to_path_buf(), (Instant::now(), names.clone()));
-        names
-    }
 }
 
 /// The file with this name, or the last version of it: Creo saves `bolt.prt` as `bolt.prt.1`, `bolt.prt.2` and so on.
@@ -154,12 +197,6 @@ fn in_names(names: &Names, name: &str) -> Option<PathBuf> {
     }
     let version = |other: &str| other.strip_prefix(&name)?.strip_prefix('.')?.parse::<u32>().ok();
     names.iter().filter_map(|(other, path)| Some((version(other)?, path))).max_by_key(|(version, _)| *version).map(|(_, path)| path.clone())
-}
-
-/// Folders to look into for a part, and how many of its stored folders are to be under them.
-fn nearby(above: &[&str], folder: &Path) -> Vec<(PathBuf, usize)> {
-    let bases = || folder.ancestors().take(UP + 1);
-    (0..=DOWN.min(above.len())).flat_map(|kept| bases().map(move |base| (base.to_path_buf(), kept))).collect()
 }
 
 /// What a found part shows: the stored folders without the last `kept` ones are
@@ -187,9 +224,9 @@ fn moved(above: &[&str], Move { from, to }: &Move) -> Option<PathBuf> {
 }
 
 /// A path, and the same one through a network drive: `W:\a.ipt` can be `\\server\work\a.ipt`.
+#[cfg(windows)]
 fn same_places(path: &str) -> Vec<PathBuf> {
     let mut all = vec![PathBuf::from(path)];
-    #[cfg(windows)]
     for (letter, share) in drives() {
         let drive = format!("{letter}:");
         let starts = |start: &str| path.get(..start.len()).is_some_and(|own| is_same(own, start)) && path[start.len()..].starts_with('\\');
@@ -200,6 +237,11 @@ fn same_places(path: &str) -> Vec<PathBuf> {
         }
     }
     all
+}
+
+#[cfg(not(windows))]
+fn same_places(path: &str) -> Vec<PathBuf> {
+    vec![path.into()]
 }
 
 /// The network drives with the shares they stand for.
@@ -240,19 +282,55 @@ mod tests {
         let beside = file(root.join("Archive/Projects/job/Bolt.ipt"));
         let below = file(root.join("Archive/Projects/job/Parts/plate.ipt"));
         let shared = file(root.join("Archive/Library/nut.ipt"));
-        let deep = file(root.join("Archive/Projects/job/x/y/z/ring.ipt"));
+        file(root.join("Archive/Projects/job/x/y/z/ring.ipt"));
         let finder = Finder::default();
-        let find = |stored: &str| finder.find(stored, &assembly).map(|entry| entry.path);
+        let index = Index::new(root.join("kept"));
+        let find = |stored: &str| finder.find(stored, &assembly, &index).map(|part| part.entry.path);
         assert_eq!(find(r"W:\Projects\job\bolt.ipt"), Some(beside.clone()));
         assert_eq!(find(r"W:\Projects\job\Parts\plate.ipt"), Some(below));
         // What was learnt from the first ones: W: is now Archive.
         assert_eq!(find(r"W:\Library\nut.ipt"), Some(shared));
-        assert_eq!(find(r"Q:\elsewhere\ring.ipt"), Some(deep));
+        // Nothing in its path says where it is, and nobody asked for a search.
+        assert_eq!(find(r"Q:\elsewhere\ring.ipt"), None);
         assert_eq!(find("bolt.ipt"), Some(beside.clone()));
         assert_eq!(find(beside.to_str().unwrap()), Some(beside));
         assert_eq!(find(r"W:\Projects\job\gone.ipt"), None);
         assert_eq!(find(r"W:\Projects\job\main.iam"), None);
         assert_eq!(find(""), None);
+    }
+
+    #[test]
+    fn follows_the_stored_folders_on_all_drives() {
+        let folder = tempfile::tempdir().unwrap();
+        let (one, two) = (folder.path().join("one"), folder.path().join("two"));
+        let assembly = file(one.join("Archive/2021/Customer/job/CAD/Top/main.iam"));
+        // Next to the assembly there is another file with this name.
+        let beside = file(one.join("Archive/2021/Customer/job/CAD/Top/bolt.ipt"));
+        let bolt = file(one.join("Archive/2021/Customer/job/CAD/Parts/New/bolt.ipt"));
+        let library = file(two.join("Library/Norm/DIN/nut.ipt"));
+        let index = Index::new(folder.path().join("kept"));
+        let finder = Finder::new(vec![one.clone(), two.clone()]);
+        let find = |stored: &str| finder.find(stored, &assembly, &index).map(|part| part.entry.path);
+        assert_eq!(find(r"W:\Work\Customer\job\CAD\Parts\New\bolt.ipt"), Some(bolt));
+        assert_eq!(find(r"\\server\cad\Library\Norm\DIN\nut.ipt"), Some(library));
+// Gone from there: then the one beside the assembly, as CAD programs do.
+        assert_eq!(find(r"W:\Work\Customer\job\CAD\Parts\Old\bolt.ipt"), Some(beside));
+    }
+
+    #[test]
+    fn finds_standard_parts_through_the_project() {
+        let folder = tempfile::tempdir().unwrap();
+        let job = folder.path().join("Archive").join("job");
+        let assembly = file(job.join("CAD").join("Top").join("main.iam"));
+        let screw = file(job.join("CAD").join("Std").join("R2021").join("en-US").join("ISO 4762").join("M8x20.ipt"));
+        fs::write(job.join("CAD").join("job.ipj"), r"<a><ContentCenterFolder><Path>.\Std\</Path></ContentCenterFolder></a>").unwrap();
+        let home = folder.path().join("home");
+        let own = file(home.join("Documents").join("Inventor").join("own.ipt"));
+        let index = Index::new(folder.path().join("kept"));
+        let finder = Finder::new(vec![home]);
+        let find = |stored: &str| finder.find(stored, &assembly, &index).map(|part| part.entry.path);
+        assert_eq!(find(r"C:\Users\ada\Documents\Inventor\Content Center Files\R2021\en-US\ISO 4762\M8x20.ipt"), Some(screw));
+        assert_eq!(find(r"C:\Users\ada\Documents\Inventor\own.ipt"), Some(own));
     }
 
     #[test]
@@ -262,7 +340,8 @@ mod tests {
         file(folder.path().join("bolt.prt.9"));
         let last = file(folder.path().join("bolt.prt.12"));
         file(folder.path().join("bolt.prt.old"));
-        assert_eq!(Finder::default().find("BOLT.PRT", &assembly).map(|entry| entry.path), Some(last));
+        let index = Index::new(folder.path().join("kept"));
+        assert_eq!(Finder::new(Vec::new()).find("BOLT.PRT", &assembly, &index).map(|part| part.entry.path), Some(last));
     }
 
     #[test]
