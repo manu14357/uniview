@@ -1,0 +1,19 @@
+{
+  "name": "uniview-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "UniView as an app for Windows and macOS",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "web:dev": "vite",
+    "web:build": "vite build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
