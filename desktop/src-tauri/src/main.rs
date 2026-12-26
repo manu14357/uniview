@@ -3,7 +3,10 @@
 
 mod association;
 mod folders;
+mod index;
 mod parts;
+mod projects;
+mod properties;
 mod server;
 
 use std::path::{Path, PathBuf};
@@ -17,7 +20,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use folders::{Entry, Folder, Place};
-use parts::Finder;
+use index::{Index, Known};
+use parts::{Finder, Part};
 use server::Address;
 
 /// Files that the system asked for before the page was there to open them.
@@ -84,10 +88,42 @@ async fn file_entry(path: PathBuf) -> Answer<Entry> {
     beside(move || folders::entry(&path)).await?
 }
 
+/// What a file says of itself.
+#[tauri::command]
+async fn properties(path: PathBuf) -> Answer<Vec<properties::Group>> {
+    beside(move || properties::read(&path)).await?
+}
+
 /// A part of the assembly at `from`: by the path that the assembly stores, or near the assembly.
 #[tauri::command]
-async fn find_part(app: AppHandle, from: PathBuf, stored: String) -> Answer<Option<Entry>> {
-    beside(move || app.state::<Finder>().find(&stored, &from)).await
+async fn find_part(app: AppHandle, from: PathBuf, stored: String) -> Answer<Option<Part>> {
+    beside(move || app.state::<Finder>().find(&stored, &from, &app.state::<Index>())).await
+}
+
+/// Looks for parts on all drives, and tells by the event `parts-search` how far it is. Gives how many it found.
+#[tauri::command]
+async fn search_parts(app: AppHandle, from: PathBuf, wanted: Vec<String>) -> Answer<usize> {
+    beside(move || {
+        app.state::<Index>().search(&from, &wanted, &folders::roots(), |progress| {
+            let _ = app.emit("parts-search", progress);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn stop_parts_search(app: AppHandle) {
+    app.state::<Index>().stop();
+}
+
+#[tauri::command]
+async fn known_parts(app: AppHandle) -> Answer<Known> {
+    beside(move || app.state::<Index>().known()).await
+}
+
+#[tauri::command]
+async fn forget_parts(app: AppHandle) -> Answer<()> {
+    beside(move || app.state::<Index>().forget()).await
 }
 
 #[tauri::command]
@@ -208,6 +244,17 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The menu at the top of the screen. The usual one closes the window with Command+W, where here a tab is closed.
+#[cfg(target_os = "macos")]
+fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, MenuBuilder, SubmenuBuilder};
+    let about = AboutMetadata { version: Some(app.package_info().version.to_string()), ..Default::default() };
+    let own = SubmenuBuilder::new(app, "UniView").about(Some(about)).separator().services().separator().hide().hide_others().show_all().separator().quit().build()?;
+    let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().fullscreen().build()?;
+    MenuBuilder::new(app).items(&[&own, &edit, &window]).build()
+}
+
 fn main() {
     if let Some(done) = association::from_installer(std::env::args().nth(1).as_deref()) {
         std::process::exit(if done { 0 } else { 1 });
@@ -221,7 +268,6 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(window_state()).build())
         .manage(Waiting(Mutex::new(Some(first))))
-        .manage(Finder::default())
         .manage(Searches::default())
         .invoke_handler(tauri::generate_handler![
             start,
@@ -229,7 +275,12 @@ fn main() {
             list_folder,
             search,
             file_entry,
+            properties,
             find_part,
+            search_parts,
+            stop_parts_search,
+            known_parts,
+            forget_parts,
             pick_files,
             pick_folder,
             reveal,
@@ -241,6 +292,14 @@ fn main() {
         ])
         .setup(|app| {
             app.manage(tauri::async_runtime::block_on(server::serve())?);
+            #[cfg(target_os = "macos")]
+            app.set_menu(menu(app.handle())?)?;
+            let index = Index::new(app.path().app_local_data_dir()?.join("parts"));
+            app.manage(index);
+            app.manage(Finder::new(folders::roots().into_iter().map(|root| root.path).chain(std::env::home_dir()).collect()));
+            let handle = app.handle().clone();
+            // Beside the window: a list of many files takes a moment to read.
+            std::thread::spawn(move || handle.state::<Index>().load(&folders::roots()));
             build_window(app.handle())?;
             Ok(())
         })

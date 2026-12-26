@@ -9,7 +9,9 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum State {
+    #[cfg(windows)]
     On,
+    #[cfg(windows)]
     Off,
     /// The system does it, and there is nothing to switch.
     #[cfg(not(windows))]
