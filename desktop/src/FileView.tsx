@@ -1,8 +1,12 @@
-import { useMemo, useState } from 'react';
-import { UniView, type DocumentInfo, type ResolveFile } from '../../src';
-import { folderOf, partsOf, urlOf, type Entry } from './api';
-import { BackIcon, CopyIcon, ExternalIcon, ForwardIcon, FolderIcon, RevealIcon } from './icons';
+import { useState } from 'react';
+import { UniView, type DocumentInfo } from '../../src';
+import { urlOf, type Entry } from './api';
+import { BackIcon, CopyIcon, ExternalIcon, ForwardIcon, FolderIcon, InfoIcon, RevealIcon } from './icons';
 import { formatDate, formatSize, kindOf } from './kinds';
+import { PartsChip, WantedParts } from './PartsChip';
+import { folderOf } from './paths';
+import { Properties } from './Properties';
+import { useParts } from './useParts';
 
 interface FileViewProps {
   entry: Entry;
@@ -15,6 +19,9 @@ interface FileViewProps {
   onReveal: (entry: Entry) => void;
   onCopyPath: (entry: Entry) => void;
   onElsewhere: (entry: Entry) => void;
+  hasProperties: boolean;
+  onProperties: () => void;
+  onCopy: (text: string) => void;
 }
 
 /** What a viewer calls the parts of its documents. */
@@ -24,10 +31,10 @@ function countOf({ pageCount, layers, format }: DocumentInfo): string {
 }
 
 /** A file in a tab, with all that the viewer can do. */
-export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, onReveal, onCopyPath, onElsewhere }: FileViewProps) {
+export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, onReveal, onCopyPath, onElsewhere, hasProperties, onProperties, onCopy }: FileViewProps) {
   const [info, setInfo] = useState<DocumentInfo | null>(null);
   const url = urlOf(entry);
-  const resolveFile = useMemo(() => partsOf(entry) as ResolveFile, [entry]);
+  const { resolveFile, round, ...parts } = useParts(entry);
   const at = others.findIndex(({ path }) => path === entry.path);
   const step = (by: number) => others[at + by] && onStep(others[at + by]);
   const count = info && countOf(info);
@@ -38,6 +45,7 @@ export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, 
           <FolderIcon size={16} />
           <span>{folderOf(entry)}</span>
         </button>
+        <PartsChip {...parts} onReveal={onReveal} />
         <span className="file-facts">
           {[kindOf(entry.name).label, formatSize(entry.size), count, formatDate(entry.modified)].filter(Boolean).join(' · ')}
         </span>
@@ -56,6 +64,9 @@ export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, 
               <span className="bar-line" />
             </>
           )}
+          <button type="button" className="tool" aria-pressed={hasProperties} title="Properties (Ctrl+I)" aria-label="Properties" onClick={onProperties}>
+            <InfoIcon />
+          </button>
           <button type="button" className="tool" title="Copy the path" aria-label="Copy the path" onClick={() => onCopyPath(entry)}>
             <CopyIcon />
           </button>
@@ -67,7 +78,15 @@ export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, 
           </button>
         </div>
       </div>
-      <UniView key={url} file={url} fileName={entry.name} theme={theme} allowDownload={false} resolveFile={resolveFile} onLoad={setInfo} className="file-viewer" />
+      <div className="file-main">
+        <UniView key={`${url} ${round}`} file={url} fileName={entry.name} theme={theme} allowDownload={false} resolveFile={resolveFile} onLoad={setInfo} className="file-viewer" />
+        {parts.missing.length > 0 && <WantedParts {...parts} />}
+        {hasProperties && (
+          <aside className="file-properties" aria-label="Properties">
+            <Properties entry={entry} info={info} onCopy={onCopy} />
+          </aside>
+        )}
+      </div>
     </section>
   );
 }

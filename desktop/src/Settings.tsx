@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clearModelCache } from '../../src';
-import { api, type Association } from './api';
+import { api, type Association, type KnownParts } from './api';
 import { CheckIcon, CloseIcon } from './icons';
 
 declare const __UNIVIEW_VERSION__: string;
@@ -17,6 +17,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+F', 'Search'],
   ['Space', 'Preview the selected file'],
   ['Enter', 'Open the selected file'],
+  ['Ctrl+I', 'Properties of the open file'],
   ['Ctrl+B', 'Show or hide the sidebar'],
   ['F5', 'Look again for files'],
   ['F11', 'Full screen'],
@@ -49,9 +50,11 @@ export function Settings({ theme, onTheme, isMac, version, hasRecent, onForgetRe
   const dialog = useRef<HTMLDialogElement>(null);
   const [association, setAssociation] = useState<Association | null>(null);
   const [isCleared, setIsCleared] = useState(false);
+  const [known, setKnown] = useState<KnownParts | null>(null);
   useEffect(() => {
     dialog.current?.showModal();
     api.association().then(setAssociation, () => undefined);
+    api.knownParts().then(setKnown, () => undefined);
   }, []);
   const associate = (isOn: boolean) => api.setAssociation(isOn).then(setAssociation, (cause) => onProblem(String(cause)));
   return (
@@ -88,6 +91,19 @@ export function Settings({ theme, onTheme, isMac, version, hasRecent, onForgetRe
             )}
           </>
         )}
+        <Line
+          title="Parts of assemblies"
+          about={
+            <>
+              Parts are taken from the paths in the assembly. When you search your drives for missing ones, only the names and places of CAD files are kept
+              {known?.files ? `: ${known.files.toLocaleString()} on ${known.drives.join(', ')}.` : ', on this computer.'}
+            </>
+          }
+        >
+          <button type="button" className="button" disabled={!known?.files} onClick={() => api.forgetParts().then(() => setKnown(null), (cause) => onProblem(String(cause)))}>
+            Forget
+          </button>
+        </Line>
         <Line title="Kept models" about="Large 3D models are kept on this computer, so that they open faster the next time.">
           <button
             type="button"

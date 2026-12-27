@@ -3,13 +3,15 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ACCEPTED_EXTENSIONS } from '../../src';
-import { api, folderOf, type Entry, type Place, type Start } from './api';
-import { Browser, inOrder, type BrowserSettings } from './Browser';
+import { api, type Entry, type Place, type Start } from './api';
+import { Browser } from './Browser';
 import { Details } from './Details';
 import { FileView } from './FileView';
 import { CloseIcon, FolderIcon, SidebarIcon } from './icons';
 import { useKept } from './kept';
 import { canShow, collator } from './kinds';
+import { inOrder, type BrowserSettings } from './order';
+import { folderOf } from './paths';
 import { Settings, type Theme } from './Settings';
 import { Sidebar } from './Sidebar';
 import { StartPage } from './StartPage';
@@ -52,6 +54,7 @@ export function App({ start }: { start: Start }) {
   const [pinned, setPinned] = useKept<string[]>('pinned', []);
   const [recent, setRecent] = useKept<Entry[]>('recent', []);
   const [hasSidebar, setHasSidebar] = useKept('sidebar', true);
+  const [hasProperties, setHasProperties] = useKept('properties', false);
   const [places, setPlaces] = useState<Place[]>([]);
   /** The folders gone through, where `null` is the first page. */
   const [trail, setTrail] = useState<{ all: (string | null)[]; at: number }>({ all: [null], at: 0 });
@@ -91,14 +94,15 @@ export function App({ start }: { start: Start }) {
   const say = useCallback((cause: unknown) => setToast({ text: String(cause) }), []);
   const reveal = useCallback((entry: Entry) => void api.reveal(entry.path).catch(say), [say]);
   const openElsewhere = useCallback((entry: Entry) => void api.openElsewhere(entry.path).catch(say), [say]);
-  const copyPath = useCallback(
-    (entry: Entry) =>
-      void navigator.clipboard.writeText(entry.path).then(
-        () => setToast({ text: 'The path is copied.' }),
-        () => say('The path could not be copied.'),
+  const copy = useCallback(
+    (text: string) =>
+      void navigator.clipboard.writeText(text).then(
+        () => setToast({ text: `Copied: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}` }),
+        () => say('It could not be copied.'),
       ),
     [say],
   );
+  const copyPath = useCallback((entry: Entry) => copy(entry.path), [copy]);
 
   const show = useCallback((id: number | null) => {
     setActive(id);
@@ -130,9 +134,6 @@ export function App({ start }: { start: Start }) {
     setTrail(({ all, at }) => (all[at] === to ? { all, at } : { all: [...all.slice(0, at + 1), to], at: at + 1 }));
     setActive(null);
   }, []);
-  /** A typed path can be of a file. */
-  const goTo = useCallback((to: string) => void api.fileEntry(to).then((entry) => (entry.isFolder ? go(entry.path) : open(entry)), say), [go, open, say]);
-
   /** Files from outside of the app: each gets a tab, and knows the others in its folder. */
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -154,6 +155,9 @@ export function App({ start }: { start: Start }) {
     },
     [go, open],
   );
+
+  /** A typed path can be of a folder or of a file. */
+  const goTo = useCallback((to: string) => void api.fileEntry(to).then((entry) => openAll([entry]), say), [openAll, say]);
 
   const close = useCallback(
     (id: number) => {
@@ -207,6 +211,7 @@ export function App({ start }: { start: Start }) {
         if (isMain && key === 'o') return pickFiles();
         if (isMain && key === 'w') return active === null ? undefined : close(active);
         if (isMain && key === 'b') return setHasSidebar((now) => !now);
+        if (isMain && key === 'i') return setHasProperties((now) => !now);
         if (isMain && key === ',') return setHasSettings(true);
         if (isMain && /^[1-9]$/.test(key)) return order[Number(key) - 1] === undefined ? undefined : show(order[Number(key) - 1]);
         if (key === 'f11') {
@@ -226,7 +231,7 @@ export function App({ start }: { start: Start }) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [start.isMac, tabs, active, tab, path, pickFiles, close, show, setHasSidebar, moveTrail, stepFile, go, say]);
+  }, [start.isMac, tabs, active, tab, path, pickFiles, close, show, setHasSidebar, setHasProperties, moveTrail, stepFile, go, say]);
   // The buttons at the side of a mouse.
   useEffect(() => {
     const onButton = (event: MouseEvent) => {
@@ -328,7 +333,7 @@ export function App({ start }: { start: Start }) {
                 onOpen={open}
                 onMenu={openMenu}
                 details={(entry, others) => (
-                  <Details entry={entry} theme={theme} revealLabel={revealLabel} onOpen={(wanted) => (wanted.isFolder ? go(wanted.path) : open(wanted, others))} onReveal={reveal} onCopyPath={copyPath} />
+                  <Details entry={entry} theme={theme} revealLabel={revealLabel} onOpen={(wanted) => (wanted.isFolder ? go(wanted.path) : open(wanted, others))} onReveal={reveal} onCopyPath={copyPath} onCopy={copy} />
                 )}
               />
             )}
@@ -336,7 +341,7 @@ export function App({ start }: { start: Start }) {
           {tabs.map(({ id, entry, others }) =>
             live.has(id) ? (
               <div key={id} className="layer" data-away={active !== id || undefined}>
-                <FileView entry={entry} others={others} theme={theme} revealLabel={revealLabel} onStep={stepFile} onFolder={() => go(folderOf(entry))} onReveal={reveal} onCopyPath={copyPath} onElsewhere={openElsewhere} />
+                <FileView entry={entry} others={others} theme={theme} revealLabel={revealLabel} onStep={stepFile} onFolder={() => go(folderOf(entry))} onReveal={reveal} onCopyPath={copyPath} onElsewhere={openElsewhere} hasProperties={hasProperties} onProperties={() => setHasProperties((now) => !now)} onCopy={copy} />
               </div>
             ) : null,
           )}

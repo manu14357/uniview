@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { UniView, type ResolveFile } from '../../src';
-import { folderOf, partsOf, urlOf, type Entry } from './api';
+import { partsOf, urlOf, type Entry } from './api';
 import { Badge } from './Tile';
 import { CopyIcon, OpenIcon, RevealIcon } from './icons';
-import { canShow, formatDate, formatSize, kindOf } from './kinds';
+import { canShow, formatDate, kindOf } from './kinds';
+import { folderOf } from './paths';
+import { Properties } from './Properties';
 
 /** Not for each file that the arrow keys pass by. */
 const PASSING_MS = 160;
@@ -17,10 +19,11 @@ interface DetailsProps {
   onOpen: (entry: Entry) => void;
   onReveal: (entry: Entry) => void;
   onCopyPath: (entry: Entry) => void;
+  onCopy: (text: string) => void;
 }
 
 /** The selected file beside the list: a look into it, and what is known of it. */
-export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPath }: DetailsProps) {
+export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPath, onCopy }: DetailsProps) {
   const [settled, setSettled] = useState<Entry | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(entry), PASSING_MS);
@@ -36,7 +39,7 @@ export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPat
       </aside>
     );
   }
-  const { group, label } = kindOf(entry.name);
+  const { group } = kindOf(entry.name);
   const isShown = !entry.isFolder && canShow(entry.name) && (group === 'model' || entry.size <= LARGEST_SHOWN);
   return (
     <aside className="details" aria-label="Preview">
@@ -49,20 +52,6 @@ export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPat
       </div>
       <div className="details-about">
         <h2 title={entry.name}>{entry.name}</h2>
-        <dl>
-          <dt>Kind</dt>
-          <dd>{entry.isFolder ? 'Folder' : label}</dd>
-          {!entry.isFolder && (
-            <>
-              <dt>Size</dt>
-              <dd>{formatSize(entry.size)}</dd>
-            </>
-          )}
-          <dt>Changed</dt>
-          <dd>{formatDate(entry.modified)}</dd>
-          <dt>Place</dt>
-          <dd className="details-path">{folderOf(entry)}</dd>
-        </dl>
         <div className="details-actions">
           <button type="button" className="button button-main" onClick={() => onOpen(entry)}>
             <OpenIcon size={16} /> Open
@@ -74,6 +63,13 @@ export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPat
             <CopyIcon size={16} />
           </button>
         </div>
+        {entry.isFolder ? (
+          <p className="details-folder">
+            Changed {formatDate(entry.modified)}, in {folderOf(entry)}
+          </p>
+        ) : (
+          isSettled && <Properties entry={entry} onCopy={onCopy} />
+        )}
       </div>
     </aside>
   );

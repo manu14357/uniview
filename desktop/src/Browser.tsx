@@ -2,37 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { api, type Entry, type Folder } from './api';
 import { Badge, Tile } from './Tile';
 import { BackIcon, CloseIcon, ForwardIcon, GridIcon, ListIcon, PanelIcon, PinIcon, RefreshIcon, SearchIcon, UpIcon } from './icons';
-import { canShow, collator, formatDate, formatSize, GROUPS, kindOf, type Group } from './kinds';
+import { canShow, formatDate, formatSize, GROUPS, kindOf, type Group } from './kinds';
+import { inOrder, type BrowserSettings } from './order';
 import { useRows } from './useRows';
-
-export interface BrowserSettings {
-  layout: 'grid' | 'list';
-  sort: 'name' | 'modified' | 'size' | 'kind';
-  isReversed: boolean;
-  /** Also files that UniView cannot show. */
-  showsAll: boolean;
-  hasDetails: boolean;
-}
 
 const CARD = { width: 176, height: 188 };
 const ROW = { width: 0, height: 38 };
 /** Asked for once the user stops typing. */
 const SEARCH_MS = 250;
-
-const COMPARE: Record<BrowserSettings['sort'], (a: Entry, b: Entry) => number> = {
-  name: (a, b) => collator.compare(a.name, b.name),
-  modified: (a, b) => b.modified - a.modified,
-  size: (a, b) => b.size - a.size,
-  kind: (a, b) => collator.compare(kindOf(a.name).label, kindOf(b.name).label),
-};
-
-/** Folders first, and then the files in the order that the user wants. */
-export function inOrder(entries: Entry[], { sort, isReversed, showsAll }: BrowserSettings): Entry[] {
-  const turn = isReversed ? -1 : 1;
-  return entries
-    .filter(({ isFolder, name }) => isFolder || showsAll || canShow(name))
-    .sort((a, b) => Number(b.isFolder) - Number(a.isFolder) || turn * COMPARE[sort](a, b) || collator.compare(a.name, b.name));
-}
 
 /** The folders above, to go to one of them, or the whole path to type another one. */
 function PathBar({ path, separator, onGo }: { path: string; separator: string; onGo: (path: string) => void }) {
@@ -237,6 +214,8 @@ export function Browser({ path, separator, theme, settings, onSettings, isPinned
     ['kind', 'Kind'],
     ['size', 'Size'],
   ];
+  /** The youngest and the largest come first, and names from A on. */
+  const isDown = (settings.sort === 'modified' || settings.sort === 'size') !== settings.isReversed;
   const sortBy = (sort: BrowserSettings['sort']) => onSettings(sort === settings.sort ? { isReversed: !settings.isReversed } : { sort, isReversed: false });
 
   return (
@@ -302,6 +281,9 @@ export function Browser({ path, separator, theme, settings, onSettings, isPinned
                 </option>
               ))}
             </select>
+            <button type="button" className="sort-turn" title="Turn the order around" aria-label="Turn the order around" onClick={() => onSettings({ isReversed: !settings.isReversed })}>
+              {isDown ? '↓' : '↑'}
+            </button>
           </label>
         )}
       </div>
@@ -311,7 +293,7 @@ export function Browser({ path, separator, theme, settings, onSettings, isPinned
           {layout === 'list' && (
             <div className="heads">
               {heads.map(([key, label]) => (
-                <button key={key} type="button" className={`cell-${key}`} aria-sort={settings.sort === key ? (settings.isReversed ? 'descending' : 'ascending') : undefined} onClick={() => sortBy(key)}>
+                <button key={key} type="button" className={`cell-${key}`} aria-sort={settings.sort === key ? (isDown ? 'descending' : 'ascending') : undefined} onClick={() => sortBy(key)}>
                   {label}
                 </button>
               ))}
