@@ -18,6 +18,8 @@ use crate::projects;
 const UP: usize = 3;
 /// What is in a folder is looked at again after this time.
 const FRESH: Duration = Duration::from_secs(60);
+/// A folder that is not there can come soon, with the drive it is on.
+const GONE: Duration = Duration::from_secs(5);
 /// A drive or server that takes longer is not there.
 const PATIENCE: Duration = Duration::from_secs(4);
 
@@ -49,8 +51,8 @@ pub struct Finder {
     /// Where the parts of an assembly in this folder can start from.
     bases: Mutex<HashMap<PathBuf, (Instant, Arc<Vec<PathBuf>>)>>,
     known: Mutex<HashMap<PathBuf, (Instant, Names)>>,
-    /// Roots that did not answer.
-    silent: Mutex<HashSet<PathBuf>>,
+    /// Roots that did not answer, and when.
+    silent: Mutex<HashMap<PathBuf, Instant>>,
     /// Roots that projects were seen to move between, the last one first.
     moves: Mutex<VecDeque<Move>>,
 }
@@ -96,28 +98,26 @@ impl Finder {
                 return found;
             }
         }
-        let moves = self.moves.lock().unwrap().clone();
-        let moved = moves.iter().find_map(|known| self.in_folder(moved(above, known)?.as_path(), name));
-        if moved.is_some() {
-            return moved;
-        }
-        let (found, base, kept) = self.follow(above, name, folder)?;
-        // It says where the others went as well.
-        if let Some(learnt) = move_of(above, &base, kept) {
+        // Around this assembly before anything that was learnt from others: a project can be there in two copies.
+        if let Some((found, learnt)) = self.follow(above, name, folder) {
             let mut moves = self.moves.lock().unwrap();
-            if !moves.contains(&learnt) {
+            if let Some(learnt) = learnt.filter(|learnt| !moves.contains(learnt)) {
                 moves.push_front(learnt);
                 moves.truncate(8);
             }
+            return Some(found);
         }
-        Some(found)
+        let moves = self.moves.lock().unwrap().clone();
+        let moved = moves.iter().find_map(|known| self.in_folder(moved(above, known)?.as_path(), name));
+        // At last by its name alone, as CAD programs do.
+        moved.or_else(|| folder.ancestors().take(UP + 1).find_map(|base| self.in_folder(base, name)))
     }
 
     /// Follows the stored folders from each folder above the assembly, and from
     /// the drives: `W:\Projects\job\Parts` can be `job\Parts` in one of them.
-    /// Of several, the one with most of the stored folders is the right one.
-    /// Gives also where they start, and how many of them are there.
-    fn follow(&self, above: &[&str], name: &str, folder: &Path) -> Option<(PathBuf, PathBuf, usize)> {
+    /// Of several, the one with most of the stored folders is the right one. It
+    /// also shows where the project moved to.
+    fn follow(&self, above: &[&str], name: &str, folder: &Path) -> Option<(PathBuf, Option<Move>)> {
         let bases = self.bases(folder);
         for start in 0..above.len() {
             for base in bases.iter() {
@@ -125,12 +125,12 @@ impl Finder {
                 if self.names(base).contains_key(&above[start].to_lowercase()) {
                     let place = base.join(above[start..].join(MAIN_SEPARATOR_STR));
                     if let Some(found) = self.in_folder(&place, name) {
-                        return Some((found, base.to_path_buf(), above.len() - start));
+                        return Some((found, move_of(above, base, above.len() - start)));
                     }
                 }
             }
         }
-        folder.ancestors().take(UP + 1).find_map(|base| Some((self.in_folder(base, name)?, base.to_path_buf(), 0)))
+        None
     }
 
     /// The folders above the assembly, then those that its project names, and then the drives.
@@ -159,7 +159,8 @@ impl Finder {
 
     /// One look into a folder is quicker than to ask for each of its files, above all on a network drive.
     fn names(&self, folder: &Path) -> Names {
-        if let Some((_, names)) = self.known.lock().unwrap().get(folder).filter(|(at, _)| at.elapsed() < FRESH) {
+        let is_fresh = |(at, names): &&(Instant, Names)| at.elapsed() < if names.is_empty() { GONE } else { FRESH };
+        if let Some((_, names)) = self.known.lock().unwrap().get(folder).filter(is_fresh) {
             return names.clone();
         }
         let names = self.read(folder);
@@ -169,7 +170,7 @@ impl Finder {
 
     fn read(&self, folder: &Path) -> Names {
         let root = folder.ancestors().last().unwrap_or(folder).to_path_buf();
-        if self.silent.lock().unwrap().contains(&root) {
+        if self.silent.lock().unwrap().get(&root).is_some_and(|at| at.elapsed() < FRESH) {
             return Names::default();
         }
         let (send, answer) = mpsc::channel();
@@ -180,7 +181,7 @@ impl Finder {
             let _ = send.send(Names::new(names));
         });
         answer.recv_timeout(PATIENCE).unwrap_or_else(|_| {
-            self.silent.lock().unwrap().insert(root);
+            self.silent.lock().unwrap().insert(root, Instant::now());
             Names::default()
         })
     }
@@ -331,6 +332,23 @@ mod tests {
         let find = |stored: &str| finder.find(stored, &assembly, &index).map(|part| part.entry.path);
         assert_eq!(find(r"C:\Users\ada\Documents\Inventor\Content Center Files\R2021\en-US\ISO 4762\M8x20.ipt"), Some(screw));
         assert_eq!(find(r"C:\Users\ada\Documents\Inventor\own.ipt"), Some(own));
+    }
+
+    #[test]
+    fn keeps_two_copies_of_a_project_apart() {
+        let folder = tempfile::tempdir().unwrap();
+        let index = Index::new(folder.path().join("kept"));
+        let finder = Finder::new(Vec::new());
+        for copy in ["first", "second"] {
+            let job = folder.path().join(copy).join("job");
+            let assembly = file(job.join("Assemblies").join("main.iam"));
+            let part = file(job.join("Parts").join("bolt.ipt"));
+            let found = finder.find(r"W:\job\Parts\bolt.ipt", &assembly, &index).unwrap();
+            assert_eq!((found.entry.path, found.way), (part, Way::Near));
+        }
+        // What was learnt helps where there is nothing around the assembly.
+        let alone = file(folder.path().join("a").join("b").join("c").join("d").join("main.iam"));
+        assert!(finder.find(r"W:\job\Parts\bolt.ipt", &alone, &index).is_some());
     }
 
     #[test]
