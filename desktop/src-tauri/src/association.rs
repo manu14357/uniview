@@ -121,8 +121,16 @@ mod windows {
         };
         for extension in extensions() {
             // The key can also hold what other programs have put there.
-            if let Ok(key) = user.open_subkey_with_flags(format!(r"{CLASSES}\{extension}\OpenWithProgids"), KEY_READ | KEY_WRITE) {
+            let own = format!(r"{CLASSES}\{extension}");
+            let list = format!(r"{own}\OpenWithProgids");
+            if let Ok(key) = user.open_subkey_with_flags(&list, KEY_READ | KEY_WRITE) {
                 gone(key.delete_value(KIND))?;
+            }
+            // What was only made for this goes too.
+            for path in [&list, &own] {
+                if user.open_subkey(path).is_ok_and(|key| key.enum_values().next().is_none() && key.enum_keys().next().is_none()) {
+                    gone(user.delete_subkey(path))?;
+                }
             }
         }
         if let Ok(key) = user.open_subkey_with_flags(REGISTERED, KEY_WRITE) {
@@ -156,6 +164,7 @@ mod windows {
             assert!(read(&format!(r"{CLASSES}\.stp\OpenWithProgids"), KIND).is_err());
             assert!(read(&format!(r"{CLASSES}\.stp\OpenWithProgids"), "Other.Program").is_ok());
             assert!(root.open_subkey(ABOUT).is_err());
+            assert!(root.open_subkey(format!(r"{CLASSES}\.pdf")).is_err());
             remove(&root).unwrap();
             user.delete_subkey_all(place).unwrap();
         }
