@@ -79,8 +79,10 @@ export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, 
         </div>
       </div>
       <div className="file-main">
-        <UniView key={`${url} ${round}`} file={url} fileName={entry.name} theme={theme} allowDownload={false} resolveFile={resolveFile} onLoad={setInfo} className="file-viewer" />
-        {parts.missing.length > 0 && <WantedParts {...parts} />}
+        <div className="file-stage">
+          <UniView key={`${url} ${round}`} file={url} fileName={entry.name} theme={theme} allowDownload={false} resolveFile={resolveFile} onLoad={setInfo} className="file-viewer" />
+          {parts.missing.length > 0 && <WantedParts {...parts} />}
+        </div>
         {hasProperties && (
           <aside className="file-properties" aria-label="Properties">
             <Properties entry={entry} info={info} onCopy={onCopy} />

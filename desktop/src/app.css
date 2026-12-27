@@ -1095,8 +1095,14 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.file-main {
+.file-stage {
   position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.file-main {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -1195,7 +1201,7 @@ button {
   pointer-events: none;
 }
 
-.file-main:has(.uv-model-wanted) .wanted {
+.file-stage:has(.uv-model-wanted) .wanted {
   display: grid;
 }
 
