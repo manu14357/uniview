@@ -1,0 +1,74 @@
+name: Desktop app
+
+# Builds the app for Windows and macOS (desktop/). Started by hand, it only
+# keeps the installers with the run. A tag such as desktop-v0.1.0 also puts them
+# into a draft of a release, which somebody has to look at and publish.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['desktop-v*']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', files: 'nsis/*.exe' }
+          # One app for Macs with Apple and with Intel processors.
+          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', files: 'dmg/*.dmg' }
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: npx tsc --noEmit -p desktop
+      - run: mkdir -p desktop/dist
+        shell: bash
+      - run: cargo test --locked
+        working-directory: desktop/src-tauri
+      - run: npm run build -- ${{ matrix.args }}
+        working-directory: desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UniView for ${{ matrix.name }}
+          path: target/**/release/bundle/${{ matrix.files }}
+          if-no-files-found: error
+
+  draft:
+    name: Draft of the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: installers
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" $(find installers -type f) --draft --title "UniView for desktop ${GITHUB_REF_NAME#desktop-v}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
