@@ -17,3 +17,4 @@ src/renderers/pdf/pagerust/target/
 desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+desktop/installer/
