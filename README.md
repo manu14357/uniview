@@ -186,6 +186,12 @@ as a whole, which can take several seconds.
 
 A file that is too large says so instead of a preview, and can still be downloaded.
 
+## Desktop app
+
+[`desktop/`](desktop/README.md) is UniView as an app for Windows and macOS: a
+file manager with pictures of your models, files in tabs, their properties, and
+"Open with UniView" in the Explorer and the Finder.
+
 ## Install
 
 ```bash
