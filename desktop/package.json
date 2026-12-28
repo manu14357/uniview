@@ -1,7 +1,7 @@
 {
   "name": "uniview-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.4.7",
   "description": "UniView as an app for Windows and macOS",
   "type": "module",
   "scripts": {
