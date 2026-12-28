@@ -102,7 +102,11 @@ jobs:
       contents: write
     steps:
       - name: Tag the commit and create a GitHub release
-        run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "UniView $VERSION" --generate-notes
+        # The latest release is always one of the desktop app: the home page links to its installers.
+        run: |
+          before=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[].tagName | select(startswith("v"))][0] // empty')
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "UniView $VERSION" \
+            --latest=false --generate-notes ${before:+--notes-start-tag "$before"}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}

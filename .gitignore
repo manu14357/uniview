@@ -14,3 +14,7 @@ src/renderers/cad/inventor/rust/target/
 src/renderers/target/
 src/renderers/pdf/rust/target/
 src/renderers/pdf/pagerust/target/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/installer/
