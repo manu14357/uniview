@@ -62,9 +62,23 @@ The app for both kinds of Macs in one:
 On Windows it also builds with the GNU toolchain, without Visual Studio: set
 `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`, with MinGW in the `PATH`.
 
-The workflow "Desktop app" on GitHub builds both. The installers are not signed:
-Windows and macOS warn before the first start until you sign them with a
-certificate of your own.
+The installers are not signed with a certificate: Windows and macOS warn before
+the first start.
+
+## Release it
+
+Raise the version and merge it into `main`:
+
+```bash
+cd desktop
+npm version minor --no-git-tag-version
+```
+
+The workflow [Desktop app](../.github/workflows/desktop.yml) sees that this
+version has no release yet, builds the app for Windows and macOS, installs and
+starts both, and publishes the installers as `desktop-v<version>`. The links on the
+home page always lead to the newest ones. A pull request that changes the app
+builds and starts it too, without a release.
 
 ## Where things are
 

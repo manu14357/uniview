@@ -56,3 +56,15 @@ it('knows the folder of a file', () => {
   expect(folderOf(entry('a.pdf', { path: '/Users/ada/a.pdf' }))).toBe('/Users/ada');
   expect(folderOf(entry('a.pdf', { path: '\\\\server\\work\\a.pdf' }))).toBe('\\\\server\\work');
 });
+
+it('has links to the installers under the names that the workflow gives them', () => {
+  const read = (path: string) => readFileSync(join(root, '../..', path), 'utf8');
+  const made = [...read('.github/workflows/desktop.yml').matchAll(/, file: (\S+) }/g)].map(([, name]) => name).sort();
+  expect(made).toEqual(['UniView-Windows-Setup.exe', 'UniView-macOS.dmg']);
+  for (const page of ['docs/index.html', 'README.md']) {
+    const linked = [...read(page).matchAll(/\/releases\/latest\/download\/([^")]+)/g)].map(([, name]) => name);
+    expect([page, [...new Set(linked)].sort()]).toEqual([page, made]);
+  }
+  // Only then does the latest release have them.
+  expect(read('.github/workflows/release.yml')).toContain('--latest=false');
+});

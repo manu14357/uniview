@@ -192,6 +192,13 @@ A file that is too large says so instead of a preview, and can still be download
 file manager with pictures of your models, files in tabs, their properties, and
 "Open with UniView" in the Explorer and the Finder.
 
+- [Download for Windows](https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe) (10 and 11, 64-bit)
+- [Download for macOS](https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg) (12 or later, Apple and Intel)
+
+The installers are not signed yet, so the system asks before the first start:
+on Windows choose "More info" and "Run anyway"; on macOS open the app once, then
+choose "Open Anyway" in System Settings, Privacy & Security.
+
 ## Install
 
 ```bash

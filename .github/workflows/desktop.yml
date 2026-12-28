@@ -1,35 +1,74 @@
 name: Desktop app
 
-# Builds the app for Windows and macOS (desktop/). Started by hand, it only
-# keeps the installers with the run. A tag such as desktop-v0.1.0 also puts them
-# into a draft of a release, which somebody has to look at and publish.
+# To release the app: raise the version in desktop/package.json (npm version
+# minor --no-git-tag-version, in desktop/) and merge it into main. When that
+# version has no release yet, the app is built, installed and started on Windows
+# and macOS, and both installers are published as the release desktop-v<version>.
+# A pull request that changes the app, and a run started by hand, only build and
+# try it, and keep the installers with the run.
+#
+# The home page links to the newest release (releases/latest/download/<name>),
+# so the names of the two files stay the same, and the releases of the npm
+# package (release.yml) never call themselves the latest.
 on:
-  workflow_dispatch:
   push:
-    tags: ['desktop-v*']
+    branches: [main]
   pull_request:
     paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  # A release that has begun is brought to its end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  version:
+    name: Is this version released?
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version desktop/package.json)
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/desktop-v$version")
+          case "$status" in
+            200) release=false ;;
+            404) release=true ;;
+            *) echo "::error::GitHub answered $status." >&2; exit 1 ;;
+          esac
+          echo "::notice::Desktop app $version: without a release: $release"
+          {
+            echo "version=$version"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.name }}
+    needs: version
+    if: github.event_name != 'push' || needs.version.outputs.release == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', files: 'nsis/*.exe' }
+          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', made: 'nsis/*-setup.exe', file: UniView-Windows-Setup.exe }
           # One app for Macs with Apple and with Intel processors.
-          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', files: 'dmg/*.dmg' }
+          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', made: 'dmg/*.dmg', file: UniView-macOS.dmg }
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -45,30 +84,93 @@ jobs:
         working-directory: desktop
       - run: npx tsc --noEmit -p desktop
       - run: mkdir -p desktop/dist
-        shell: bash
       - run: cargo test --locked
         working-directory: desktop/src-tauri
       - run: npm run build -- ${{ matrix.args }}
         working-directory: desktop
+      - name: Give the installer its name
+        run: |
+          shopt -s globstar nullglob
+          made=(target/**/release/bundle/${{ matrix.made }})
+          if [ "${#made[@]}" -ne 1 ]; then echo "::error::${#made[@]} installers instead of one"; exit 1; fi
+          mkdir installer
+          cp "${made[0]}" "installer/${{ matrix.file }}"
+
+      - name: Install and start it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Start-Process "installer/${{ matrix.file }}" '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "The installer ended with $($setup.ExitCode)." }
+          $file = (Resolve-Path demo/public/samples/gears.glb).Path
+          $app = Start-Process "$env:LOCALAPPDATA/UniView/uniview.exe" "`"$file`"" -PassThru
+          # The window is only shown once the page in it is drawn.
+          foreach ($i in 1..60) { Start-Sleep 1; $app.Refresh(); if ($app.HasExited -or $app.MainWindowHandle -ne 0) { break } }
+          if ($app.HasExited) { throw "The app ended with $($app.ExitCode)." }
+          if ($app.MainWindowHandle -eq 0) { throw 'The app shows no window.' }
+          "The window is there: $($app.MainWindowTitle)"
+      - name: Install and start it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          volume=$(hdiutil attach -nobrowse "installer/${{ matrix.file }}" | sed -n 's|.*\(/Volumes/.*\)|\1|p')
+          cp -R "$volume/UniView.app" /Applications/
+          hdiutil detach "$volume"
+          codesign --verify --deep --strict /Applications/UniView.app
+          lipo /Applications/UniView.app/Contents/MacOS/uniview -verify_arch arm64 x86_64
+          open -a /Applications/UniView.app demo/public/samples/gears.glb
+          # The app gives its page the files over this port.
+          for _ in $(seq 60); do sleep 1; if nc -z 127.0.0.1 38417; then break; fi; done
+          nc -z 127.0.0.1 38417
+          sleep 10
+          pgrep -x uniview
+          screencapture -x started.png || true
+
       - uses: actions/upload-artifact@v7
         with:
           name: UniView for ${{ matrix.name }}
-          path: target/**/release/bundle/${{ matrix.files }}
+          path: installer/*
           if-no-files-found: error
+      # To see how the app looks on a Mac without having one.
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: Picture of the started app
+          path: started.png
+          if-no-files-found: ignore
 
-  draft:
-    name: Draft of the release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+  release:
+    name: Release
+    needs: [version, build]
+    if: github.event_name == 'push' && needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
+          pattern: UniView for *
           path: installers
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" $(find installers -type f) --draft --title "UniView for desktop ${GITHUB_REF_NAME#desktop-v}"
+      - name: Publish both installers
+        working-directory: installers
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sha256sum UniView-Windows-Setup.exe UniView-macOS.dmg | tee SHA256SUMS.txt
+          cat > ../notes.md <<'END'
+          UniView as an app: a file manager that shows what is in CAD models, drawings and documents.
+
+          | | |
+          |---|---|
+          | Windows 10 and 11, 64-bit | `UniView-Windows-Setup.exe` |
+          | macOS 12 or later, Apple and Intel | `UniView-macOS.dmg` |
+
+          The installers are not signed yet, so the system asks before the first start:
+
+          - **Windows:** choose "More info", then "Run anyway".
+          - **macOS:** open the app once, then go to System Settings, Privacy & Security, and choose "Open Anyway".
+          END
+          gh release create "desktop-v$VERSION" UniView-Windows-Setup.exe UniView-macOS.dmg SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "UniView for desktop $VERSION" --notes-file ../notes.md
