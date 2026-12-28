@@ -20,8 +20,13 @@ one of this repository, from its sources.
   AutoCAD files, and those of Office and PDF documents, STEP, IGES, glTF,
   mails and photos.
 
-The app only reads. It never changes, moves or deletes a file, and sends
-nothing anywhere.
+- **New versions.** When it starts, the app asks the releases on GitHub for a
+  newer version. If there is one, it has to be installed before the app is used;
+  the open files come back after it. While the app is open it only shows a message.
+  Without a connection, or when an update fails, the app works as it is.
+
+The app only reads. It never changes, moves or deletes a file, and sends nothing
+about you or your files anywhere.
 
 ## How an assembly finds its parts
 
@@ -80,6 +85,12 @@ starts both, and publishes the installers as `desktop-v<version>`. The links on 
 home page always lead to the newest ones. A pull request that changes the app
 builds and starts it too, without a release.
 
+The apps that are installed then update themselves. They only take files signed
+with the update key, whose public half is in `tauri.conf.json`. The workflow needs
+the key as the repository secrets `DESKTOP_UPDATE_KEY` and
+`DESKTOP_UPDATE_KEY_PASSWORD`. Keep a copy in a safe place: without it, nobody who has
+the app can get an update any more.
+
 ## Where things are
 
 | | |
@@ -88,6 +99,7 @@ builds and starts it too, without a release.
 | `src-tauri/src/server.rs` | gives the page the bytes of files, over a connection inside the computer with a key that is new on each start |
 | `src-tauri/src/parts.rs`, `projects.rs`, `index.rs` | the parts of assemblies |
 | `src-tauri/src/properties/` | what files say of themselves |
+| `src-tauri/src/update.rs`, `src/UpdatePage.tsx` | newer versions |
 | `src-tauri/src/association.rs` | "Open with" on Windows; on macOS it is in `tauri.macos.conf.json` |
 
 Tests: `cargo test` in `src-tauri`, and `tests/unit/desktop.test.ts`.

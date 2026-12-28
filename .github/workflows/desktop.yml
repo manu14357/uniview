@@ -10,6 +10,11 @@ name: Desktop app
 # The home page links to the newest release (releases/latest/download/<name>),
 # so the names of the two files stay the same, and the releases of the npm
 # package (release.yml) never call themselves the latest.
+#
+# The app asks the newest release for latest.json and updates itself. It only
+# takes files signed with the key in the secrets DESKTOP_UPDATE_KEY and
+# DESKTOP_UPDATE_KEY_PASSWORD; its public half is in tauri.conf.json. Without that
+# key no app that is installed can be updated any more: keep a copy of it.
 on:
   push:
     branches: [main]
@@ -61,9 +66,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', made: 'nsis/*-setup.exe', file: UniView-Windows-Setup.exe }
+          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', made: 'nsis/*-setup.exe', file: UniView-Windows-Setup.exe, update: 'nsis/*-setup.exe', updateFile: UniView-Windows-Setup.exe }
           # One app for Macs with Apple and with Intel processors.
-          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', made: 'dmg/*.dmg', file: UniView-macOS.dmg }
+          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', made: 'dmg/*.dmg', file: UniView-macOS.dmg, update: 'macos/*.app.tar.gz', updateFile: UniView-macOS.app.tar.gz }
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     defaults:
@@ -86,15 +91,37 @@ jobs:
       - run: mkdir -p desktop/dist
       - run: cargo test --locked
         working-directory: desktop/src-tauri
-      - run: npm run build -- ${{ matrix.args }}
+      # A pull request from a fork does not get the key: it builds no updates.
+      - name: Build
         working-directory: desktop
-      - name: Give the installer its name
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_UPDATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npm run build -- ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "::error::A release needs the secrets DESKTOP_UPDATE_KEY and DESKTOP_UPDATE_KEY_PASSWORD."
+            exit 1
+          else
+            npm run build -- ${{ matrix.args }}
+          fi
+      - name: Give the files their names
         run: |
           shopt -s globstar nullglob
-          made=(target/**/release/bundle/${{ matrix.made }})
-          if [ "${#made[@]}" -ne 1 ]; then echo "::error::${#made[@]} installers instead of one"; exit 1; fi
           mkdir installer
-          cp "${made[0]}" "installer/${{ matrix.file }}"
+          # Copies the one file that fits the pattern.
+          take() {
+            local made=(target/**/release/bundle/$1)
+            if [ "${#made[@]}" -ne 1 ]; then echo "::error::${#made[@]} files for $1 instead of one"; exit 1; fi
+            cp "${made[0]}" "installer/$2"
+          }
+          take '${{ matrix.made }}' '${{ matrix.file }}'
+          signed=(target/**/release/bundle/${{ matrix.update }}.sig)
+          if [ "${#signed[@]}" -gt 0 ]; then
+            take '${{ matrix.update }}' '${{ matrix.updateFile }}'
+            take '${{ matrix.update }}.sig' '${{ matrix.updateFile }}.sig'
+          fi
 
       - name: Install and start it (Windows)
         if: runner.os == 'Windows'
@@ -153,11 +180,20 @@ jobs:
           merge-multiple: true
       - name: Publish both installers
         working-directory: installers
+        shell: bash # stops when any part of a line fails
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           sha256sum UniView-Windows-Setup.exe UniView-macOS.dmg | tee SHA256SUMS.txt
+          # What the installed apps read. The app for Macs is one for both processors.
+          jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg base "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/desktop-v$VERSION" \
+            --rawfile windows UniView-Windows-Setup.exe.sig --rawfile mac UniView-macOS.app.tar.gz.sig '
+            {url: "\($base)/UniView-macOS.app.tar.gz", signature: $mac} as $for_mac |
+            {version: $version, pub_date: $date, platforms: {
+              "windows-x86_64": {url: "\($base)/UniView-Windows-Setup.exe", signature: $windows},
+              "darwin-aarch64": $for_mac, "darwin-x86_64": $for_mac}}' | tee latest.json
           cat > ../notes.md <<'END'
           UniView as an app: a file manager that shows what is in CAD models, drawings and documents.
 
@@ -171,6 +207,7 @@ jobs:
           - **Windows:** choose "More info", then "Run anyway".
           - **macOS:** open the app once, then go to System Settings, Privacy & Security, and choose "Open Anyway".
           END
-          gh release create "desktop-v$VERSION" UniView-Windows-Setup.exe UniView-macOS.dmg SHA256SUMS.txt \
+          gh release create "desktop-v$VERSION" UniView-Windows-Setup.exe UniView-macOS.dmg \
+            UniView-macOS.app.tar.gz latest.json SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "UniView for desktop $VERSION" --notes-file ../notes.md

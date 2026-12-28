@@ -59,12 +59,15 @@ it('knows the folder of a file', () => {
 
 it('has links to the installers under the names that the workflow gives them', () => {
   const read = (path: string) => readFileSync(join(root, '../..', path), 'utf8');
-  const made = [...read('.github/workflows/desktop.yml').matchAll(/, file: (\S+) }/g)].map(([, name]) => name).sort();
+  const made = [...read('.github/workflows/desktop.yml').matchAll(/, file: ([^\s,]+)/g)].map(([, name]) => name).sort();
   expect(made).toEqual(['UniView-Windows-Setup.exe', 'UniView-macOS.dmg']);
   for (const page of ['docs/index.html', 'README.md']) {
     const linked = [...read(page).matchAll(/\/releases\/latest\/download\/([^")]+)/g)].map(([, name]) => name);
     expect([page, [...new Set(linked)].sort()]).toEqual([page, made]);
   }
+  // Installed apps ask the same release for updates.
+  const { plugins } = JSON.parse(read('desktop/src-tauri/tauri.conf.json')) as { plugins: { updater: { endpoints: string[] } } };
+  expect(plugins.updater.endpoints).toEqual(['https://github.com/manu14357/uniview/releases/latest/download/latest.json']);
   // Only then does the latest release have them.
   expect(read('.github/workflows/release.yml')).toContain('--latest=false');
 });
