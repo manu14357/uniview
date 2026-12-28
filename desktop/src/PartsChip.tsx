@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Entry } from './api';
-import { CloseIcon, SearchIcon } from './icons';
+import { CloseIcon, FolderIcon, LogoIcon, SearchIcon } from './icons';
 import { collator } from './kinds';
+import { Badge } from './Tile';
 import type { Parts } from './useParts';
 
 const nameOf = (path: string) => path.split(/[\\/]/).pop() || path;
@@ -72,7 +73,7 @@ export function PartsChip({ search, elsewhere, missing, stop, look, isAllSeen, o
               <p>{isAllSeen ? 'They are not where the assembly says, nor anywhere on your drives.' : 'They are not where the assembly says, nor in the place its project was moved to.'}</p>
               {!isAllSeen && (
                 <button type="button" className="button parts-look" onClick={look}>
-                  <SearchIcon size={15} /> Search all drives for them
+                  <SearchIcon size={15} /> Find them on my drives
                 </button>
               )}
               <ul>
@@ -91,29 +92,86 @@ export function PartsChip({ search, elsewhere, missing, stop, look, isAllSeen, o
   );
 }
 
+/** The names of the missing parts by the folders that the assembly says they are in. */
+function byFolder(missing: string[]): [folder: string, names: string[]][] {
+  const folders = new Map<string, string[]>();
+  for (const stored of missing) folders.set(placeOf(stored), [...(folders.get(placeOf(stored)) ?? []), nameOf(stored)]);
+  return [...folders].map(([folder, names]) => [folder, names.sort(collator.compare)]);
+}
+
+/** More rows than these say nothing new. */
+const MOST_FOLDERS = 3;
+const MOST_NAMES = 5;
+
 /**
  * In place of the viewer's own words for an assembly of which it has no part:
  * those are for a web page, which may not look for files itself. The style
  * sheet shows it only then.
  */
-export function WantedParts({ search, missing, look, isAllSeen }: Pick<Parts, 'search' | 'missing' | 'look' | 'isAllSeen'>) {
+export function WantedParts({ search, missing, look, stop, isAllSeen }: Pick<Parts, 'search' | 'missing' | 'look' | 'stop' | 'isAllSeen'>) {
+  const folders = byFolder(missing);
   return (
     <div className="wanted">
-      <div>
-        <h2>{search ? 'Looking for the parts of this assembly' : 'The parts of this assembly are not there'}</h2>
-        <p>The assembly says that they are here, but these files do not exist:</p>
-        <ul>
-          {missing.slice(0, 12).map((stored) => (
-            <li key={stored}>{stored}</li>
-          ))}
-          {missing.length > 12 && <li>and {(missing.length - 12).toLocaleString()} more</li>}
-        </ul>
-        {!search && !isAllSeen && (
-          <button type="button" className="button" onClick={look}>
-            <SearchIcon size={15} /> Search all drives for them
-          </button>
+      <section className="wanted-card" aria-label="Missing parts">
+        <header>
+          <span className="wanted-mark" data-busy={search !== null || undefined}>
+            {search ? <SearchIcon size={24} /> : <LogoIcon size={24} />}
+          </span>
+          <div>
+            <h2>{search ? `Looking for ${parts(search.wanted - search.found)}` : missing.length === 1 ? '1 part is missing' : `${parts(missing.length)} are missing`}</h2>
+            <p>
+              {search
+                ? 'The model appears as soon as they are found. You can go on working.'
+                : isAllSeen
+                  ? 'They are on none of your drives. Copy them to this computer or connect the drive they are on, and open the assembly again.'
+                  : 'This assembly keeps its parts in other files, and they are no longer where it says.'}
+            </p>
+          </div>
+        </header>
+        {search ? (
+          <div className="wanted-progress">
+            <span className="wanted-bar" />
+            <span className="wanted-now">
+              <span title={search.place}>{search.place}</span>
+              <span>{search.folders.toLocaleString()} folders</span>
+            </span>
+          </div>
+        ) : (
+          <div className="wanted-list">
+            {folders.slice(0, MOST_FOLDERS).map(([folder, names]) => (
+              <div key={folder}>
+                <p className="wanted-folder" title={folder}>
+                  <FolderIcon size={15} />
+                  <span>{folder || 'No folder is given'}</span>
+                </p>
+                <ul>
+                  {names.slice(0, MOST_NAMES).map((name) => (
+                    <li key={name}>
+                      <Badge name={name} isFolder={false} />
+                      <span>{name}</span>
+                    </li>
+                  ))}
+                  {names.length > MOST_NAMES && <li className="wanted-more">and {(names.length - MOST_NAMES).toLocaleString()} more here</li>}
+                </ul>
+              </div>
+            ))}
+            {folders.length > MOST_FOLDERS && <p className="wanted-more">and more in {(folders.length - MOST_FOLDERS).toLocaleString()} other folders</p>}
+          </div>
         )}
-      </div>
+        <footer>
+          {search ? (
+            <button type="button" className="button" onClick={stop}>
+              Stop
+            </button>
+          ) : (
+            !isAllSeen && (
+              <button type="button" className="button button-main" onClick={look}>
+                <SearchIcon size={16} /> Find them on my drives
+              </button>
+            )
+          )}
+        </footer>
+      </section>
     </div>
   );
 }

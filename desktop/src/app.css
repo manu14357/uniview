@@ -1193,10 +1193,10 @@ button {
 .wanted {
   position: absolute;
   z-index: 5;
-  inset: 64px 0 44px;
+  inset: 0;
   display: none;
   place-items: center;
-  padding: 24px;
+  padding: 72px 24px 52px;
   overflow: hidden auto;
   pointer-events: none;
 }
@@ -1205,35 +1205,165 @@ button {
   display: grid;
 }
 
-.wanted > div {
-  width: min(620px, 100%);
+/* The size of a model that is not there. */
+.file-stage:has(.uv-model-wanted) :is(.uv-coords, .uv-model-notes) {
+  visibility: hidden;
+}
+
+.wanted-card {
+  width: min(480px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
   pointer-events: auto;
 }
 
-.wanted h2 {
-  margin: 0 0 6px;
-  font-size: 17px;
+.wanted-card header {
+  display: flex;
+  gap: 14px;
+  padding: 20px 20px 16px;
 }
 
-.wanted p {
-  margin: 0 0 12px;
+.wanted-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--drawing) 14%, transparent);
+  color: var(--drawing);
+}
+
+.wanted-mark[data-busy] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wanted-card h2 {
+  margin: 1px 0 3px;
+  font-size: 16.5px;
+  font-weight: 650;
+}
+
+.wanted-card p {
+  margin: 0;
   color: var(--muted);
 }
 
-.wanted ul {
-  margin: 0 0 14px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+.wanted-list {
+  max-height: 300px;
+  padding: 4px 20px 14px;
+  border-top: 1px solid var(--border);
+  overflow: hidden auto;
+}
+
+.wanted-list .wanted-folder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 12px 0 5px;
+  font-size: 12.5px;
+}
+
+.wanted-folder svg {
+  flex: none;
+}
+
+/* The end of a path says more than its start. */
+.wanted-folder span,
+.wanted-now span:first-child {
+  overflow: hidden;
+  direction: rtl;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+}
+
+.wanted-list ul {
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.wanted li {
-  padding: 2px 0;
-  overflow-wrap: anywhere;
-  font-size: 12.5px;
+.wanted-list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 28px;
+  font-weight: 550;
   user-select: text;
+}
+
+.wanted-list li span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wanted-list .wanted-more {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.wanted-progress {
+  padding: 2px 20px 16px;
+}
+
+.wanted-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.wanted-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 70% 0 0;
+  border-radius: 3px;
+  background: var(--accent);
+  animation: along 1.5s ease-in-out infinite;
+}
+
+@keyframes along {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(334%);
+  }
+}
+
+.wanted-now {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.wanted-now span:last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.wanted-card footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--side) 60%, transparent);
+}
+
+.wanted-card footer:empty {
+  display: none;
 }
 
 .parts {
