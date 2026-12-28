@@ -1,0 +1,43 @@
+name: Look at the Mac app
+
+# For a moment only: pictures of an app that is built already.
+on:
+  push:
+    branches: [feat/desktop-app]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: UniView for macOS
+          run-id: 52245083931
+          github-token: ${{ github.token }}
+      - run: |
+          mkdir pictures
+          sw_vers; system_profiler SPDisplaysDataType || true
+          volume=$(hdiutil attach -nobrowse UniView-macOS.dmg | sed -n 's|.*\(/Volumes/.*\)|\1|p')
+          cp -R "$volume/UniView.app" /Applications/
+          samples=demo/public/samples
+          look() { screencapture -x "pictures/$1.png" || true; date; }
+          open -a /Applications/UniView.app $samples/gears.glb
+          sleep 15; look 1-gears-15s
+          sleep 15; look 2-gears-30s
+          sleep 20; look 3-gears-50s
+          open -a /Applications/UniView.app $samples/nist-ctc-01.stp; sleep 15; look 4-step
+          open -a /Applications/UniView.app $samples/product-brief.pdf; sleep 8; look 5-pdf
+          open -a /Applications/UniView.app $samples/floor-plan.dwg; sleep 10; look 6-dwg
+          open -a /Applications/UniView.app $samples/gears.glb; sleep 6; look 7-gears-again
+          pkill -x uniview; sleep 2
+          open -a Safari "https://manu14357.github.io/uniview/demo/?file=gears.glb"; sleep 25; look 8-safari-gears
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: Pictures
+          path: pictures
