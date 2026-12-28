@@ -15,6 +15,13 @@
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: http: https:; font-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* blob: data:; frame-src 'self' blob: data:; object-src 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQwNjAzMTExODRFRjQzRUMKUldUc1ErK0VFVEZnMEhZZXJ2V2hEcnFQVGYyMkE0VHhLMU9jUE1sTHBoTXd0VGMvUEYyeVJ4UmwK",
+      "endpoints": ["https://github.com/manu14357/uniview/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "category": "Productivity",

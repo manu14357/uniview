@@ -22,6 +22,9 @@ pub enum State {
 pub fn from_installer(word: Option<&str>) -> Option<bool> {
     match word {
         Some("--register") => Some(set(true).is_ok()),
+        // After an update, which can know more kinds of files.
+        #[cfg(windows)]
+        Some("--register-again") => Some(matches!(state(), State::Off) || set(true).is_ok()),
         Some("--unregister") => Some(set(false).is_ok()),
         _ => None,
     }

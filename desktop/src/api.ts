@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 
 /** A file or folder, as src-tauri/src/folders.rs gives it. */
 export interface Entry {
@@ -88,6 +88,13 @@ export const api = {
   association: () => invoke<Association>('association'),
   setAssociation: (isOn: boolean) => invoke<Association>('set_association', { isOn }),
   defaultApps: () => invoke<void>('default_apps'),
+  /** The number of a newer version of the app, if there is one. */
+  newerVersion: () => invoke<string | null>('newer_version'),
+  installUpdate: (tell: (progress: { done: number; all: number | null }) => void) => {
+    const progress = new Channel<{ done: number; all: number | null }>();
+    progress.onmessage = tell;
+    return invoke<void>('install_update', { progress });
+  },
 };
 
 let address: Start['address'] = { base: '', key: '' };

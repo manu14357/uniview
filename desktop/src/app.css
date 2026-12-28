@@ -1800,3 +1800,83 @@ button {
     transition: none !important;
   }
 }
+
+/* A newer version */
+.update {
+  width: min(440px, calc(100vw - 48px));
+  padding: 34px 32px 28px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  text-align: center;
+}
+
+.update::backdrop {
+  background: color-mix(in srgb, var(--side) 78%, transparent);
+  backdrop-filter: blur(7px);
+}
+
+.update-mark {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: 0 auto 18px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.update h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.update p {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: balance;
+}
+
+.update-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.update .link {
+  display: inline-block;
+  margin-top: 16px;
+}
+
+.update-progress {
+  margin-top: 26px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress [role='progressbar'] {
+  height: 7px;
+  margin-bottom: 9px;
+  border-radius: 4px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.update-progress [role='progressbar'] span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.update-progress [data-unknown] span {
+  width: 30% !important;
+  animation: along 1.5s ease-in-out infinite;
+}

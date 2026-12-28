@@ -42,14 +42,17 @@ interface SettingsProps {
   version: string;
   hasRecent: boolean;
   onForgetRecent: () => void;
+  /** Looks for a newer version, and tells whether there is one. */
+  onCheck: () => Promise<boolean>;
   onProblem: (text: string) => void;
   onClose: () => void;
 }
 
-export function Settings({ theme, onTheme, isMac, version, hasRecent, onForgetRecent, onProblem, onClose }: SettingsProps) {
+export function Settings({ theme, onTheme, isMac, version, hasRecent, onForgetRecent, onCheck, onProblem, onClose }: SettingsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [association, setAssociation] = useState<Association | null>(null);
   const [isCleared, setIsCleared] = useState(false);
+  const [checked, setChecked] = useState('');
   const [known, setKnown] = useState<KnownParts | null>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -57,6 +60,13 @@ export function Settings({ theme, onTheme, isMac, version, hasRecent, onForgetRe
     api.knownParts().then(setKnown, () => undefined);
   }, []);
   const associate = (isOn: boolean) => api.setAssociation(isOn).then(setAssociation, (cause) => onProblem(String(cause)));
+  const lookForUpdate = () => {
+    setChecked('Looking…');
+    onCheck().then(
+      (isNewer) => (isNewer ? dialog.current?.close() : setChecked('This is the newest version.')),
+      () => setChecked('The newest version could not be looked up. Check your connection.'),
+    );
+  };
   return (
     <dialog ref={dialog} className="settings" aria-label="Settings" onClose={onClose} onClick={(event) => event.target === dialog.current && dialog.current?.close()}>
       <div className="settings-inner">
@@ -128,6 +138,11 @@ export function Settings({ theme, onTheme, isMac, version, hasRecent, onForgetRe
         <Line title="Recent files" about="Only the names and places of the files are kept, not the files.">
           <button type="button" className="button" disabled={!hasRecent} onClick={onForgetRecent}>
             Forget
+          </button>
+        </Line>
+        <Line title={`Version ${version}`} about={checked || 'UniView asks GitHub for a newer version when it starts. It sends nothing about you or your files.'}>
+          <button type="button" className="button" disabled={checked === 'Looking…'} onClick={lookForUpdate}>
+            Look for updates
           </button>
         </Line>
         <h2>Shortcuts</h2>

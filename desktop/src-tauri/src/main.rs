@@ -8,6 +8,7 @@ mod parts;
 mod projects;
 mod properties;
 mod server;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -266,9 +267,11 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, words, folder| open_files(app, files_in(words, Path::new(&folder)))))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(window_state()).build())
         .manage(Waiting(Mutex::new(Some(first))))
         .manage(Searches::default())
+        .manage(update::Found::default())
         .invoke_handler(tauri::generate_handler![
             start,
             places,
@@ -288,6 +291,8 @@ fn main() {
             association,
             set_association,
             default_apps,
+            update::newer_version,
+            update::install_update,
             show_window
         ])
         .setup(|app| {

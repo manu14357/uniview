@@ -16,6 +16,8 @@ import { Settings, type Theme } from './Settings';
 import { Sidebar } from './Sidebar';
 import { StartPage } from './StartPage';
 import { Badge } from './Tile';
+import { UpdatePage } from './UpdatePage';
+import { takeReopened, useUpdate } from './useUpdate';
 
 interface Tab {
   id: number;
@@ -66,6 +68,14 @@ export function App({ start }: { start: Start }) {
   const [hasSettings, setHasSettings] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [menu, setMenu] = useState<{ entry: Entry; x: number; y: number } | null>(null);
+  const { newer, check, putOff } = useUpdate();
+  const [isUpdating, setIsUpdating] = useState(false);
+  const hasUpdatePage = newer !== null && (newer.isNeeded || isUpdating);
+  const lookForUpdate = async () => {
+    const isNewer = await check();
+    setIsUpdating(isNewer);
+    return isNewer;
+  };
   const nextId = useRef(1);
   const path = trail.all[trail.at];
   const tab = tabs.find(({ id }) => id === active);
@@ -90,6 +100,11 @@ export function App({ start }: { start: Start }) {
     const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // In the middle of the work it only says so.
+  useEffect(() => {
+    if (newer && !newer.isNeeded) setToast({ text: `UniView ${newer.version} is here.`, action: ['Update', () => setIsUpdating(true)] });
+  }, [newer]);
 
   const say = useCallback((cause: unknown) => setToast({ text: String(cause) }), []);
   const reveal = useCallback((entry: Entry) => void api.reveal(entry.path).catch(say), [say]);
@@ -176,6 +191,7 @@ export function App({ start }: { start: Start }) {
   // What the system and the window hand over.
   useEffect(() => {
     openAll(start.files);
+    void Promise.all(takeReopened().map((before) => api.fileEntry(before).catch(() => null))).then((entries) => entries.forEach((entry) => entry && openAll([entry])));
     const stops = [
       listen<Entry[]>('open-files', ({ payload }) => openAll(payload)),
       listen<string | null>('exported', ({ payload }) => {
@@ -203,6 +219,7 @@ export function App({ start }: { start: Start }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (hasUpdatePage) return;
       const isMain = start.isMac ? event.metaKey : event.ctrlKey;
       const key = event.key.toLowerCase();
       const order = [null, ...tabs.map(({ id }) => id)];
@@ -231,7 +248,7 @@ export function App({ start }: { start: Start }) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [start.isMac, tabs, active, tab, path, pickFiles, close, show, setHasSidebar, setHasProperties, moveTrail, stepFile, go, say]);
+  }, [start.isMac, hasUpdatePage, tabs, active, tab, path, pickFiles, close, show, setHasSidebar, setHasProperties, moveTrail, stepFile, go, say]);
   // The buttons at the side of a mouse.
   useEffect(() => {
     const onButton = (event: MouseEvent) => {
@@ -398,7 +415,20 @@ export function App({ start }: { start: Start }) {
         </div>
       )}
       {hasSettings && (
-        <Settings theme={mode} onTheme={setMode} isMac={start.isMac} version={start.version} hasRecent={recent.length > 0} onForgetRecent={() => setRecent([])} onProblem={say} onClose={() => setHasSettings(false)} />
+        <Settings theme={mode} onTheme={setMode} isMac={start.isMac} version={start.version} hasRecent={recent.length > 0} onForgetRecent={() => setRecent([])} onCheck={lookForUpdate} onProblem={say} onClose={() => setHasSettings(false)} />
+      )}
+      {hasUpdatePage && (
+        <UpdatePage
+          key={newer.version}
+          version={start.version}
+          newer={newer.version}
+          isNeeded={newer.isNeeded}
+          open={tabs.map(({ entry }) => entry.path)}
+          onLater={() => {
+            setIsUpdating(false);
+            putOff();
+          }}
+        />
       )}
     </div>
   );
