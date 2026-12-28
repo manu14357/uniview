@@ -26,7 +26,6 @@
     "active": true,
     "category": "Productivity",
     "copyright": "Copyright © 2026 Manohar Choppa",
-    "licenseFile": "../../LICENSE",
     "shortDescription": "See CAD models, drawings and documents",
     "longDescription": "UniView shows CAD models, drawings and documents without the programs they were made with. Files stay on this computer.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]

@@ -66,9 +66,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', made: 'nsis/*-setup.exe', file: UniView-Windows-Setup.exe, update: 'nsis/*-setup.exe', updateFile: UniView-Windows-Setup.exe }
+          - { name: Windows, os: windows-latest, targets: x86_64-pc-windows-msvc, args: '', out: target/release/bundle, made: 'nsis/*-setup.exe', file: UniView-Windows-Setup.exe, update: 'nsis/*-setup.exe', updateFile: UniView-Windows-Setup.exe }
           # One app for Macs with Apple and with Intel processors.
-          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', made: 'dmg/*.dmg', file: UniView-macOS.dmg, update: 'macos/*.app.tar.gz', updateFile: UniView-macOS.app.tar.gz }
+          - { name: macOS, os: macos-latest, targets: 'aarch64-apple-darwin,x86_64-apple-darwin', args: '--target universal-apple-darwin', out: target/universal-apple-darwin/release/bundle, made: 'dmg/*.dmg', file: UniView-macOS.dmg, update: 'macos/*.app.tar.gz', updateFile: UniView-macOS.app.tar.gz }
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     defaults:
@@ -108,21 +108,25 @@ jobs:
           fi
       - name: Give the files their names
         run: |
-          shopt -s globstar nullglob
+          shopt -s nullglob # the bash of macOS is one of 2007, without globstar
           mkdir installer
           # Copies the one file that fits the pattern.
           take() {
-            local made=(target/**/release/bundle/$1)
+            local made=(${{ matrix.out }}/$1)
             if [ "${#made[@]}" -ne 1 ]; then echo "::error::${#made[@]} files for $1 instead of one"; exit 1; fi
             cp "${made[0]}" "installer/$2"
           }
           take '${{ matrix.made }}' '${{ matrix.file }}'
-          signed=(target/**/release/bundle/${{ matrix.update }}.sig)
+          signed=(${{ matrix.out }}/${{ matrix.update }}.sig)
           if [ "${#signed[@]}" -gt 0 ]; then
             take '${{ matrix.update }}' '${{ matrix.updateFile }}'
             take '${{ matrix.update }}.sig' '${{ matrix.updateFile }}.sig'
           fi
-
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UniView for ${{ matrix.name }}
+          path: installer/*
+          if-no-files-found: error
       - name: Install and start it (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -168,18 +172,29 @@ jobs:
           # The app gives its page the files over this port.
           for _ in $(seq 60); do sleep 1; if nc -z 127.0.0.1 38417; then break; fi; done
           nc -z 127.0.0.1 38417
-          sleep 10
+          # The window is only shown once the page in it is drawn.
+          cat > window.swift <<'END'
+          import CoreGraphics
+          import Foundation
+          for _ in 1...30 {
+            let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            let own = all.first { ($0["kCGWindowOwnerName"] as? String)?.lowercased() == "uniview" && $0["kCGWindowLayer"] as? Int == 0 }
+            if let own { print("The window is there:", own["kCGWindowBounds"] ?? ""); exit(0) }
+            sleep(1)
+          }
+          print("::error::The app shows no window.")
+          exit(1)
+          END
+          swift window.swift
+          sleep 5
           pgrep -x uniview
-          screencapture -x started.png || true
+      - name: Take a picture (macOS)
+        if: runner.os == 'macOS' && !cancelled()
+        run: screencapture -x started.png || true
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: UniView for ${{ matrix.name }}
-          path: installer/*
-          if-no-files-found: error
       # To see how the app looks on a Mac without having one.
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         with:
           name: Picture of the started app
           path: started.png
