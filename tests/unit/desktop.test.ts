@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Entry } from '../../desktop/src/api';
+import type { Entry } from '../../desktop/src/entry';
 import { canShow, extensionOf, formatSize, kindOf } from '../../desktop/src/kinds';
 import { inOrder, type BrowserSettings } from '../../desktop/src/order';
 import { folderOf } from '../../desktop/src/paths';

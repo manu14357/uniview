@@ -1,4 +1,4 @@
-import type { Entry } from './api';
+import type { Entry } from './entry';
 import { canShow, collator, kindOf } from './kinds';
 
 export interface BrowserSettings {

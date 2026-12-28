@@ -1,4 +1,4 @@
-import type { Entry } from './api';
+import type { Entry } from './entry';
 
 /** The folder that a file is in. Only the root of a drive ends with a separator. */
 export function folderOf({ path, name }: Entry): string {
