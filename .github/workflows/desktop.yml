@@ -131,11 +131,31 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "The installer ended with $($setup.ExitCode)." }
           $file = (Resolve-Path demo/public/samples/gears.glb).Path
           $app = Start-Process "$env:LOCALAPPDATA/UniView/uniview.exe" "`"$file`"" -PassThru
-          # The window is only shown once the page in it is drawn.
-          foreach ($i in 1..60) { Start-Sleep 1; $app.Refresh(); if ($app.HasExited -or $app.MainWindowHandle -ne 0) { break } }
+          # The page names the window after the file that it opened. The app also has a
+          # window without a face, for a second start: only one that is seen counts.
+          Add-Type @'
+          using System; using System.Text; using System.Runtime.InteropServices;
+          public static class Windows {
+            delegate bool Each(IntPtr window, IntPtr extra);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr extra);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+            public static bool Shows(string start) {
+              bool found = false;
+              EnumWindows((window, extra) => {
+                var text = new StringBuilder(256);
+                GetWindowText(window, text, 256);
+                if (IsWindowVisible(window) && text.ToString().StartsWith(start)) found = true;
+                return !found;
+              }, IntPtr.Zero);
+              return found;
+            }
+          }
+          '@
+          foreach ($i in 1..60) { Start-Sleep 1; if ($app.HasExited -or [Windows]::Shows('gears.glb')) { break } }
           if ($app.HasExited) { throw "The app ended with $($app.ExitCode)." }
-          if ($app.MainWindowHandle -eq 0) { throw 'The app shows no window.' }
-          "The window is there: $($app.MainWindowTitle)"
+          if (-not [Windows]::Shows('gears.glb')) { throw 'The app does not show the file.' }
+          "The app shows the file after $i s."
       - name: Install and start it (macOS)
         if: runner.os == 'macOS'
         run: |
