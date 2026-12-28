@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UniView: CAD models and documents in any React app</title>
-  <meta name="description" content="UniView is an open-source React component that shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, PowerPoint, images and email in the browser. Its own Rust engines draw the first page of a usual document in under 20 ms. No server, nothing uploaded." />
+  <title>UniView: open CAD files and documents without the software that made them</title>
+  <meta name="description" content="UniView shows 3D CAD (SolidWorks, Inventor, NX, CATIA, Creo, STEP and more), DWG, PDF, Word, Excel, PowerPoint, images and email. A free, open-source app for Windows and macOS, and a React component for your own app. Nothing is uploaded." />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)" />
   <link rel="canonical" href="https://manu14357.github.io/uniview/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="UniView" />
-  <meta property="og:title" content="UniView: CAD models and documents in any React app" />
-  <meta property="og:description" content="One React component for 3D CAD, DWG, PDF, Office files, images and email. Runs in the browser; nothing is uploaded." />
+  <meta property="og:title" content="UniView: open CAD files without CAD software" />
+  <meta property="og:description" content="A free app for Windows and macOS, and a React component: 3D CAD, DWG, PDF, Office files, images and email. Nothing is uploaded." />
   <meta property="og:url" content="https://manu14357.github.io/uniview/" />
   <meta property="og:image" content="https://manu14357.github.io/uniview/img/demo.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -101,9 +101,9 @@
     .logo:hover { text-decoration: none; }
     .logo-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--accent); color: var(--on-accent); }
     .nav-links { display: flex; gap: 22px; margin-left: auto; align-items: center; }
-    .nav-links a { color: var(--muted); font-size: 14px; font-weight: 500; }
-    .nav-links a:hover { color: var(--text); text-decoration: none; }
-    .nav-links .gh { display: grid; place-items: center; color: var(--text); }
+    .nav-links a:not(.btn) { color: var(--muted); font-size: 14px; font-weight: 500; }
+    .nav-links a:not(.btn):hover { color: var(--text); text-decoration: none; }
+    .nav-links a.gh { display: grid; place-items: center; color: var(--text); }
 
     /* Buttons */
     .btn {
@@ -116,23 +116,33 @@
     .btn-ghost { border: 1px solid var(--border); color: var(--text); }
     .btn-ghost:hover { border-color: var(--accent-line); }
 
+    .btn svg { flex: none; }
+    .btn-small { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 14px; }
+
     /* Hero */
-    .hero { padding: 88px 0 64px; }
+    .hero {
+      padding: 84px 0 72px; text-align: center;
+      background: radial-gradient(60% 420px at 50% 0, var(--accent-soft), transparent);
+    }
     .eyebrow { margin-bottom: 18px; color: var(--accent); font-size: 14px; font-weight: 600; }
-    .hero h1 { max-width: 780px; font-size: clamp(36px, 5.4vw, 60px); font-weight: 750; letter-spacing: -0.035em; line-height: 1.06; }
-    .hero .lead { max-width: 640px; margin-top: 22px; color: var(--muted); font-size: 19px; line-height: 1.6; }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 34px; }
-    .install {
-      display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px;
-      border: 1px solid var(--border); border-radius: 9px; background: var(--bg-2);
-      font-family: var(--mono); font-size: 14px;
-    }
-    .install span { color: var(--muted); }
-    .shot {
-      display: block; margin-top: 64px; overflow: hidden;
-      border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); background: var(--bg-2);
-    }
-    .shot img { display: block; width: 100%; height: auto; }
+    .hero h1 { max-width: 820px; margin: 0 auto; font-size: clamp(38px, 6vw, 66px); font-weight: 750; letter-spacing: -0.035em; line-height: 1.05; text-wrap: balance; }
+    .hero .lead { max-width: 660px; margin: 22px auto 0; color: var(--muted); font-size: 19px; line-height: 1.6; text-wrap: pretty; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 34px; }
+    .hero .small { margin-top: 18px; color: var(--muted); font-size: 14px; }
+    /* On a Mac its download is the main one; elsewhere that of Windows. */
+    .get { border: 1px solid var(--border); color: var(--text); }
+    .get:hover { border-color: var(--accent-line); }
+    :root:not([data-mac]) .get-windows, :root[data-mac] .get-mac { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+    :root:not([data-mac]) .get-windows:hover, :root[data-mac] .get-mac:hover { filter: brightness(1.08); }
+    :root[data-mac] .actions .get-mac { order: -1; }
+
+    /* A picture of the app, in its window */
+    .window { margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-2); box-shadow: var(--shadow); text-align: left; }
+    .window figcaption { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
+    .window .logo-mark { width: 18px; height: 18px; border-radius: 5px; }
+    .window img { display: block; width: 100%; height: auto; }
+    .hero .window { margin-top: 60px; }
+
     /* Facts strip */
     .facts { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg-2); }
     .facts dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin: 0; padding: 36px 0; }
@@ -144,6 +154,17 @@
     .kicker { margin-bottom: 10px; color: var(--accent); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
     .block h2 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; }
     .block .sub { max-width: 640px; margin-top: 12px; color: var(--muted); font-size: 17px; }
+
+    /* The app */
+    .app { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 48px; align-items: center; margin-top: 44px; }
+    .downloads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 48px; }
+    .download { display: flex; flex-direction: column; align-items: flex-start; padding: 26px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-2); }
+    .download h3 { display: flex; align-items: center; gap: 11px; font-size: 19px; font-weight: 650; }
+    .download p { margin-top: 6px; color: var(--muted); font-size: 15px; }
+    .download .btn { margin-top: 18px; }
+    .download .first { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13.5px; }
+    .download .first strong { color: var(--text); font-weight: 600; }
+    .after-downloads { margin-top: 16px; color: var(--muted); font-size: 14px; }
 
     /* Pictures of each kind of file */
     .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 40px; }
@@ -157,6 +178,14 @@
     .card h3 { margin-top: 16px; font-size: 17px; font-weight: 650; }
     .card p { margin-top: 4px; color: var(--muted); font-size: 15px; }
 
+    .install {
+      display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px;
+      border: 1px solid var(--border); border-radius: 9px; background: var(--bg-2);
+      font-family: var(--mono); font-size: 14px;
+    }
+    .install span { color: var(--muted); }
+    .component { margin-top: 96px; border-top: 1px solid var(--border); background: linear-gradient(var(--bg-2), transparent 420px); }
+    .component .start { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
     .cases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
     .case { padding: 24px; border: 1px solid var(--border); border-radius: 12px; }
     .case h3 { font-size: 17px; font-weight: 650; }
@@ -232,7 +261,6 @@
     .closing { margin-top: 112px; padding: 72px 0; border-top: 1px solid var(--border); text-align: center; }
     .closing h2 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; }
     .closing p { margin-top: 12px; color: var(--muted); font-size: 17px; }
-    .closing .actions { justify-content: center; }
     footer { padding: 28px 0 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
     footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
     footer nav { display: flex; gap: 20px; }
@@ -241,15 +269,18 @@
 
     @media (max-width: 900px) {
       .facts dl { grid-template-columns: repeat(2, 1fr); }
-      .two, .speed { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+      .two, .speed, .app { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+      .nav-links a.nav-more { display: none; }
       .controls { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 720px) {
-      .nav-links a:not(.gh):not(.nav-demo) { display: none; }
+      .nav-links a:not(.gh):not(.nav-demo):not(.btn) { display: none; }
+      .nav .wrap, .nav-links { gap: 16px; }
       .hero { padding: 56px 0 40px; }
       .hero .lead { font-size: 17px; }
-      .shot { margin-top: 40px; }
-      .cases, .formats, .gallery { grid-template-columns: minmax(0, 1fr); }
+      .hero .window { margin-top: 40px; }
+      .actions .btn { width: 100%; justify-content: center; }
+      .cases, .formats, .gallery, .downloads { grid-template-columns: minmax(0, 1fr); }
       .group-3d { grid-row: auto; }
       .speed td:first-child { white-space: normal; }
       .speed th:last-child, .speed td:last-child { display: none; }
@@ -260,6 +291,10 @@
       .facts dt { font-size: 22px; }
     }
   </style>
+  <script>
+    // An iPad calls itself a Mac, but has a touch screen.
+    if (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2) document.documentElement.dataset.mac = '';
+  </script>
 </head>
 <body>
 
@@ -272,15 +307,17 @@
       UniView
     </a>
     <nav class="nav-links" aria-label="Sections">
-      <a href="#examples">Examples</a>
+      <a href="#app">App</a>
+      <a href="#examples" class="nav-more">Examples</a>
       <a href="#formats">Formats</a>
-      <a href="#speed">Speed</a>
-      <a href="#quick-start">Quick start</a>
+      <a href="#speed" class="nav-more">Speed</a>
+      <a href="#component">For developers</a>
       <a href="#docs">Docs</a>
       <a href="./demo/" class="nav-demo">Demo</a>
       <a href="https://github.com/manu14357/uniview" class="gh" aria-label="GitHub repository">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>
       </a>
+      <a href="#download" class="btn btn-primary btn-small">Download</a>
     </nav>
   </div>
 </header>
@@ -288,21 +325,22 @@
 <main>
   <section class="hero">
     <div class="wrap">
-      <p class="eyebrow">Open-source React component &middot; MIT</p>
-      <h1>Preview CAD models and documents in any React app.</h1>
+      <p class="eyebrow">Free and open source &middot; Windows and macOS</p>
+      <h1>Open CAD files without CAD software.</h1>
       <p class="lead">
-        UniView opens SolidWorks, Inventor, NX, CATIA, STEP and other 3D CAD files, DWG, SolidWorks and Inventor drawings, PDF,
-        Word, Excel, PowerPoint, images and email with one component. It reads them with its own Rust
-        engines, in the browser: no plugin, no conversion server, and the file is never uploaded.
+        UniView shows SolidWorks, Inventor, NX, CATIA and STEP models, DWG drawings, PDF, Word, Excel,
+        PowerPoint, images and email. It reads them on your computer, and never uploads them.
       </p>
       <div class="actions">
-        <a href="./demo/" class="btn btn-primary">Open the live demo</a>
-        <a href="#quick-start" class="btn btn-ghost">Quick start</a>
-        <code class="install"><span>$</span> npm install univiewer</code>
+        <a href="https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe" class="btn get get-windows"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z"/></svg> Download for Windows</a>
+        <a href="https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg" class="btn get get-mac"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg> Download for macOS</a>
+        <a href="./demo/" class="btn btn-ghost">Try it in the browser</a>
       </div>
-      <a class="shot" href="./demo/?file=nist-mtc-assembly.jt" aria-label="Open this assembly in the demo">
-        <picture><source media="(prefers-color-scheme: dark)" srcset="./img/demo-dark.webp" /><img src="./img/demo.webp" width="1400" height="820" alt="The UniView demo showing a JT assembly of 86 parts, with its parts tree open" /></picture>
-      </a>
+      <p class="small">Building an app of your own? UniView is also a <a href="#component">React component</a>.</p>
+      <figure class="window">
+        <figcaption><span class="logo-mark" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></span> UniView</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./img/app-files-dark.webp" /><img src="./img/app-files.webp" width="1360" height="850" alt="The UniView app showing a folder: models as pictures, and beside them a SolidWorks part with its properties" /></picture>
+      </figure>
     </div>
   </section>
 
@@ -311,11 +349,47 @@
       <dl>
         <div><dt>Under 20 ms</dt><dd>to draw the first page of a usual PDF, Word, Excel or PowerPoint file, once its engine is ready.</dd></div>
         <div><dt>20&ndash;40 ms</dt><dd>to open a usual CAD part, such as a SolidWorks, Inventor, NX or CATIA file.</dd></div>
-        <div><dt>Nothing uploaded</dt><dd>Files are read in the browser, in a worker. They never leave the device.</dd></div>
-        <div><dt>One package</dt><dd>It installs no other package and needs no server. React is all your app has to bring.</dd></div>
+        <div><dt>Nothing uploaded</dt><dd>Files are read where they are, by the app or by your browser. They never leave the device.</dd></div>
+        <div><dt>Over 100 file types</dt><dd>from native CAD files and drawings to Office documents, photos and saved emails.</dd></div>
       </dl>
     </div>
   </div>
+
+  <section class="block" id="app">
+    <div class="wrap">
+      <p class="kicker">Desktop app</p>
+      <h2>A file manager that shows what is inside.</h2>
+      <p class="sub">Look through a folder of models as you would through photos, then open one in a tab: turn it, hide parts, read its properties.</p>
+      <div class="app">
+        <figure class="window">
+        <figcaption><span class="logo-mark" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></span> UniView</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./img/app-model-dark.webp" /><img src="./img/app-model.webp" width="1360" height="850" alt="A JT assembly open in the UniView app, with its properties at the side" loading="lazy" /></picture>
+      </figure>
+        <ul class="points">
+          <li><strong>Models as pictures</strong>3D parts and assemblies show themselves in the folder. Filter by models, drawings, documents or tables.</li>
+          <li><strong>Assemblies find their parts</strong>UniView follows the paths stored in the assembly, also when the project has moved to another folder or drive.</li>
+          <li><strong>All properties</strong>Part number, material, designer, custom properties, authors and dates: what the file says of itself, with a search.</li>
+          <li><strong>Open with UniView</strong>From the Explorer or the Finder, by a right-click. Your usual programs stay as they are.</li>
+          <li><strong>It only reads</strong>UniView never changes, moves or deletes a file.</li>
+        </ul>
+      </div>
+      <div class="downloads" id="download">
+        <div class="download">
+          <h3><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z"/></svg> Windows</h3>
+          <p>Windows 10 and 11, 64-bit. Needs no administrator.</p>
+          <a href="https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe" class="btn get get-windows">Download for Windows</a>
+          <p class="first"><strong>At the first start</strong> Windows may say that it protected your PC, as the installer is not signed yet. Choose &ldquo;More info&rdquo;, then &ldquo;Run anyway&rdquo;.</p>
+        </div>
+        <div class="download">
+          <h3><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg> macOS</h3>
+          <p>macOS 12 or later, for Macs with Apple or Intel chips.</p>
+          <a href="https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg" class="btn get get-mac">Download for macOS</a>
+          <p class="first"><strong>At the first start</strong> macOS will not open the app, as it is not signed yet. Then go to System Settings, Privacy &amp; Security, and choose &ldquo;Open Anyway&rdquo;.</p>
+        </div>
+      </div>
+      <p class="after-downloads">Notes and earlier versions are with the <a href="https://github.com/manu14357/uniview/releases">releases</a>. The <a href="https://github.com/manu14357/uniview/tree/main/desktop">source of the app</a> is open too, and tells how to build it.</p>
+    </div>
+  </section>
 
   <section class="block" id="examples">
     <div class="wrap">
@@ -353,36 +427,6 @@
           <h3>Email</h3>
           <p>Messages with their pictures and attachments, which open in the viewer. Scripts and remote content stay blocked.</p>
         </a>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="use-cases">
-    <div class="wrap">
-      <p class="kicker">What it is for</p>
-      <h2>Show the file where people already work.</h2>
-      <p class="sub">Customers and colleagues send CAD files and documents that most people cannot open. UniView shows them inside your app, without a CAD licence, a desktop viewer or a conversion step.</p>
-      <div class="cases">
-        <div class="case">
-          <span class="tag">PLM &middot; ERP &middot; supplier portals</span>
-          <h3>Engineering and customer portals</h3>
-          <p>Preview the parts and assemblies customers and suppliers upload, next to the order or the quote. Buyers and planners see the model without a CAD seat.</p>
-        </div>
-        <div class="case">
-          <span class="tag">Helpdesk &middot; ticketing</span>
-          <h3>Support tools</h3>
-          <p>Open the drawing, PDF, spreadsheet or email attached to a ticket in place, instead of downloading it and hoping a program on the laptop can read it.</p>
-        </div>
-        <div class="case">
-          <span class="tag">DMS &middot; archives &middot; intranets</span>
-          <h3>Document management</h3>
-          <p>One preview pane for every file in the archive: models, drawings, Office files, images and mail. Each format's code loads only when it is needed.</p>
-        </div>
-        <div class="case">
-          <span class="tag">Internal tools &middot; reviews</span>
-          <h3>Private by design</h3>
-          <p>Files are read on the page, so confidential designs never go to a third-party viewer. There is no server to run and nothing to install for the people using it.</p>
-        </div>
       </div>
     </div>
   </section>
@@ -480,6 +524,41 @@
           <li><strong>Large models grow</strong>The first parts of a 160 MB STEP file appear after about a second. It can be turned while the rest is read.</li>
           <li><strong>Gigabytes are fine</strong>STEP, text and CSV files are read in pieces: a STEP file of 2.2 GB opens in 17 seconds. Of SolidWorks, NX, JT, Inventor, Solid Edge, Fusion, USDZ and GLB files only the parts that are shown are read, and only these count. TIFF images can have any size. The other formats can have up to 2.1 GB.</li>
         </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="component">
+  <section class="block" id="component">
+    <div class="wrap">
+      <p class="kicker">React component</p>
+      <h2>The same viewer, in your own app.</h2>
+      <p class="sub">Customers and colleagues send CAD files and documents that most people cannot open. UniView shows them inside your app, without a CAD licence, a plugin or a conversion server.</p>
+      <div class="start">
+        <a href="#quick-start" class="btn btn-primary">Quick start</a>
+        <code class="install"><span>$</span> npm install univiewer</code>
+      </div>
+      <div class="cases">
+        <div class="case">
+          <span class="tag">PLM &middot; ERP &middot; supplier portals</span>
+          <h3>Engineering and customer portals</h3>
+          <p>Preview the parts and assemblies customers and suppliers upload, next to the order or the quote. Buyers and planners see the model without a CAD seat.</p>
+        </div>
+        <div class="case">
+          <span class="tag">Helpdesk &middot; ticketing</span>
+          <h3>Support tools</h3>
+          <p>Open the drawing, PDF, spreadsheet or email attached to a ticket in place, instead of downloading it and hoping a program on the laptop can read it.</p>
+        </div>
+        <div class="case">
+          <span class="tag">DMS &middot; archives &middot; intranets</span>
+          <h3>Document management</h3>
+          <p>One preview pane for every file in the archive: models, drawings, Office files, images and mail. Each format's code loads only when it is needed.</p>
+        </div>
+        <div class="case">
+          <span class="tag">Internal tools &middot; reviews</span>
+          <h3>Private by design</h3>
+          <p>Files are read on the page, so confidential designs never go to a third-party viewer. There is no server to run and nothing to install for the people using it.</p>
+        </div>
       </div>
     </div>
   </section>
@@ -635,13 +714,16 @@ setCadFonts({
     </div>
   </section>
 
+  </div>
+
   <section class="closing">
     <div class="wrap narrow">
       <h2>Try it with your own files.</h2>
-      <p>The demo reads them on your device, as your app will.</p>
+      <p>Install the app, or open the demo. Both read your files on your computer.</p>
       <div class="actions">
-        <a href="./demo/" class="btn btn-primary">Open the live demo</a>
-        <a href="https://github.com/manu14357/uniview" class="btn btn-ghost">View on GitHub</a>
+        <a href="https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe" class="btn get get-windows"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z"/></svg> Download for Windows</a>
+        <a href="https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg" class="btn get get-mac"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg> Download for macOS</a>
+        <a href="./demo/" class="btn btn-ghost">Open the live demo</a>
       </div>
     </div>
   </section>
@@ -651,6 +733,7 @@ setCadFonts({
   <div class="wrap">
     <span>UniView &middot; MIT License</span>
     <nav aria-label="Links">
+      <a href="#download">Download</a>
       <a href="./demo/">Demo</a>
       <a href="https://github.com/manu14357/uniview">GitHub</a>
       <a href="https://www.npmjs.com/package/univiewer">npm</a>
