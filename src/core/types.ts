@@ -117,14 +117,13 @@ export interface UniViewProps {
   /**
    * 3D parts and assemblies only: show the picture that the CAD program saved in the file, with a
    * button that opens the model. Only the picture is read, not the whole file. For a file without
-   * one, such as STEP or JT, a picture is drawn from the model if the file is not larger than
-   * 25 MB, or 150 MB on the user's computer.
+   * one, such as STEP or JT, a picture is drawn from the model. That takes as long as opening it.
    * Other files are shown as always. Default `false`.
    */
   previewImg?: boolean;
   /**
    * With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none.
-   * Default 25 MB from a server and 150 MB for a file on the user's computer.
+   * Default 1 GB. Set less if people may be on a slow or paid connection; `0` draws none.
    */
   previewLimit?: number;
   /** First page to show for paged documents (1-based). */
