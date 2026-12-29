@@ -471,20 +471,19 @@ difference. For a file on the user's computer that takes about 5 to 10 ms. From 
 server it mostly takes one to four requests of together 100 to 300 KB, also for
 files of a gigabyte.
 
-Some formats, such as STEP and JT, never hold a picture. For a file without one
-that is not larger than 25 MB, or 150 MB for a file on the user's computer, the
-viewer reads the model and draws a picture of it, two files at a time. That takes as long as opening the model: well under a
-second for most files, a few seconds for the largest. Set `previewLimit` to
-allow more or less, for example `previewLimit={200e6}` in an app whose files are
-on a fast server of your own; `0` draws none.
+Some formats, such as STEP and JT, never hold a picture. For a file without one,
+up to 1 GB, the viewer reads the model and draws a picture of it, two files at a
+time. That takes as long as opening the model: well under a second for most
+files, and several seconds for one of some hundred megabytes, all of which has to
+be read. Set `previewLimit` to allow less, for example `previewLimit={25e6}` for
+people on a slow or paid connection; `0` draws none.
 
 A larger model is drawn if the viewer has
 [kept it](#large-models-open-faster-the-second-time) from the last time it was
 open. Two kinds of files can be drawn although they are larger:
 
 - JT files hold most shapes also in a coarse version, and only those are read:
-  mostly 3 to 10 MB of a file of 60 to 250 MB, and never more than the limit. Some
-  files of 500 MB and more need more than that and get no picture.
+  mostly 3 to 10 MB of a file of 60 to 250 MB, and never more than the limit.
 - An assembly whose parts are in other files is drawn if `resolveFile`, or a
   folder that the user has granted before, gives all the parts that can be seen,
   up to 100 files and the same limit for all together. The user is not asked for a folder.
@@ -573,7 +572,7 @@ file's first bytes. Pass `format` to override it.
 | `allowDownload` | `boolean` | `true` | Show the download button |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
 | `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
-| `previewLimit` | `number` | 25 MB, or 150 MB for a file on the user's computer | With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none |
+| `previewLimit` | `number` | 1 GB | With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none |
 | `initialPage` | `number` | `1` | First page to show, for PDF, Word, PowerPoint and multi-page TIFF |
 | `resolveFile` | `(fileName: string, part: { path: string }) => FileSource \| null \| undefined \| Promise<...>` | | 3D assemblies: gives a part file by its name, without folders, or by the path the assembly stores; see [3D assemblies](#3d-assemblies) |
 | `onLoad` | `(info: DocumentInfo) => void` | | The document is on screen |

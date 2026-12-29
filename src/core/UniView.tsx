@@ -106,8 +106,8 @@ type State =
   | {
       phase: 'preview';
       preview: ModelPreview;
-      /** The file holds no picture: one is being drawn, or was. */
-      drawing?: 'under way' | 'done';
+      /** The file holds no picture: one is being drawn, or was, unless that takes too much to read. */
+      drawing?: 'under way' | 'done' | 'too large';
       startedAt: number;
       loadId: number;
     }
@@ -135,10 +135,10 @@ function toViewerError(cause: unknown, format?: SupportedFormat): ViewerError {
   };
 }
 
-/** No more than this is downloaded for a picture: the user decides whether to open a larger model without one. */
-const LARGEST_DRAWN = 25e6;
-/** The same for a file on the user's computer, which is only read. */
-const LARGEST_LOCAL_DRAWN = 150e6;
+/** So much is read to draw a picture, which is no more than opening the model takes. Larger ones need a lot of memory. */
+const LARGEST_DRAWN = 1e9;
+/** From a server that cannot send parts of a file, so much is downloaded to find the picture in it. */
+const MOST_SEARCHED = 25e6;
 
 /** Families that show an empty file as what it is. The others have nothing to show. */
 const MAY_BE_EMPTY = new Set<FormatFamily>(['text', 'html']);
@@ -235,8 +235,8 @@ export function UniView({
     if (wantsPicture && mayBeModel) {
       // Most pictures are there sooner than this takes to be drawn.
       const slow = setTimeout(showLoading, 100);
-      const most = previewLimit ?? (file instanceof Blob ? LARGEST_LOCAL_DRAWN : LARGEST_DRAWN);
-      previewModel(file, { fileName, explicit: explicitFormat, most, signal: controller.signal })
+      const most = previewLimit ?? LARGEST_DRAWN;
+      previewModel(file, { fileName, explicit: explicitFormat, most: previewLimit ?? MOST_SEARCHED, signal: controller.signal })
         .then((preview) => {
           if (controller.signal.aborted) return;
           if (!preview) {
@@ -264,7 +264,7 @@ export function UniView({
             .catch(() => null) // opening the model tells what is wrong with it
             .then((picture) => {
               if (signal.aborted) picture?.image.close();
-              else setState({ ...shown, preview: { ...preview, picture }, drawing: 'done' });
+              else setState({ ...shown, preview: { ...preview, picture }, drawing: preview.size > most ? 'too large' : 'done' });
             });
         })
         .catch((cause) => {
@@ -521,6 +521,7 @@ export function UniView({
       <SavedPicture
         picture={picture}
         isDrawing={state.drawing === 'under way'}
+        isTooLarge={state.drawing === 'too large'}
         hasToolbar={toolbar}
         onShown={onPreviewShown}
         onOpen={() => setOpened({ file, picture })}

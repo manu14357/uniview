@@ -10,7 +10,7 @@ use crate::curve::Limits;
 use crate::density::between;
 use crate::math::{distance, length, Point, Uv};
 use crate::shape::NONE;
-use crate::surface::Finder;
+use crate::surface::{Finder, Surface};
 
 /// Why a face is not drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +293,9 @@ fn back(line: Vec<Corner>, mut end: Corner) -> Vec<Corner> {
     turned
 }
 
+/// The slope of the slimmest cone that is drawn up to its tip: about 3.5 degrees.
+const SLIMMEST_TIP: f64 = 0.06;
+
 /// Joins loops that go around.
 fn strips(finder: &Finder, rings: Vec<Track>, closed: &[Track], limits: Limits, found: &mut Vec<Outline>) -> Result<(), Refusal> {
     let axis = usize::from(rings[0].wind[0] == 0);
@@ -338,6 +341,10 @@ fn strips(finder: &Finder, rings: Vec<Track>, closed: &[Track], limits: Limits, 
             poles.chain(ends).filter(|e| if up { e.0 > high } else { e.0 < low }).min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))
         };
         let (value, is_pole) = end(ring.up).or_else(|| end(!ring.up)).ok_or(Refusal::Unbounded)?;
+        // A slightly tapered wall whose other end the file has lost: up to the tip, it would be a long needle.
+        if is_pole && matches!(finder.surface, Surface::Cone { slope, .. } if slope.abs() < SLIMMEST_TIP) {
+            return Err(Refusal::Unbounded);
+        }
         found.push(close(finder, &ring, axis, value, is_pole, closed, limits));
     }
     for pair in rings.chunks(2) {

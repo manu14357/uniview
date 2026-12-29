@@ -15,6 +15,7 @@ import { folderOf } from './paths';
 import { Settings, type Theme } from './Settings';
 import { Sidebar } from './Sidebar';
 import { StartPage } from './StartPage';
+import { pauseSlow } from './thumbnails';
 import { Badge } from './Tile';
 import { UpdatePage } from './UpdatePage';
 import { takeReopened, useUpdate } from './useUpdate';
@@ -105,6 +106,8 @@ export function App({ start }: { start: Start }) {
   useEffect(() => {
     if (newer && !newer.isNeeded) setToast({ text: `UniView ${newer.version} is here.`, action: ['Update', () => setIsUpdating(true)] });
   }, [newer]);
+
+  useEffect(() => pauseSlow(active !== null), [active]);
 
   const say = useCallback((cause: unknown) => setToast({ text: String(cause) }), []);
   const reveal = useCallback((entry: Entry) => void api.reveal(entry.path).catch(say), [say]);

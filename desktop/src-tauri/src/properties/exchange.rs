@@ -68,11 +68,11 @@ fn arguments(text: &str) -> Vec<String> {
     all
 }
 
-/// STEP writes other letters as `\X2\00E4\X0\` or `\X\E4`.
+/// STEP writes other letters as `\X2\00E4\X0\` or `\X\E4`, and a backslash twice.
 fn unescaped(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(at) = rest.find("\\X") {
+    while let Some(at) = rest.find('\\') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
         let (codes, size, end) = if let Some(codes) = rest.strip_prefix("\\X2\\") {
@@ -81,8 +81,8 @@ fn unescaped(text: &str) -> String {
         } else if let Some(codes) = rest.strip_prefix("\\X\\").and_then(|codes| codes.get(..2)) {
             (codes, 2, 5)
         } else {
-            out.push_str("\\X");
-            rest = &rest[2..];
+            out.push('\\');
+            rest = rest.strip_prefix("\\\\").unwrap_or(&rest[1..]);
             continue;
         };
         let numbers: Vec<u16> = codes.as_bytes().chunks(size).filter_map(|code| u16::from_str_radix(std::str::from_utf8(code).ok()?, 16).ok()).collect();
@@ -229,6 +229,13 @@ mod tests {
         assert_eq!(value("Author"), Some("Ada, Grace"));
         assert_eq!(value("Program"), Some("SOLIDWORKS 2017"));
         assert_eq!((value("Schema"), value("Product"), value("Organization")), (Some("AP214"), Some("PMP-0042"), None));
+    }
+
+    #[test]
+    fn backslashes_in_texts_of_step() {
+        assert_eq!(unescaped(r"C:\\Data\\X2\\pump.stp"), r"C:\Data\X2\pump.stp");
+        // Many programs write them once, although they should not.
+        assert_eq!(unescaped(r"C:\Xtra\pump \X\E4.stp"), r"C:\Xtra\pump ä.stp");
     }
 
     #[test]

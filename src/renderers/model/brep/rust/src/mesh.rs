@@ -786,6 +786,24 @@ mod tests {
     }
 
     #[test]
+    fn a_tapered_wall_is_no_needle() {
+        // Of a wall that leans by a degree, one of the two rings is missing.
+        let mut shape = Shape::default();
+        let bottom = ring(&mut shape, 0.0, 5.0);
+        let top = ring(&mut shape, 10.0, 5.0 - 10.0 * 0.0175);
+        let wall = shape.surface(Surface::Cone { frame: at(0.0), radius: 5.0, slope: -0.0175 });
+        shape.face(wall, false, [0; 4]);
+        shape.add_loop([Coedge::new(bottom, false)]);
+        shape.face(wall, false, [0; 4]);
+        shape.add_loop([Coedge::new(bottom, false)]);
+        shape.add_loop([Coedge::new(top, true)]);
+        let mesh = Mesher::new(&shape).body(0, limits(10.0, 10.0));
+        assert_eq!(mesh.refused.len(), 1);
+        assert!(mesh.positions.iter().all(|p| p[2] < 10.001));
+        assert!(close(area(&mesh), 2.0 * PI * 4.9125 * 10.0, 0.01), "{}", area(&mesh));
+    }
+
+    #[test]
     fn whole_balls_and_rings() {
         let mut shape = Shape::default();
         let ball = shape.surface(Surface::Sphere { frame: at(0.0), radius: 3.0 });

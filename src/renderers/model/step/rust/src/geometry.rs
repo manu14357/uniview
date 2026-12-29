@@ -164,8 +164,24 @@ impl<'a> Geometry<'a> {
         self.deeper(|g| g.read_curve(entity))
     }
 
+    /// The curve in space that a curve on a surface stands for. One with ends
+    /// is mostly written as an entity of several types.
+    fn in_space(&self, mut entity: Entity) -> Entity {
+        for _ in 0..MOST_DEPTH {
+            let inner = match self.file.kind(entity) {
+                Kind::SurfaceCurve | Kind::SeamCurve | Kind::IntersectionCurve | Kind::BoundedSurfaceCurve => self.file.args(entity).skip_many(1).entity(),
+                Kind::Complex => self.file.part(entity, Kind::SurfaceCurve).and_then(|mut args| args.entity()),
+                _ => None,
+            };
+            let Some(inner) = inner else { break };
+            entity = inner;
+        }
+        entity
+    }
+
     fn read_curve(&mut self, entity: Entity) -> Option<Curve> {
         let file = self.file;
+        let entity = self.in_space(entity);
         let mut args = file.args(entity);
         let length = self.units.length;
         match file.kind(entity) {
@@ -187,17 +203,9 @@ impl<'a> Geometry<'a> {
                 Some(Curve::Parabola { frame, focal: args.number()? * length })
             }
             Kind::Polyline => self.points(args.skip_many(1)).filter(|p| p.len() > 1).map(Curve::Polyline),
-            Kind::SurfaceCurve | Kind::SeamCurve | Kind::IntersectionCurve => self.curve(args.skip_many(1).entity()?),
             Kind::TrimmedCurve => self.curve(args.skip_many(1).entity()?),
-            Kind::CompositeCurve | Kind::CompositeOnSurface => {
-                let mut parts = Vec::new();
-                for segment in args.skip_many(1).list() {
-                    let mut args = file.args(segment);
-                    let same = args.skip_many(1).flag() != Some(false);
-                    let (curve, [from, to]) = self.piece(args.entity()?)?;
-                    parts.push((curve, if same { [from, to] } else { [to, from] }));
-                }
-                (!parts.is_empty()).then_some(Curve::Composite(parts))
+            Kind::CompositeCurve | Kind::CompositeOnSurface | Kind::BoundaryCurve | Kind::OuterBoundaryCurve => {
+                self.pieces(entity).filter(|parts| !parts.is_empty()).map(Curve::Composite)
             }
             Kind::OffsetCurve => {
                 let basis = self.curve(args.skip_many(1).entity()?)?;
@@ -224,8 +232,21 @@ impl<'a> Geometry<'a> {
         }
     }
 
+    /// The pieces of a composite curve, each from its start to its end.
+    fn pieces(&mut self, entity: Entity) -> Option<Vec<(Curve, [f64; 2])>> {
+        let segments = self.file.args(entity).skip_many(1).list();
+        let piece = |segment| {
+            let mut args = self.file.args(segment);
+            let same = args.skip_many(1).flag() != Some(false);
+            let (curve, [from, to]) = self.piece(args.entity()?)?;
+            Some((curve, if same { [from, to] } else { [to, from] }))
+        };
+        segments.into_iter().map(piece).collect()
+    }
+
     /// A curve with the part of it that is meant.
     fn piece(&mut self, entity: Entity) -> Option<(Curve, [f64; 2])> {
+        let entity = self.in_space(entity);
         let curve = self.curve(entity)?;
         if self.file.kind(entity) != Kind::TrimmedCurve {
             return curve.range().map(|range| (curve, range));
@@ -634,16 +655,16 @@ impl<'a> Geometry<'a> {
                 let mut loops = Vec::new();
                 if self.file.kind(entity) == Kind::CurveBoundedSurface {
                     for boundary in self.file.args(entity).skip_many(2).list() {
-                        let Some(coedge) = self.loose_edge(boundary) else {
+                        let Some(coedges) = self.boundary(boundary) else {
                             self.lost += 1;
                             return;
                         };
-                        loops.push(coedge);
+                        loops.push(coedges);
                     }
                 }
                 let surface = self.shape.surface(surface);
                 self.shape.face(surface, other_side, color.unwrap_or_default());
-                loops.into_iter().for_each(|edge| self.shape.add_loop([Coedge::new(edge, false)]));
+                loops.into_iter().for_each(|coedges| self.shape.add_loop(coedges));
             }
             _ => {
                 if let Some(edge) = self.loose_edge(entity) {
@@ -651,6 +672,26 @@ impl<'a> Geometry<'a> {
                 }
             }
         }
+    }
+
+    /// The loop of a `BOUNDARY_CURVE`, whose pieces meet at its corners.
+    fn boundary(&mut self, entity: Entity) -> Option<Vec<Coedge>> {
+        let composite = [Kind::CompositeCurve, Kind::CompositeOnSurface, Kind::BoundaryCurve, Kind::OuterBoundaryCurve];
+        if !composite.contains(&self.file.kind(entity)) {
+            return Some(vec![Coedge::new(self.loose_edge(entity)?, false)]);
+        }
+        let pieces = self.pieces(entity)?;
+        let corners: Vec<u32> = pieces.iter().map(|(curve, [from, _])| self.shape.vertex(curve.point(*from))).collect();
+        let next = corners.iter().skip(1).chain(corners.first()).copied();
+        let sides = pieces.into_iter().zip(corners.iter().copied().zip(next));
+        Some(
+            sides
+                .map(|((curve, [from, to]), (start, end))| {
+                    let curve = self.shape.curve(curve);
+                    Coedge::new(self.shape.edge(Edge { curve, ends: [start, end], reversed: from > to, range: Some([from, to]) }), false)
+                })
+                .collect(),
+        )
     }
 
     /// A curve from one of its ends to the other as an edge.

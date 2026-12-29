@@ -1,6 +1,7 @@
 //! STEP files (`.stp`, `.step`, ISO 10303-21) for the 3D viewer.
 
 mod digest;
+mod elements;
 mod file;
 mod geometry;
 mod kind;
@@ -264,6 +265,72 @@ mod tests {
     }
 
     #[test]
+    fn surfaces_inside_curves_without_topology() {
+        // A half disc with a hole, as Creo writes a surface model: its sides are
+        // curves on the surface of several types, one of them the wrong way round.
+        let on_surface = |curve: u32| format!("(BOUNDED_CURVE()CURVE()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')SURFACE_CURVE(#{curve},(),.PCURVE_S2.))");
+        let text = file(&format!(
+            "#70=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#71),#75);#71=GEOMETRIC_SET('',(#72));\
+             #72=CURVE_BOUNDED_SURFACE('',#73,(#74,#79),.F.);#73=PLANE('',#61);\
+             #75=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#50,#77))REPRESENTATION_CONTEXT('',''));\
+             #76=PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(1.74532925199433E-2),#54);\
+             #77=(CONVERSION_BASED_UNIT('DEGREE',#76)NAMED_UNIT(#53)PLANE_ANGLE_UNIT());\
+             #74=OUTER_BOUNDARY_CURVE('',(#100,#110),.F.);\
+             #100=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#101);#101={};\
+             #102=TRIMMED_CURVE('',#103,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE(1.)),.T.,.UNSPECIFIED.);\
+             #103=LINE('',#1,#104);#104=VECTOR('',#105,10.);#105=DIRECTION('',(1.,0.,0.));\
+             #110=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#111);#111={};\
+             #112=TRIMMED_CURVE('',#113,(PARAMETER_VALUE(180.)),(PARAMETER_VALUE(0.)),.F.,.UNSPECIFIED.);\
+             #113=CIRCLE('',#114,5.);#114=AXIS2_PLACEMENT_3D('',#115,$,$);#115=CARTESIAN_POINT('',(5.,0.,0.));\
+             #79=BOUNDARY_CURVE('',(#120),.F.);#120=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#121);\
+             #121=TRIMMED_CURVE('',#122,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE(360.)),.T.,.UNSPECIFIED.);\
+             #122=CIRCLE('',#123,1.);#123=AXIS2_PLACEMENT_3D('',#124,$,$);#124=CARTESIAN_POINT('',(5.,2.,0.));",
+            on_surface(102),
+            on_surface(112)
+        ));
+        let scene = read(text.as_bytes()).unwrap();
+        assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+        // The other body belongs to no product.
+        let mesh = scene.meshes.iter().find(|mesh| mesh.edges.is_some()).unwrap();
+        assert_eq!(mesh.edges.as_ref().unwrap().len(), 3);
+        let area = |t: &[u32; 3]| {
+            let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+            ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0
+        };
+        let whole: f64 = mesh.triangles.iter().map(area).sum();
+        let exact = std::f64::consts::PI * (12.5 - 1.0);
+        assert!((whole - exact).abs() < exact * 0.02, "{whole} instead of {exact}");
+    }
+
+    #[test]
+    fn the_mesh_of_a_calculation() {
+        // Two boxes that share a side, a plate and a beam; in metres.
+        let mut text = String::from("ISO-10303-21;HEADER;FILE_SCHEMA(('AP209'));ENDSEC;DATA;#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));\
+            #2=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#1))REPRESENTATION_CONTEXT('',''));");
+        for i in 0..12 {
+            let (x, y, z) = (i % 2, i / 2 % 2, i / 4);
+            text += &format!("#{}=CARTESIAN_POINT('',({x}.,{y}.,{z}.));#{}=NODE('',(#{0}),#2,#3);", 10 + i, 30 + i);
+        }
+        let nodes = |of: &[usize]| of.iter().map(|i| format!("#{}", 30 + i)).collect::<Vec<_>>().join(",");
+        text += "#50=VOLUME_3D_ELEMENT_DESCRIPTOR(.LINEAR_ORDER.,'',(ENUMERATED_VOLUME_ELEMENT_PURPOSE(.STRESS_DISPLACEMENT.)),.HEXAHEDRON.);\
+            #51=SURFACE_3D_ELEMENT_DESCRIPTOR(.QUADRATIC_ORDER.,'',((ENUMERATED_SURFACE_ELEMENT_PURPOSE(.BENDING_DIRECT.))),.TRIANGLE.);";
+        for (at, first) in [(60, 0), (61, 4)] {
+            let corners = [0, 1, 3, 2, 4, 5, 7, 6].map(|i| i + first);
+            text += &format!("#{at}=VOLUME_3D_ELEMENT_REPRESENTATION('',(),#2,({}),#3,#50,#4);", nodes(&corners));
+        }
+        text += &format!("#62=SURFACE_3D_ELEMENT_REPRESENTATION('',(),#2,({}),#3,#51,#4,#5);", nodes(&[0, 3, 8, 1, 5, 4]));
+        text += &format!("#63=CURVE_3D_ELEMENT_REPRESENTATION('',(),#2,({}),#3,#52,#4,#5);ENDSEC;END-ISO-10303-21;", nodes(&[0, 11]));
+        let scene = read(text.as_bytes()).unwrap();
+        assert_eq!(scene.meshes.len(), 1);
+        let mesh = &scene.meshes[0];
+        // Ten sides of the boxes are outside; the points between the corners of the plate are left out.
+        assert_eq!(mesh.triangles.len(), 10 * 2 + 1);
+        // Twelve lines of the first box, eight more of the second, three of the plate and the beam.
+        assert_eq!(mesh.edges.as_ref().unwrap().len(), 12 + 8 + 3 + 1);
+        assert_eq!(mesh.positions.iter().flatten().fold(0.0f64, |a, b| a.max(*b)), 2000.0);
+    }
+
+    #[test]
     fn hidden_bodies_stay_hidden() {
         let text = file(
             "#42=FACETED_BREP('ghost',#40);#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#42,#61),#60);\
@@ -354,7 +421,7 @@ mod tests {
     #[test]
     fn opens_the_warm_up_file() {
         let scene = read(include_bytes!("../assets/warm-up.stp")).unwrap();
-        assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+        assert!(scene.notes.is_empty(), "{:?}", scene.notes); eprintln!("{:?} {:?}", scene.meshes.iter().map(|m| (m.triangles.len(), m.edges.as_ref().map(Vec::len), m.positions.first().copied())).collect::<Vec<_>>(), scene.nodes.iter().map(|n| (n.name.clone(), n.meshes.clone())).collect::<Vec<_>>());
         // One part, used twice.
         assert_eq!(scene.meshes.len(), 1);
         assert_eq!(scene.nodes.iter().filter(|n| !n.meshes.is_empty()).count(), 2);

@@ -1880,3 +1880,27 @@ button {
   width: 30% !important;
   animation: along 1.5s ease-in-out infinite;
 }
+
+/* The picture of a large model beside the list */
+.details-picture {
+  max-width: none;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.details-slow {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 0 24px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.details-slow .wanted-bar {
+  width: 180px;
+}
