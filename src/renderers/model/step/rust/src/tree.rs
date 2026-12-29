@@ -3,6 +3,7 @@
 use uniview_brep::{QuickMap, QuickSet};
 use uniview_model::{Node, Placement, Scene, IDENTITY};
 
+use crate::elements;
 use crate::file::{Entity, File};
 use crate::geometry::{Geometry, Units};
 use crate::kind::Kind;
@@ -113,6 +114,9 @@ impl<'a> Builder<'a> {
             self.add_root(0);
         }
         self.add_rest();
+        if self.scene.nodes.iter().all(|node| node.meshes.is_empty() && node.missing.is_none()) {
+            self.add_elements();
+        }
         self.tidy_roots();
         if self.unread > 0 {
             let solids = if self.unread == 1 { "solid" } else { "solids" };
@@ -543,6 +547,25 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The units of any context, for shapes that no representation names.
+    fn any_units(&self) -> Units {
+        let file = self.file;
+        let context = file.all().find(|e| e.1 == Kind::Complex && file.part(e.0, Kind::UnitContext).is_some());
+        context.map_or(Units::DEFAULT, |(entity, _)| Units::of(file, entity, Units::DEFAULT))
+    }
+
+    /// The mesh of a calculation, for a file without another shape.
+    fn add_elements(&mut self) {
+        let mesh = elements::read(self.file, self.any_units().length);
+        if mesh.is_empty() {
+            return;
+        }
+        self.sources.push(Source::Stored(mesh));
+        let look = Look { mesh: self.sources.len() as u32 - 1, name: None, placement: IDENTITY, color: None, visible: true, curves: false };
+        let at = self.scene.add_node(Node::new("Elements", None));
+        self.add_looks(at, &[look], None);
+    }
+
     /// Shapes that belong to no product, as in a file without any.
     fn add_rest(&mut self) {
         let file = self.file;
@@ -563,11 +586,7 @@ impl<'a> Builder<'a> {
         if items.is_empty() {
             return;
         }
-        // Units come from any context, as no representation names the shape.
-        let mut units = Units::DEFAULT;
-        for (entity, _) in file.all().filter(|e| e.1 == Kind::Complex && file.part(e.0, Kind::UnitContext).is_some()).take(1) {
-            units = Units::of(file, entity, units);
-        }
+        let units = self.any_units();
         let mut looks = Vec::new();
         for item in items {
             if let Some(mesh) = self.shape(item, units, None) {
