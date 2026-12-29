@@ -1,16 +1,48 @@
 import { useEffect, useMemo, useState } from 'react';
 import { UniView, type ResolveFile } from '../../src';
 import { partsOf, urlOf, type Entry } from './api';
-import { Badge } from './Tile';
+import { Badge, Drawn } from './Tile';
 import { CopyIcon, OpenIcon, RevealIcon } from './icons';
-import { canShow, formatDate, kindOf } from './kinds';
+import { canShow, formatDate, formatSize, kindOf } from './kinds';
 import { folderOf } from './paths';
 import { Properties } from './Properties';
+import { isSlow, LARGEST_QUICK, thumbnailOf, type Picture } from './thumbnails';
 
 /** Not for each file that the arrow keys pass by. */
 const PASSING_MS = 160;
 /** A larger file is only read when it is opened. 3D models show their saved picture, whatever their size. */
 const LARGEST_SHOWN = 60e6;
+
+/** The picture of a large model, the same as in the list. It takes a while, which it says. */
+function SlowPicture({ entry, theme }: { entry: Entry; theme: 'light' | 'dark' }) {
+  const [picture, setPicture] = useState<Picture | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const show = (found: Picture | null) => controller.signal.aborted || setPicture(found);
+    thumbnailOf(entry, theme, controller.signal, true).then(show, () => show(null));
+    return () => controller.abort();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- each file has one of its own
+  if (picture) {
+    return (
+      <span className="tile details-picture" style={{ background: picture.background }}>
+        <Drawn picture={picture} />
+      </span>
+    );
+  }
+  return (
+    <div className="details-slow" role="status">
+      <Badge name={entry.name} isFolder={false} size="large" />
+      {picture === undefined ? (
+        <>
+          <span className="wanted-bar" />
+          <span>Drawing the picture of {formatSize(entry.size)}…</span>
+        </>
+      ) : (
+        <span>There is no picture of this file. Open it to see the model.</span>
+      )}
+    </div>
+  );
+}
 
 interface DetailsProps {
   entry: Entry | null;
@@ -44,8 +76,10 @@ export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPat
   return (
     <aside className="details" aria-label="Preview">
       <div className="details-view">
-        {isShown && isSettled && url ? (
-          <UniView key={url} file={url} fileName={entry.name} theme={theme} toolbar={false} previewImg allowDownload={false} resolveFile={resolveFile!} />
+        {isShown && isSettled && isSlow(entry) ? (
+          <SlowPicture key={url} entry={entry} theme={theme} />
+        ) : isShown && isSettled && url ? (
+          <UniView key={url} file={url} fileName={entry.name} theme={theme} toolbar={false} previewImg previewLimit={LARGEST_QUICK} allowDownload={false} resolveFile={resolveFile!} />
         ) : (
           <Badge name={entry.name} isFolder={entry.isFolder} size="large" />
         )}

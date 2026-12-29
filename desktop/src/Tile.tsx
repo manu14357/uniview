@@ -32,7 +32,7 @@ export function Badge({ name, isFolder, size = 'small' }: { name: string; isFold
   );
 }
 
-function Drawn({ picture }: { picture: Picture }) {
+export function Drawn({ picture }: { picture: Picture }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     ref.current?.getContext('2d')?.drawImage(picture.image, 0, 0);
