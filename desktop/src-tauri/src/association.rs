@@ -95,9 +95,18 @@ mod windows {
         EXTENSIONS.lines().map(str::trim).filter(|line| line.starts_with('.'))
     }
 
+    fn gone(result: io::Result<()>) -> io::Result<()> {
+        match result {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     fn add(user: &RegKey, own: &str) -> io::Result<()> {
         let create = |path: &str| user.create_subkey(path).map(|(key, _)| key);
-        create(&format!(r"{CLASSES}\{KIND}"))?.set_value("", &"UniView file")?;
+        // Without a name: the Explorer shows it as the type of a file that no other program is there for, and
+        // makes one of the ending instead, such as "STP File". Up to version 2.4.8 there was one.
+        gone(create(&format!(r"{CLASSES}\{KIND}"))?.delete_value(""))?;
         create(&format!(r"{CLASSES}\{KIND}\DefaultIcon"))?.set_value("", &format!("\"{own}\",0"))?;
         create(&format!(r"{CLASSES}\{KIND}\shell\open\command"))?.set_value("", &command(own))?;
         let name = Path::new(own).file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -118,10 +127,6 @@ mod windows {
     }
 
     fn remove(user: &RegKey) -> io::Result<()> {
-        let gone = |result: io::Result<()>| match result {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        };
         for extension in extensions() {
             // The key can also hold what other programs have put there.
             let own = format!(r"{CLASSES}\{extension}");
@@ -157,10 +162,13 @@ mod windows {
             let own = own_path().unwrap();
             let (other, _) = root.create_subkey(format!(r"{CLASSES}\.stp\OpenWithProgids")).unwrap();
             other.set_value("Other.Program", &"").unwrap();
+            root.create_subkey(format!(r"{CLASSES}\{KIND}")).unwrap().0.set_value("", &"UniView file").unwrap();
             add(&root, &own).unwrap();
             let read = |path: &str, name: &str| -> io::Result<String> { root.open_subkey(path)?.get_value(name) };
             assert_eq!(read(&format!(r"{CLASSES}\{KIND}\shell\open\command"), "").unwrap(), format!("\"{own}\" \"%1\""));
             assert!(read(&format!(r"{CLASSES}\.idw\OpenWithProgids"), KIND).is_ok());
+            // The type of a file is not the program: Windows names it by its ending.
+            assert!(read(&format!(r"{CLASSES}\{KIND}"), "").is_err());
             // The usual program of a type is not touched.
             assert!(read(&format!(r"{CLASSES}\.pdf"), "").is_err());
             remove(&root).unwrap();
