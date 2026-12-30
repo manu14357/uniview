@@ -21,8 +21,10 @@ describe('the kinds of files in the desktop app', () => {
   it('offers the system the same ones', () => {
     const listed = readFileSync(join(root, 'extensions.txt'), 'utf8').trim().split(/\r?\n/);
     expect(listed).toEqual([...ACCEPTED_EXTENSIONS].sort());
-    const { bundle } = JSON.parse(readFileSync(join(root, 'tauri.macos.conf.json'), 'utf8')) as { bundle: { fileAssociations: { ext: string[]; rank: string }[] } };
+    const { bundle } = JSON.parse(readFileSync(join(root, 'tauri.macos.conf.json'), 'utf8')) as { bundle: { fileAssociations: { ext: string[]; name?: string; rank: string }[] } };
     expect(bundle.fileAssociations.flatMap(({ ext }) => ext.map((extension) => `.${extension}`)).sort()).toEqual(listed);
+    // Each by itself and without a name: the Finder shows the ending as the type of a file.
+    expect(bundle.fileAssociations.filter(({ ext, name }) => name || ext.length !== 1)).toEqual([]);
     // Never in place of the usual program of a file.
     expect(new Set(bundle.fileAssociations.map(({ rank }) => rank))).toEqual(new Set(['Alternate']));
   });
