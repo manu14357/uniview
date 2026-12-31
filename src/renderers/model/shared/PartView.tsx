@@ -1,13 +1,18 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'react';
 import { useLatest } from '../../../core/hooks';
 import { CloseIcon, FitIcon, LocateIcon, OuterIcon } from '../../../ui/icons';
 import { ToolButton } from '../../../ui/Toolbar';
 import { formatLength } from './lengths';
+import type { MeasureHandle } from './measure/MeasureLayer';
 import { ModelStage, type StageHandle } from './ModelStage';
 import { ModelView } from './ModelView';
 import { modelPalette } from './palette';
 import { selectedNodes } from './parts';
 import type { ModelScene } from './protocol';
+
+const MeasureLayer = lazy(() => import('./measure/MeasureLayer'));
+/** All of it: the scene only has the part. */
+const isAny = () => true;
 
 interface PartViewProps {
   /** The view of the whole model. */
@@ -19,6 +24,10 @@ interface PartViewProps {
   inner: number | null;
   theme: 'light' | 'dark';
   edges: boolean;
+  /** The part is measured. */
+  measureRef?: RefObject<MeasureHandle>;
+  /** The Escape key while it is. */
+  onEscape: () => void;
   /** A part in this one was clicked. */
   onPick: (node: number) => void;
   /** Shows the assembly that this is in. */
@@ -29,9 +38,11 @@ interface PartViewProps {
 }
 
 /** The selected part alone, in a panel of its own. */
-export function PartView({ mainRef, scene, node, inner, theme, edges, onPick, onOuter, onFind, onClose }: PartViewProps) {
+export function PartView({ mainRef, scene, node, inner, theme, edges, measureRef, onEscape, onPick, onOuter, onFind, onClose }: PartViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
+  /** The view, once it has the scene. */
+  const [ready, setReady] = useState<ModelView | null>(null);
   const stageRef = useRef<StageHandle>(null);
   const shown = useRef<number | null>(null);
   const latest = useLatest({ theme, edges, onPick });
@@ -52,6 +63,7 @@ export function PartView({ mainRef, scene, node, inner, theme, edges, onPick, on
     viewRef.current = view;
     return () => {
       view.destroy();
+      setReady(null);
       viewRef.current = null;
       shown.current = null;
     };
@@ -66,6 +78,7 @@ export function PartView({ mainRef, scene, node, inner, theme, edges, onPick, on
     shown.current = node;
     view.setEdges(latest.current.edges);
     view.finishScene();
+    setReady(view);
   }, [scene, node, latest, mainRef]);
   useEffect(() => {
     const marked = selectedNodes(scene.info.nodes, inner);
@@ -108,9 +121,15 @@ export function PartView({ mainRef, scene, node, inner, theme, edges, onPick, on
           stageRef={stageRef}
           label={`Part ${name}`}
           hasCube
-          onEscape={onClose}
+          onEscape={measureRef ? onEscape : onClose}
           onFind={onFind}
-        />
+        >
+          {measureRef && ready && (
+            <Suspense>
+              <MeasureLayer view={ready} scene={scene} isShown={isAny} handleRef={measureRef} />
+            </Suspense>
+          )}
+        </ModelStage>
       </div>
     </section>
   );

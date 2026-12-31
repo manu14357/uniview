@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePublishControls } from '../../../core/controls';
 import { useLatest } from '../../../core/hooks';
 import { detectFormat } from '../../../core/formats';
 import { FetchError, loadSource } from '../../../core/loadSource';
 import type { RendererProps, ResolveFile } from '../../../core/types';
-import { CubeIcon, EdgesIcon, PartsIcon, SplitIcon } from '../../../ui/icons';
+import { CubeIcon, EdgesIcon, PartsIcon, RulerIcon, SplitIcon } from '../../../ui/icons';
 import { LoadingPanel } from '../../../ui/Panels';
 import { SplitPane } from '../../../ui/SplitPane';
 import { ToolButton } from '../../../ui/Toolbar';
@@ -29,11 +29,15 @@ import { ModelView } from './ModelView';
 import { outerOf, partScene } from './partScene';
 import { recallPart } from './recall';
 import { formatLength } from './lengths';
+import type { MeasureHandle } from './measure/MeasureLayer';
 import { modelPalette } from './palette';
 import { pathTo, selectedNodes, shownNodes } from './parts';
 import { PartsPanel } from './PartsPanel';
 import { PartView } from './PartView';
 import type { ModelInfo, ModelScene } from './protocol';
+
+/** Only for those who measure. */
+const MeasureLayer = lazy(() => import('./measure/MeasureLayer'));
 
 /** Files downloaded at the same time. The workers read them one after the other, so that none waits for the network. */
 const DOWNLOADS = READERS + 4;
@@ -124,6 +128,7 @@ export default function ModelRenderer({
   onReady,
   onFail,
   resolveFile,
+  allowMeasure = true,
 }: RendererProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
@@ -141,6 +146,9 @@ export default function ModelRenderer({
   const [edges, setEdges] = useState(true);
   const [partsOpen, setPartsOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const [isMeasuring, setIsMeasuring] = useState(false);
+  const measureRef = useRef<MeasureHandle>(null);
+  const partMeasureRef = useRef<MeasureHandle>(null);
   const select = useCallback((node: number | null) => {
     setSelected(node);
     setInner(null);
@@ -363,6 +371,17 @@ export default function ModelRenderer({
     () => (hasPartView && !isPartClosed && scene && selected !== null ? partScene(scene, selected) : null),
     [hasPartView, isPartClosed, scene, selected],
   );
+  /** What is measured from the start: the selected part, where it has no panel of its own, or all. */
+  const isMeasured = useMemo(() => {
+    const nodes = scene?.info.nodes ?? [];
+    const shown = shownNodes(nodes, hidden);
+    const isMarked = selected !== null && !part ? selectedNodes(nodes, selected) : null;
+    return (node: number) => shown[node] && (isMarked?.[node] ?? true);
+  }, [scene, hidden, selected, part]);
+  const escape = () => {
+    if (!isMeasuring) select(null);
+    else if (!measureRef.current?.clear() && !partMeasureRef.current?.clear()) setIsMeasuring(false);
+  };
   const togglePartView = () => {
     // After a part was closed, the button brings it back.
     if (!isPartClosed) setHasPartView((v) => !v);
@@ -401,6 +420,11 @@ export default function ModelRenderer({
               <ToolButton label="Show the selected part on its own" active={hasPartView} onClick={togglePartView}>
                 <SplitIcon />
               </ToolButton>
+              {allowMeasure && (
+                <ToolButton label="Measure" active={isMeasuring} onClick={() => setIsMeasuring((v) => !v)}>
+                  <RulerIcon />
+                </ToolButton>
+              )}
               <ToolButton label="Edges" active={edges} onClick={() => setEdges((v) => !v)}>
                 <EdgesIcon />
               </ToolButton>
@@ -466,7 +490,7 @@ export default function ModelRenderer({
               stageRef={stageRef}
               label="3D model"
               hasCube={info !== null && wanted.length === 0}
-              onEscape={() => select(null)}
+              onEscape={escape}
               onFind={findSelected}
             >
               <input
@@ -528,6 +552,11 @@ export default function ModelRenderer({
                   </div>
                 </div>
               )}
+              {isMeasuring && allowMeasure && scene && viewRef.current && progress === null && wanted.length === 0 && (
+                <Suspense>
+                  <MeasureLayer view={viewRef.current} scene={scene} isShown={isMeasured} handleRef={measureRef} />
+                </Suspense>
+              )}
               {viewsOpen && info && (
                 <div className="uv-popover uv-model-views" role="dialog" aria-label="Standard views">
                   {(Object.keys(STANDARD_VIEWS) as StandardView[]).map((name) => (
@@ -556,6 +585,8 @@ export default function ModelRenderer({
                 inner={inner}
                 theme={theme}
                 edges={edges}
+                measureRef={isMeasuring && allowMeasure ? partMeasureRef : undefined}
+                onEscape={escape}
                 onPick={select}
                 onOuter={showOuter}
                 onFind={findSelected}
