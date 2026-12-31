@@ -19,6 +19,8 @@ const MOST_POINTS = 1.2e6;
 /** From one piece of a circle to the next. A hexagon turns by 60 degrees; the smallest holes of a large model are nearly as coarse. */
 const MOST_TURN = (59 * Math.PI) / 180;
 const FEWEST_PIECES = 4;
+/** A corner of an outline: 25 degrees. */
+const SHARP = (25 * Math.PI) / 180;
 
 /** One number for each distinct point; `count` of them from `first` on. */
 export function weld(points: Float32Array, first: number, count: number): { ids: Uint32Array; distinct: number } {
@@ -214,10 +216,16 @@ export function edgesOf(block: ModelBlock, [, , first, count, hx, hy, hz]: MeshR
     if (whole) return [whole];
     let row = points;
     if (isClosed) {
-      // It starts at its sharpest corner.
+      // It starts at a corner, or where a line goes on as an arc: there the pieces have another length.
       const n = points.length - 1;
-      const turns = points.slice(0, n).map((p, i) => angle(sub(p, points[(i + n - 1) % n]), sub(points[i + 1], p)));
-      const start = turns.indexOf(Math.max(...turns.slice(0, 5000)));
+      const ways = points.slice(1).map((p, i) => sub(p, points[i]));
+      let start = 0;
+      let most = 0;
+      for (let i = 0; i < n; i++) {
+        const [before, after] = [ways[(i + n - 1) % n], ways[i]];
+        const change = Math.abs(Math.log(length(after) / length(before))) + (angle(before, after) > SHARP ? 100 : 0);
+        if (change > most) [start, most] = [i, change];
+      }
       row = [...points.slice(start, n), ...points.slice(0, start + 1)];
     }
     const parts = partsOf(row, near).map((part) => ({ part, edge: edgeOf(part, near) }));
