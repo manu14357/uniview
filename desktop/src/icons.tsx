@@ -9,6 +9,8 @@ const icon = (shape: ReactNode) =>
     );
   };
 
+export const SendIcon = icon(<path d="M20 4L4 10.500l6.500 3L20 4zM20 4l-6.500 16-3-6.500" />);
+export const PackIcon = icon(<path d="M4 8h16v12H4zM4 8l2-4h12l2 4M10 12h4" />);
 export const LogoIcon = icon(<path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />);
 export const HomeIcon = icon(<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />);
 export const FolderIcon = icon(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);

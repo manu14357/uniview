@@ -6,6 +6,7 @@ import { ACCEPTED_EXTENSIONS } from '../../src';
 import { api, type Entry, type Place, type Start } from './api';
 import { Browser } from './Browser';
 import { Details } from './Details';
+import { dragOut, isDraggingOut } from './drag';
 import { FileView } from './FileView';
 import { CloseIcon, FolderIcon, SidebarIcon } from './icons';
 import { useKept } from './kept';
@@ -202,6 +203,7 @@ export function App({ start }: { start: Start }) {
         else setToast({ text: `Saved in your downloads as “${payload.split(/[\\/]/).pop()}”.`, action: [revealLabel, () => void api.reveal(payload).catch(say)] });
       }),
       getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (isDraggingOut()) return;
         setIsDropping(payload.type === 'enter' || payload.type === 'over');
         if (payload.type !== 'drop') return;
         void Promise.all(payload.paths.map((dropped) => api.fileEntry(dropped).catch(() => null))).then((entries) => openAll(entries.filter((entry) => entry !== null)));
@@ -293,6 +295,8 @@ export function App({ start }: { start: Start }) {
               tabIndex={0}
               aria-selected={active === id}
               title={entry.path}
+              draggable
+              onDragStart={(event) => dragOut(event, entry.name, [entry.path], say)}
               onClick={() => show(id)}
               onKeyDown={(e) => e.key === 'Enter' && show(id)}
               onAuxClick={(e) => e.button === 1 && close(id)}
@@ -335,7 +339,7 @@ export function App({ start }: { start: Start }) {
         <main className="stage">
           <div className="layer" hidden={active !== null}>
             {path === null ? (
-              <StartPage recent={recent} theme={theme} onOpenFile={pickFiles} onOpenFolder={pickFolder} onOpen={(entry) => goTo(entry.path)} onMenu={openMenu} />
+              <StartPage recent={recent} theme={theme} onOpenFile={pickFiles} onOpenFolder={pickFolder} onOpen={(entry) => goTo(entry.path)} onMenu={openMenu} onProblem={say} />
             ) : (
               <Browser
                 path={path}
@@ -352,6 +356,7 @@ export function App({ start }: { start: Start }) {
                 onGo={goTo}
                 onOpen={open}
                 onMenu={openMenu}
+                onProblem={say}
                 details={(entry, others) => (
                   <Details entry={entry} theme={theme} revealLabel={revealLabel} onOpen={(wanted) => (wanted.isFolder ? go(wanted.path) : open(wanted, others))} onReveal={reveal} onCopyPath={copyPath} onCopy={copy} />
                 )}
@@ -361,7 +366,7 @@ export function App({ start }: { start: Start }) {
           {tabs.map(({ id, entry, others }) =>
             live.has(id) ? (
               <div key={id} className="layer" data-away={active !== id || undefined}>
-                <FileView entry={entry} others={others} theme={theme} revealLabel={revealLabel} onStep={stepFile} onFolder={() => go(folderOf(entry))} onReveal={reveal} onCopyPath={copyPath} onElsewhere={openElsewhere} hasProperties={hasProperties} onProperties={() => setHasProperties((now) => !now)} onCopy={copy} />
+                <FileView entry={entry} others={others} theme={theme} revealLabel={revealLabel} onStep={stepFile} onFolder={() => go(folderOf(entry))} onReveal={reveal} onCopyPath={copyPath} onElsewhere={openElsewhere} hasProperties={hasProperties} onProperties={() => setHasProperties((now) => !now)} onCopy={copy} onProblem={say} />
               </div>
             ) : null,
           )}

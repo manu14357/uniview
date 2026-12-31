@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api, type Entry, type Folder } from './api';
+import { dragOut } from './drag';
 import { Badge, Tile } from './Tile';
 import { BackIcon, CloseIcon, ForwardIcon, GridIcon, ListIcon, PanelIcon, PinIcon, RefreshIcon, SearchIcon, UpIcon } from './icons';
 import { canShow, formatDate, formatSize, GROUPS, kindOf, type Group } from './kinds';
@@ -66,10 +67,11 @@ interface BrowserProps {
   /** Opens a file, with the others it was shown with. */
   onOpen: (entry: Entry, others: Entry[]) => void;
   onMenu: (entry: Entry, at: { x: number; y: number }) => void;
+  onProblem: (cause: unknown) => void;
   details: (entry: Entry | null, others: Entry[]) => ReactNode;
 }
 
-export function Browser({ path, separator, theme, settings, onSettings, isPinned, onPin, canBack, canForward, onBack, onForward, onGo, onOpen, onMenu, details }: BrowserProps) {
+export function Browser({ path, separator, theme, settings, onSettings, isPinned, onPin, canBack, canForward, onBack, onForward, onGo, onOpen, onMenu, onProblem, details }: BrowserProps) {
   const [folder, setFolder] = useState<Folder | null>(null);
   const [problem, setProblem] = useState('');
   const [words, setWords] = useState('');
@@ -202,6 +204,8 @@ export function Browser({ path, separator, theme, settings, onSettings, isPinned
     'data-dim': (!entry.isFolder && !canShow(entry.name)) || undefined,
     onClick: () => setSelected(entry.path),
     onDoubleClick: () => open(entry),
+    draggable: true,
+    onDragStart: (event: React.DragEvent<HTMLElement>) => dragOut(event, entry.name, [entry.path], onProblem),
     onContextMenu: (event: React.MouseEvent) => {
       event.preventDefault();
       setSelected(entry.path);

@@ -6,6 +6,8 @@ import { api, partsOf, type Entry, type Part, type PartsSearch } from './api';
 /** The viewer asks for all parts soon after one another. When it has asked for none for so long, it knows all of them. */
 const QUIET_MS = 1200;
 
+const NOTHING = { elsewhere: [], files: [], missing: [] };
+
 export interface Parts {
   resolveFile: ResolveFile;
   /** Counts up when more parts are there: the viewer then reads the assembly again. */
@@ -14,6 +16,8 @@ export interface Parts {
   search: PartsSearch | null;
   /** Parts that are not where the assembly says. */
   elsewhere: Part[];
+  /** All that were found. */
+  files: Entry[];
   /** The stored paths of those that are nowhere. */
   missing: string[];
   stop: () => void;
@@ -30,7 +34,7 @@ export interface Parts {
 export function useParts(entry: Entry): Parts {
   const [round, setRound] = useState(0);
   const [search, setSearch] = useState<PartsSearch | null>(null);
-  const [found, setFound] = useState<{ elsewhere: Part[]; missing: string[] }>({ elsewhere: [], missing: [] });
+  const [found, setFound] = useState<{ elsewhere: Part[]; files: Entry[]; missing: string[] }>(NOTHING);
   const answers = useRef(new Map<string, Part | null>());
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [isAllSeen, setIsAllSeen] = useState(false);
@@ -54,12 +58,12 @@ export function useParts(entry: Entry): Parts {
   const settle = useCallback(() => {
     const all = [...answers.current];
     const missing = all.filter(([, part]) => !part).map(([stored]) => stored);
-    setFound({ elsewhere: all.flatMap(([, part]) => (part && part.way !== 'near' ? [part] : [])), missing });
+    setFound({ elsewhere: all.flatMap(([, part]) => (part && part.way !== 'near' ? [part] : [])), files: all.flatMap(([, part]) => (part ? [part.entry] : [])), missing });
   }, []);
 
   useEffect(() => {
     answers.current.clear();
-    setFound({ elsewhere: [], missing: [] });
+    setFound(NOTHING);
     setSearch(null);
     setIsAllSeen(false);
     setRound(0);
