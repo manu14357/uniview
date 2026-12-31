@@ -420,7 +420,7 @@ export default function ModelRenderer({
               <ToolButton label="Show the selected part on its own" active={hasPartView} onClick={togglePartView}>
                 <SplitIcon />
               </ToolButton>
-              {allowMeasure && (
+              {allowMeasure && info.meshes.length > 0 && (
                 <ToolButton label="Measure" active={isMeasuring} onClick={() => setIsMeasuring((v) => !v)}>
                   <RulerIcon />
                 </ToolButton>
