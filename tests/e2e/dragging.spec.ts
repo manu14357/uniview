@@ -5,12 +5,13 @@ test('a file is dragged by its name to another place of the page', async ({ page
   const name = page.locator('.uv-toolbar-file');
   await expect(name).toContainText('orders.csv');
   await page.evaluate(() => {
+    const { getDraggedFile, hasDraggedFile } = window as unknown as typeof import('../../src');
     const place = Object.assign(document.createElement('div'), { id: 'order', textContent: 'Drop here' });
     place.style.cssText = 'position:fixed;left:20px;bottom:20px;width:200px;height:80px;z-index:99;background:#ddd';
-    place.addEventListener('dragover', (event) => event.dataTransfer!.types.includes('application/x-uniview-file') && event.preventDefault());
+    place.addEventListener('dragover', (event) => hasDraggedFile(event.dataTransfer!) && event.preventDefault());
     place.addEventListener('drop', (event) => {
       event.preventDefault();
-      place.textContent = `${event.dataTransfer!.getData('application/x-uniview-file')} ${event.dataTransfer!.getData('DownloadURL')}`;
+      place.textContent = JSON.stringify(getDraggedFile(event.dataTransfer!));
     });
     document.body.append(place);
   });

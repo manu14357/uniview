@@ -37,7 +37,17 @@ describe('a file that is dragged out of the viewer', () => {
     expect(getDraggedFile(data)).toEqual({ name: 'bolt.step', file });
   });
 
+  it('is known to the page also where the browser loses it, until the drag ends', () => {
+    setDraggedFile(drag(), '/api/files/7', 'pump.stp');
+    const lost = drag();
+    expect(hasDraggedFile(lost)).toBe(true);
+    expect(getDraggedFile(lost)).toEqual({ name: 'pump.stp', url: 'http://localhost:3000/api/files/7' });
+    document.dispatchEvent(new Event('dragend'));
+    expect([hasDraggedFile(lost), getDraggedFile(lost)]).toEqual([false, null]);
+  });
+
   it('is nothing for other drags', () => {
+    document.dispatchEvent(new Event('dragend'));
     const data = drag();
     expect([hasDraggedFile(data), getDraggedFile(data)]).toEqual([false, null]);
     data.setData('application/x-uniview-file', '{"id":"99","name":"from another page.stp"}');
