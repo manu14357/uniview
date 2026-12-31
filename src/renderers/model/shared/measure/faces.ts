@@ -180,17 +180,21 @@ export class Faces {
     return ball ? { kind: 'sphere', ...ball, area, lines } : { kind: 'surface', area, lines };
   }
 
-  /** The sides that only one of the triangles has. */
+  /** The sides that only one of the triangles has. Corners at the same place are one, whatever their numbers. */
   private outline(own: readonly number[]): Vec3[][] {
     if (own.length > 40 * MOST_OUTLINE) return [];
-    const sides = new Map<string, [number, number] | null>();
-    for (const t of own) {
+    const points = new Float32Array(own.length * 9);
+    own.forEach((t, i) => this.corners(t).forEach((p, k) => points.set(p, 9 * i + 3 * k)));
+    const { ids, distinct } = weld(points, 0, own.length * 3);
+    const sides = new Map<number, [number, number] | null>();
+    own.forEach((t, i) => {
       for (let k = 0; k < 3; k++) {
-        const [a, b] = [this.corner(t, k), this.corner(t, (k + 1) % 3)];
-        const key = a < b ? `${a} ${b}` : `${b} ${a}`;
-        sides.set(key, sides.has(key) ? null : [a, b]);
+        const next = (k + 1) % 3;
+        const [a, b] = [ids[3 * i + k], ids[3 * i + next]];
+        const key = Math.min(a, b) * distinct + Math.max(a, b);
+        sides.set(key, sides.has(key) ? null : [this.corner(t, k), this.corner(t, next)]);
       }
-    }
+    });
     const open = [...sides.values()].filter((side) => side !== null);
     return open.length > MOST_OUTLINE ? [] : open.map(([a, b]) => [this.point(a), this.point(b)]);
   }

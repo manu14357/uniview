@@ -1,5 +1,5 @@
 import type { Vec3 } from '../camera';
-import { formatLength } from '../lengths';
+import { formatLength, formatMeasured } from '../lengths';
 import type { ModelView } from '../ModelView';
 import { closest, outerEdge, rimPoint, sideLength, type Box, type Round } from './automatic';
 import { between, valuesOf, type Item } from './items';
@@ -149,7 +149,7 @@ export class Sheet {
     }
     if (picks.length === 0) {
       const { back } = view.sight(0, 0);
-      for (const round of rounds) this.callout(closest(round, back), round.radius, middle, `${round.count > 1 ? `${round.count} × ` : ''}⌀ ${formatLength(2 * round.radius)} mm`, 'size');
+      for (const round of rounds) this.callout(closest(round, back), round.radius, middle, `${round.count > 1 ? `${round.count} × ` : ''}⌀ ${formatMeasured(2 * round.radius)} mm`, 'size');
     }
     if (hover) this.outline(hover, 'hover');
     for (const item of picks) this.outline(item, 'pick');

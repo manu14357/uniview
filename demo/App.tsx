@@ -357,6 +357,7 @@ export default function App() {
                 )}
               </div>
               <UniView
+              allowDrag
                 key={source.sample ?? (typeof source.file === 'string' ? source.file : undefined)}
                 file={source.file}
                 fileName={source.name}

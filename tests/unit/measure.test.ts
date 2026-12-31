@@ -43,7 +43,7 @@ function faceMesh(faces: Vec3[][][]): [ModelBlock, MeshRange] {
 const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3): Vec3[][] => [[a, b, c], [a, c, d]];
 const tube = (radius: number, height: number, pieces: number): Vec3[][] =>
   Array.from({ length: pieces }, (_, i) => {
-    const [[a], [b]] = [arc(radius, (TURN * i) / pieces, 9, 1), arc(radius, (TURN * (i + 1)) / pieces, 9, 1)];
+    const [[a], [b]] = [arc(radius, (TURN * i) / pieces, 9, 1), arc(radius, (TURN * ((i + 1) % pieces)) / pieces, 9, 1)];
     const up = ([x, y]: Vec3): Vec3 => [x, y, height];
     return quad(a, b, up(b), up(a));
   }).flat();
@@ -111,6 +111,8 @@ describe('the face at a point', () => {
     const faces = new Faces(...faceMesh([...tube(5, 8, 48).map((triangle) => [triangle]), [[[-9, -9, 9], [9, -9, 9], [0, 9, 9]]]]));
     const face = faces.at([5, 0, 4], [-1, 0.01, 0])!;
     expect(face.kind === 'cylinder' && face.radius.toFixed(3)).toBe('5.000');
+    // Drawn is only its outline: the two rims.
+    expect(face.lines).toHaveLength(2 * 48);
   });
 });
 

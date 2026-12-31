@@ -1,5 +1,5 @@
 import type { Vec3 } from '../camera';
-import { formatLength } from '../lengths';
+import { formatMeasured } from '../lengths';
 import type { Edge } from './edges';
 import type { Face } from './faces';
 import { add, angle, cross, distance, dot, length, placed, sizeOf, sub, turned, unit, type Matrix } from './space';
@@ -55,7 +55,7 @@ export interface Value {
   text: string;
 }
 
-const mm = (value: number) => `${formatLength(value)} mm`;
+const mm = (value: number) => `${formatMeasured(value)} mm`;
 const degrees = (value: number) => `${((value * 180) / Math.PI).toLocaleString(undefined, { maximumFractionDigits: 2 })}°`;
 
 /** What is to be said of one thing alone. */
@@ -78,7 +78,7 @@ export function valuesOf(item: Item): Value[] {
       ];
     case 'plane':
     case 'surface':
-      return [{ name: 'Area', text: `${formatLength(item.area)} mm²` }];
+      return [{ name: 'Area', text: `${formatMeasured(item.area)} mm²` }];
     default:
       return [];
   }
@@ -129,7 +129,7 @@ export function between(first: Item, second: Item): Between {
     const values: Value[] = [{ name, text }];
     const way = sub(to, from);
     // Along the axes of the model, unless it runs along one of them.
-    if (way.filter((v) => Math.abs(v) > 0.005).length > 1) values.push({ name: 'X · Y · Z', text: way.map((v) => formatLength(Math.abs(v))).join(' · ') });
+    if (way.filter((v) => Math.abs(v) > 0.005).length > 1) values.push({ name: 'X · Y · Z', text: way.map((v) => formatMeasured(Math.abs(v))).join(' · ') });
     return { from, to, values, label: text };
   };
   const tilted = (value: number): Between => {

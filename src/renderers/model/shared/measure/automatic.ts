@@ -121,7 +121,8 @@ export function outerEdge({ middle, sides }: Box, along: number, project: (p: Ve
     const size = Math.hypot(q.x - p.x, q.y - p.y) || 1;
     // Below and to the left is where dimensions are looked for.
     const middleY = (p.y + q.y) / 2 - center.y;
-    return Math.abs((q.x - p.x) * (center.y - p.y) - (q.y - p.y) * (center.x - p.x)) / size + (middleY > 0 ? 0.5 : 0);
+    const middleX = (p.x + q.x) / 2 - center.x;
+    return Math.abs((q.x - p.x) * (center.y - p.y) - (q.y - p.y) * (center.x - p.x)) / size + (middleY > 0 ? 0.5 : 0) + (middleX < 0 ? 0.4 : 0); // the cube is on the right
   });
   return edges[off.indexOf(Math.max(...off))];
 }
