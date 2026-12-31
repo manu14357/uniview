@@ -95,18 +95,24 @@ interface ToolbarProps {
   clock: LoadClock;
   fileName: string;
   formatLabel: string;
+  /** The file is dragged by its name: puts it into the drag. */
+  onDragFile?: (data: DataTransfer) => void;
   onDownload?: () => void;
   onFullscreen: () => void;
   fullscreen: boolean;
 }
 
-export function Toolbar({ store, clock, fileName, formatLabel, onDownload, onFullscreen, fullscreen }: ToolbarProps) {
+export function Toolbar({ store, clock, fileName, formatLabel, onDragFile, onDownload, onFullscreen, fullscreen }: ToolbarProps) {
   const c = useControlsState(store);
   const hasZoom = c.zoomIn || c.zoomOut;
   const showPages = c.goToPage && c.pageCount && c.pageCount > 1 && c.page;
   return (
     <div className="uv-toolbar" role="toolbar" aria-label="Viewer toolbar">
-      <div className="uv-toolbar-file">
+      <div
+        className="uv-toolbar-file"
+        draggable={onDragFile ? true : undefined}
+        onDragStart={onDragFile && ((event) => onDragFile(event.dataTransfer))}
+      >
         <FileIcon className="uv-file-icon" />
         <span className="uv-file-name" title={fileName}>
           {fileName}

@@ -109,6 +109,13 @@ export interface UniViewProps {
   toolbar?: boolean;
   /** Show the download button in the toolbar. Default `true`. */
   allowDownload?: boolean;
+  /** 3D models only: show the button to measure the model. Default `true`. */
+  allowMeasure?: boolean;
+  /**
+   * Let people drag the file by its name in the toolbar: to a place of your app that asks
+   * `getDraggedFile` for it, and in Chrome and Edge also to the desktop or a folder. Default `false`.
+   */
+  allowDrag?: boolean;
   /**
    * Offer a link to report a problem to UniView when a file cannot be shown. It opens a new issue on
    * GitHub in a new tab, without the name or content of the file. Default `true`.
@@ -215,6 +222,7 @@ export interface RendererProps {
   /** Report a fatal problem; the viewer shows an error panel. */
   onFail: (error: ViewerError) => void;
   resolveFile?: ResolveFile;
+  allowMeasure?: boolean;
 }
 
 /** Export formats for CAD drawings. */

@@ -1,6 +1,7 @@
 import './styles.css';
 
 export { UniView, default } from './core/UniView';
+export { getDraggedFile, hasDraggedFile, setDraggedFile, type DraggedFile } from './core/dragging';
 export { ACCEPTED_EXTENSIONS, FILE_PICKER_TYPES, detectFormat, formatFamily, isSupportedFormat } from './core/formats';
 export { setCadEngineUrl } from './renderers/cad/cadClient';
 export { setCadFonts, type CadFontSource } from './renderers/cad/cadFonts';
