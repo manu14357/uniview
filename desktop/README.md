@@ -15,6 +15,9 @@ one of this repository, from its sources.
   its file to the window that is open. UniView never makes itself the usual
   program for a kind of file; you can, in the settings of the system.
 - **Assemblies find their parts** by the paths that they store, see below.
+- **Files go to other programs** by dragging them there: from the list, from a tab,
+  or with the button Send. The other program gets a copy. An assembly can be packed
+  with all its parts into one ZIP file, which is deleted when the app starts again.
 - **Properties**: what a file says of itself, such as part number, material,
   designer and custom properties of SolidWorks, Inventor, Solid Edge and
   AutoCAD files, and those of Office and PDF documents, STEP, IGES, glTF,
@@ -99,6 +102,7 @@ the app can get an update any more.
 | `src-tauri/src/server.rs` | gives the page the bytes of files, over a connection inside the computer with a key that is new on each start |
 | `src-tauri/src/parts.rs`, `projects.rs`, `index.rs` | the parts of assemblies |
 | `src-tauri/src/properties/` | what files say of themselves |
+| `src-tauri/src/send.rs`, `src/drag.ts`, `src/Send.tsx` | dragging files out, and packing assemblies |
 | `src-tauri/src/update.rs`, `src/UpdatePage.tsx` | newer versions |
 | `src-tauri/src/association.rs` | "Open with" on Windows; on macOS it is in `tauri.macos.conf.json` |
 

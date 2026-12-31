@@ -82,6 +82,8 @@ plugin or conversion server.
 - **3D tools.** Turn any way around the point under the cursor, or with a view
   cube and the arrow keys; pan and zoom, standard views, edges on or off, and the
   model's size in millimetres.
+- **[Measuring](#measuring-a-3d-model).** The size of the model and of its holes at
+  once, and the distance or angle between two edges, holes or faces that are clicked.
 - **A part on its own.** A selected part or subassembly opens in a second panel
   beside the model, with its size. The edge between the two can be dragged, and
   the panel can be closed or switched off. Its buttons go to the assembly that
@@ -190,7 +192,8 @@ A file that is too large says so instead of a preview, and can still be download
 
 [`desktop/`](desktop/README.md) is UniView as an app for Windows and macOS: a
 file manager with pictures of your models, files in tabs, their properties, and
-"Open with UniView" in the Explorer and the Finder.
+"Open with UniView" in the Explorer and the Finder. Files are dragged from it into
+any other program, an assembly also together with its parts.
 
 - [Download for Windows](https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe) (10 and 11, 64-bit)
 - [Download for macOS](https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg) (12 or later, Apple and Intel)
@@ -519,6 +522,46 @@ stored, neither in the browser nor by `readPreview`.
   difference; the name of the file, as `fileName` or in the URL, saves one of them.
 - Drawings and documents are not affected by `previewImg`.
 
+### Measuring a 3D model
+
+The ruler in the toolbar shows the length, width and height of the model, or of
+the selected part, and the diameters of its main holes; they turn with it. A click
+then measures an edge, a hole or a face, and a second one what is between the two:
+the distance, also between the centres of holes, or the angle.
+
+It measures the shape that is in the file: these are not the dimensions and
+tolerances that its designer wrote on it. The numbers are exact to a few
+thousandths of a millimetre for exact formats, such as STEP and SolidWorks. JT,
+glTF and OpenUSD files hold triangles, so there a round shape is as round as they
+make it. `allowMeasure={false}` leaves the ruler out.
+
+### Dragging a file
+
+`allowDrag` lets people take the file by its name in the toolbar and drop it on
+another place of your app, such as an order or a stock item. The same works for
+your own lists and cards:
+
+```tsx
+import { getDraggedFile, hasDraggedFile, setDraggedFile } from 'univiewer';
+
+// a card of a file
+<li draggable onDragStart={(e) => setDraggedFile(e.dataTransfer, file.url, file.name)}>{file.name}</li>
+
+// where it can be dropped
+<div
+  onDragOver={(e) => hasDraggedFile(e.dataTransfer) && e.preventDefault()}
+  onDrop={(e) => {
+    const dropped = getDraggedFile(e.dataTransfer); // { name, url } or { name, file }, or null
+    if (dropped) attach(dropped);
+  }}
+/>
+```
+
+In Chrome and Edge the file can also be dropped on the desktop or in a folder: the
+browser then downloads it there, with the user's cookies. A web page cannot hand
+a file to another program, such as a chat or a CAD program; the
+[desktop app](#desktop-app) can.
+
 ## Supported formats
 
 | Family | Formats | Built on |
@@ -570,6 +613,8 @@ file's first bytes. Pass `format` to override it.
 | `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Colour theme |
 | `toolbar` | `boolean` | `true` | Show the toolbar |
 | `allowDownload` | `boolean` | `true` | Show the download button |
+| `allowMeasure` | `boolean` | `true` | 3D models: show the button to [measure](#measuring-a-3d-model) |
+| `allowDrag` | `boolean` | `false` | Let people [drag the file](#dragging-a-file) by its name in the toolbar |
 | `allowReport` | `boolean` | `true` | Offer a link to report a problem when a file cannot be shown. It opens a new issue on UniView's GitHub page, without the name or content of the file |
 | `previewImg` | `boolean` | `false` | 3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
 | `previewLimit` | `number` | 1 GB | With `previewImg`: how many bytes may be read to draw a picture of a model whose file holds none |
@@ -618,6 +663,7 @@ interface ViewerError {
 | `isSupportedFormat(value)` | Type guard for `SupportedFormat` |
 | `formatFamily(format)` | `'model'` (3D), `'cad'` (2D), `'pdf'`, `'word'`, `'slides'`, `'spreadsheet'`, `'image'`, `'email'`, `'html'` or `'text'` |
 | `readPreview(file, { signal? })` | The picture saved in a 3D part or assembly as `{ blob, width, height }`, or `null`; see [A picture instead of the 3D model](#a-picture-instead-of-the-3d-model) |
+| `setDraggedFile(dataTransfer, file, name?)`, `hasDraggedFile(dataTransfer)`, `getDraggedFile(dataTransfer)` | Drag files from your own lists, and take them where they are dropped; see [Dragging a file](#dragging-a-file) |
 | `ACCEPTED_EXTENSIONS` | The extensions UniView opens, such as `'.dwg'`; `ACCEPTED_EXTENSIONS.join(',')` goes in an `<input type="file" accept>` |
 | `FILE_PICKER_TYPES` | The same for `showOpenFilePicker({ types: FILE_PICKER_TYPES })`. Chrome takes no extension with `_` there, so Parasolid files (`.x_t`) are found under "All files" |
 | `preloadModel(extension?)` | Load the 3D viewer, and the engine of a format such as `'sldprt'`, before a model is opened; see [Faster first file](#faster-first-file) |
@@ -642,6 +688,7 @@ interface ViewerError {
 | Drag | Turn around the point under the cursor (3D); pan (2D CAD, images) |
 | Right or middle drag, `Shift`+drag | Pan (3D) |
 | Click | Select a part, and show it in a panel of its own (3D) |
+| Ruler, then click | Measure an edge, a hole or a face; a second click measures between the two (3D). `Esc` clears, and then ends it |
 | View cube | Click a side, edge or corner to look from there; drag it to turn (3D) |
 | Arrow keys, `Shift`+arrow keys | Turn, pan (3D) |
 | `F` / `Home` / `Esc` | Go to the selected part / first view / close the part (3D) |

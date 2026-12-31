@@ -1904,3 +1904,114 @@ button {
 .details-slow .wanted-bar {
   width: 180px;
 }
+
+/* Files on their way to other programs */
+.send {
+  position: relative;
+}
+
+.send-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 25;
+  width: 340px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.send-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.send-panel h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.send-panel p {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: normal;
+}
+
+.send-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 9px 8px 9px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--side);
+  cursor: grab;
+}
+
+.send-card:hover {
+  border-color: var(--accent);
+}
+
+.send-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.send-name strong,
+.send-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send-name strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.send-name span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.send-pack {
+  width: 100%;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.send-packing {
+  position: relative;
+  height: 34px;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.send-packing span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent-soft);
+}
+
+.send-packing em {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 12.5px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.send-panel .send-note {
+  margin: 8px 0 0;
+}

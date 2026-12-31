@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ControlsContext, createControlsStore } from './controls';
+import { setDraggedFile } from './dragging';
 import { detectFormat, expectedFormat, formatFamily, formatNamed, unsupportedReason } from './formats';
 import { useIsNarrow, useLatest, useResolvedTheme } from './hooks';
 import { largeBlob, MOST_BYTES, TooLargeError } from './largeFile';
@@ -174,6 +175,8 @@ export function UniView({
   toolbar = true,
   allowDownload = true,
   allowReport = true,
+  allowMeasure = true,
+  allowDrag = false,
   previewImg = false,
   previewLimit,
   initialPage = 1,
@@ -548,6 +551,7 @@ export function UniView({
           onReady={onReady}
           onFail={onFail}
           resolveFile={resolveFile}
+          allowMeasure={allowMeasure}
         />
       </RendererBoundary>
     );
@@ -572,6 +576,7 @@ export function UniView({
             clock={clock}
             fileName={displayName}
             formatLabel={(ready?.format ?? preview?.format ?? '').toUpperCase()}
+            onDragFile={allowDrag && file ? (data) => setDraggedFile(data, file, displayName || undefined) : undefined}
             onDownload={allowDownload && (source || preview) ? download : undefined}
             onFullscreen={toggleFullscreen}
             fullscreen={fullscreen}

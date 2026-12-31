@@ -7,6 +7,7 @@ mod index;
 mod parts;
 mod projects;
 mod properties;
+mod send;
 mod server;
 mod update;
 
@@ -145,6 +146,46 @@ async fn pick_folder(app: AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn reveal(app: AppHandle, path: PathBuf) -> Answer<()> {
     app.opener().reveal_item_in_dir(path).map_err(|error| error.to_string())
+}
+
+/// Lets the user drop files on another program, which gets copies. `image` is a PNG that goes along with the pointer.
+/// Answers when they were dropped, or not.
+#[tauri::command]
+async fn drag_out(window: tauri::WebviewWindow, paths: Vec<PathBuf>, image: Vec<u8>) -> Answer<bool> {
+    if let Some(gone) = paths.iter().find(|path| !path.exists()) {
+        return Err(format!("“{}” is not there any more.", gone.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    let (ended, mut end) = tauri::async_runtime::channel::<Answer<bool>>(2);
+    let main = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let failed = ended.clone();
+            let options = drag::Options { mode: drag::DragMode::Copy, ..Default::default() };
+            let tell = move |result, _| {
+                let _ = ended.try_send(Ok(matches!(result, drag::DragResult::Dropped)));
+            };
+            if let Err(error) = drag::start_drag(&main, drag::DragItem::Files(paths), drag::Image::Raw(image), tell, options) {
+                let _ = failed.try_send(Err(format!("The file could not be dragged: {error}")));
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    end.recv().await.unwrap_or(Ok(false))
+}
+
+/// Packs an assembly with its parts, and tells by the event `pack` how much is done.
+#[tauri::command]
+async fn pack(app: AppHandle, path: PathBuf, parts: Vec<PathBuf>) -> Answer<Entry> {
+    beside(move || {
+        let mut told = std::time::Instant::now();
+        let packed = send::pack(&path, &parts, |share| {
+            if share == 1.0 || told.elapsed().as_millis() > 100 {
+                told = std::time::Instant::now();
+                let _ = app.emit("pack", serde_json::json!({ "path": path, "share": share }));
+            }
+        });
+        packed.map_err(|error| format!("It could not be packed: {error}")).and_then(|target| folders::entry(&target))
+    })
+    .await?
 }
 
 /// Opens a file with the program that the system has for it.
@@ -288,6 +329,8 @@ fn main() {
             pick_folder,
             reveal,
             open_elsewhere,
+            drag_out,
+            pack,
             association,
             set_association,
             default_apps,
@@ -299,6 +342,7 @@ fn main() {
             app.manage(tauri::async_runtime::block_on(server::serve())?);
             #[cfg(target_os = "macos")]
             app.set_menu(menu(app.handle())?)?;
+            std::thread::spawn(send::tidy);
             let index = Index::new(app.path().app_local_data_dir()?.join("parts"));
             app.manage(index);
             app.manage(Finder::new(folders::roots().into_iter().map(|root| root.path).chain(std::env::home_dir()).collect()));

@@ -78,6 +78,10 @@ export const api = {
   pickFolder: () => invoke<string | null>('pick_folder'),
   reveal: (path: string) => invoke<void>('reveal', { path }),
   openElsewhere: (path: string) => invoke<void>('open_elsewhere', { path }),
+  /** Goes on with a drag as one of the system. Tells whether the files were dropped on something. */
+  dragOut: (paths: string[], image: number[]) => invoke<boolean>('drag_out', { paths, image }),
+  /** An assembly and its parts as one file. */
+  pack: (path: string, parts: string[]) => invoke<Entry>('pack', { path, parts }),
   association: () => invoke<Association>('association'),
   setAssociation: (isOn: boolean) => invoke<Association>('set_association', { isOn }),
   defaultApps: () => invoke<void>('default_apps'),

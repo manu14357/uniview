@@ -6,6 +6,7 @@ import { formatDate, formatSize, kindOf } from './kinds';
 import { PartsChip, WantedParts } from './PartsChip';
 import { folderOf } from './paths';
 import { Properties } from './Properties';
+import { Send } from './Send';
 import { useParts } from './useParts';
 
 interface FileViewProps {
@@ -22,6 +23,7 @@ interface FileViewProps {
   hasProperties: boolean;
   onProperties: () => void;
   onCopy: (text: string) => void;
+  onProblem: (cause: unknown) => void;
 }
 
 /** What a viewer calls the parts of its documents. */
@@ -31,7 +33,7 @@ function countOf({ pageCount, layers, format }: DocumentInfo): string {
 }
 
 /** A file in a tab, with all that the viewer can do. */
-export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, onReveal, onCopyPath, onElsewhere, hasProperties, onProperties, onCopy }: FileViewProps) {
+export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, onReveal, onCopyPath, onElsewhere, hasProperties, onProperties, onCopy, onProblem }: FileViewProps) {
   const [info, setInfo] = useState<DocumentInfo | null>(null);
   const url = urlOf(entry);
   const { resolveFile, round, ...parts } = useParts(entry);
@@ -67,6 +69,7 @@ export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, 
           <button type="button" className="tool" aria-pressed={hasProperties} title="Properties (Ctrl+I)" aria-label="Properties" onClick={onProperties}>
             <InfoIcon />
           </button>
+          <Send entry={entry} parts={parts.files} missing={parts.missing.length} onReveal={onReveal} onProblem={onProblem} />
           <button type="button" className="tool" title="Copy the path" aria-label="Copy the path" onClick={() => onCopyPath(entry)}>
             <CopyIcon />
           </button>

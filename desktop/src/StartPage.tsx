@@ -1,4 +1,5 @@
 import type { Entry } from './api';
+import { dragOut } from './drag';
 import { Tile } from './Tile';
 import { ClockIcon, FolderIcon, LogoIcon, OpenIcon } from './icons';
 import { formatSize, kindOf } from './kinds';
@@ -10,9 +11,10 @@ interface StartPageProps {
   onOpenFolder: () => void;
   onOpen: (entry: Entry, others: Entry[]) => void;
   onMenu: (entry: Entry, at: { x: number; y: number }) => void;
+  onProblem: (cause: unknown) => void;
 }
 
-export function StartPage({ recent, theme, onOpenFile, onOpenFolder, onOpen, onMenu }: StartPageProps) {
+export function StartPage({ recent, theme, onOpenFile, onOpenFolder, onOpen, onMenu, onProblem }: StartPageProps) {
   return (
     <div className="start">
       <div className="start-head">
@@ -44,6 +46,8 @@ export function StartPage({ recent, theme, onOpenFile, onOpenFolder, onOpen, onM
                 className="card"
                 title={entry.path}
                 onClick={() => onOpen(entry, recent)}
+                draggable
+                onDragStart={(event) => dragOut(event, entry.name, [entry.path], onProblem)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   onMenu(entry, { x: event.clientX, y: event.clientY });

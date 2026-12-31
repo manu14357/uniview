@@ -370,6 +370,7 @@
           <li><strong>Assemblies find their parts</strong>UniView follows the paths stored in the assembly, also when the project has moved to another folder or drive.</li>
           <li><strong>All properties</strong>Part number, material, designer, custom properties, authors and dates: what the file says of itself, with a search.</li>
           <li><strong>Open with UniView</strong>From the Explorer or the Finder, by a right-click. Your usual programs stay as they are.</li>
+          <li><strong>Drag it anywhere</strong>Take a file from UniView into a chat, a mail or your CAD program. An assembly can go along with all its parts, in one ZIP file.</li>
           <li><strong>It only reads</strong>UniView never changes, moves or deletes a file.</li>
         </ul>
       </div>
@@ -459,7 +460,7 @@
             <li><span class="name"><span class="mark" style="--logo:url(logos/gltf.svg);--brand:#87C540"></span>glTF</span><span>.glb .gltf</span></li>
             <li><span class="name"><span class="mark mark-none"></span>OpenUSD</span><span>.usdz .usdc .usda</span></li>
           </ul>
-          <p class="note">Turn, zoom and pan; standard views; edges on or off; a parts tree to find, select and hide parts; model size in millimetres.</p>
+          <p class="note">Turn, zoom and pan; standard views; measure edges, holes, faces and what is between them; edges on or off; a parts tree to find, select and hide parts; model size in millimetres.</p>
         </div>
         <div class="group">
           <h3>2D CAD <small>drawings</small></h3>
@@ -685,6 +686,8 @@ setCadFonts({
               <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td>Colour theme; <code>auto</code> follows the system. Default <code>light</code></td></tr>
               <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td>Show the toolbar. Default <code>true</code></td></tr>
               <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td>Show the download button. Default <code>true</code></td></tr>
+              <tr><td><code>allowMeasure</code></td><td><code>boolean</code></td><td>3D models: show the button to measure edges, holes and faces. Default <code>true</code></td></tr>
+              <tr><td><code>allowDrag</code></td><td><code>boolean</code></td><td>Let people drag the file by its name in the toolbar to another place of your app, and in Chrome and Edge to a folder. Default <code>false</code></td></tr>
               <tr><td><code>allowReport</code></td><td><code>boolean</code></td><td>When a file cannot be shown, offer a link that opens a new issue on UniView's GitHub page, without the file's name or content. Default <code>true</code></td></tr>
               <tr><td><code>previewImg</code></td><td><code>boolean</code></td><td>3D parts and assemblies: show the picture saved in the file, or one drawn from the model, with an icon in the toolbar that opens the model. Default <code>false</code></td></tr>
               <tr><td><code>previewLimit</code></td><td><code>number</code></td><td>With <code>previewImg</code>: how many bytes may be read to draw a picture of a model whose file holds none. Default 1 GB</td></tr>
@@ -704,6 +707,7 @@ setCadFonts({
           <div><dt>Pan</dt><dd>Right or middle drag, Shift+drag, two fingers</dd></div>
           <div><dt>Zoom</dt><dd>Wheel, pinch, <code>+</code> <code>-</code></dd></div>
           <div><dt>Fit to the view</dt><dd>Double-click, <code>0</code></dd></div>
+          <div><dt>Measure</dt><dd>The ruler, then click one or two things</dd></div>
           <div><dt>Select a part</dt><dd>Click it, or pick it in Parts</dd></div>
           <div><dt>Pages</dt><dd><code>Page Up</code> <code>Page Down</code></dd></div>
           <div><dt>Select and copy</dt><dd>Drag over text or cells, <code>Ctrl+C</code></dd></div>

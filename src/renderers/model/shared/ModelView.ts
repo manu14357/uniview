@@ -316,9 +316,12 @@ interface Batch {
 }
 
 /** What is at a point of the view: the node, and where in the model that point is. */
-interface Found {
+export interface Found {
   node: number;
   at: Vec3;
+  /** The mesh there, and its place. */
+  mesh: number;
+  matrix: Float32Array;
 }
 
 interface Detail {
@@ -420,6 +423,10 @@ export class ModelView {
   private zoomTimer = 0;
   private warmTimer = 0;
   private markTimer = 0;
+  /** Told after each picture, for what others draw over it. */
+  private readonly followers = new Set<() => void>();
+  /** Gets the clicks instead of `onPick`. */
+  private clicks: ((at: { x: number; y: number }) => void) | null = null;
 
   constructor(
     container: HTMLElement,
@@ -945,6 +952,7 @@ export class ModelView {
     if (!this.isUntold) return;
     this.isUntold = false;
     this.events.onTurn?.(this.camera.yaw, this.camera.pitch);
+    for (const follower of this.followers) follower();
     if (this.zoomTimer) return;
     const tellZoom = () => {
       this.zoomTimer = 0;
@@ -954,6 +962,48 @@ export class ModelView {
     const wait = this.toldZoom + TELL_MS - performance.now();
     if (wait > 0) this.zoomTimer = window.setTimeout(tellZoom, wait);
     else tellZoom();
+  }
+
+  // ── For what is drawn over the model ─────────────────────────────────────
+
+  /** Calls `follower` whenever the camera or the size of the view has changed. Gives the way to end that. */
+  follow(follower: () => void): () => void {
+    this.followers.add(follower);
+    return () => this.followers.delete(follower);
+  }
+
+  /** From now on a click tells where it was, and selects nothing. Gives the way to end that. */
+  takeClicks(clicks: (at: { x: number; y: number }) => void): () => void {
+    this.clicks = clicks;
+    return () => {
+      if (this.clicks === clicks) this.clicks = null;
+    };
+  }
+
+  /** What is at a point of the view, in CSS pixels. */
+  find(x: number, y: number): Found | null {
+    return this.probe(x, y);
+  }
+
+  /** Where a point of the scene is in the view, in CSS pixels; `near` is larger the closer it is. */
+  project(p: Vec3): { x: number; y: number; near: number } {
+    const { right, up, back } = this.basis();
+    const { scale, target } = this.camera;
+    const off: Vec3 = [p[0] - target[0], p[1] - target[1], p[2] - target[2]];
+    return { x: this.cssWidth / 2 + dot(off, right) * scale, y: this.cssHeight / 2 - dot(off, up) * scale, near: dot(off, back) };
+  }
+
+  /** The point of the scene that is seen at a place of the view, in the plane through its middle, and the way to the viewer. */
+  sight(x: number, y: number): { from: Vec3; back: Vec3 } {
+    const { right, up, back } = this.basis();
+    const { scale, target } = this.camera;
+    const [across, above] = [(x - this.cssWidth / 2) / scale, (this.cssHeight / 2 - y) / scale];
+    return { from: target.map((v, k) => v + right[k] * across + up[k] * above) as Vec3, back };
+  }
+
+  /** CSS pixels per millimetre, and the size of the view. */
+  get frameSize(): { scale: number; width: number; height: number } {
+    return { scale: this.camera.scale, width: this.cssWidth, height: this.cssHeight };
   }
 
   // ── Rendering ────────────────────────────────────────────────────────────
@@ -1443,8 +1493,12 @@ export class ModelView {
     const { scale, target } = this.camera;
     const [across, above] = [(x - this.cssWidth / 2) / scale, (this.cssHeight / 2 - y) / scale];
     const behind = (1 - (2 * depth) / 16777214) * this.radius() * 4 - dot(target, back);
+    const slot = instance - 1;
+    const at = slot * INSTANCE_TEXELS * 4;
     return {
-      node: this.nodeOf[instance - 1],
+      node: this.nodeOf[slot],
+      mesh: this.batches.find(({ first, count }) => slot >= first && slot < first + count)!.mesh,
+      matrix: this.places.slice(at, at + MATRIX_SIZE),
       at: target.map((v, k) => v + right[k] * across + up[k] * above + back[k] * behind) as Vec3,
     };
   }
@@ -1521,7 +1575,10 @@ export class ModelView {
     this.pointers.delete(event.pointerId);
     this.endTurn();
     if (this.pointers.size === 0) this.canvas.classList.remove('uv-dragging');
-    if (this.pressed && event.type === 'pointerup') this.events.onPick?.(this.pressed.found?.node ?? null);
+    if (this.pressed && event.type === 'pointerup') {
+      if (this.clicks) this.clicks({ x: this.pressed.x, y: this.pressed.y });
+      else this.events.onPick?.(this.pressed.found?.node ?? null);
+    }
     this.pressed = null;
   };
 

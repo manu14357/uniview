@@ -22,6 +22,11 @@ function Icon({ size = 16, children, ...rest }: IconProps & { children: React.Re
   );
 }
 
+export const RulerIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M15.5 3.5l5 5-12 12-5-5zM12.5 6.5l2 2M9.5 9.5l3 3M6.5 12.5l2 2" />
+  </Icon>
+);
 export const ZoomInIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="11" cy="11" r="7" />
