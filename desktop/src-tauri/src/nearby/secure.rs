@@ -220,7 +220,11 @@ fn read_fully(mut stream: &TcpStream, out: &mut [u8], until: Option<Instant>) ->
             }
             wait = wait.min(left).max(Duration::from_millis(1));
         }
-        stream.set_read_timeout(Some(wait)).map_err(broken)?;
+        match stream.set_read_timeout(Some(wait)) {
+            // So says macOS once both ends have said their last word. What came before can still be read, and nothing waits.
+            Err(error) if error.kind() == ErrorKind::InvalidInput => {}
+            set => set.map_err(broken)?,
+        }
         match stream.read(&mut out[filled..]) {
             Ok(0) => return Err(End::Closed),
             Ok(count) => filled += count,
