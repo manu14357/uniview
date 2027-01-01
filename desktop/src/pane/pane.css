@@ -141,20 +141,34 @@
   display: none;
 }
 
-.pane-filters {
+.pane .pane-filters {
+  padding-right: 24px;
   overflow: auto hidden;
   scrollbar-width: none;
+  /* Softly out of sight, which says that there is more. */
+  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
 }
 
 .pane-filters::-webkit-scrollbar {
   display: none;
 }
 
-@container pane-top (width < 780px) {
+/* Whatever has no room is in here. */
+.pane .pane-commands > [aria-label='More'] {
+  position: sticky;
+  right: 0;
+  flex: none;
+  background: var(--bg);
+  box-shadow: -6px 0 6px var(--bg);
+}
+
+@container pane-top (width < 900px) {
   .pane-command .pane-command-text {
     display: none;
   }
+}
 
+@container pane-top (width < 780px) {
   .pane-search {
     flex-basis: 220px;
   }
@@ -187,6 +201,17 @@
   /* It is in the menu of the folder, too. */
   .pane .pane-bar [aria-label='Pin this folder'] {
     display: none;
+  }
+}
+
+@container pane-top (width < 400px) {
+  .pane .pane-bar [aria-label='Forward'],
+  .pane .pane-bar [aria-label='Look again'] {
+    display: none;
+  }
+
+  .pane .path {
+    min-width: 60px;
   }
 }
 
@@ -225,10 +250,12 @@
 
 .pane-scroll[data-flow='sideways'] {
   flex-direction: row;
-  overflow: auto hidden;
+  /* Always there: a bar that comes takes room, so that less fits, and then it is needed no more. */
+  overflow: scroll hidden;
 }
 
-.pane-grid {
+.pane-grid,
+.pane-details {
   scrollbar-gutter: stable;
 }
 

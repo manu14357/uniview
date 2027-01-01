@@ -85,9 +85,12 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
   const [ownTurn, setOwnTurn] = useState(0);
   const [menu, setMenu] = useState<{ at: Point; actions: readonly Action[] } | null>(null);
   const [shownPath, setShownPath] = useState(path);
+  /** Turns with each folder, so that the files of the next one arrive anew. */
+  const [isOdd, setIsOdd] = useState(false);
   // Another folder starts without the search and the selection in the one before, from its first picture on.
   if (shownPath !== path) {
     setShownPath(path);
+    setIsOdd((now) => !now);
     setWords('');
     setGroup(null);
     setChosen(NOTHING);
@@ -585,7 +588,7 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
           )}
         </div>
       </div>
-      <div className="files pane-files">
+      <div className="files pane-files" data-turn={isOdd ? 'odd' : 'even'}>
         {shownKind === 'details' && <DetailsView {...files} />}
         {shownKind === 'grid' && <GridView {...files} />}
         {shownKind === 'photos' && <PhotosView {...files} leftOut={visible.length - showable.length} isBare={!showable.length} />}
