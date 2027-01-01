@@ -1,4 +1,12 @@
-/* The window at every size: first the preview goes, then the words of the sidebar, then the panes lie above each other. */
+/* The window at every size: first the preview goes, then the panes lie above each other, then the sidebar loses its words. */
+
+/* Two panes need the room more than the preview. */
+@media (width < 1300px) {
+  .desk:has(.panes > .edge) > .preview-place,
+  .desk:has(.panes > .edge) > .edge {
+    display: none;
+  }
+}
 
 @media (width < 900px) {
   .panes:not(.panes-above):has(> .edge) {
