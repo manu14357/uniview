@@ -1,0 +1,181 @@
+/*
+ * Small movements that show where something comes from. None takes longer than a
+ * fifth of a second, and nothing waits for them. Turned off by the setting
+ * “Animations” and by that of the system.
+ */
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.985);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* The message in the middle below is moved by half of its width already. */
+@keyframes rise-centred {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+}
+
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+/* Twice the same: another name lets it begin anew for each folder. */
+@keyframes arrive-even {
+  from {
+    opacity: 0.25;
+  }
+}
+
+@keyframes arrive-odd {
+  from {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) {
+    --quick: cubic-bezier(0.2, 0.8, 0.3, 1);
+
+    & .modal[open] {
+      animation: grow 0.18s var(--quick);
+    }
+
+    & .modal[open]::backdrop,
+    & .settings-page[open],
+    & .usage {
+      animation: appear 0.16s ease-out;
+    }
+
+    & .menu-level {
+      animation: unfold 0.12s var(--quick);
+    }
+
+    & .toast {
+      animation: rise-centred 0.2s var(--quick);
+    }
+
+    & .jobs,
+    & .basket {
+      animation: rise 0.2s var(--quick);
+    }
+
+    & .sidebar {
+      animation: from-left 0.16s var(--quick);
+    }
+
+    & .preview-place {
+      animation: from-right 0.16s var(--quick);
+    }
+
+    & .home-inner,
+    & .settings-page-lines > section {
+      animation: appear 0.16s ease-out;
+    }
+
+    & .pane-files[data-turn='even'] .pane-sheet {
+      animation: arrive-even 0.13s ease-out;
+    }
+
+    & .pane-files[data-turn='odd'] .pane-sheet {
+      animation: arrive-odd 0.13s ease-out;
+    }
+
+    & .tabstrip-tab {
+      animation: appear 0.16s ease-out;
+    }
+
+    & .pane-card,
+    & .pane-row,
+    & .photo,
+    & .place,
+    & .chip,
+    & .tool,
+    & .button,
+    & .home-drive,
+    & .home-folder,
+    & .tabstrip-tab,
+    & .settings-page nav button {
+      transition:
+        background-color 0.12s ease-out,
+        border-color 0.12s ease-out,
+        box-shadow 0.12s ease-out,
+        color 0.12s ease-out;
+    }
+
+    /* A tab that is dragged moves the others out of its way. */
+    & .tabstrip-list[data-dragging] .tabstrip-tab:not([data-moving]) {
+      transition: transform 0.14s ease-out;
+    }
+
+    & .button:active:not(:disabled),
+    & .tool:active:not(:disabled),
+    & .chip:active {
+      transform: scale(0.96);
+    }
+
+    & .home-drive,
+    & .home-folder {
+      transition:
+        background-color 0.12s ease-out,
+        border-color 0.12s ease-out,
+        transform 0.14s var(--quick),
+        box-shadow 0.14s ease-out;
+    }
+
+    & .home-drive:hover,
+    & .home-folder:hover {
+      box-shadow: var(--shadow);
+      transform: translateY(-1px);
+    }
+
+    & .pane-card .tile img,
+    & .pane-card .tile canvas,
+    & .photo img,
+    & .photo canvas {
+      animation: appear 0.2s ease-out;
+    }
+  }
+}
+
+/* The app's own rule for those who want little movement keeps what turns while something is waited for. */
+@media (prefers-reduced-motion: reduce) {
+  .modal,
+  .menu-level,
+  .toast {
+    animation: none !important;
+  }
+}
