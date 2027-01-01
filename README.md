@@ -191,9 +191,11 @@ A file that is too large says so instead of a preview, and can still be download
 ## Desktop app
 
 [`desktop/`](desktop/README.md) is UniView as an app for Windows and macOS: a
-file manager with pictures of your models, files in tabs, their properties, and
-"Open with UniView" in the Explorer and the Finder. Files are dragged from it into
-any other program, an assembly also together with its parts.
+full file manager with pictures of your models, files and folders in tabs, two
+panes, a search with conditions, copying and moving, undo, and the properties of
+files. It changes, moves or deletes files only when you tell it to. "Open with
+UniView" is in the Explorer and the Finder. Files are dragged from it into any other
+program, an assembly also together with its parts.
 
 - [Download for Windows](https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe) (10 and 11, 64-bit)
 - [Download for macOS](https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg) (12 or later, Apple and Intel)
