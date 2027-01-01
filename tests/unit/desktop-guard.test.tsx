@@ -7,6 +7,8 @@ afterEach(cleanup);
 
 it('keeps a fault in its part, and lets the user try again', () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  // jsdom tells of each fault itself, too.
+  window.addEventListener('error', (event) => event.preventDefault());
   let isBroken = true;
   const Part = () => {
     if (isBroken) throw new Error('No luck.');
