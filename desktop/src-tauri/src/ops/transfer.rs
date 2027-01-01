@@ -75,6 +75,15 @@ pub struct Done {
     pub log: Log,
 }
 
+/// What became of a copy that went to its place at once.
+enum Straight {
+    Done,
+    /// The work was ended.
+    Ended,
+    /// There is something of that name by now.
+    Taken,
+}
+
 /// Where something goes.
 enum Way {
     /// Nothing was there.
@@ -512,9 +521,20 @@ impl<'a> Transfer<'a> {
 
     /// Copies under a temporary name, looks whether all is right, and gives the copy its real name.
     /// `None` if the work was ended, or the user wants to skip it after all.
-    fn copy(&self, item: &Found, folder: &Path, way: Way, counted: &Counted) -> Result<Option<(PathBuf, Option<Old>)>, String> {
+    fn copy(&self, item: &Found, folder: &Path, mut way: Way, counted: &Counted) -> Result<Option<(PathBuf, Option<Old>)>, String> {
         let is_link = files::kind_of(&item.about) == Kind::Link;
         let name = files::name_of(&item.path);
+        if let Way::Put(to) = &way {
+            // A small file is there in one go: another name first would take twice as long.
+            if cfg!(windows) && !is_link && !self.has_twins && item.about.len() < LARGE {
+                let to = to.clone();
+                match self.copy_straight(item, &to, counted)? {
+                    Straight::Done => return Ok(Some((to, None))),
+                    Straight::Ended => return Ok(None),
+                    Straight::Taken => way = self.way(item, &to),
+                }
+            }
+        }
         let mut tries = 0;
         let mut part = loop {
             tries += 1;
@@ -558,6 +578,46 @@ impl<'a> Transfer<'a> {
             Err(Failure::Words(reason)) => Err(reason),
             Err(Failure::OtherDrive(to)) => Err(format!("“{}” could not be made.", files::name_of(&to))),
         }
+    }
+
+    /// Copies to its place at once, if that is free. Windows leaves nothing there when it fails.
+    fn copy_straight(&self, item: &Found, to: &Path, counted: &Counted) -> Result<Straight, String> {
+        let is_first = self.claims(to);
+        let free = || {
+            if is_first {
+                self.unclaims(to);
+            }
+        };
+        match files::copy_file(&item.path, to, item.about.len(), counted) {
+            Ok(true) => {}
+            Ok(false) => {
+                free();
+                return Ok(Straight::Ended);
+            }
+            Err(error) => {
+                free();
+                return if error.kind() == ErrorKind::AlreadyExists { Ok(Straight::Taken) } else { Err(files::in_words(&error, &item.path)) };
+            }
+        }
+        // From here on it is a file of ours, which goes again unless all is right.
+        let mut part = Part::new(to.to_path_buf());
+        if self.verifies {
+            let problem = match files::is_same_content(&item.path, to, counted) {
+                Ok(Some(true)) => None,
+                Ok(Some(false)) => Some(Err(format!("The copy of “{}” was not the same as the file, and was removed. Try again.", files::name_of(to)))),
+                Ok(None) => Some(Ok(Straight::Ended)),
+                Err(error) => Some(Err(files::in_words(&error, &item.path))),
+            };
+            if let Some(problem) = problem {
+                free();
+                return problem;
+            }
+        }
+        if self.is_move {
+            files::keep_created(&item.about, to);
+        }
+        part.is_settled = true;
+        Ok(Straight::Done)
     }
 
     /// Gives its path to what is ready at `new`: a copy under its temporary name, or the moved file itself.
