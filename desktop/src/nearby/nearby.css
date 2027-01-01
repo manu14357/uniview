@@ -1,0 +1,384 @@
+/* Sending files to other computers in the network. Its colours are those of app.css. */
+
+.nearby {
+  width: 560px;
+}
+
+.nearby p,
+.nearby-ask p {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.nearby-turn {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 14px;
+}
+
+.nearby-turn strong {
+  font-weight: 600;
+}
+
+.nearby-switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--border-strong);
+  transition: background 0.15s;
+}
+
+.nearby-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+
+.nearby-switch[aria-checked='true'] {
+  background: var(--accent);
+}
+
+.nearby-switch[aria-checked='true']::after {
+  transform: translateX(18px);
+}
+
+.nearby-switch:disabled {
+  opacity: 0.5;
+}
+
+.modal .nearby-switch:focus-visible {
+  outline-offset: 2px;
+}
+
+.nearby .nearby-problem {
+  margin-top: 12px;
+  color: var(--document);
+}
+
+/* ---------- Computers ---------- */
+
+.nearby .nearby-none {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 11px;
+  text-align: center;
+}
+
+.nearby .nearby-hint {
+  margin-top: 8px;
+  font-size: 0.93em;
+}
+
+.nearby-others {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nearby-other {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 100%;
+  min-height: 52px;
+  padding: 8px 13px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--side);
+  text-align: left;
+}
+
+button.nearby-other:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nearby-other svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.nearby-other > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.nearby-other strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nearby-other small {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+/* ---------- On their way ---------- */
+
+.nearby-cards {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  list-style: none;
+  overflow: hidden;
+}
+
+.nearby-card {
+  padding: 8px 8px 10px 14px;
+}
+
+.nearby-card + .nearby-card {
+  border-top: 1px solid var(--border);
+}
+
+.nearby-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+}
+
+.nearby-title strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nearby-good,
+.nearby-bad {
+  display: grid;
+  flex: none;
+  color: var(--sheet);
+}
+
+.nearby-bad {
+  color: var(--document);
+}
+
+.nearby .nearby-tool {
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+}
+
+.nearby-code {
+  display: block;
+  margin: 10px 0;
+  color: var(--accent);
+  font-size: 2.5em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-align: center;
+  user-select: text;
+}
+
+.nearby-bar {
+  height: 6px;
+  margin: 6px 6px 7px 0;
+  border-radius: 3px;
+  background: var(--press);
+  overflow: hidden;
+}
+
+.nearby-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.nearby-numbers {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 6px;
+  color: var(--muted);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+}
+
+.nearby-numbers span:last-child {
+  flex: none;
+}
+
+.nearby .nearby-question {
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+}
+
+.nearby-answers {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  margin: 12px 0 10px;
+}
+
+.nearby .nearby-warning {
+  display: flex;
+  gap: 9px;
+  margin: 6px 6px 0 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--document) 10%, transparent);
+  color: var(--text);
+}
+
+.nearby-warning svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--document);
+}
+
+/* ---------- Settings ---------- */
+
+.nearby-settings {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.nearby-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.nearby-row > span:first-child {
+  color: var(--muted);
+}
+
+.nearby-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nearby-folder svg {
+  flex: none;
+  color: var(--muted);
+}
+
+/* The end of a path says more than its start. */
+.nearby-folder > span {
+  flex: 1;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+}
+
+.nearby-trusted {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nearby-trusted li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 27px;
+}
+
+.nearby-trusted span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nearby-trusted small {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+/* ---------- A request ---------- */
+
+.nearby-ask {
+  width: 440px;
+}
+
+.nearby-ask .nearby-amount {
+  margin-top: 6px;
+}
+
+.nearby-names {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--side);
+  list-style: none;
+}
+
+.nearby-names li {
+  overflow: hidden;
+  font-weight: 550;
+  line-height: 1.7;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nearby-names .nearby-more {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.nearby-ask .nearby-code {
+  margin: 16px 0;
+}
+
+.nearby-tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ---------- While the panel is closed ---------- */
+
+.nearby-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.nearby-status:hover {
+  background: var(--hover);
+}
