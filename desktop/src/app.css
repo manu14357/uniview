@@ -413,6 +413,84 @@ button {
   display: none;
 }
 
+/* The panes with folders, and the preview beside them. */
+.desk {
+  flex-direction: row;
+}
+
+.panes {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.panes-above {
+  flex-direction: column;
+}
+
+.pane-place {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.preview-place {
+  display: flex;
+  flex: none;
+  max-width: 60%;
+}
+
+.preview-place .details {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border-left: 0;
+}
+
+.edge {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  background: var(--border);
+  touch-action: none;
+}
+
+.edge-across {
+  width: 1px;
+  cursor: col-resize;
+}
+
+.edge-down {
+  height: 1px;
+  cursor: row-resize;
+}
+
+/* Easier to take hold of than it looks. */
+.edge::after {
+  position: absolute;
+  inset: 0 -4px;
+  content: '';
+}
+
+.edge-down::after {
+  inset: -4px 0;
+}
+
+.edge:hover,
+.edge:active {
+  background: var(--accent);
+}
+
+:root[data-still] *,
+:root[data-still] *::before,
+:root[data-still] *::after {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}
+
 /* A viewer keeps its size while another tab is shown, and need not draw again. */
 .layer[data-away] {
   visibility: hidden;
@@ -1783,6 +1861,8 @@ button {
 }
 
 @media (width < 860px) {
+  .preview-place,
+  .panes + .edge,
   .details,
   .search-below,
   .file-facts {

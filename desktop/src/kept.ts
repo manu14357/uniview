@@ -13,5 +13,11 @@ export function useKept<T>(name: string, first: T): [T, (change: T | ((now: T) =
     }
   });
   useEffect(() => localStorage.setItem(name, JSON.stringify(value)), [name, value]);
+  // Another window of the app may change it, too.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => event.key === name && event.newValue !== null && setValue(JSON.parse(event.newValue) as T);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [name]);
   return [value, setValue];
 }
