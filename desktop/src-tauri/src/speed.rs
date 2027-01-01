@@ -43,7 +43,7 @@ struct Amounts {
     large: u64,
 }
 
-const USUAL: Amounts = Amounts { many: 10_000, folders: 100, small: 1_000, large: 256 << 20 };
+const USUAL: Amounts = Amounts { many: 5_000, folders: 50, small: 500, large: 256 << 20 };
 
 /// Times this computer, and tells each result by the event `speed`.
 #[tauri::command]
@@ -59,12 +59,29 @@ pub async fn test_speed(app: AppHandle) -> Result<Vec<Speed>, String> {
 /// A new folder that is removed in the end, also when something fails.
 struct Own(PathBuf);
 
+const OWN: &str = "uniview-speed-";
+
+/// Removes what stayed there when the app was ended in the middle of a test.
+pub fn tidy() {
+    tidy_in(&std::env::temp_dir());
+}
+
+fn tidy_in(place: &Path) {
+    for folder in fs::read_dir(place).into_iter().flatten().flatten() {
+        let name = folder.file_name().to_string_lossy().into_owned();
+        let is_own = name.strip_prefix(OWN).is_some_and(|rest| rest.len() == 16 && rest.bytes().all(|letter| letter.is_ascii_hexdigit()));
+        if is_own && folder.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = fs::remove_dir_all(folder.path());
+        }
+    }
+}
+
 impl Own {
     fn new(place: &Path) -> io::Result<Self> {
         for _ in 0..16 {
             let mut bytes = [0u8; 8];
             getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-            let path = place.join(format!("uniview-speed-{:016x}", u64::from_le_bytes(bytes)));
+            let path = place.join(format!("{OWN}{:016x}", u64::from_le_bytes(bytes)));
             match fs::create_dir(&path) {
                 Ok(()) => return Ok(Self(path)),
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
@@ -300,5 +317,18 @@ mod tests {
     fn takes_the_time_in_the_middle() {
         assert_eq!(middle(vec![9.0, 1.0, 2.0]), 2.0);
         assert_eq!(middle(Vec::new()), 0.0);
+    }
+
+    #[test]
+    fn removes_only_what_is_its_own() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["uniview-speed-0123456789abcdef", "uniview-speed-mine", "other"] {
+            fs::create_dir(folder.path().join(name)).unwrap();
+            fs::write(folder.path().join(name).join("a.txt"), "a").unwrap();
+        }
+        tidy_in(folder.path());
+        let mut left: Vec<_> = fs::read_dir(folder.path()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["other", "uniview-speed-mine"]);
     }
 }

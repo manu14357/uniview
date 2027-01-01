@@ -276,7 +276,7 @@ fn build_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .title("UniView")
         .inner_size(1360.0, 860.0)
-        .min_inner_size(640.0, 420.0)
+        .min_inner_size(480.0, 360.0)
         // Shown once the page is drawn, so that it does not flash.
         .visible(false)
         // Links in documents open in the browser and not in place of the app.
@@ -415,6 +415,7 @@ fn main() {
             app.set_menu(menu(app.handle())?)?;
             std::thread::spawn(send::tidy);
             std::thread::spawn(archive::tidy);
+            std::thread::spawn(speed::tidy);
             let index = Index::new(app.path().app_local_data_dir()?.join("parts"));
             app.manage(index);
             app.manage(Finder::new(folders::roots().into_iter().map(|root| root.path).chain(std::env::home_dir()).collect()));
