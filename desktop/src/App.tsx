@@ -20,6 +20,7 @@ import { Details } from './Details';
 import { isDraggingOut } from './drag';
 import { Edge } from './Edge';
 import { FileView } from './FileView';
+import { Guard } from './Guard';
 import { CloseIcon } from './icons';
 import { useKept } from './kept';
 import { canShow, collator, isArchive } from './kinds';
@@ -689,59 +690,61 @@ export function App({ start }: { start: Start }) {
                           />
                         ),
                         <div key={id} data-part={id} className="pane-place" style={folderTab.panes.length > 1 ? { flex: `${i === 0 ? settings.paneShare : 100 - settings.paneShare} 1 0` } : undefined} onPointerDownCapture={() => !isActive && change({ do: 'pane', at: i })}>
-                          {pane.path === null ? (
-                            <Home
-                              places={places}
-                              drives={drives}
-                              pinned={pinned}
-                              recent={recent}
-                              theme={theme}
-                              settings={settings}
-                              onGo={go}
-                              onOpen={(entry) => goTo(entry.path)}
-                              onOpenFiles={pickFiles}
-                              onOpenFolder={pickFolder}
-                              onForgetRecent={() => setRecent([])}
-                              onMenu={entryMenu}
-                              dropTarget={dropIn(id)}
-                              onProblem={say}
-                            />
-                          ) : (
-                            <FolderPane
-                              ref={(handle) => void (handle ? handles.current.set(id, handle) : handles.current.delete(id))}
-                              id={id}
-                              path={pane.path}
-                              separator={start.separator}
-                              theme={theme}
-                              settings={settingsFor(pane.path)}
-                              onSettings={onSettings}
-                              view={viewOf(pane.path)}
-                              onView={(next) => changeView(pane.path!, next)}
-                              history={pane}
-                              onBack={() => change({ do: 'back' })}
-                              onForward={() => change({ do: 'forward' })}
-                              onGo={goTo}
-                              onOpen={open}
-                              isActive={isActive}
-                              onActive={() => !isActive && change({ do: 'pane', at: i })}
-                              isPinned={pinned.includes(pane.path)}
-                              onPin={() => togglePin(pane.path!)}
-                              wanted={wanted[id] ?? NO_PATHS}
-                              onSelection={(nowSelected, nowListing) => setSeen((now) => ({ ...now, [id]: { selected: nowSelected, listing: nowListing } }))}
-                              turn={turn}
-                              renaming={isActive ? renaming : null}
-                              onRename={work.rename}
-                              onRenameEnd={() => setRenaming(null)}
-                              cut={work.cut}
-                              actions={actions}
-                              onMenu={(at, entry) => {
-                                menuAt.current = at;
-                                setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
-                              }}
-                              onProblem={say}
-                              dropTarget={dropIn(id)}
-                            />
-                          )}
+                          <Guard name="This folder" of={pane.path}>
+                            {pane.path === null ? (
+                              <Home
+                                places={places}
+                                drives={drives}
+                                pinned={pinned}
+                                recent={recent}
+                                theme={theme}
+                                settings={settings}
+                                onGo={go}
+                                onOpen={(entry) => goTo(entry.path)}
+                                onOpenFiles={pickFiles}
+                                onOpenFolder={pickFolder}
+                                onForgetRecent={() => setRecent([])}
+                                onMenu={entryMenu}
+                                dropTarget={dropIn(id)}
+                                onProblem={say}
+                              />
+                            ) : (
+                              <FolderPane
+                                ref={(handle) => void (handle ? handles.current.set(id, handle) : handles.current.delete(id))}
+                                id={id}
+                                path={pane.path}
+                                separator={start.separator}
+                                theme={theme}
+                                settings={settingsFor(pane.path)}
+                                onSettings={onSettings}
+                                view={viewOf(pane.path)}
+                                onView={(next) => changeView(pane.path!, next)}
+                                history={pane}
+                                onBack={() => change({ do: 'back' })}
+                                onForward={() => change({ do: 'forward' })}
+                                onGo={goTo}
+                                onOpen={open}
+                                isActive={isActive}
+                                onActive={() => !isActive && change({ do: 'pane', at: i })}
+                                isPinned={pinned.includes(pane.path)}
+                                onPin={() => togglePin(pane.path!)}
+                                wanted={wanted[id] ?? NO_PATHS}
+                                onSelection={(nowSelected, nowListing) => setSeen((now) => ({ ...now, [id]: { selected: nowSelected, listing: nowListing } }))}
+                                turn={turn}
+                                renaming={isActive ? renaming : null}
+                                onRename={work.rename}
+                                onRenameEnd={() => setRenaming(null)}
+                                cut={work.cut}
+                                actions={actions}
+                                onMenu={(at, entry) => {
+                                  menuAt.current = at;
+                                  setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
+                                }}
+                                onProblem={say}
+                                dropTarget={dropIn(id)}
+                              />
+                            )}
+                          </Guard>
                         </div>,
                       ];
                     })}
@@ -767,7 +770,9 @@ export function App({ start }: { start: Start }) {
                   <>
                     <Edge label="Width of the preview" onStart={() => (startedWidth.current = settings.previewWidth)} onMove={(by) => onSettings({ previewWidth: Math.min(900, Math.max(240, startedWidth.current - by)) })} />
                     <div className="preview-place" style={{ width: settings.previewWidth }}>
-                      <Details entry={selected.length === 1 ? selected[0] : null} many={selected} theme={theme} revealLabel={revealLabel} onOpen={(entry) => open([entry], listing?.entries)} onReveal={reveal} onCopyPath={copyPath} onCopy={copyText} />
+                      <Guard name="The preview" of={selected[0]?.path}>
+                        <Details entry={selected.length === 1 ? selected[0] : null} many={selected} theme={theme} revealLabel={revealLabel} onOpen={(entry) => open([entry], listing?.entries)} onReveal={reveal} onCopyPath={copyPath} onCopy={copyText} />
+                      </Guard>
                     </div>
                   </>
                 )}
@@ -776,21 +781,23 @@ export function App({ start }: { start: Start }) {
             {tabs.all.map((one) =>
               one.kind === 'file' && live.has(one.id) ? (
                 <div key={one.id} className="layer" data-away={tab.id !== one.id || undefined}>
-                  <FileView
-                    entry={one.entry}
-                    others={one.others}
-                    theme={theme}
-                    revealLabel={revealLabel}
-                    onStep={stepFile}
-                    onFolder={() => go(folderOf(one.entry))}
-                    onReveal={reveal}
-                    onCopyPath={copyPath}
-                    onElsewhere={openElsewhere}
-                    hasProperties={settings.hasFileProperties}
-                    onProperties={() => onSettings({ hasFileProperties: !settings.hasFileProperties })}
-                    onCopy={copyText}
-                    onProblem={say}
-                  />
+                  <Guard name="This file" of={one.entry.path}>
+                    <FileView
+                      entry={one.entry}
+                      others={one.others}
+                      theme={theme}
+                      revealLabel={revealLabel}
+                      onStep={stepFile}
+                      onFolder={() => go(folderOf(one.entry))}
+                      onReveal={reveal}
+                      onCopyPath={copyPath}
+                      onElsewhere={openElsewhere}
+                      hasProperties={settings.hasFileProperties}
+                      onProperties={() => onSettings({ hasFileProperties: !settings.hasFileProperties })}
+                      onCopy={copyText}
+                      onProblem={say}
+                    />
+                  </Guard>
                 </div>
               ) : null,
             )}

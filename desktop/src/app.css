@@ -1843,6 +1843,11 @@ button {
   box-shadow: var(--shadow-lg);
 }
 
+/* A part that failed. */
+.guard {
+  background: var(--bg);
+}
+
 /* ---------- A small window ---------- */
 
 @media (width < 1080px) {
