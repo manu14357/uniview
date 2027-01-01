@@ -1,0 +1,182 @@
+/* Colour tags: dots behind names, the list in the sidebar, and the dialog with the tagged files. */
+
+.tags-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14);
+}
+
+.tags-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+/* Several lie over each other, so that the name keeps its room. */
+.tags-dots .tags-dot + .tags-dot {
+  margin-left: -3px;
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+
+.pane-hold > .tags-dots {
+  margin-left: -4px;
+}
+
+.pane-card-name:has(> .tags-dots) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.pane-card-name:has(> .tags-dots) > .card-name {
+  width: auto;
+  min-width: 0;
+}
+
+/* As far down as the name. */
+.pane-card-name > .tags-dots {
+  margin-top: 7px;
+}
+
+.pane-grid-small .pane-card-name > .tags-dots {
+  margin-top: 3px;
+}
+
+/* On the wall of photos names only show below the pointer, but a tag is there to be seen. */
+.photo:has(.tags-dots) .photo-words {
+  opacity: 1;
+}
+
+.photo-words > .tags-dots {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+/* ---------- In the sidebar ---------- */
+
+.tags-list .tags-dot {
+  margin: 0 4.5px;
+}
+
+.tags-name {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tags-list .tags-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Tagged files ---------- */
+
+.tags-dialog {
+  width: min(820px, calc(100vw - 32px));
+}
+
+.tags-inner {
+  display: flex;
+  flex-direction: column;
+  height: min(640px, calc(100vh - 34px));
+  overflow: hidden;
+}
+
+.tags-chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 12px;
+}
+
+.chip > .tags-dot {
+  margin: 0 3px 0 -2px;
+}
+
+.tags-files {
+  position: relative;
+  flex: 1;
+  min-height: 90px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden auto;
+}
+
+.tags-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+}
+
+.tags-row:hover {
+  background: var(--hover);
+}
+
+.tags-open {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 3fr) minmax(0, 3fr) 76px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 12px;
+  white-space: nowrap;
+}
+
+.tags-place,
+.tags-about {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.93em;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.tags-about {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tags-row[data-gone] .tags-open {
+  opacity: 0.55;
+}
+
+.tags-row .tags-tool {
+  width: 27px;
+  height: 27px;
+}
+
+.tags-none {
+  margin: 0;
+  padding: 26px 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tags-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  color: var(--muted);
+}
+
+.tags-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
