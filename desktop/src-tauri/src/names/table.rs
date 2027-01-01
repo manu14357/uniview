@@ -149,6 +149,11 @@ impl Names {
         std::str::from_utf8(self.name_bytes(at as usize)).unwrap_or_default()
     }
 
+    /// A drive, which has no folder above.
+    pub fn is_root(&self, at: usize) -> bool {
+        self.parents[at] == NOTHING
+    }
+
     pub fn flags(&self, at: usize) -> u8 {
         self.flags[at]
     }

@@ -173,6 +173,9 @@ impl<'a> Hunt<'a> {
             }
             self.class_of(name).unwrap_or(CONTAINS)
         };
+        if names.is_root(at) {
+            return;
+        }
         best.found += 1;
         // Most are out by this alone.
         let rank = u64::from(class) << 57;

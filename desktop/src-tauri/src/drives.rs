@@ -1,5 +1,7 @@
 //! The drives of this computer, and what kind of drive a path is on.
 
+#[cfg(any(test, not(windows)))]
+use std::path::Path;
 use std::path::PathBuf;
 
 use serde::Serialize;
