@@ -1,4 +1,7 @@
 {
   "extends": "../tsconfig.json",
-  "include": ["src", "../src"]
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src", "../src", "../tests/unit/desktop-*"]
 }

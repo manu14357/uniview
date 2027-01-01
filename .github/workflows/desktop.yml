@@ -19,7 +19,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'tests/unit/desktop*', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 permissions:
