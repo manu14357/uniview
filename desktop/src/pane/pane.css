@@ -1,0 +1,845 @@
+/* A folder: its bars, and its files in four views. The look is that of app.css. */
+
+.pane {
+  position: relative;
+  min-width: 0;
+}
+
+/* Each bar is as narrow as its pane, whatever the window is. Menus are outside of it: they are placed in the window. */
+.pane-top {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  container: pane-top / inline-size;
+}
+
+/* Only one of two panes has the keys. */
+.pane:not([data-active]) .pane-top {
+  opacity: 0.72;
+}
+
+.pane:not([data-active]) .pane-scroll {
+  --pane-selected: var(--hover);
+}
+
+.pane [data-target] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background-color: var(--accent-soft);
+}
+
+/* ---------- Path and search ---------- */
+
+.pane-bar {
+  min-width: 0;
+}
+
+.pane .step button,
+.pane-step-button {
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.pane .step button[aria-current] {
+  color: var(--text);
+}
+
+.pane-step-more {
+  flex: none;
+}
+
+.pane-path-typed {
+  position: relative;
+  overflow: visible;
+}
+
+.pane-suggestions {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 5px);
+  right: -1px;
+  left: -1px;
+  max-height: 380px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden auto;
+  cursor: default;
+}
+
+.pane-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+}
+
+.pane-suggestion svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.pane-suggestion span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-suggestion:hover {
+  background: var(--hover);
+}
+
+.pane-suggestion[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pane-search button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- Commands ---------- */
+
+.pane-commands {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 10px 4px;
+  overflow: hidden;
+}
+
+.pane .pane-command {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.pane .pane-sizes {
+  width: 20px;
+}
+
+.pane-view-wide {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.pane-view-narrow {
+  display: none;
+}
+
+.pane-filters {
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.pane-filters::-webkit-scrollbar {
+  display: none;
+}
+
+@container pane-top (width < 780px) {
+  .pane-command .pane-command-text {
+    display: none;
+  }
+
+  .pane-search {
+    flex-basis: 220px;
+  }
+}
+
+@container pane-top (width < 620px) {
+  .pane-view-wide {
+    display: none;
+  }
+
+  .pane-view-narrow {
+    display: inline-flex;
+  }
+
+  .pane-search .search-below {
+    display: none;
+  }
+
+  .pane .pane-search {
+    flex-basis: 150px;
+    min-width: 76px;
+  }
+
+  .pane .pane-bar {
+    gap: 5px;
+  }
+}
+
+@container pane-top (width < 520px) {
+  /* It is in the menu of the folder, too. */
+  .pane .pane-bar [aria-label='Pin this folder'] {
+    display: none;
+  }
+}
+
+@container pane-top (width < 440px) {
+  .pane-commands .bar-line {
+    display: none;
+  }
+}
+
+/* ---------- Files ---------- */
+
+.pane-files {
+  position: relative;
+  min-height: 0;
+}
+
+.pane-scroll {
+  --pane-selected: var(--accent-soft);
+
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.pane .pane-scroll:focus-visible {
+  outline: none !important;
+}
+
+.pane .pane-scroll[data-target] {
+  background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.pane-scroll[data-flow='sideways'] {
+  flex-direction: row;
+  overflow: auto hidden;
+}
+
+.pane-grid {
+  scrollbar-gutter: stable;
+}
+
+.pane-sheet {
+  position: relative;
+  flex: 1 0 auto;
+}
+
+.pane-row,
+.pane-card {
+  position: absolute;
+  contain: layout style;
+}
+
+.pane .pane-row {
+  grid-template-columns: var(--pane-columns);
+}
+
+.pane .pane-row-small {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pane-row[aria-selected='true'],
+.pane-card[aria-selected='true'] {
+  background: var(--pane-selected);
+}
+
+.pane-scroll:focus-visible [data-at] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+:root[data-stripes]:not([data-stripes='false']) .pane-details .pane-row[data-odd]:not([aria-selected='true'], :hover, [data-target]) {
+  background: color-mix(in srgb, var(--side) 75%, transparent);
+}
+
+.pane [data-index][data-hidden],
+.pane [data-index][data-cut] {
+  opacity: 0.5;
+}
+
+/* The field for the name and what it says stand over the rows below. */
+.pane [data-index][data-naming] {
+  z-index: 3;
+  overflow: visible;
+  opacity: 1;
+}
+
+.pane-cell-name,
+.pane-hold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pane .row > .pane-cell-name {
+  color: var(--text);
+}
+
+.pane-row[data-naming] .pane-cell-name,
+.pane-row[data-naming] .pane-hold {
+  flex: 1;
+  overflow: visible;
+}
+
+.pane-row .row-place {
+  flex: 1 1 0;
+  min-width: 60px;
+}
+
+.pane-number {
+  text-align: right;
+}
+
+.pane-row > span {
+  font-variant-numeric: tabular-nums;
+}
+
+.pane-name {
+  white-space: nowrap;
+}
+
+.pane[data-opens='click'] .pane-hold:hover .pane-name,
+.pane[data-opens='click'] .pane-card:hover .pane-name {
+  text-decoration: underline;
+}
+
+.pane-link {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  vertical-align: -2px;
+}
+
+.pane-heading {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.pane-heading em {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 500;
+}
+
+/* As long as its group, so that the heading goes away with the last of its files. */
+.pane-block {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.pane-scroll[data-flow='sideways'] .pane-block {
+  top: 4px;
+  right: auto;
+}
+
+.pane-scroll[data-flow='sideways'] .pane-heading {
+  left: 0;
+  width: fit-content;
+}
+
+.pane-band {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+.pane-band[hidden] {
+  display: none;
+}
+
+/* ---------- Details ---------- */
+
+.pane-details {
+  overflow: auto;
+}
+
+.pane-details .pane-sheet,
+.pane .pane-heads {
+  min-width: var(--pane-least);
+}
+
+.pane .pane-heads {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  grid-template-columns: var(--pane-columns);
+  height: 32px;
+  padding: 0 18px;
+  background: var(--bg);
+}
+
+.pane-head {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.pane .pane-head button {
+  flex: 1;
+  min-width: 0;
+  height: 31px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane .pane-head[data-column='size'] button {
+  text-align: right;
+}
+
+.pane-head[data-pulled] {
+  z-index: 1;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.pane-edge {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: -12px;
+  bottom: 4px;
+  width: 11px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-edge::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 5px;
+  width: 1px;
+  background: var(--border);
+}
+
+.pane-edge:hover::after,
+.pane-edge:active::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+.pane-head-line {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.pane-head-line[hidden] {
+  display: none;
+}
+
+/* ---------- Pictures ---------- */
+
+.pane-card-tile {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+}
+
+.pane-card-name {
+  flex: none;
+  max-width: 100%;
+}
+
+.pane-card[data-naming] .pane-card-name {
+  width: 100%;
+}
+
+.pane-card .card-name {
+  display: block;
+}
+
+.pane-card .card-about {
+  flex: none;
+}
+
+.pane-grid-large .tile,
+.pane-grid-huge .tile {
+  max-width: none;
+}
+
+.pane-grid-small .pane-card {
+  padding: 5px;
+  border-radius: 9px;
+}
+
+.pane-grid-small .card-name {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pane-grid-small .badge-large {
+  gap: 3px;
+  font-size: 13px;
+}
+
+.pane-grid-small .badge-large .badge-logo {
+  width: 34px;
+  height: 24px;
+}
+
+.pane-grid-small .badge-large .badge-logo + .badge-text {
+  font-size: 10px;
+}
+
+/* ---------- Columns ---------- */
+
+.pane-columns {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto hidden;
+}
+
+.pane-column {
+  display: flex;
+  flex: 0 0 248px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+
+.pane-column:not([data-current]) .pane-scroll {
+  --pane-selected: var(--press);
+}
+
+.pane-column-note {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  left: 14px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.pane-facts {
+  position: relative;
+  flex-basis: 290px;
+  align-items: stretch;
+  gap: 12px;
+  padding: 16px;
+  border-right: 0;
+  overflow: hidden auto;
+}
+
+.pane-facts-picture {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  height: 210px;
+}
+
+.pane-facts-picture .tile {
+  max-width: none;
+}
+
+.pane-facts h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.pane-facts dl {
+  margin: 0;
+}
+
+.pane-facts dl > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.pane-facts dt {
+  color: var(--muted);
+}
+
+.pane-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Changing a name ---------- */
+
+.pane-name-field {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 60px;
+  text-align: left;
+}
+
+.pane-name-field input {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  user-select: text;
+}
+
+.pane .pane-name-field input[aria-invalid] {
+  border-color: var(--document);
+  outline-color: var(--document);
+}
+
+.pane-name-problem {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  max-width: 300px;
+  padding: 6px 10px;
+  border: 1px solid var(--document);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 12.5px;
+  font-weight: 400;
+  white-space: normal;
+}
+
+/* ---------- At the bottom, and when there are no files ---------- */
+
+.pane-foot {
+  gap: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pane-foot-counts {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pane-foot-counts span + span::before {
+  content: '·';
+  margin: 0 7px;
+}
+
+.pane-foot .link {
+  flex: none;
+}
+
+.pane-foot-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.pane-scroll .nothing .button {
+  margin-top: 10px;
+}
+
+/* A quick answer shows no sign of waiting. */
+.pane-late {
+  animation: pane-late 0.2s step-end 0.2s backwards;
+}
+
+@keyframes pane-late {
+  from {
+    opacity: 0;
+  }
+
+  1% {
+    opacity: 1;
+  }
+}
+
+/* ---------- Photos ---------- */
+
+/* What is at the top stays there by itself when the lines change (Scroller.tsx). */
+.pane-wall {
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}
+
+.photo,
+.photo-folder {
+  position: absolute;
+  contain: layout style;
+}
+
+.photo {
+  border-radius: 7px;
+}
+
+.photo .photo-picture {
+  position: absolute;
+  inset: 0;
+  max-width: none;
+  border: 0;
+  border-radius: inherit;
+}
+
+.photo .photo-picture canvas {
+  padding: 0;
+  object-fit: cover;
+}
+
+.photo .photo-picture canvas[hidden] {
+  display: none;
+}
+
+.photo:hover .photo-picture {
+  filter: brightness(1.05);
+}
+
+.photo[aria-selected='true'] {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.pane:not([data-active]) .photo[aria-selected='true'] {
+  box-shadow: 0 0 0 3px var(--border-strong);
+}
+
+.pane-scroll:focus-visible .photo[data-at] {
+  box-shadow: 0 0 0 3px var(--accent), inset 0 0 0 2px var(--bg);
+}
+
+.pane-scroll:focus-visible .photo[data-at][aria-selected='false'] {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.photo-film {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(4 7 12 / 0.55);
+  color: #ffffff;
+  pointer-events: none;
+}
+
+/* The name is there when it is asked for, so that the pictures are seen first. */
+.photo-words {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 9px 6px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(transparent, rgb(4 7 12 / 0.68));
+  color: #ffffff;
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.photo:is(:hover, [aria-selected='true'], [data-naming], [data-plain]) .photo-words {
+  opacity: 1;
+}
+
+.photo[data-plain] .photo-words {
+  background: none;
+  color: var(--text);
+}
+
+.photo[data-naming] .photo-words {
+  pointer-events: auto;
+}
+
+.photo-name,
+.photo-place,
+.photo-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photo-place {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.photo-folder {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.photo-folder:hover {
+  background: var(--hover);
+}
+
+.photo-folder[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--pane-selected);
+}
+
+.photo-folder[data-naming] .pane-hold {
+  flex: 1;
+}
+
+.photos-others {
+  flex: none;
+  margin: 0;
+  padding: 4px 14px 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
