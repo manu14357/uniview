@@ -42,6 +42,15 @@ describe('finding by a few letters', () => {
   });
 });
 
+it('goes to a path that is typed', () => {
+  const first = (words: string) => findChoices([], words, []).hits[0]?.choice.path;
+  expect(first('c:\\Work\\Parts')).toBe('c:\\Work\\Parts');
+  expect(first(' "\\\\server\\work" ')).toBe('\\\\server\\work');
+  expect(first('/Users/ada')).toBe('/Users/ada');
+  expect(first('D:')).toBe('D:');
+  expect(first('copy')).toBeUndefined();
+});
+
 describe('what work on files says', () => {
   const job = (more: Partial<Job> = {}): Job => ({ id: 1, kind: 'copy', state: 'running', place: 'C:\\Parts', current: '', files: 0, allFiles: 1204, bytes: 0, allBytes: 8e9, speed: 0, ms: 0, question: null, problems: [], made: [], skipped: 0, ...more });
   it('in words', () => {

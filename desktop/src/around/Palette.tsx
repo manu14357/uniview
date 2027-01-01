@@ -83,7 +83,7 @@ export function Palette({ actions, places, onGo, onClose }: PaletteProps) {
             aria-controls="palette-list"
             aria-activedescendant={hits[at] ? `palette-${at}` : undefined}
             aria-label="Find a command or a place"
-            placeholder="Find a command or a place"
+            placeholder="Find a command or a place, or type a path"
             spellCheck={false}
             autoComplete="off"
             value={words}

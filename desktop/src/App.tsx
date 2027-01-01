@@ -860,7 +860,7 @@ export function App({ start }: { start: Start }) {
             }}
           />
         )}
-        {front === 'palette' && <Palette actions={actions.filter(({ id }) => id !== 'palette')} places={[...places, ...drives, ...pinned.map((folder) => ({ name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, path: folder }))]} onGo={(to) => go(to)} onClose={() => setFront(null)} />}
+        {front === 'palette' && <Palette actions={actions.filter(({ id }) => id !== 'palette')} places={[...places, ...drives, ...pinned.map((folder) => ({ name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, path: folder }))]} onGo={(to) => goTo(to)} onClose={() => setFront(null)} />}
         {front === 'find-everywhere' && (
           <FindEverywhere
             onOpen={(entry) => {

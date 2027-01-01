@@ -45,8 +45,13 @@ export function findChoices(choices: readonly Choice[], words: string, used: rea
     const rest = choices.filter(({ id }) => !used.includes(id));
     return { hits: [...last, ...rest].map((choice) => ({ choice, marks: [], aboutMarks: [] })), recent: last.length };
   }
+  const typed = words.trim().replace(/^"|"$/g, '');
   const found: (Hit & { score: number })[] = [];
+  // Such as `C:\Work`, `\\server\share` or `/Users`.
+  if (/^([a-z]:([\\/]|$)|\\\\|\/)/i.test(typed)) found.push({ choice: { id: `place:${typed}`, label: `Go to ${typed}`, path: typed }, marks: [], aboutMarks: [], score: Infinity });
   for (const choice of choices) {
+    // It is the first one already.
+    if (found[0]?.choice.id === choice.id) continue;
     const own = scoreOf(words, choice.label);
     const beside = own || !choice.about ? null : scoreOf(words, choice.about);
     if (!own && !beside) continue;

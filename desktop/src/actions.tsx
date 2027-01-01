@@ -194,6 +194,8 @@ export function actionsOf(desk: Desk): Action[] {
     add('move-other', 'Move to the other pane', () => other && void work.put(paths, other, true), { isOff: none || !other || isFixed });
     add('compare', 'Compare the two panes…', () => tell('compare'), { isOff: !other });
   }
+  // Home has no line for an address: the list of commands takes one.
+  if (!pane) add('address', 'Type an address', () => tell('palette'));
   if (!desk.isFile) {
     add('back', 'Back', () => tell('back'), { isOff: pane ? !pane.canBack : false });
     add('forward', 'Forward', () => tell('forward'), { isOff: pane ? !pane.canForward : false });
