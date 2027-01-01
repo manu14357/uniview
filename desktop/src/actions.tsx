@@ -37,9 +37,43 @@ export interface Desk {
   tell: (what: Told) => void;
 }
 export type Told =
-  | 'quick-look' | 'select-all' | 'select-none' | 'select-others' | 'select-same' | 'measure' | 'pin' | 'refresh' | 'back' | 'forward' | 'up' | 'home' | 'address' | 'search'
-  | 'basket' | 'disk-use' | 'tagged' | 'find-everywhere' | 'nearby' | 'receive' | 'system-menu'
-  | 'new-tab' | 'new-window' | 'tab-to-window' | 'close-tab' | 'reopen-tab' | 'duplicate-tab' | 'next-tab' | 'previous-tab' | 'split' | 'other-pane' | 'swap-panes' | 'compare' | 'open-files' | 'palette' | 'settings' | 'full-screen';
+  | 'quick-look'
+  | 'select-all'
+  | 'select-none'
+  | 'select-others'
+  | 'select-same'
+  | 'measure'
+  | 'pin'
+  | 'refresh'
+  | 'back'
+  | 'forward'
+  | 'up'
+  | 'home'
+  | 'address'
+  | 'search'
+  | 'basket'
+  | 'disk-use'
+  | 'tagged'
+  | 'find-everywhere'
+  | 'nearby'
+  | 'receive'
+  | 'system-menu'
+  | 'new-tab'
+  | 'new-window'
+  | 'tab-to-window'
+  | 'close-tab'
+  | 'reopen-tab'
+  | 'duplicate-tab'
+  | 'next-tab'
+  | 'previous-tab'
+  | 'split'
+  | 'other-pane'
+  | 'swap-panes'
+  | 'compare'
+  | 'open-files'
+  | 'palette'
+  | 'settings'
+  | 'full-screen';
 
 const VIEWS: [view: View, label: string][] = [
   ['details', 'Details'],
@@ -94,8 +128,30 @@ export function actionsOf(desk: Desk): Action[] {
     add('duplicate', 'Duplicate', () => listing && void work.run('copy', paths, listing.path, 'both'), { isOff: none || isFixed });
     add('copy-path', selected.length > 1 ? 'Copy the paths' : 'Copy the path', () => desk.onCopyText((none ? [pane.path] : paths).join('\n')));
     add('copy-name', selected.length > 1 ? 'Copy the names' : 'Copy the name', () => desk.onCopyText(selected.map(({ name }) => name).join('\n')), { isOff: none });
-    add('rename', 'Rename', () => (one ? desk.onRename(one.path) : listing && work.renameMany(selected, listing.entries.map(({ name }) => name))), { isOff: none || isFixed, startsGroup: true });
-    add('rename-many', 'Rename many…', () => listing && work.renameMany(none ? listing.entries : selected, listing.entries.map(({ name }) => name)), { isOff: isFixed || !listing?.entries.length });
+    add(
+      'rename',
+      'Rename',
+      () =>
+        one
+          ? desk.onRename(one.path)
+          : listing &&
+            work.renameMany(
+              selected,
+              listing.entries.map(({ name }) => name),
+            ),
+      { isOff: none || isFixed, startsGroup: true },
+    );
+    add(
+      'rename-many',
+      'Rename many…',
+      () =>
+        listing &&
+        work.renameMany(
+          none ? listing.entries : selected,
+          listing.entries.map(({ name }) => name),
+        ),
+      { isOff: isFixed || !listing?.entries.length },
+    );
     add('trash', `Move to the ${bin}`, () => void work.trash(paths), { isOff: none || isFixed, isDanger: true });
     add('delete', 'Delete forever…', () => void work.erase(paths), { isOff: none || isFixed, isDanger: true });
     add('new-folder', 'New folder', () => desk.onNew(true), { isOff: isFixed, startsGroup: true, icon: <FolderIcon /> });
@@ -128,10 +184,7 @@ export function actionsOf(desk: Desk): Action[] {
     const nothing = () => undefined;
     add('sort', 'Sort by', nothing, {
       startsGroup: true,
-      more: [
-        ...SORTS.map(([key, label]): Action => ({ id: `sort-${key}`, label, isOn: view.sort === key, run: () => desk.onView({ sort: key, isReversed: false }) })),
-        { id: 'sort-turn', label: 'The other way round', startsGroup: true, isOn: view.isReversed, run: () => desk.onView({ isReversed: !view.isReversed }) },
-      ],
+      more: [...SORTS.map(([key, label]): Action => ({ id: `sort-${key}`, label, isOn: view.sort === key, run: () => desk.onView({ sort: key, isReversed: false }) })), { id: 'sort-turn', label: 'The other way round', startsGroup: true, isOn: view.isReversed, run: () => desk.onView({ isReversed: !view.isReversed }) }],
     });
     add('group', 'Groups', nothing, { more: GROUPS.map(([key, label]): Action => ({ id: `group-${key}`, label, isOn: view.group === key, run: () => desk.onView({ group: key }) })) });
     add('toggle-hidden', 'Hidden files', () => onSettings({ showsHidden: !settings.showsHidden }), { isOn: settings.showsHidden, startsGroup: true });
@@ -184,7 +237,36 @@ export function commandsOf(desk: Desk): Action[] {
 }
 
 /** The commands in the menu of a file, in order. */
-export const FOR_ENTRY = ['open', 'open-tab', 'open-pane', 'quick-look', 'open-elsewhere', 'open-with', 'cut', 'copy', 'paste', 'duplicate', 'copy-path', 'rename', 'trash', 'delete', 'tags', 'add-to-basket', 'nearby', 'share', 'pack', 'extract-here', 'extract', 'copy-other', 'move-other', 'measure', 'select-same', 'reveal', 'properties', 'system-menu'];
+export const FOR_ENTRY = [
+  'open',
+  'open-tab',
+  'open-pane',
+  'quick-look',
+  'open-elsewhere',
+  'open-with',
+  'cut',
+  'copy',
+  'paste',
+  'duplicate',
+  'copy-path',
+  'rename',
+  'trash',
+  'delete',
+  'tags',
+  'add-to-basket',
+  'nearby',
+  'share',
+  'pack',
+  'extract-here',
+  'extract',
+  'copy-other',
+  'move-other',
+  'measure',
+  'select-same',
+  'reveal',
+  'properties',
+  'system-menu',
+];
 /** And in that of the empty space in a folder. */
 export const FOR_FOLDER = ['new-folder', 'new-file', 'paste', 'undo', 'redo', 'view-details', 'view-list', 'view-grid', 'view-columns', 'view-photos', 'sort', 'group', 'toggle-hidden', 'select-all', 'refresh', 'measure', 'disk-use', 'pin', 'terminal', 'reveal', 'copy-path', 'properties', 'system-menu'];
 /** What does not apply is left out of these menus, but for the common ones, which stay in their places. */

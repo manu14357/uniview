@@ -334,8 +334,7 @@ export function App({ start }: { start: Start }) {
   };
   useEffect(() => {
     openAll(start.files);
-    if (start.isMain)
-      void Promise.all(takeReopened().map((before) => api.fileEntry(before).catch(() => null))).then((entries) => entries.forEach((entry) => entry && openAll([entry])));
+    if (start.isMain) void Promise.all(takeReopened().map((before) => api.fileEntry(before).catch(() => null))).then((entries) => entries.forEach((entry) => entry && openAll([entry])));
     // Only what is meant for this window.
     const here = getCurrentWebview();
     const stops = [
@@ -392,8 +391,10 @@ export function App({ start }: { start: Start }) {
         setPair(selected.length === 2 && selected.every(({ isFolder }) => !isFolder) ? [selected[0], selected[1]] : undefined);
         return setLooked(selected[0] ?? null);
       }
-      case 'nearby': return setSent(selected.map((entry) => entry.path));
-      case 'receive': return setSent([]);
+      case 'nearby':
+        return setSent(selected.map((entry) => entry.path));
+      case 'receive':
+        return setSent([]);
       case 'system-menu': {
         const { x, y } = menuAt.current;
         const isBackground = !selected.length;
@@ -404,50 +405,80 @@ export function App({ start }: { start: Start }) {
           else onChanged();
         }, say);
       }
-      case 'basket': return onSettings({ hasBasket: !settings.hasBasket });
-      case 'disk-use': return setMeasured((selected.length === 1 && selected[0].isFolder ? selected[0].path : path) ?? null);
-      case 'tagged': return setShownTag(tags.tags.find(({ id }) => tags.all(id).length)?.id ?? tags.tags[0].id);
-      case 'select-all': return handle?.select('all');
-      case 'select-none': return handle?.select('none');
-      case 'select-others': return handle?.select('others');
-      case 'select-same': return handle?.select('same-kind');
-      case 'measure': return handle?.measure();
-      case 'address': return handle?.typeAddress();
-      case 'search': return handle?.search();
-      case 'pin': return path ? togglePin(path) : undefined;
-      case 'refresh': return setTurn((n) => n + 1);
-      case 'back': return change({ do: 'back' });
-      case 'forward': return change({ do: 'forward' });
+      case 'basket':
+        return onSettings({ hasBasket: !settings.hasBasket });
+      case 'disk-use':
+        return setMeasured((selected.length === 1 && selected[0].isFolder ? selected[0].path : path) ?? null);
+      case 'tagged':
+        return setShownTag(tags.tags.find(({ id }) => tags.all(id).length)?.id ?? tags.tags[0].id);
+      case 'select-all':
+        return handle?.select('all');
+      case 'select-none':
+        return handle?.select('none');
+      case 'select-others':
+        return handle?.select('others');
+      case 'select-same':
+        return handle?.select('same-kind');
+      case 'measure':
+        return handle?.measure();
+      case 'address':
+        return handle?.typeAddress();
+      case 'search':
+        return handle?.search();
+      case 'pin':
+        return path ? togglePin(path) : undefined;
+      case 'refresh':
+        return setTurn((n) => n + 1);
+      case 'back':
+        return change({ do: 'back' });
+      case 'forward':
+        return change({ do: 'forward' });
       case 'up': {
         if (!listing?.parent) return;
         // The folder that one comes from is the one to look at next.
         setWanted((now) => ({ ...now, [paneId]: [listing.path] }));
         return go(listing.parent);
       }
-      case 'home': return go(null);
-      case 'new-tab': return newTab();
-      case 'new-window': return void api.newWindow(null).catch(say);
-      case 'tab-to-window': return toWindow(tab.id);
-      case 'close-tab': return change({ do: 'close', id: tab.id });
-      case 'reopen-tab': return change({ do: 'reopen' });
-      case 'duplicate-tab': return change({ do: 'duplicate', id: tab.id });
-      case 'next-tab': return change({ do: 'step', by: 1 });
-      case 'previous-tab': return change({ do: 'step', by: -1 });
-      case 'split': return change(folderTab && folderTab.panes.length > 1 ? { do: 'unsplit' } : { do: 'split' });
+      case 'home':
+        return go(null);
+      case 'new-tab':
+        return newTab();
+      case 'new-window':
+        return void api.newWindow(null).catch(say);
+      case 'tab-to-window':
+        return toWindow(tab.id);
+      case 'close-tab':
+        return change({ do: 'close', id: tab.id });
+      case 'reopen-tab':
+        return change({ do: 'reopen' });
+      case 'duplicate-tab':
+        return change({ do: 'duplicate', id: tab.id });
+      case 'next-tab':
+        return change({ do: 'step', by: 1 });
+      case 'previous-tab':
+        return change({ do: 'step', by: -1 });
+      case 'split':
+        return change(folderTab && folderTab.panes.length > 1 ? { do: 'unsplit' } : { do: 'split' });
       case 'other-pane': {
         if (!folderTab) return;
         change({ do: 'pane', at: 1 - folderTab.active });
         return handles.current.get(idOf(folderTab.id, 1 - folderTab.active))?.focus();
       }
-      case 'swap-panes': return change({ do: 'swap' });
-      case 'open-files': return pickFiles();
+      case 'swap-panes':
+        return change({ do: 'swap' });
+      case 'open-files':
+        return pickFiles();
       case 'find-everywhere':
       case 'compare':
       case 'palette':
-      case 'settings': return setFront(what);
+      case 'settings':
+        return setFront(what);
       case 'full-screen': {
         const own = getCurrentWindow();
-        return void own.isFullscreen().then((isFull) => own.setFullscreen(!isFull)).catch(() => undefined);
+        return void own
+          .isFullscreen()
+          .then((isFull) => own.setFullscreen(!isFull))
+          .catch(() => undefined);
       }
     }
   };
@@ -596,325 +627,334 @@ export function App({ start }: { start: Start }) {
 
   return (
     <TagsContext.Provider value={tags}>
-    <div className="app">
-      <TabStrip
-        tabs={tabs.all}
-        active={tab.id}
-        isMac={isMac}
-        hasSidebar={settings.hasSidebar}
-        closesByMiddleClick={settings.closesTabsByMiddleClick}
-        dropTarget={dropIn('tabs')}
-        onSidebar={() => onSettings({ hasSidebar: !settings.hasSidebar })}
-        onShow={(id) => change({ do: 'show', id })}
-        onClose={(id) => change({ do: 'close', id })}
-        onNew={newTab}
-        onMove={(id, to) => change({ do: 'move', id, to })}
-        onMenu={tabMenu}
-        onOut={toWindow}
-        more={<NearbyStatus onOpen={() => setSent([])} />}
-        onProblem={say}
-      />
-      <div className="app-main">
-        {settings.hasSidebar && (
-          <Sidebar
-            places={places}
-            drives={drives}
-            pinned={pinned}
-            recent={recent}
-            path={path}
-            isHome={isHome}
-            settings={settings}
-            onSettings={onSettings}
-            dropTarget={dropIn('sidebar')}
-            onHome={() => go(null)}
-            onGo={go}
-            onPinned={setPinned}
-            onRecent={(entry) => goTo(entry.path)}
-            onOpenFiles={pickFiles}
-            onShowSettings={() => setFront('settings')}
-            onMenu={placeMenu}
-            more={tags.tags.some(({ id }) => tags.all(id).length) ? <TagList tags={tags} onShow={setShownTag} /> : undefined}
+      <div className="app">
+        <TabStrip
+          tabs={tabs.all}
+          active={tab.id}
+          isMac={isMac}
+          hasSidebar={settings.hasSidebar}
+          closesByMiddleClick={settings.closesTabsByMiddleClick}
+          dropTarget={dropIn('tabs')}
+          onSidebar={() => onSettings({ hasSidebar: !settings.hasSidebar })}
+          onShow={(id) => change({ do: 'show', id })}
+          onClose={(id) => change({ do: 'close', id })}
+          onNew={newTab}
+          onMove={(id, to) => change({ do: 'move', id, to })}
+          onMenu={tabMenu}
+          onOut={toWindow}
+          more={<NearbyStatus onOpen={() => setSent([])} />}
+          onProblem={say}
+        />
+        <div className="app-main">
+          {settings.hasSidebar && (
+            <Sidebar
+              places={places}
+              drives={drives}
+              pinned={pinned}
+              recent={recent}
+              path={path}
+              isHome={isHome}
+              settings={settings}
+              onSettings={onSettings}
+              dropTarget={dropIn('sidebar')}
+              onHome={() => go(null)}
+              onGo={go}
+              onPinned={setPinned}
+              onRecent={(entry) => goTo(entry.path)}
+              onOpenFiles={pickFiles}
+              onShowSettings={() => setFront('settings')}
+              onMenu={placeMenu}
+              more={tags.tags.some(({ id }) => tags.all(id).length) ? <TagList tags={tags} onShow={setShownTag} /> : undefined}
+            />
+          )}
+          <main className="stage">
+            {folderTab && (
+              <div className="layer desk">
+                <div className="basket-around">
+                  <div ref={panesRef} className={`panes${settings.panesAbove ? ' panes-above' : ''}`}>
+                    {folderTab.panes.map((pane, i) => {
+                      const id = idOf(folderTab.id, i);
+                      const isActive = folderTab.active === i;
+                      return [
+                        i > 0 && (
+                          <Edge
+                            key="edge"
+                            label="Share of the panes"
+                            isDown={settings.panesAbove}
+                            onStart={() => (startedWidth.current = settings.paneShare)}
+                            onMove={(by) => {
+                              const all = settings.panesAbove ? panesRef.current!.clientHeight : panesRef.current!.clientWidth;
+                              onSettings({ paneShare: Math.min(80, Math.max(20, startedWidth.current + (by / all) * 100)) });
+                            }}
+                          />
+                        ),
+                        <div key={id} data-part={id} className="pane-place" style={folderTab.panes.length > 1 ? { flex: `${i === 0 ? settings.paneShare : 100 - settings.paneShare} 1 0` } : undefined} onPointerDownCapture={() => !isActive && change({ do: 'pane', at: i })}>
+                          {pane.path === null ? (
+                            <Home
+                              places={places}
+                              drives={drives}
+                              pinned={pinned}
+                              recent={recent}
+                              theme={theme}
+                              settings={settings}
+                              onGo={go}
+                              onOpen={(entry) => goTo(entry.path)}
+                              onOpenFiles={pickFiles}
+                              onOpenFolder={pickFolder}
+                              onForgetRecent={() => setRecent([])}
+                              onMenu={entryMenu}
+                              dropTarget={dropIn(id)}
+                              onProblem={say}
+                            />
+                          ) : (
+                            <FolderPane
+                              ref={(handle) => void (handle ? handles.current.set(id, handle) : handles.current.delete(id))}
+                              id={id}
+                              path={pane.path}
+                              separator={start.separator}
+                              theme={theme}
+                              settings={settingsFor(pane.path)}
+                              onSettings={onSettings}
+                              view={viewOf(pane.path)}
+                              onView={(next) => changeView(pane.path!, next)}
+                              history={pane}
+                              onBack={() => change({ do: 'back' })}
+                              onForward={() => change({ do: 'forward' })}
+                              onGo={goTo}
+                              onOpen={open}
+                              isActive={isActive}
+                              onActive={() => !isActive && change({ do: 'pane', at: i })}
+                              isPinned={pinned.includes(pane.path)}
+                              onPin={() => togglePin(pane.path!)}
+                              wanted={wanted[id] ?? NO_PATHS}
+                              onSelection={(nowSelected, nowListing) => setSeen((now) => ({ ...now, [id]: { selected: nowSelected, listing: nowListing } }))}
+                              turn={turn}
+                              renaming={isActive ? renaming : null}
+                              onRename={work.rename}
+                              onRenameEnd={() => setRenaming(null)}
+                              cut={work.cut}
+                              actions={actions}
+                              onMenu={(at, entry) => {
+                                menuAt.current = at;
+                                setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
+                              }}
+                              onProblem={say}
+                              dropTarget={dropIn(id)}
+                            />
+                          )}
+                        </div>,
+                      ];
+                    })}
+                  </div>
+                  {settings.hasBasket && (
+                    <BasketPanel
+                      entries={basket.entries}
+                      folder={listing && !listing.isArchive ? listing.path : null}
+                      dropTarget={dropIn('basket')}
+                      onCopyHere={(paths) => listing && void work.put(paths, listing.path, false)}
+                      onMoveHere={(paths) => listing && void work.put(paths, listing.path, true)}
+                      onPack={(entries) => listing && void work.pack(entries, listing)}
+                      onSend={setSent}
+                      onTake={basket.take}
+                      onClear={basket.clear}
+                      onShow={(entry) => showIn(folderOf(entry), entry.path)}
+                      onClose={() => onSettings({ hasBasket: false })}
+                      onProblem={say}
+                    />
+                  )}
+                </div>
+                {settings.hasPreview && path !== null && (
+                  <>
+                    <Edge label="Width of the preview" onStart={() => (startedWidth.current = settings.previewWidth)} onMove={(by) => onSettings({ previewWidth: Math.min(900, Math.max(240, startedWidth.current - by)) })} />
+                    <div className="preview-place" style={{ width: settings.previewWidth }}>
+                      <Details entry={selected.length === 1 ? selected[0] : null} many={selected} theme={theme} revealLabel={revealLabel} onOpen={(entry) => open([entry], listing?.entries)} onReveal={reveal} onCopyPath={copyPath} onCopy={copyText} />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {tabs.all.map((one) =>
+              one.kind === 'file' && live.has(one.id) ? (
+                <div key={one.id} className="layer" data-away={tab.id !== one.id || undefined}>
+                  <FileView
+                    entry={one.entry}
+                    others={one.others}
+                    theme={theme}
+                    revealLabel={revealLabel}
+                    onStep={stepFile}
+                    onFolder={() => go(folderOf(one.entry))}
+                    onReveal={reveal}
+                    onCopyPath={copyPath}
+                    onElsewhere={openElsewhere}
+                    hasProperties={settings.hasFileProperties}
+                    onProperties={() => onSettings({ hasFileProperties: !settings.hasFileProperties })}
+                    onCopy={copyText}
+                    onProblem={say}
+                  />
+                </div>
+              ) : null,
+            )}
+          </main>
+        </div>
+
+        {drop && !drop.target && !isDraggingOut() && (
+          <div className="drop" aria-hidden="true">
+            <div>Drop files or a folder to open them</div>
+          </div>
+        )}
+        <JobsPanel
+          jobs={work.jobs}
+          onControl={work.control}
+          onAnswer={work.answer}
+          onForget={work.forget}
+          onShow={(job) => {
+            onMade(job.place, job.made);
+            if (!isSame(path, job.place)) go(job.place, 'tab');
+          }}
+        />
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast.text}</span>
+            {toast.action && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  toast.action![1]();
+                  setToast(null);
+                }}
+              >
+                {toast.action[0]}
+              </button>
+            )}
+            <button type="button" className="tool" aria-label="Close" onClick={() => setToast(null)}>
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
+        {looked && (
+          <QuickLook
+            entry={looked}
+            siblings={siblings}
+            pair={pair}
+            theme={theme}
+            onStep={(entry) => {
+              setPair(undefined);
+              setLooked(entry);
+              select(paneId, [entry.path]);
+            }}
+            onOpen={(entry) => {
+              setLooked(null);
+              open([entry], siblings);
+            }}
+            onClose={() => {
+              setLooked(null);
+              handles.current.get(paneId)?.focus();
+            }}
           />
         )}
-        <main className="stage">
-          {folderTab && (
-            <div className="layer desk">
-              <div className="basket-around">
-              <div ref={panesRef} className={`panes${settings.panesAbove ? ' panes-above' : ''}`}>
-                {folderTab.panes.map((pane, i) => {
-                  const id = idOf(folderTab.id, i);
-                  const isActive = folderTab.active === i;
-                  return [
-                    i > 0 && (
-                      <Edge
-                        key="edge"
-                        label="Share of the panes"
-                        isDown={settings.panesAbove}
-                        onStart={() => (startedWidth.current = settings.paneShare)}
-                        onMove={(by) => {
-                          const all = settings.panesAbove ? panesRef.current!.clientHeight : panesRef.current!.clientWidth;
-                          onSettings({ paneShare: Math.min(80, Math.max(20, startedWidth.current + (by / all) * 100)) });
-                        }}
-                      />
-                    ),
-                    <div key={id} data-part={id} className="pane-place" style={folderTab.panes.length > 1 ? { flex: `${i === 0 ? settings.paneShare : 100 - settings.paneShare} 1 0` } : undefined} onPointerDownCapture={() => !isActive && change({ do: 'pane', at: i })}>
-                      {pane.path === null ? (
-                        <Home
-                          places={places}
-                          drives={drives}
-                          pinned={pinned}
-                          recent={recent}
-                          theme={theme}
-                          settings={settings}
-                          onGo={go}
-                          onOpen={(entry) => goTo(entry.path)}
-                          onOpenFiles={pickFiles}
-                          onOpenFolder={pickFolder}
-                          onForgetRecent={() => setRecent([])}
-                          onMenu={entryMenu}
-                          dropTarget={dropIn(id)}
-                          onProblem={say}
-                        />
-                      ) : (
-                        <FolderPane
-                          ref={(handle) => void (handle ? handles.current.set(id, handle) : handles.current.delete(id))}
-                          id={id}
-                          path={pane.path}
-                          separator={start.separator}
-                          theme={theme}
-                          settings={settingsFor(pane.path)}
-                          onSettings={onSettings}
-                          view={viewOf(pane.path)}
-                          onView={(next) => changeView(pane.path!, next)}
-                          history={pane}
-                          onBack={() => change({ do: 'back' })}
-                          onForward={() => change({ do: 'forward' })}
-                          onGo={goTo}
-                          onOpen={open}
-                          isActive={isActive}
-                          onActive={() => !isActive && change({ do: 'pane', at: i })}
-                          isPinned={pinned.includes(pane.path)}
-                          onPin={() => togglePin(pane.path!)}
-                          wanted={wanted[id] ?? NO_PATHS}
-                          onSelection={(nowSelected, nowListing) => setSeen((now) => ({ ...now, [id]: { selected: nowSelected, listing: nowListing } }))}
-                          turn={turn}
-                          renaming={isActive ? renaming : null}
-                          onRename={work.rename}
-                          onRenameEnd={() => setRenaming(null)}
-                          cut={work.cut}
-                          actions={actions}
-                          onMenu={(at, entry) => {
-                            menuAt.current = at;
-                            setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
-                          }}
-                          onProblem={say}
-                          dropTarget={dropIn(id)}
-                        />
-                      )}
-                    </div>,
-                  ];
-                })}
-              </div>
-              {settings.hasBasket && (
-                <BasketPanel
-                  entries={basket.entries}
-                  folder={listing && !listing.isArchive ? listing.path : null}
-                  dropTarget={dropIn('basket')}
-                  onCopyHere={(paths) => listing && void work.put(paths, listing.path, false)}
-                  onMoveHere={(paths) => listing && void work.put(paths, listing.path, true)}
-                  onPack={(entries) => listing && void work.pack(entries, listing)}
-                  onSend={setSent}
-                  onTake={basket.take}
-                  onClear={basket.clear}
-                  onShow={(entry) => showIn(folderOf(entry), entry.path)}
-                  onClose={() => onSettings({ hasBasket: false })}
-                  onProblem={say}
-                />
-              )}
-              </div>
-              {settings.hasPreview && path !== null && (
-                <>
-                  <Edge label="Width of the preview" onStart={() => (startedWidth.current = settings.previewWidth)} onMove={(by) => onSettings({ previewWidth: Math.min(900, Math.max(240, startedWidth.current - by)) })} />
-                  <div className="preview-place" style={{ width: settings.previewWidth }}>
-                    <Details entry={selected.length === 1 ? selected[0] : null} many={selected} theme={theme} revealLabel={revealLabel} onOpen={(entry) => open([entry], listing?.entries)} onReveal={reveal} onCopyPath={copyPath} onCopy={copyText} />
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-          {tabs.all.map((one) =>
-            one.kind === 'file' && live.has(one.id) ? (
-              <div key={one.id} className="layer" data-away={tab.id !== one.id || undefined}>
-                <FileView
-                  entry={one.entry}
-                  others={one.others}
-                  theme={theme}
-                  revealLabel={revealLabel}
-                  onStep={stepFile}
-                  onFolder={() => go(folderOf(one.entry))}
-                  onReveal={reveal}
-                  onCopyPath={copyPath}
-                  onElsewhere={openElsewhere}
-                  hasProperties={settings.hasFileProperties}
-                  onProperties={() => onSettings({ hasFileProperties: !settings.hasFileProperties })}
-                  onCopy={copyText}
-                  onProblem={say}
-                />
-              </div>
-            ) : null,
-          )}
-        </main>
+        {front === 'palette' && <Palette actions={actions.filter(({ id }) => id !== 'palette')} places={[...places, ...drives, ...pinned.map((folder) => ({ name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, path: folder }))]} onGo={(to) => go(to)} onClose={() => setFront(null)} />}
+        {front === 'find-everywhere' && (
+          <FindEverywhere
+            onOpen={(entry) => {
+              setFront(null);
+              if (entry.isFolder) go(entry.path);
+              else openAll([entry]);
+            }}
+            onShow={(entry) => {
+              setFront(null);
+              showIn(folderOf(entry), entry.path);
+            }}
+            onMenu={entryMenu}
+            onClose={() => setFront(null)}
+            onProblem={say}
+          />
+        )}
+        {front === 'compare' && folderTab && listing && otherListing && (
+          <Compare
+            left={folderTab.active === 0 ? listing : otherListing}
+            right={folderTab.active === 0 ? otherListing : listing}
+            onSelect={(side, paths) => select(idOf(folderTab.id, side), paths)}
+            onCopy={(from, paths) => {
+              setFront(null);
+              const to = folderTab.panes[1 - from].path;
+              if (to) void work.put(paths, to, false);
+            }}
+            onClose={() => setFront(null)}
+          />
+        )}
+        {front === 'settings' && (
+          <SettingsPage
+            settings={settings}
+            onSettings={onSettings}
+            isMac={isMac}
+            version={start.version}
+            commands={commandsOf(desk).map(({ id, label }) => ({ id, label, keys: keysFor(id, settings.shortcuts, isMac)[0] ?? '', usual: keysFor(id, {}, isMac)[0] ?? '' }))}
+            hasRecent={recent.length > 0}
+            onForgetRecent={() => setRecent([])}
+            onForgetViews={() => setViews({})}
+            onCheck={lookForUpdate}
+            onPickFolder={api.pickFolder}
+            onProblem={say}
+            onClose={() => setFront(null)}
+          />
+        )}
+        {measured !== null && (
+          <DiskUse
+            path={measured}
+            onGo={(folder, chosen) => {
+              setMeasured(null);
+              showIn(folder, chosen);
+            }}
+            onTrash={(paths) => void work.trash(paths)}
+            onMenu={entryMenu}
+            onClose={() => setMeasured(null)}
+            onProblem={say}
+          />
+        )}
+        {shownTag !== null && (
+          <TaggedFiles
+            tags={tags}
+            first={shownTag}
+            onOpen={(one) => {
+              setShownTag(null);
+              goTo(one);
+            }}
+            onShow={(one) => {
+              setShownTag(null);
+              showIn(folderOf(asEntry(one)), one);
+            }}
+            onClose={() => setShownTag(null)}
+          />
+        )}
+        <NearbyAsk onProblem={say} />
+        {sent && (
+          <NearbyPanel
+            paths={sent}
+            onClose={() => setSent(null)}
+            onShow={(made) => {
+              setSent(null);
+              showIn(folderOf(asEntry(made)), made);
+            }}
+            onProblem={say}
+          />
+        )}
+        {menu && <Menu at={menu.at} actions={'ids' in menu ? pickActions(actions, menu.ids) : menu.actions} onClose={() => setMenu(null)} />}
+        {work.dialog}
+        {hasUpdatePage && (
+          <UpdatePage
+            key={newer.version}
+            version={start.version}
+            newer={newer.version}
+            isNeeded={newer.isNeeded}
+            open={tabs.all.flatMap((one) => (one.kind === 'file' ? [one.entry.path] : []))}
+            onLater={() => {
+              setIsUpdating(false);
+              putOff();
+            }}
+          />
+        )}
       </div>
-
-      {drop && !drop.target && !isDraggingOut() && (
-        <div className="drop" aria-hidden="true">
-          <div>Drop files or a folder to open them</div>
-        </div>
-      )}
-      <JobsPanel jobs={work.jobs} onControl={work.control} onAnswer={work.answer} onForget={work.forget} onShow={(job) => { onMade(job.place, job.made); if (!isSame(path, job.place)) go(job.place, 'tab'); }} />
-      {toast && (
-        <div className="toast" role="status">
-          <span>{toast.text}</span>
-          {toast.action && (
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                toast.action![1]();
-                setToast(null);
-              }}
-            >
-              {toast.action[0]}
-            </button>
-          )}
-          <button type="button" className="tool" aria-label="Close" onClick={() => setToast(null)}>
-            <CloseIcon size={14} />
-          </button>
-        </div>
-      )}
-      {looked && (
-        <QuickLook
-          entry={looked}
-          siblings={siblings}
-          pair={pair}
-          theme={theme}
-          onStep={(entry) => {
-            setPair(undefined);
-            setLooked(entry);
-            select(paneId, [entry.path]);
-          }}
-          onOpen={(entry) => {
-            setLooked(null);
-            open([entry], siblings);
-          }}
-          onClose={() => {
-            setLooked(null);
-            handles.current.get(paneId)?.focus();
-          }}
-        />
-      )}
-      {front === 'palette' && <Palette actions={actions.filter(({ id }) => id !== 'palette')} places={[...places, ...drives, ...pinned.map((folder) => ({ name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, path: folder }))]} onGo={(to) => go(to)} onClose={() => setFront(null)} />}
-      {front === 'find-everywhere' && (
-        <FindEverywhere
-          onOpen={(entry) => {
-            setFront(null);
-            if (entry.isFolder) go(entry.path);
-            else openAll([entry]);
-          }}
-          onShow={(entry) => {
-            setFront(null);
-            showIn(folderOf(entry), entry.path);
-          }}
-          onMenu={entryMenu}
-          onClose={() => setFront(null)}
-          onProblem={say}
-        />
-      )}
-      {front === 'compare' && folderTab && listing && otherListing && (
-        <Compare
-          left={folderTab.active === 0 ? listing : otherListing}
-          right={folderTab.active === 0 ? otherListing : listing}
-          onSelect={(side, paths) => select(idOf(folderTab.id, side), paths)}
-          onCopy={(from, paths) => {
-            setFront(null);
-            const to = folderTab.panes[1 - from].path;
-            if (to) void work.put(paths, to, false);
-          }}
-          onClose={() => setFront(null)}
-        />
-      )}
-      {front === 'settings' && (
-        <SettingsPage
-          settings={settings}
-          onSettings={onSettings}
-          isMac={isMac}
-          version={start.version}
-          commands={commandsOf(desk).map(({ id, label }) => ({ id, label, keys: keysFor(id, settings.shortcuts, isMac)[0] ?? '', usual: keysFor(id, {}, isMac)[0] ?? '' }))}
-          hasRecent={recent.length > 0}
-          onForgetRecent={() => setRecent([])}
-          onForgetViews={() => setViews({})}
-          onCheck={lookForUpdate}
-          onPickFolder={api.pickFolder}
-          onProblem={say}
-          onClose={() => setFront(null)}
-        />
-      )}
-      {measured !== null && (
-        <DiskUse
-          path={measured}
-          onGo={(folder, chosen) => {
-            setMeasured(null);
-            showIn(folder, chosen);
-          }}
-          onTrash={(paths) => void work.trash(paths)}
-          onMenu={entryMenu}
-          onClose={() => setMeasured(null)}
-          onProblem={say}
-        />
-      )}
-      {shownTag !== null && (
-        <TaggedFiles
-          tags={tags}
-          first={shownTag}
-          onOpen={(one) => {
-            setShownTag(null);
-            goTo(one);
-          }}
-          onShow={(one) => {
-            setShownTag(null);
-            showIn(folderOf(asEntry(one)), one);
-          }}
-          onClose={() => setShownTag(null)}
-        />
-      )}
-      <NearbyAsk onProblem={say} />
-      {sent && (
-        <NearbyPanel
-          paths={sent}
-          onClose={() => setSent(null)}
-          onShow={(made) => {
-            setSent(null);
-            showIn(folderOf(asEntry(made)), made);
-          }}
-          onProblem={say}
-        />
-      )}
-      {menu && <Menu at={menu.at} actions={'ids' in menu ? pickActions(actions, menu.ids) : menu.actions} onClose={() => setMenu(null)} />}
-      {work.dialog}
-      {hasUpdatePage && (
-        <UpdatePage
-          key={newer.version}
-          version={start.version}
-          newer={newer.version}
-          isNeeded={newer.isNeeded}
-          open={tabs.all.flatMap((one) => (one.kind === 'file' ? [one.entry.path] : []))}
-          onLater={() => {
-            setIsUpdating(false);
-            putOff();
-          }}
-        />
-      )}
-    </div>
     </TagsContext.Provider>
   );
 }

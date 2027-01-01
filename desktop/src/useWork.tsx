@@ -231,11 +231,7 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
     },
     [onProblem],
   );
-  const rename = useCallback(
-    (entry: Entry, name: string) =>
-      void api.rename(entry.path, name).then((path) => current.current.onMade(folderOfPath(path), [path]), onProblem),
-    [onProblem],
-  );
+  const rename = useCallback((entry: Entry, name: string) => void api.rename(entry.path, name).then((path) => current.current.onMade(folderOfPath(path), [path]), onProblem), [onProblem]);
   const renameMany = useCallback(
     (entries: Entry[], taken: readonly string[]) =>
       setDialog(
@@ -264,7 +260,11 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
       if (!name) return;
       const separator = folder.path.includes('\\') ? '\\' : '/';
       const target = `${folder.path.replace(/[\\/]$/, '')}${separator}${isPackName(name) ? name : `${name}.zip`}`;
-      await run('pack', entries.map(({ path }) => path), target);
+      await run(
+        'pack',
+        entries.map(({ path }) => path),
+        target,
+      );
     },
     [askName, run],
   );
