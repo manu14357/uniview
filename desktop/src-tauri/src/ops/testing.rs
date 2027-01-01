@@ -141,7 +141,7 @@ impl Bin for FakeBin {
         assert!(self.is_there, "there is no bin");
         let number = self.count.fetch_add(1, Ordering::SeqCst) as i64;
         fs::rename(path, self.place(number)).map_err(|error| error.to_string())?;
-        Ok(Binned { path: path.to_path_buf(), since: number, until: number })
+        Ok(Binned { path: path.to_path_buf(), since: number, until: number, own: None })
     }
     fn restore(&self, items: &[Binned]) -> Vec<Result<PathBuf, String>> {
         assert!(items.is_empty() || self.restores);

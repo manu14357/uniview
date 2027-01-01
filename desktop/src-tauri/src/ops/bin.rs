@@ -15,6 +15,8 @@ pub struct Binned {
     /// The seconds since 1970 between which it was put there.
     pub since: i64,
     pub until: i64,
+    /// The drive and the number of the file on it, which it keeps in the bin.
+    pub own: Option<(u64, u64)>,
 }
 
 /// Where deleted files go. Tests have one of their own.
@@ -100,6 +102,7 @@ impl Bin for SystemBin {
         let Some(file_name) = path.file_name() else { return Err(format!("“{name}” is a whole drive.")) };
         // The bin knows it by the real path of its folder.
         let folder = fs::canonicalize(files::folder_of(path)).map_err(|error| files::in_words(&error, path))?;
+        let own = files::identity(path, false).filter(|(_, number)| *number != 0);
         let since = now();
         let given = path.to_path_buf();
         match apart(move || delete(&given).map_err(|error| in_words(error, &given))) {
@@ -109,7 +112,7 @@ impl Bin for SystemBin {
         if files::is_there(path) {
             return Err(format!("“{name}” could not be put into the {BIN}."));
         }
-        Ok(Binned { path: folder.join(file_name), since, until: now() })
+        Ok(Binned { path: folder.join(file_name), since, until: now(), own })
     }
 
     fn restore(&self, items: &[Binned]) -> Vec<Result<PathBuf, String>> {
@@ -118,6 +121,30 @@ impl Bin for SystemBin {
         }
         let wanted = items.to_vec();
         apart(move || restore(&wanted)).unwrap_or_else(|| items.iter().map(|_| Err(format!("The {BIN} could not be reached."))).collect())
+    }
+}
+
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq)]
+enum Pick {
+    This(usize),
+    None,
+    Unclear,
+}
+
+/// Which of those with the right name and time it is: the one with the same identity. A file of the same name can have
+/// come into the bin within the same second, such as the one that took its place. Nothing is guessed then.
+#[cfg(any(windows, test))]
+fn pick(own: Option<(u64, u64)>, fitting: &[(usize, Option<(u64, u64)>)]) -> Pick {
+    if let Some((at, _)) = fitting.iter().find(|(_, other)| own.is_some() && *other == own) {
+        return Pick::This(*at);
+    }
+    // Where identities cannot be read, one that is the only one is right. One that is known to be another is not.
+    let possible: Vec<usize> = fitting.iter().filter(|(_, other)| own.is_none() || other.is_none()).map(|(at, _)| *at).collect();
+    match possible[..] {
+        [] => Pick::None,
+        [at] => Pick::This(at),
+        _ => Pick::Unclear,
     }
 }
 
@@ -133,8 +160,11 @@ fn restore(items: &[Binned]) -> Vec<Result<PathBuf, String>> {
         // The clock of the bin and ours may differ a little.
         let times = item.since - 2..=item.until + 2;
         let fitting = there.iter().enumerate().filter(|(_, entry)| times.contains(&entry.time_deleted) && files::key(&entry.original_path()) == key);
-        let Some(at) = fitting.max_by_key(|(_, entry)| entry.time_deleted).map(|(at, _)| at) else {
-            return Err(format!("“{name}” is not in the {BIN} any more."));
+        let fitting: Vec<_> = fitting.map(|(at, entry)| (at, files::identity(Path::new(&entry.id), false))).collect();
+        let at = match pick(item.own, &fitting) {
+            Pick::This(at) => at,
+            Pick::None => return Err(format!("“{name}” is not in the {BIN} any more.")),
+            Pick::Unclear => return Err(format!("There are several files named “{name}” in the {BIN}. Take the right one out there.")),
         };
         // Windows would ask whether to replace it.
         if files::is_there(&item.path) {
@@ -174,6 +204,37 @@ mod tests {
             assert!(SystemBin.restore(&[binned])[0].is_ok());
             assert_eq!(fs::read_to_string(&path).unwrap(), "x");
         }
+    }
+
+    /// The same with the real bin: one replaces another, and undoing that within the same second brings the old one back.
+    #[test]
+    #[ignore]
+    fn brings_back_the_right_one_of_two() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = files::exact(&folder.path().join("UniView test two.txt"));
+        fs::write(&path, "old").unwrap();
+        let old = SystemBin.put(&path).unwrap();
+        fs::write(&path, "new").unwrap();
+        let new = SystemBin.put(&path).unwrap();
+        if SystemBin.can_restore() {
+            assert!(SystemBin.restore(&[old])[0].is_ok());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+            fs::remove_file(&path).unwrap();
+            assert!(SystemBin.restore(&[new])[0].is_ok());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        }
+    }
+
+    #[test]
+    fn guesses_nothing() {
+        let (a, b) = (Some((1, 5)), Some((1, 6)));
+        assert_eq!(pick(a, &[(3, b), (7, a)]), Pick::This(7));
+        assert_eq!(pick(a, &[(3, b)]), Pick::None);
+        assert_eq!(pick(a, &[]), Pick::None);
+        assert_eq!(pick(a, &[(3, None)]), Pick::This(3));
+        assert_eq!(pick(a, &[(3, None), (4, None)]), Pick::Unclear);
+        assert_eq!(pick(None, &[(3, b)]), Pick::This(3));
+        assert_eq!(pick(None, &[(3, b), (4, a)]), Pick::Unclear);
     }
 
     #[test]

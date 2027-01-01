@@ -190,7 +190,7 @@ pub fn outermost(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 
 /// The drive, and the number that the file has on it.
 #[cfg(windows)]
-fn identity(path: &Path, follows: bool) -> Option<(u64, u64)> {
+pub(super) fn identity(path: &Path, follows: bool) -> Option<(u64, u64)> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -207,7 +207,7 @@ fn identity(path: &Path, follows: bool) -> Option<(u64, u64)> {
 }
 
 #[cfg(not(windows))]
-fn identity(path: &Path, follows: bool) -> Option<(u64, u64)> {
+pub(super) fn identity(path: &Path, follows: bool) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let about = if follows { fs::metadata(path) } else { fs::symlink_metadata(path) }.ok()?;
     Some((about.dev(), about.ino()))
