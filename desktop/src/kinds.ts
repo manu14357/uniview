@@ -1,7 +1,7 @@
 import { ACCEPTED_EXTENSIONS } from '../../src/core/formats';
 import { LOGOS, type Logo } from '../../demo/samples';
 
-export type Group = 'model' | 'drawing' | 'document' | 'sheet' | 'image' | 'text' | 'other';
+export type Group = 'model' | 'drawing' | 'document' | 'sheet' | 'image' | 'text' | 'video' | 'sound' | 'other';
 
 /** What the filter offers, in order. */
 export const GROUPS: [group: Group, label: string][] = [
@@ -11,6 +11,11 @@ export const GROUPS: [group: Group, label: string][] = [
   ['sheet', 'Tables'],
   ['image', 'Images'],
   ['text', 'Text'],
+];
+/** Those that the page plays itself: the viewer knows nothing of them. */
+export const MEDIA_GROUPS: [group: Group, label: string][] = [
+  ['video', 'Videos'],
+  ['sound', 'Sound'],
 ];
 
 interface Kind {
@@ -77,7 +82,15 @@ const KINDS = new Map<string, Kind>([
     'md markdown': ['Markdown', 'markdown'],
     json: ['JSON', 'json'],
     'txt text log xml yml yaml ini cfg conf config': ['Text'],
+    'nc gcode cnc tap mpf ngc': ['CNC program'],
+    gbr: ['Gerber data'],
+    'rs js mjs cjs jsx ts mts cts tsx py pyw c h cc cpp cxx hh hpp hxx ino cs java kt kts scala swift dart go zig rb php pl pm lua r m jl sh bash zsh fish ps1 psm1 bat cmd sql css scss sass less vue svelte vb vbs bas pas f90 hs ml fs ex exs erl clj lsp lisp dcl scad glsl hlsl wgsl':
+      ['Source code'],
+    'toml properties env reg inf plist csproj vcxproj sln gradle cmake mk lock editorconfig gitignore gitattributes gitmodules dockerignore npmrc jsonc json5 jsonl ndjson proto graphql xaml xsd xsl rst adoc tex bib srt vtt diff patch': ['Text'],
   }),
+  ...kinds('video', { 'mp4 m4v webm mov mkv ogv': ['Video'] }),
+  ...kinds('sound', { 'mp3 wav flac m4a aac ogg oga opus': ['Sound'] }),
+  ...kinds('other', { 'zip 7z tar tgz rar': ['Archive'] }),
 ]);
 
 const ACCEPTED = new Set(ACCEPTED_EXTENSIONS);
@@ -87,6 +100,11 @@ export function extensionOf(name: string): string {
   const [, extension = ''] = /\.([^.\\/]+)$/.exec(name.replace(/(\.(?:prt|asm))\.\d+$/i, '$1')) ?? [];
   return extension.toLowerCase();
 }
+
+/** Those that open like folders. */
+export const isArchive = (name: string) => /.\.(zip|7z|tar|tar\.gz|tgz)$/i.test(name);
+/** Those that files can be packed into. */
+export const isPackName = (name: string) => /.\.(zip|tar\.gz|tgz)$/i.test(name);
 
 export const canShow = (name: string) => ACCEPTED.has(`.${extensionOf(name)}`);
 

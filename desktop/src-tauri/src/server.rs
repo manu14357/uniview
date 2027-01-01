@@ -21,6 +21,8 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 
+use crate::archive;
+
 /// The same one each time if it is free: the viewer knows a model that it has
 /// kept by its address.
 const PORT: u16 = 38_417;
@@ -111,11 +113,19 @@ fn refuse(error: std::io::Error) -> Response {
     status.into_response()
 }
 
+/// The file that a path inside of an archive was unpacked to. Other answers do not wait for it.
+async fn unpacked(path: &Path) -> std::io::Result<Option<PathBuf>> {
+    let path = path.to_path_buf();
+    let found = tokio::task::spawn_blocking(move || archive::real(&path)).await.map_err(std::io::Error::other)?;
+    found.map(Some).map_err(std::io::Error::other)
+}
+
 async fn file(path: &Path, range: Option<&str>, known: Option<&str>, is_head: bool) -> std::io::Result<Response> {
     if !path.is_absolute() {
         return Err(std::io::ErrorKind::NotFound.into());
     }
-    let mut file = File::open(path).await?;
+    let unpacked = if archive::may_be_inside(path) { unpacked(path).await? } else { None };
+    let mut file = File::open(unpacked.as_deref().unwrap_or(path)).await?;
     let about = file.metadata().await?;
     if !about.is_file() {
         return Err(std::io::ErrorKind::NotFound.into());
@@ -176,7 +186,7 @@ fn part(range: &str, size: u64) -> Range {
     }
 }
 
-/// The type of the pictures that the page shows itself. The viewer tells the others by their content.
+/// The type of the pictures, videos and sounds that the page shows itself. The viewer tells the others by their content.
 fn kind_of(path: &Path) -> &'static str {
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
     match extension.as_str() {
@@ -188,6 +198,17 @@ fn kind_of(path: &Path) -> &'static str {
         "bmp" => "image/bmp",
         "ico" => "image/x-icon",
         "svg" => "image/svg+xml",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "ogv" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "ogg" | "oga" | "opus" => "audio/ogg",
         _ => "application/octet-stream",
     }
 }

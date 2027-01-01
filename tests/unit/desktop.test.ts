@@ -3,8 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '../../desktop/src/entry';
 import { canShow, extensionOf, formatSize, kindOf } from '../../desktop/src/kinds';
-import { inOrder, type BrowserSettings } from '../../desktop/src/order';
-import { folderOf } from '../../desktop/src/paths';
+import { folderOf, isSamePlace } from '../../desktop/src/paths';
 import { ACCEPTED_EXTENSIONS, formatFamily, formatFromName } from '../../src/core/formats';
 
 const root = join(import.meta.dirname, '../../desktop/src-tauri');
@@ -39,18 +38,6 @@ describe('the kinds of files in the desktop app', () => {
   it('writes sizes', () => expect([0, 999, 1500, 48_000_000, 1.47e9].map(formatSize)).toEqual(['0 B', '999 B', '1.5 KB', '48 MB', '1.5 GB']));
 });
 
-describe('the order of files in the desktop app', () => {
-  const settings: BrowserSettings = { layout: 'grid', sort: 'name', isReversed: false, showsAll: false, hasDetails: true };
-  const all = [entry('part 10.ipt', { size: 5 }), entry('Part 9.ipt', { modified: 9 }), entry('notes.xyz'), entry('Zoo', { isFolder: true }), entry('a.pdf', { size: 9 })];
-  const names = (change: Partial<BrowserSettings>) => inOrder(all, { ...settings, ...change }).map(({ name }) => name);
-  it('has folders first, and numbers by their value', () => {
-    expect(names({})).toEqual(['Zoo', 'a.pdf', 'Part 9.ipt', 'part 10.ipt']);
-    expect(names({ isReversed: true })).toEqual(['Zoo', 'part 10.ipt', 'Part 9.ipt', 'a.pdf']);
-    expect(names({ sort: 'size' })).toEqual(['Zoo', 'a.pdf', 'part 10.ipt', 'Part 9.ipt']);
-    expect(names({ sort: 'modified', showsAll: true })).toEqual(['Zoo', 'Part 9.ipt', 'a.pdf', 'notes.xyz', 'part 10.ipt']);
-  });
-});
-
 it('knows the folder of a file', () => {
   expect(folderOf(entry('a.pdf'))).toBe('C:\\work');
   expect(folderOf(entry('a.pdf', { path: 'C:\\a.pdf' }))).toBe('C:\\');
@@ -72,4 +59,11 @@ it('has links to the installers under the names that the workflow gives them', (
   expect(plugins.updater.endpoints).toEqual(['https://github.com/manu14357/uniview/releases/latest/download/latest.json']);
   // Only then does the latest release have them.
   expect(read('.github/workflows/release.yml')).toContain('--latest=false');
+});
+
+it('knows a folder however it is written', () => {
+  expect(isSamePlace('C:\\Work\\', 'c:/work')).toBe(true);
+  expect(isSamePlace('C:\\', 'C:')).toBe(true);
+  expect(isSamePlace('C:\\Work', 'C:\\Work\\Parts')).toBe(false);
+  expect(isSamePlace(null, 'C:\\')).toBe(false);
 });

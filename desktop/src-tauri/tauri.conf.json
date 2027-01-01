@@ -12,7 +12,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: http: https:; font-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* blob: data:; frame-src 'self' blob: data:; object-src 'none'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: http: https:; font-src 'self' data: blob:; media-src http://127.0.0.1:* blob:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* blob: data:; frame-src 'self' blob: data:; object-src 'none'"
     }
   },
   "plugins": {
@@ -26,8 +26,8 @@
     "active": true,
     "category": "Productivity",
     "copyright": "Copyright © 2026 Manohar Choppa",
-    "shortDescription": "See CAD models, drawings and documents",
-    "longDescription": "UniView shows CAD models, drawings and documents without the programs they were made with. Files stay on this computer.",
+    "shortDescription": "A file manager that shows CAD models, drawings and documents",
+    "longDescription": "UniView is a fast file manager. It shows CAD models, drawings and documents without the programs they were made with. Files stay on this computer.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

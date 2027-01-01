@@ -1,0 +1,126 @@
+/* The window at every size: first the preview goes, then the panes lie above each other, then the sidebar loses its words. */
+
+/* Two panes need the room more than the preview. */
+@media (width < 1300px) {
+  .desk:has(.panes > .edge) > .preview-place,
+  .desk:has(.panes > .edge) > .edge {
+    display: none;
+  }
+}
+
+@media (width < 900px) {
+  .panes:not(.panes-above):has(> .edge) {
+    flex-direction: column;
+  }
+
+  .panes:not(.panes-above) > .edge {
+    width: auto;
+    height: 1px;
+    pointer-events: none;
+  }
+}
+
+@media (width < 760px) {
+  .sidebar.sidebar-wide {
+    width: 54px !important;
+  }
+
+  .sidebar .sidebar-open {
+    justify-content: center;
+    gap: 0;
+    margin: 10px 8px 4px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .sidebar .sidebar-scroll {
+    padding: 4px 6px;
+    scrollbar-width: none;
+  }
+
+  .sidebar .place {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+
+  .sidebar .place > span:not(.badge, .tags-dot),
+  .sidebar .sidebar-head,
+  .sidebar .sidebar-edge {
+    display: none;
+  }
+
+  .sidebar section {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .quicklook {
+    width: calc(100vw - 20px);
+    height: calc(100vh - 20px);
+  }
+
+  .quicklook-about {
+    display: none;
+  }
+
+  .toast {
+    bottom: 14px;
+  }
+
+  .jobs {
+    right: 10px;
+    bottom: 10px;
+  }
+
+  /* The sections above the settings, in one line that can be moved along. */
+  .settings-page .settings-page-frame {
+    grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .settings-page .settings-page-frame > nav {
+    display: flex;
+    gap: 4px;
+    padding: 7px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+
+  .settings-page .settings-page-frame > nav button {
+    flex: none;
+    width: auto;
+    min-height: 30px;
+    white-space: nowrap;
+  }
+
+  .settings-page h1 {
+    flex: none;
+  }
+
+  .settings-page-frame > header::after {
+    display: none;
+  }
+
+  .settings-page .settings-page-field {
+    flex: 1;
+    min-width: 90px;
+  }
+}
+
+/* Little height: what is above and below the files gives way. */
+@media (height < 520px) {
+  .pane-filters {
+    display: none;
+  }
+
+  .basket {
+    max-height: 40vh;
+  }
+
+  .home-head {
+    margin-bottom: 12px;
+  }
+}

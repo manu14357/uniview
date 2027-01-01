@@ -1,0 +1,112 @@
+/* The search over all disks. It looks as the list of all commands does, and its field and frame are those of around.css. */
+
+.palette.find {
+  width: 760px;
+}
+
+.find-list {
+  flex: 1;
+  min-height: 0;
+  margin: 6px;
+  overflow: hidden auto;
+}
+
+.find-list[hidden] {
+  display: none;
+}
+
+/* As high as ROW in FindEverywhere.tsx. */
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 48px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+
+.find-row[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+
+.find-row[data-hidden] :is(.badge, .find-name) {
+  opacity: 0.6;
+}
+
+.find-names {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.find-name,
+.find-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-name {
+  font-weight: 550;
+}
+
+.find-name mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.find-folder,
+.find-about {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.find-about {
+  display: grid;
+  flex: none;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.find .palette-nothing p {
+  margin: 0 0 12px;
+}
+
+.find-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  background: var(--side);
+  color: var(--muted);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.find-keys {
+  flex: none;
+  white-space: nowrap;
+}
+
+.find-keys kbd {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+}
+
+@media (width < 700px) {
+  .find-keys {
+    display: none;
+  }
+}

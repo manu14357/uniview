@@ -1,14 +1,9 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Entry } from './entry';
+import { unpack } from './state/listing';
+import type { Drive, FolderSize, History, JobRequest, Listing, SearchQuery, SpeedResult } from './types';
 
 export type { Entry };
-
-export interface Folder {
-  path: string;
-  parent: string | null;
-  entries: Entry[];
-  isCut: boolean;
-}
 
 export type PlaceKind = 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'disk' | 'removable' | 'network';
 
@@ -55,6 +50,9 @@ export type Association = 'on' | 'off' | 'bySystem';
 export interface Start {
   address: { base: string; key: string };
   files: Entry[];
+  /** What another window handed over. */
+  tab: string | null;
+  isMain: boolean;
   separator: string;
   isMac: boolean;
   version: string;
@@ -64,9 +62,54 @@ export const api = {
   start: () => invoke<Start>('start'),
   showWindow: () => invoke<void>('show_window'),
   places: () => invoke<Place[]>('places'),
-  listFolder: (path: string) => invoke<Folder>('list_folder', { path }),
-  /** Files below a folder whose names have all the words. A new search ends the one before. */
-  search: (path: string, words: string) => invoke<Folder>('search', { path, words }),
+  /** Folders and files by their names. */
+  listFolder: async (path: string, showsHidden = false): Promise<Listing> => {
+    const started = performance.now();
+    return unpack(await invoke<ArrayBuffer>('list_folder', { path, showsHidden }), started);
+  },
+  /** Tells by the event `changed` with `{ pane }` when something in the folder changes. `null` ends that. */
+  watch: (pane: string, path: string | null) => invoke<void>('watch', { pane, path }),
+  /** Files and folders below a folder. Each search has a number of its own; `stopSearch` ends it with what it has. */
+  searchFolder: async (id: number, path: string, query: SearchQuery, showsHidden: boolean, most: number): Promise<Listing> => {
+    const started = performance.now();
+    return unpack(await invoke<ArrayBuffer>('search_folder', { id, path, query, showsHidden, most }), started);
+  },
+  stopSearch: (id: number) => invoke<void>('stop_search', { id }),
+  /** Counts what is in folders, and tells by the event `folder-size` with a `FolderSize` how far it is. */
+  measureFolders: (id: number, paths: string[]) => invoke<FolderSize[]>('measure_folders', { id, paths }),
+  stopMeasuring: (id: number) => invoke<void>('stop_measuring', { id }),
+  drives: () => invoke<Drive[]>('drives'),
+  /** Whether all of these can be taken back after they were deleted, and whether one is on a network drive. */
+  safety: (paths: string[]) => invoke<{ hasBin: boolean; isNetwork: boolean }>('safety', { paths }),
+  /** Begins some work, and gives its number. The event `job` with a `Job` tells how far it is. */
+  startJob: (request: JobRequest) => invoke<number>('start_job', { request }),
+  controlJob: (id: number, what: 'pause' | 'resume' | 'cancel') => invoke<void>('control_job', { id, what }),
+  /** Answers the question of a job, or all its questions from now on. */
+  answerJob: (id: number, choice: 'replace' | 'skip' | 'both' | 'cancel', isForAll: boolean) => invoke<void>('answer_job', { id, choice, isForAll }),
+  /** These give the path of what was made. */
+  newFolder: (folder: string, name: string) => invoke<string>('new_folder', { folder, name }),
+  newFile: (folder: string, name: string) => invoke<string>('new_file', { folder, name }),
+  rename: (path: string, name: string) => invoke<string>('rename', { path, name }),
+  /** All of them, or none if one cannot be renamed. */
+  renameMany: (names: { path: string; name: string }[]) => invoke<string[]>('rename_many', { names }),
+  /** These give what to select. The event `history` with a `History` tells what comes next. */
+  undo: () => invoke<string[]>('undo'),
+  redo: () => invoke<string[]>('redo'),
+  history: () => invoke<History>('history'),
+  /** Puts files on the clipboard, for this app and all others. */
+  copyFiles: (paths: string[], isCut: boolean) => invoke<void>('copy_files', { paths, isCut }),
+  copiedFiles: () => invoke<{ paths: string[]; isCut: boolean } | null>('copied_files'),
+  openTerminal: (folder: string) => invoke<void>('open_terminal', { folder }),
+  /** The window of the system with the properties of a file. */
+  systemProperties: (path: string) => invoke<void>('system_properties', { path }),
+  /** The menu that Windows has for these files, or for the empty space of a folder. Gives what this app does itself. */
+  systemMenu: (paths: string[], x: number, y: number, isBackground: boolean) => invoke<'rename' | 'delete' | null>('system_menu', { paths, x, y, isBackground }),
+  /** The window of the system to send files by mail, to a phone and so on. */
+  shareSheet: (paths: string[]) => invoke<void>('share_sheet', { paths }),
+  /** Lets the user choose a program for a file. */
+  openWith: (path: string) => invoke<void>('open_with', { path }),
+  /** Times this computer with files of its own in a temporary folder. The event `speed` with a `SpeedResult` gives each result. */
+  testSpeed: () => invoke<SpeedResult[]>('test_speed'),
   fileEntry: (path: string) => invoke<Entry>('file_entry', { path }),
   findPart: (from: string, stored: string) => invoke<Part | null>('find_part', { from, stored }),
   searchParts: (from: string, wanted: string[]) => invoke<number>('search_parts', { from, wanted }),
@@ -75,6 +118,8 @@ export const api = {
   forgetParts: () => invoke<void>('forget_parts'),
   properties: (path: string) => invoke<PropertyGroup[]>('properties', { path }),
   pickFiles: (extensions: string[]) => invoke<Entry[]>('pick_files', { extensions }),
+  /** Another window, which begins with this tab. */
+  newWindow: (tab: string | null) => invoke<void>('new_window', { tab }),
   pickFolder: () => invoke<string | null>('pick_folder'),
   reveal: (path: string) => invoke<void>('reveal', { path }),
   openElsewhere: (path: string) => invoke<void>('open_elsewhere', { path }),

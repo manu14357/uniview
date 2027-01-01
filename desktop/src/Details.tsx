@@ -4,7 +4,10 @@ import { partsOf, urlOf, type Entry } from './api';
 import { Badge, Drawn } from './Tile';
 import { CopyIcon, OpenIcon, RevealIcon } from './icons';
 import { canShow, formatDate, formatSize, kindOf } from './kinds';
+import { Look } from './look/Look';
+import { lookOf } from './look/what';
 import { folderOf } from './paths';
+import { plural } from './state/formats';
 import { Properties } from './Properties';
 import { isSlow, LARGEST_QUICK, thumbnailOf, type Picture } from './thumbnails';
 
@@ -46,6 +49,8 @@ function SlowPicture({ entry, theme }: { entry: Entry; theme: 'light' | 'dark' }
 
 interface DetailsProps {
   entry: Entry | null;
+  /** All that is selected: of several there is a sum and no picture. */
+  many?: readonly Entry[];
   theme: 'light' | 'dark';
   revealLabel: string;
   onOpen: (entry: Entry) => void;
@@ -55,7 +60,7 @@ interface DetailsProps {
 }
 
 /** The selected file beside the list: a look into it, and what is known of it. */
-export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPath, onCopy }: DetailsProps) {
+export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal, onCopyPath, onCopy }: DetailsProps) {
   const [settled, setSettled] = useState<Entry | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(entry), PASSING_MS);
@@ -67,11 +72,22 @@ export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPat
   if (!entry) {
     return (
       <aside className="details details-empty" aria-label="Preview">
-        <span>Select a file to look into it</span>
+        {many.length > 1 ? (
+          <span>
+            <strong>{plural(many.length, 'item')} selected</strong>
+            <br />
+            {formatSize(many.reduce((sum, { size }) => sum + size, 0))}
+            {many.some(({ isFolder }) => isFolder) && ', without what is in the folders'}
+          </span>
+        ) : (
+          <span>Select a file to look into it</span>
+        )}
       </aside>
     );
   }
   const { group } = kindOf(entry.name);
+  const look = lookOf(entry);
+  const hasLook = look === 'video' || look === 'sound' || look === 'text' || look === 'archive';
   const isShown = !entry.isFolder && canShow(entry.name) && (group === 'model' || entry.size <= LARGEST_SHOWN);
   return (
     <aside className="details" aria-label="Preview">
@@ -80,6 +96,8 @@ export function Details({ entry, theme, revealLabel, onOpen, onReveal, onCopyPat
           <SlowPicture key={url} entry={entry} theme={theme} />
         ) : isShown && isSettled && url ? (
           <UniView key={url} file={url} fileName={entry.name} theme={theme} toolbar={false} previewImg previewLimit={LARGEST_QUICK} allowDownload={false} resolveFile={resolveFile!} />
+        ) : hasLook && isSettled ? (
+          <Look key={url} entry={entry} theme={theme} isSmall />
         ) : (
           <Badge name={entry.name} isFolder={entry.isFolder} size="large" />
         )}
