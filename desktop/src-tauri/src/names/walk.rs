@@ -9,15 +9,16 @@ use super::table::Names;
 use crate::item::{FOLDER, HIDDEN, LINK};
 use crate::{folders, scan};
 
-/// Does some work so that the disk and the processor first do what others want of them.
+/// Does some work so that the processor first does what others want of it.
 /// Never while the names are locked: a search would wait for it.
 #[cfg(windows)]
 fn quietly<T>(work: impl FnOnce() -> T) -> T {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END};
-    let is_quiet = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } != 0;
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST, THREAD_PRIORITY_NORMAL};
+    // Not the background mode of Windows: with that the disk answers a hundred times slower, even when nobody else needs it.
+    let is_quiet = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) } != 0;
     let done = work();
     if is_quiet {
-        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL) };
     }
     done
 }
