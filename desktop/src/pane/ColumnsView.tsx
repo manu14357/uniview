@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { api } from '../api';
 import { dragOut } from '../drag';
 import type { Entry } from '../entry';
+import { plainName } from '../icon/kind';
 import { formatDate, formatSize, plural } from '../state/formats';
 import { arrange } from '../state/order';
 import { NOTHING } from '../state/selection';
@@ -144,7 +145,7 @@ function Facts({ entry, pane }: { entry: Entry; pane: ColumnsViewProps }) {
       <div className="pane-facts-picture">
         <Picture entry={entry} look={look} />
       </div>
-      <h2>{entry.name}</h2>
+      <h2>{plainName(entry)}</h2>
       <dl>
         {facts.map(
           ([name, value]) =>

@@ -1,4 +1,5 @@
 import { urlOf } from '../api';
+import { isRemote } from '../remote/address';
 import type { Entry } from '../entry';
 import { extensionOf, kindOf } from '../kinds';
 
@@ -142,7 +143,8 @@ async function stillOf(entry: Entry, height: number, signal: AbortSignal): Promi
   }
 }
 
-export const canHavePicture = ({ name, size }: Entry) => !/^tiff?$/.test(extensionOf(name)) && (kindOf(name).group === 'video' || size <= LARGEST);
+/** Of files on servers and phones there is none: all of each would be fetched for it. */
+export const canHavePicture = ({ name, path, size }: Entry) => !isRemote(path) && !/^tiff?$/.test(extensionOf(name)) && (kindOf(name).group === 'video' || size <= LARGEST);
 
 /** What is done with a small picture. It is only good until this is done: after that it can be released. */
 type Show = (image: ImageBitmap) => void;

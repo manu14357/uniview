@@ -21,7 +21,7 @@ const DetailsRow = memo(function DetailsRow(props: CellProps) {
     <div className="row pane-row" {...attributesOf(props)}>
       <span className="pane-cell-name">
         <span className="pane-hold" draggable={!isSelected && !naming}>
-          <Badge name={entry.name} isFolder={entry.isFolder} />
+          <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
           <Name entry={entry} look={look} naming={naming} className="row-name" />
         </span>
         {place && <span className="row-place">{place}</span>}
@@ -50,7 +50,7 @@ export function DetailsView(props: ViewProps) {
     const { font } = getComputedStyle(page);
     context.font = font;
     const texts = order.map((entry) => (column === 'name' ? shownName(entry, look.showsExtensions) + (placeOf(entry) && `   ${placeOf(entry)}`) : textOf(column, entry, look, sizes.get(entry.path))));
-    const longest = [LABELS[column] + ' ↓', ...new Set(texts)].sort((a, b) => b.length - a.length).slice(0, MOST_MEASURED);
+    const longest = [LABELS[column] + ' ²↓', ...new Set(texts)].sort((a, b) => b.length - a.length).slice(0, MOST_MEASURED);
     const width = Math.max(...longest.map((text) => context.measureText(text).width));
     return Math.min(Math.max(Math.ceil(width) + (column === 'name' ? BESIDE_NAME : 6), LEAST_WIDTH), WIDEST_FIT);
   };

@@ -1,3 +1,5 @@
+import { isRemote, stepsTo } from '../remote/address';
+
 export interface Step {
   name: string;
   path: string;
@@ -5,6 +7,7 @@ export interface Step {
 
 /** The folders that lead to a path, the path itself as the last one. */
 export function stepsOf(path: string, separator: string): Step[] {
+  if (isRemote(path)) return stepsTo(path);
   const isShare = path.startsWith('\\\\');
   const pieces = path.split(separator).filter(Boolean);
   const start = isShare ? '\\\\' : path.startsWith('/') ? '/' : '';
@@ -33,6 +36,8 @@ const isWhole = (path: string) => /^(?:[a-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/]|
 
 /** What is typed, as the folder that is complete and the beginning of a name in it. `null` while there is no such folder. */
 export function typedPieces(typed: string, separator: string): { folder: string; begun: string } | null {
+  // A server is not asked for each letter.
+  if (isRemote(typed.trim())) return null;
   const text = typed.replace(/^\s*"?/, '');
   const path = separator === '\\' ? text.replace(/\//g, '\\') : text;
   if (!isWhole(path)) return null;
@@ -53,6 +58,7 @@ export const isSamePlace = (a: string, b: string) => plain(a) === plain(b);
 
 /** The entry of `folder` that leads to `path`, which is somewhere below it, or `null`. */
 export function childToward(folder: string, path: string, separator: string): string | null {
+  if (isRemote(folder)) separator = '/';
   const start = folder.endsWith(separator) ? folder : folder + separator;
   if (!path.toLowerCase().startsWith(start.toLowerCase())) return null;
   const end = path.indexOf(separator, start.length);
