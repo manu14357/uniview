@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::item::{self, Item, ARCHIVE, CUT, FOLDER, HIDDEN, LINK};
-use crate::{archive, drives, folders};
+use crate::item::{self, Item, ARCHIVE, CUT, FOLDER, HIDDEN, LINK, MORE};
+use crate::names::{Everywhere, First, Later};
+use crate::{archive, drives, folders, remote};
 
 /// A folder with more entries is cut off, so that the window stays quick.
 const MOST: usize = 200_000;
@@ -29,6 +30,10 @@ pub(crate) const TELL: Duration = Duration::from_millis(150);
 pub async fn list_folder(path: PathBuf, shows_hidden: bool) -> Result<Response, String> {
     let list = move || -> Result<Response, String> {
         let started = Instant::now();
+        if remote::is_remote(&path) {
+            let (path, items) = remote::listed(&path, shows_hidden)?;
+            return Ok(Response::new(item::pack(&path, &items, 0, started.elapsed().as_secs_f64() * 1000.0)));
+        }
         let path = whole(&path)?;
         let (items, what) = match in_archive(&path) {
             Some((archive, inside)) => read_archive(&archive, &inside, shows_hidden)?,
@@ -51,21 +56,72 @@ struct SearchProgress {
 pub async fn search_folder(app: AppHandle, id: u64, path: PathBuf, query: Query, shows_hidden: bool, most: usize) -> Result<Response, String> {
     let is_stopped = app.state::<Running>().searches.begin(id);
     let (teller, own) = (app.clone(), is_stopped.clone());
-    let search = move || -> Result<Response, String> {
+    // Whether it goes on after this answer.
+    let search = move || -> Result<(Response, bool), String> {
         let started = Instant::now();
-        let path = whole(&path)?;
-        let (items, what) = match in_archive(&path) {
-            Some((archive, inside)) => search_archive(&archive, &inside, &query, shows_hidden, most, &own)?,
-            None => search(&path, &query, shows_hidden, most, &own, &|folders: usize, found: usize| {
+        let is_stopped = || own.load(Ordering::Relaxed);
+        if remote::is_remote(&path) {
+            let (path, items, what) = remote::search(&path, &query, shows_hidden, most, &is_stopped, &|folders, found| {
                 let _ = teller.emit("search-progress", SearchProgress { id, folders, found });
-            })?,
+            })?;
+            return Ok((Response::new(item::pack(&path, &items, what, started.elapsed().as_secs_f64() * 1000.0)), false));
+        }
+        let path = whole(&path)?;
+        let (items, what) = if let Some((archive, inside)) = in_archive(&path) {
+            search_archive(&archive, &inside, &query, shows_hidden, most, &own)?
+        } else if let Some(first) = by_names(&teller, &path, &query, shows_hidden, most, &is_stopped) {
+            let First { items, what, later } = first;
+            let read_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let goes_on = later.is_some_and(|later| look_further(teller, id, path.clone(), later, own.clone(), started));
+            // Nobody is to wait for the rest if it does not come.
+            let what = if goes_on || what & MORE == 0 { what } else { CUT };
+            return Ok((Response::new(item::pack(&path, &items, what, read_ms)), goes_on));
+        } else {
+            search(&path, &query, shows_hidden, most, &own, &|folders: usize, found: usize| {
+                let _ = teller.emit("search-progress", SearchProgress { id, folders, found });
+            })?
         };
         let read_ms = started.elapsed().as_secs_f64() * 1000.0;
-        Ok(Response::new(item::pack(&path, &items, what, read_ms)))
+        Ok((Response::new(item::pack(&path, &items, what, read_ms)), false))
     };
-    let found = crate::beside(search).await;
-    app.state::<Running>().searches.end(id, &is_stopped);
-    found?
+    let found = crate::beside(search).await.and_then(|found| found);
+    if !matches!(found, Ok((_, true))) {
+        app.state::<Running>().searches.end(id, &is_stopped);
+    }
+    found.map(|(response, _)| response)
+}
+
+/// On a disk whose names are all known, nothing has to be gone through.
+fn by_names(app: &AppHandle, path: &Path, query: &Query, shows_hidden: bool, most: usize, is_stopped: &(dyn Fn() -> bool + Sync)) -> Option<First> {
+    app.try_state::<Everywhere>()?.search_below(path, query, shows_hidden, most, is_stopped)
+}
+
+#[derive(Clone, Serialize)]
+struct SearchMore {
+    id: u64,
+    found: usize,
+}
+
+/// Compares what the names said with the disk, beside everything else. Only if it was something else, or not yet all,
+/// the page hears of it, and then asks for it by `more_found`.
+fn look_further(app: AppHandle, id: u64, path: PathBuf, later: Later, is_stopped: Arc<AtomicBool>, started: Instant) -> bool {
+    let work = move || {
+        let found = later.finish(&|| is_stopped.load(Ordering::Relaxed));
+        let running = app.state::<Running>();
+        if let Some((items, what)) = found {
+            let bytes = item::pack(&path, &items, what, started.elapsed().as_secs_f64() * 1000.0);
+            running.keep(id, bytes);
+            let _ = app.emit("search-more", SearchMore { id, found: items.len() });
+        }
+        running.searches.end(id, &is_stopped);
+    };
+    std::thread::Builder::new().name("search".into()).spawn(work).is_ok()
+}
+
+/// All that a search found in the end, after the event `search-more`. It is given once.
+#[tauri::command]
+pub async fn more_found(app: AppHandle, id: u64) -> Result<Response, String> {
+    app.state::<Running>().take(id).map(Response::new).ok_or_else(|| "The search was ended. Search again.".into())
 }
 
 // This and `stop_measuring` are not async, so that they come at once and after what they stop.
@@ -76,6 +132,7 @@ pub fn stop_search(app: AppHandle, id: u64) {
 
 #[tauri::command]
 pub async fn measure_folders(app: AppHandle, id: u64, paths: Vec<PathBuf>) -> Result<Vec<FolderSize>, String> {
+    remote::refuse_any(&paths)?;
     let is_stopped = app.state::<Running>().measures.begin(id);
     let (teller, own) = (app.clone(), is_stopped.clone());
     let count = move || {
@@ -98,6 +155,26 @@ pub fn stop_measuring(app: AppHandle, id: u64) {
 pub struct Running {
     searches: Stops,
     measures: Stops,
+    /// What searches found after their first answer, until the page asks for it.
+    more: Mutex<VecDeque<(u64, Vec<u8>)>>,
+}
+
+impl Running {
+    /// The page may not want it any more, so only the newest ones stay.
+    fn keep(&self, id: u64, bytes: Vec<u8>) {
+        const MOST_KEPT: usize = 4;
+        let mut more = self.more.lock().unwrap();
+        more.push_back((id, bytes));
+        if more.len() > MOST_KEPT {
+            more.pop_front();
+        }
+    }
+
+    fn take(&self, id: u64) -> Option<Vec<u8>> {
+        let mut more = self.more.lock().unwrap();
+        let at = more.iter().position(|(own, _)| *own == id)?;
+        more.remove(at).map(|(_, bytes)| bytes)
+    }
 }
 
 #[derive(Default)]
@@ -131,6 +208,7 @@ impl Stops {
 
 /// A path as the user may type it, in the form that the system gives.
 fn whole(path: &Path) -> Result<PathBuf, String> {
+    remote::refuse(path)?;
     // `C:` alone means the folder the app was started in, and not the drive.
     let is_drive = cfg!(windows) && path.as_os_str().to_string_lossy().ends_with(':');
     let path = if is_drive { path.join(MAIN_SEPARATOR_STR) } else { path.to_path_buf() };
@@ -176,12 +254,12 @@ fn read_archive(archive: &Path, inside: &str, shows_hidden: bool) -> Result<(Vec
 }
 
 /// A link that does not say yet what it leads to. Windows marks those to folders by itself.
-fn is_link_to_see(item: &Item) -> bool {
+pub(crate) fn is_link_to_see(item: &Item) -> bool {
     item.flags & (LINK | FOLDER) == LINK
 }
 
 /// Gives a link the size and time of its target. One that leads nowhere stays as it is.
-fn look_behind(folder: &Path, item: &mut Item) {
+pub(crate) fn look_behind(folder: &Path, item: &mut Item) {
     let Ok(about) = fs::metadata(folder.join(&item.name)) else { return };
     item.modified = folders::milliseconds(about.modified());
     if about.is_dir() {
@@ -320,6 +398,9 @@ fn item_of(data: &windows_sys::Win32::Storage::FileSystem::WIN32_FIND_DATAW) -> 
         flags |= FOLDER;
     } else if has(FILE_ATTRIBUTE_READONLY) {
         flags |= item::READ_ONLY;
+    }
+    if !is_folder && folders::has_online_attribute(data.dwFileAttributes) {
+        flags |= item::ONLINE;
     }
     if has(FILE_ATTRIBUTE_REPARSE_POINT) && data.dwReserved0 & STANDS_FOR_ANOTHER != 0 {
         flags |= LINK;
@@ -610,6 +691,34 @@ fn fits(shape: &[char], name: &[char]) -> bool {
     shape[s..].iter().all(|letter| *letter == '*')
 }
 
+/// The path from a searched folder on. `below` is empty for that one itself.
+pub(crate) fn joined(below: &str, name: &str) -> String {
+    if below.is_empty() { name.to_string() } else { format!("{below}{MAIN_SEPARATOR}{name}") }
+}
+
+/// Gives all that is wanted in one folder to `take`, and the names of the folders in it to `next`.
+/// `below`: the path of it from the searched folder on.
+pub(crate) fn wanted_in(folder: &Path, below: &str, wanted: &Wanted, shows_hidden: bool, goes_on: &dyn Fn() -> bool, take: &mut dyn FnMut(Item), next: &mut dyn FnMut(&str)) -> io::Result<()> {
+    each_in(folder, |mut item: Item| {
+        if !shows_hidden && item.flags & HIDDEN != 0 {
+            return goes_on();
+        }
+        if goes_into(folder, &item) {
+            next(&item.name);
+        }
+        if wanted.has_name(&item.name) {
+            if is_link_to_see(&item) {
+                look_behind(folder, &mut item);
+            }
+            if wanted.has_rest(&item) {
+                item.name = joined(below, &item.name);
+                take(item);
+            }
+        }
+        goes_on()
+    })
+}
+
 /// What is below a folder and is wanted, with names from that folder on. It ends at `most`, or when it is stopped,
 /// and then says `CUT`. `tell` hears now and then how many folders are done and how much is found.
 pub fn search(
@@ -620,37 +729,33 @@ pub fn search(
     is_stopped: &AtomicBool,
     tell: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<(Vec<Item>, u32), String> {
-    let wanted = Wanted::new(query);
+    let (mut found, is_cut) = search_in(path, vec![String::new()], &Wanted::new(query), shows_hidden, most, &|| is_stopped.load(Ordering::Relaxed), tell)?;
+    sort(&mut found);
+    Ok((found, if is_cut { CUT } else { 0 }))
+}
+
+/// The same for some folders below `path` and all that is in them, in any order. Says whether it ended before it was through.
+pub(crate) fn search_in(
+    path: &Path,
+    first: Vec<String>,
+    wanted: &Wanted,
+    shows_hidden: bool,
+    most: usize,
+    is_stopped: &(dyn Fn() -> bool + Sync),
+    tell: &(dyn Fn(usize, usize) + Sync),
+) -> Result<(Vec<Item>, bool), String> {
     let found: Mutex<Vec<Item>> = Mutex::new(Vec::new());
     let problem: Mutex<Option<String>> = Mutex::new(None);
     let told = Mutex::new(Instant::now());
     let folders = AtomicUsize::new(0);
     let is_full = AtomicBool::new(false);
-    let goes_on = || !is_stopped.load(Ordering::Relaxed) && !is_full.load(Ordering::Relaxed);
+    let goes_on = || !is_stopped() && !is_full.load(Ordering::Relaxed);
     // `below` is the path from the searched folder on, and empty for that one itself.
     let look = |below: String| -> Vec<String> {
         let folder = if below.is_empty() { path.to_path_buf() } else { path.join(&below) };
-        let full = |name: &str| if below.is_empty() { name.to_string() } else { format!("{below}{MAIN_SEPARATOR}{name}") };
         let mut next = Vec::new();
         let mut own = Vec::new();
-        let read = each_in(&folder, |mut item: Item| {
-            if !shows_hidden && item.flags & HIDDEN != 0 {
-                return goes_on();
-            }
-            if goes_into(&folder, &item) {
-                next.push(full(&item.name));
-            }
-            if wanted.has_name(&item.name) {
-                if is_link_to_see(&item) {
-                    look_behind(&folder, &mut item);
-                }
-                if wanted.has_rest(&item) {
-                    item.name = full(&item.name);
-                    own.push(item);
-                }
-            }
-            goes_on()
-        });
+        let read = wanted_in(&folder, &below, wanted, shows_hidden, &goes_on, &mut |item| own.push(item), &mut |name| next.push(joined(&below, name)));
         if let (Err(error), true) = (read, below.is_empty()) {
             *problem.lock().unwrap() = Some(why(&error, path));
         }
@@ -673,14 +778,12 @@ pub fn search(
         }
         next
     };
-    work_off(vec![String::new()], threads_for(&[path.to_path_buf()]), false, &goes_on, &look);
+    work_off(first, threads_for(&[path.to_path_buf()]), false, &goes_on, &look);
     let is_cut = !goes_on();
     if let Some(problem) = problem.into_inner().unwrap() {
         return Err(problem);
     }
-    let mut found = found.into_inner().unwrap();
-    sort(&mut found);
-    Ok((found, if is_cut { CUT } else { 0 }))
+    Ok((found.into_inner().unwrap(), is_cut))
 }
 
 /// The same inside of an archive, folder by folder.

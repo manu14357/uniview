@@ -2,7 +2,7 @@
 //! The files of a folder are mostly side by side, so a folder only has to know where they begin.
 
 use std::collections::HashMap;
-use std::path::{Component, Path, MAIN_SEPARATOR};
+use std::path::{Component, Path, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 
 use crate::item::{FOLDER, HIDDEN, LINK};
 
@@ -268,6 +268,114 @@ impl Names {
             folder = below;
             name = next;
         }
+    }
+}
+
+/// What is below a folder.
+pub struct Below {
+    /// For each folder of the table whether it is that one or below it.
+    marks: Vec<u8>,
+    /// How many these are.
+    pub count: usize,
+    /// Folders below it whose files are not in the table.
+    pub closed: Vec<u32>,
+}
+
+const NOT_KNOWN: u8 = 0;
+const INSIDE: u8 = 1;
+const OUTSIDE: u8 = 2;
+
+impl Below {
+    pub fn has(&self, folder: u32) -> bool {
+        self.marks.get(folder as usize) == Some(&INSIDE)
+    }
+
+    pub fn folders(&self) -> impl Iterator<Item = u32> + '_ {
+        (0..).zip(&self.marks).filter(|(_, mark)| **mark == INSIDE).map(|(folder, _)| folder)
+    }
+}
+
+impl Names {
+    /// The folder at a path. None if it is not known, left out, or behind a link.
+    pub fn folder_of(&self, path: &Path) -> Option<u32> {
+        let is_root = |root: &&u32| path == Path::new(self.name(self.folder(**root).name));
+        let found = match self.roots.iter().find(is_root) {
+            Some(root) => *root,
+            None => {
+                let (above, name) = self.belongs(path)?;
+                // For something deeper in a folder that is not known, this is the name of that one.
+                if *name != *path.file_name()?.to_string_lossy() || Path::new(&self.folder_path(above)).components().count() + 1 != path.components().count() {
+                    return None;
+                }
+                let Child { exact, alike } = self.child(above, &name);
+                self.folder_at(exact.or(alike)?)?
+            }
+        };
+        (!self.folder(found).is_closed && self.is_there(found)).then_some(found)
+    }
+
+    /// Marks all folders below one, in one go over the folders. Hidden ones are only looked for from that one on:
+    /// it can be in a hidden place itself.
+    pub fn below(&self, top: u32, shows_hidden: bool) -> Below {
+        let mut marks = vec![NOT_KNOWN; self.folders.len()];
+        let mut closed = Vec::new();
+        let mut count = 1;
+        marks[top as usize] = INSIDE;
+        // The way up from a folder, until one of which it is known.
+        let mut way = Vec::new();
+        for start in 0..self.folders.len() as u32 {
+            let mut at = start;
+            let mut mark = loop {
+                match marks.get(at as usize) {
+                    None => break OUTSIDE,
+                    Some(&NOT_KNOWN) => {
+                        way.push(at);
+                        at = self.folder(at).parent;
+                    }
+                    Some(known) => break *known,
+                }
+            };
+            while let Some(at) = way.pop() {
+                let own = self.folder(at);
+                let flags = self.flags[own.name as usize];
+                if mark == INSIDE && (flags & GONE != 0 || (flags & HIDDEN != 0 && !shows_hidden)) {
+                    mark = OUTSIDE;
+                }
+                if mark == INSIDE && own.is_closed {
+                    closed.push(at);
+                    mark = OUTSIDE;
+                }
+                count += usize::from(mark == INSIDE);
+                marks[at as usize] = mark;
+            }
+        }
+        Below { marks, count, closed }
+    }
+
+    pub fn parent(&self, at: usize) -> u32 {
+        self.parents[at]
+    }
+
+    /// The path of a folder from one above it on. Empty for that one itself.
+    pub fn path_below(&self, folder: u32, top: u32) -> String {
+        let mut pieces = Vec::new();
+        let mut at = folder;
+        while let Some(own) = self.folders.get(at as usize).filter(|_| at != top) {
+            pieces.push(self.name(own.name));
+            at = own.parent;
+        }
+        pieces.reverse();
+        pieces.join(MAIN_SEPARATOR_STR)
+    }
+
+    /// The names of all folders in a folder, also of those that are left out.
+    pub fn names_of_folders(&self, folder: u32) -> Vec<String> {
+        self.children(folder).filter(|at| is_open(self.flags[*at as usize])).map(|at| self.name(at).to_string()).collect()
+    }
+
+    /// How many names were in a folder when it was read.
+    pub fn count_in(&self, folder: u32) -> usize {
+        self.folder(folder).count as usize
     }
 }
 
@@ -697,6 +805,36 @@ pub mod tests {
         names.set(root, &[(left_out.into(), Some(FOLDER))]);
         assert_eq!(of(&names, &format!("{left_out}/x")), None);
         assert!(names.unread().is_empty());
+    }
+
+    #[test]
+    fn marks_what_is_below_a_folder() {
+        let (mut names, [a, c, b]) = small();
+        let root = names.roots()[0];
+        assert_eq!(names.folder_of(Path::new(&at("a/b"))), Some(b));
+        assert_eq!(names.folder_of(Path::new(&at(""))), Some(root));
+        assert_eq!(names.folder_of(Path::new(&at("a/x"))), None);
+        assert_eq!(names.folder_of(Path::new(&at("a/x/b"))), None);
+        assert_eq!(names.folder_of(Path::new(&at("a/three.txt"))), None);
+        let all = names.below(root, false);
+        assert_eq!((all.count, all.folders().count()), (4, 4));
+        let below = names.below(a, false);
+        assert!(below.has(a) && below.has(b) && !below.has(c) && !below.has(root) && below.count == 2);
+        assert_eq!((names.path_below(b, a), names.path_below(b, root), names.path_below(a, a)), ("b".into(), format!("a{MAIN_SEPARATOR}b"), String::new()));
+
+        // It can have a number behind that of what is in it: a folder with another place.
+        let gone = names.set(root, &[("a".into(), None)]).unwrap().gone[0];
+        let hidden = names.set(c, &[("new".into(), Some(FOLDER | HIDDEN))]).unwrap().come[0];
+        names.adopt(gone, hidden);
+        assert_eq!((names.below(root, false).count, names.below(root, true).count), (2, 4));
+        // Asked for itself, it shows what is in it.
+        assert_eq!(names.below(hidden, false).count, 2);
+        let left_out = if cfg!(windows) { "Windows" } else { "System" };
+        let closed = names.set(root, &[(left_out.into(), Some(FOLDER))]).unwrap().come[0];
+        #[cfg(windows)]
+        let closed = names.fill(closed, 1, &items(&["WinSxS/"])).come[0];
+        assert_eq!(names.below(root, false).closed, [closed]);
+        assert_eq!(names.folder_of(Path::new(&names.folder_path(closed))), None);
     }
 
     #[test]

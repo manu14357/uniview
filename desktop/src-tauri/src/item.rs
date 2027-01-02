@@ -7,6 +7,8 @@ pub const FOLDER: u8 = 1;
 pub const HIDDEN: u8 = 2;
 pub const LINK: u8 = 4;
 pub const READ_ONLY: u8 = 8;
+/// Its content is only in the cloud: to read it would download it.
+pub const ONLINE: u8 = 16;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Item {
@@ -29,9 +31,11 @@ impl Item {
 pub const CUT: u32 = 1;
 /// They are inside of an archive.
 pub const ARCHIVE: u32 = 2;
+/// More of them are still looked for. The event `search-more` tells when they are there.
+pub const MORE: u32 = 4;
 
 /// Packs a list. All numbers are little-endian:
-/// count (u32), what it is (u32, `CUT | ARCHIVE`), milliseconds that reading took (f64),
+/// count (u32), what it is (u32, `CUT | ARCHIVE | MORE`), milliseconds that reading took (f64),
 /// sizes, times of change, times of creation (`count` f64 each), flags (`count` bytes),
 /// length of the path (u32), the path, and the names, each ended by a zero byte; both in UTF-8.
 pub fn pack(path: &Path, items: &[Item], what: u32, read_ms: f64) -> Vec<u8> {
