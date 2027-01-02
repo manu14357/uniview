@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { urlOf, type Entry } from './api';
+import { iconOf } from './icon/kind';
+import { SystemIcon } from './icon/SystemIcon';
 import { FolderIcon } from './icons';
 import { extensionOf, kindOf, logoOf } from './kinds';
+import { isRemote } from './remote/address';
 import { hasThumbnail, thumbnailOf, type Picture } from './thumbnails';
 
 /** Larger pictures take the page long, and are shown by their kind. */
@@ -9,8 +12,26 @@ const LARGEST_PICTURE = 30e6;
 /** Those that every browser shows itself. */
 const SHOWN = /^(png|apng|jpe?g|jpe|jfif|gif|webp|avif|bmp|ico|svg)$/;
 
-/** The kind of a file: the logo of its program, or its ending. */
-export function Badge({ name, isFolder, size = 'small' }: { name: string; isFolder: boolean; size?: 'small' | 'large' }) {
+interface BadgeProps {
+  name: string;
+  isFolder: boolean;
+  size?: 'small' | 'large';
+  /** The file itself, if there is one: programs and shortcuts have icons of their own. */
+  of?: Pick<Entry, 'path' | 'modified'>;
+}
+
+/** The kind of a file: the logo of its program, its ending, or the icon that the system has for it. */
+export function Badge({ of, ...props }: BadgeProps) {
+  const icon = iconOf(props);
+  if (!icon) return <Sign {...props} />;
+  return (
+    <SystemIcon name={props.name} of={icon === 'own' ? of : undefined} size={props.size ?? 'small'}>
+      <Sign {...props} />
+    </SystemIcon>
+  );
+}
+
+function Sign({ name, isFolder, size = 'small' }: Omit<BadgeProps, 'of'>) {
   if (isFolder) {
     return (
       <span className={`badge badge-${size} badge-folder`}>
@@ -72,7 +93,7 @@ export function Tile({ entry, theme }: { entry: Entry; theme: 'light' | 'dark' }
       </span>
     );
   }
-  if (!entry.isFolder && !isBroken && SHOWN.test(extensionOf(entry.name)) && entry.size < LARGEST_PICTURE) {
+  if (!entry.isFolder && !isBroken && !isRemote(path) && SHOWN.test(extensionOf(entry.name)) && entry.size < LARGEST_PICTURE) {
     return (
       <span className="tile tile-picture">
         <img src={urlOf(entry)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setIsBroken(true)} />
@@ -81,7 +102,7 @@ export function Tile({ entry, theme }: { entry: Entry; theme: 'light' | 'dark' }
   }
   return (
     <span className={`tile tile-kind${isModel && picture === undefined ? ' tile-waiting' : ''}`}>
-      <Badge name={entry.name} isFolder={entry.isFolder} size="large" />
+      <Badge name={entry.name} isFolder={entry.isFolder} size="large" of={entry} />
     </span>
   );
 }

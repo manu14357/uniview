@@ -1,0 +1,66 @@
+/* The icons of the system, in the place of a badge. */
+
+.badge.icon-badge {
+  overflow: visible;
+  background: none;
+}
+
+.icon-box {
+  position: relative;
+  display: inline-flex;
+}
+
+.icon-box img {
+  display: block;
+  object-fit: contain;
+}
+
+.badge-small .icon-box img {
+  width: 20px;
+  height: 20px;
+}
+
+.badge-large .icon-box img {
+  width: 64px;
+  height: 64px;
+}
+
+.pane-grid-small .badge-large .icon-box img {
+  width: 44px;
+  height: 44px;
+}
+
+:is(.pane-grid-large, .pane-grid-huge) .badge-large .icon-box img {
+  width: 96px;
+  height: 96px;
+}
+
+.icon-arrow {
+  position: absolute;
+  bottom: -1px;
+  left: -3px;
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--accent);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.badge-large .icon-arrow {
+  bottom: 0;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.pane-grid-small .badge-large .icon-arrow {
+  width: 15px;
+  height: 15px;
+}
