@@ -1,0 +1,81 @@
+[
+  {
+    "group": "3D CAD",
+    "note": "Turn, zoom and pan, look from standard views, measure edges, holes and faces, and find, select and hide parts in a tree. Sizes are in millimetres.",
+    "items": [
+      { "name": "SolidWorks", "logo": "dassaultsystemes", "endings": [".sldprt", ".sldasm"], "text": "Parts and assemblies" },
+      { "name": "Autodesk Inventor", "logo": "autodesk", "endings": [".ipt", ".iam"], "text": "Parts and assemblies" },
+      { "name": "Siemens NX", "endings": [".prt"], "text": "Parts and assemblies" },
+      { "name": "Creo and Pro/ENGINEER", "endings": [".prt", ".asm"], "text": "Parts and assemblies, also numbered versions such as bolt.prt.3" },
+      { "name": "CATIA V5", "logo": "dassaultsystemes", "endings": [".catpart", ".catproduct", ".cgr"], "text": "Parts, products and CGR models" },
+      { "name": "Solid Edge", "endings": [".par", ".psm", ".asm"], "text": "Parts, sheet metal and assemblies" },
+      { "name": "Fusion 360", "logo": "autodesk", "endings": [".f3d", ".f3z"], "text": "Designs" },
+      { "name": "Rhino", "logo": "rhinoceros", "endings": [".3dm"], "text": "Models" },
+      { "name": "FreeCAD", "logo": "freecad", "endings": [".fcstd"], "text": "Models" },
+      { "name": "Onshape", "endings": [".onshape-bundle"], "text": "Exported bundles" },
+      { "name": "eDrawings", "logo": "dassaultsystemes", "endings": [".eprt", ".easm"], "text": "Parts and assemblies" },
+      { "name": "Parasolid", "endings": [".x_t", ".x_b", ".xmt_txt", ".xmt_bin"], "text": "Exact solids, as text or binary" },
+      { "name": "ACIS", "endings": [".sat", ".sab", ".asat", ".asab", ".smt", ".smb", ".smbh"], "text": "Exact solids, as text or binary" },
+      { "name": "STEP", "endings": [".step", ".stp", ".stpz", ".p21"], "text": "Parts and assemblies. Files of more than 2 GB are read in pieces" },
+      { "name": "IGES", "endings": [".iges", ".igs"], "text": "Models" },
+      { "name": "JT", "endings": [".jt"], "text": "Parts and assemblies" },
+      { "name": "glTF", "endings": [".glb", ".gltf"], "text": "Meshes" },
+      { "name": "OpenUSD", "endings": [".usd", ".usda", ".usdc", ".usdz"], "text": "Meshes and scenes" }
+    ]
+  },
+  {
+    "group": "2D CAD",
+    "note": "Layers to switch on and off, model space, paper layouts and sheets, with their linetypes and lineweights. Export to vector PDF, SVG or PNG.",
+    "items": [
+      { "name": "AutoCAD DWG", "logo": "autocad", "endings": [".dwg", ".dwt", ".dws"], "text": "Drawings, templates and standards, from AutoCAD 2000 on" },
+      { "name": "DXF", "logo": "autocad", "endings": [".dxf"], "text": "Drawings" },
+      { "name": "SolidWorks drawings", "logo": "dassaultsystemes", "endings": [".slddrw"], "text": "All sheets as last saved, from SolidWorks 2008 on. Of older files, the saved preview picture" },
+      { "name": "Inventor drawings", "logo": "autodesk", "endings": [".idw"], "text": "All sheets as last saved, from Inventor 2010 on. Of older files, the saved preview picture" }
+    ]
+  },
+  {
+    "group": "Documents and tables",
+    "note": "Text in PDF, Word and PowerPoint files can be selected and copied, and links work. PDF, Word, Excel and PowerPoint files with a password open once it is typed in.",
+    "items": [
+      { "name": "PDF", "endings": [".pdf"], "text": "Pages that stay sharp at any zoom, with text and links" },
+      { "name": "Word", "endings": [".docx", ".docm", ".dotx", ".dotm", ".doc", ".dot"], "text": "Real pages with headings, lists, tables, headers and footnotes, from Word 97 on" },
+      { "name": "Rich Text", "endings": [".rtf"], "text": "Shown as a document, with lists, columns and pictures" },
+      { "name": "PowerPoint", "endings": [".pptx", ".ppsx", ".pptm", ".ppsm", ".potx", ".potm", ".ppt", ".pps"], "text": "Slides with charts, SmartArt and pictures, from PowerPoint 97 on" },
+      { "name": "Excel", "endings": [".xlsx", ".xlsm", ".xlsb", ".xls"], "text": "Tables with charts, sparklines, conditional formats and frozen rows" },
+      { "name": "OpenDocument spreadsheet", "endings": [".ods"], "text": "Tables" },
+      { "name": "CSV and TSV", "endings": [".csv", ".tsv"], "text": "Tables of up to 100 million rows" },
+      { "name": "Email", "endings": [".eml", ".msg", ".oft", ".mbox", ".emlx", ".mht", ".mhtml", ".tnef"], "text": "Messages, mailboxes and winmail.dat, with pictures and attachments. Scripts and remote content stay blocked" }
+    ]
+  },
+  {
+    "group": "Pictures",
+    "note": "Zoom at the cursor, and pan by dragging.",
+    "items": [
+      { "name": "Photos and graphics", "endings": [".png", ".apng", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".avif", ".bmp", ".dib", ".ico", ".cur"], "text": "Pictures, also animated ones and with transparency" },
+      { "name": "SVG", "endings": [".svg"], "text": "Vector graphics" },
+      { "name": "TIFF", "endings": [".tif", ".tiff"], "text": "Scans with many pages, also BigTIFF of any size" }
+    ]
+  },
+  {
+    "group": "Text and web pages",
+    "note": "Text files have a search of their own, and stay smooth with gigabytes of text.",
+    "items": [
+      { "name": "Text and logs", "endings": [".txt", ".text", ".log", ".dat"], "text": "Plain text" },
+      { "name": "Markdown", "endings": [".md", ".markdown"], "text": "Text" },
+      { "name": "JSON, XML and YAML", "endings": [".json", ".xml", ".yaml", ".yml"], "text": "Data as text" },
+      { "name": "Settings files", "endings": [".ini", ".cfg", ".conf", ".config"], "text": "Text" },
+      { "name": "Web pages", "endings": [".html", ".htm", ".xhtml"], "text": "In a closed frame, with scripts and remote content blocked" }
+    ]
+  },
+  {
+    "group": "Also in the desktop app",
+    "note": "The app shows these itself. They are not part of the library.",
+    "items": [
+      { "name": "Videos", "endings": [".mp4", ".m4v", ".webm", ".mov", ".mkv", ".ogv"], "text": "With a player, as far as the system can play them", "only": "app" },
+      { "name": "Sound", "endings": [".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus"], "text": "With a player, as far as the system can play them", "only": "app" },
+      { "name": "Archives", "endings": [".zip", ".7z", ".tar", ".tar.gz", ".tgz"], "text": "Open like folders. Files in them can be looked at and unpacked", "only": "app" },
+      { "name": "CNC programs", "endings": [".nc", ".gcode", ".cnc", ".tap", ".mpf", ".ngc"], "text": "Coloured text", "only": "app" },
+      { "name": "Source code", "endings": [".js", ".ts", ".py", ".c", ".cpp", ".cs", ".java", ".rs", ".go", ".sql", ".lsp"], "text": "Coloured text, in these and about 60 other languages and kinds", "only": "app" }
+    ]
+  }
+]

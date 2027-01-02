@@ -8,6 +8,12 @@ playwright-report/
 demo-1/
 .github/copilot-instructions.md
 docs/demo/
+# The website, from site/ by npm run build:site
+docs/*.html
+docs/docs/
+docs/assets/
+docs/sitemap.xml
+docs/search.json
 cad-engine/.cargo/
 src/renderers/model/target/
 src/renderers/cad/inventor/rust/target/

@@ -1,0 +1,30 @@
+<!--
+title: All file formats that UniView opens
+description: SolidWorks, Inventor, NX, CATIA, Creo, STEP, DWG, PDF, Word, Excel, PowerPoint, mail, pictures and more: every ending that UniView opens, and what it shows.
+active: formats
+-->
+<section class="hero wrap">
+  <h1>What UniView opens.</h1>
+  <p class="lead">All of it with UniView's own readers, without the programs that made the files. It reads files and does not change them.</p>
+</section>
+<section class="wrap formats">
+  <div class="filter actions" role="search" data-filter=".format-group">
+    <label><span class="hidden">Find a format</span>{{icon search}}<input type="text" placeholder="A name or an ending, such as stp" autocomplete="off" spellcheck="false" /></label>
+    <span role="status"></span>
+  </div>
+{{formats}}
+</section>
+<section class="part wrap">
+  <div class="head">
+    <h2>Where it ends.</h2>
+    <p>What you should know before you rely on it.</p>
+  </div>
+  <ul class="notes">
+    <li><strong>Endings that two programs share</strong>Creo and NX both use .prt, Creo and Solid Edge both use .asm. UniView tells them apart by their content.</li>
+    <li><strong>Drawings of SolidWorks</strong>Embedded Excel tables are drawn from their cells, without charts and pictures. Other embedded objects are not shown.</li>
+    <li><strong>Drawings of Inventor</strong>Tested with files of Inventor 2010 to 2027. There were none of 2011, 2013, 2015 and 2026 to test with. Presentations (.ipn) are not shown.</li>
+    <li><strong>AutoCAD fonts</strong>Drawings name their fonts but do not contain them. UniView has close ones of its own, and in the library you can add yours. Big fonts for Asian scripts are not supported.</li>
+    <li><strong>Very large files</strong>STEP, text and CSV files are read in pieces: a STEP file of 2.2 GB opened in 17 seconds in our tests. Most other formats can have up to 2.1 GB.</li>
+    <li><strong>It says so</strong>When something in a drawing could not be read, the line below it tells you how much.</li>
+  </ul>
+</section>
