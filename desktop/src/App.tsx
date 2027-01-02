@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ACCEPTED_EXTENSIONS } from '../../src';
-import { actionsOf, commandsOf, FOR_ENTRY, FOR_FOLDER, pickActions, type Desk, type Told } from './actions';
+import { actionsOf, commandsOf, FOR_ENTRY, FOR_FOLDER, type Desk, type Told } from './actions';
 import { api, type Entry, type Place, type Start } from './api';
 import { BASKET_DROP } from './basket/basket';
 import { BasketPanel } from './basket/BasketPanel';
@@ -11,7 +11,7 @@ import { useBasket } from './basket/useBasket';
 import { Compare } from './around/Compare';
 import { Home } from './around/Home';
 import { JobsPanel } from './around/JobsPanel';
-import { Menu } from './around/Menu';
+import { Menu, SteadyMenu } from './around/Menu';
 import { Palette } from './around/Palette';
 import { nameOf } from './around/places';
 import { QuickLook } from './around/QuickLook';
@@ -952,7 +952,11 @@ export function App({ start }: { start: Start }) {
                                 actions={actions}
                                 onMenu={(at, entry) => {
                                   menuAt.current = at;
-                                  setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
+                                  // What was just clicked is selected first: the menu is about that, and not about the file before.
+                                  requestAnimationFrame(() => {
+                                    catchUpRef.current();
+                                    setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
+                                  });
                                 }}
                                 onProblem={say}
                                 dropTarget={dropIn(id)}
@@ -1183,7 +1187,7 @@ export function App({ start }: { start: Start }) {
             onProblem={say}
           />
         )}
-        {menu && <Menu at={menu.at} actions={'ids' in menu ? pickActions(actions, menu.ids) : menu.actions} onClose={() => setMenu(null)} />}
+        {menu && ('ids' in menu ? <SteadyMenu at={menu.at} all={actions} ids={menu.ids} onClose={() => setMenu(null)} /> : <Menu at={menu.at} actions={menu.actions} onClose={() => setMenu(null)} />)}
         {work.dialog}
         {remote.dialog}
         {hasUpdatePage && (
