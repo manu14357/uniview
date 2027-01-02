@@ -1,0 +1,61 @@
+<!--
+title: Questions and answers
+description: The questions that users of the app and developers ask most, with honest answers.
+group: Help
+order: 10
+-->
+<p>On this page are short answers to what people ask most. If yours is not here, look into the <a href="https://github.com/manu14357/uniview/issues">issues on GitHub</a> or write a new one.</p>
+
+<h2 id="both">About UniView</h2>
+
+<h3 id="cost">What does it cost?</h3>
+<p>Nothing, also for companies. The app and the library are open source under the MIT licence. Some parts that they are built on have licences of their own; they are listed in <a href="https://github.com/manu14357/uniview/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>
+
+<h3 id="upload">Are my files uploaded?</h3>
+<p>No. They are read on your computer, by the app or by your browser. See <a href="privacy.html">Privacy</a>.</p>
+
+<h3 id="cad-program">Do I need SolidWorks, AutoCAD or Office for it?</h3>
+<p>No. UniView reads the files with its own engines.</p>
+
+<h3 id="edit">Can I change a model or a document?</h3>
+<p>No, UniView is a reader. It can measure models and export drawings as PDF, SVG or PNG. The app can rename, copy and sort files, but it does not change what is in them.</p>
+
+<h3 id="wrong">A file does not open, or looks wrong. What now?</h3>
+<p>Look at the <a href="browsers-and-limits.html#formats">known limits</a> first. If the format should work, please report it, with the program and the version that saved the file.</p>
+
+<h3 id="affiliated">Is UniView made by Autodesk, Dassault Systèmes or Siemens?</h3>
+<p>No. The names of their products only say which files open.</p>
+
+<h2 id="app">About the app</h2>
+
+<h3 id="warning">Why does Windows or macOS warn me?</h3>
+<p>Because the installer is not signed with a certificate yet. How to go on is under <a href="app-start.html#windows">Installing</a>.</p>
+
+<h3 id="usual">Will it replace the Explorer or the Finder?</h3>
+<p>Only if you want it to. UniView works beside them, and your usual programs stay as they are. See <a href="app-system.html">UniView and your system</a>.</p>
+
+<h3 id="parts">My assembly opens without some parts. Why?</h3>
+<p>They are not where the assembly says, nor beside it. Click the number of missing parts, and then <strong>Find them on my drives</strong>. <a href="app-look.html#parts">How UniView looks for parts</a> explains the rest.</p>
+
+<h3 id="search-text">Can it search for words inside of files?</h3>
+<p>Not yet. The search looks at names, sizes, dates, kinds and tags.</p>
+
+<h3 id="update">Why do I have to install an update before I can go on?</h3>
+<p>The app asks for this only when it starts, so that everybody gets corrections of errors soon. Your open files come back after it. Without a connection, or if the update fails, you can use the version that you have.</p>
+
+<h3 id="linux">Is there a version for Linux?</h3>
+<p>No. The <a href="../demo/">demo</a> runs in every current browser, also on Linux, and shows the same formats.</p>
+
+<h2 id="library">About the library</h2>
+
+<h3 id="other-frameworks">Does it work without React?</h3>
+<p>It is a React component, so it needs React 18 or later on the page. In another framework you can mount it with <code>createRoot</code> from <code>react-dom/client</code> in an element of your page. We do not test that.</p>
+
+<h3 id="blank">I see nothing. What is wrong?</h3>
+<p>In most cases the parent has no height, or the styles are missing. See <a href="getting-started.html#smallest-example">the smallest example</a>.</p>
+
+<h3 id="engine-failed">It says that an engine failed to start. Why?</h3>
+<p>In development with Vite, <a href="bundlers.html#vite">one setting</a> is missing. In a finished app, the <code>.wasm</code> files are not on the server, or a <a href="bundlers.html#csp">security policy</a> blocks them.</p>
+
+<h3 id="cors">A file from another server does not open. Why?</h3>
+<p>That server has to allow your page to read it. See <a href="opening-files.html#other-sites">Files on another site</a>.</p>

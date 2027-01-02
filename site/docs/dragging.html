@@ -1,0 +1,50 @@
+<!--
+title: Dragging files
+description: Let people drag a file from the viewer or from your lists to another place of your app.
+group: Library
+order: 80
+-->
+<p>After this page, people can take a file from the viewer or from a list and drop it on another place of your app, such as an order or a stock item.</p>
+<pre><code data-lang="tsx">&lt;UniView file={url} allowDrag /&gt;</code></pre>
+<p>With <code>allowDrag</code> the file can be taken by its name in the toolbar.</p>
+
+<h2 id="drop">The place where it is dropped</h2>
+<pre><code data-lang="tsx">import { getDraggedFile, hasDraggedFile, type DraggedFile } from 'univiewer';
+
+export function OrderFiles({ attach }: { attach: (file: DraggedFile) =&gt; void }) {
+  return (
+    &lt;div
+      onDragOver={(event) =&gt; {
+        if (hasDraggedFile(event.dataTransfer)) event.preventDefault(); // allows the drop
+      }}
+      onDrop={(event) =&gt; {
+        const dropped = getDraggedFile(event.dataTransfer);
+        if (!dropped) return; // something else, such as a file from the computer
+        event.preventDefault();
+        attach(dropped);
+      }}
+    &gt;
+      Drop a file here
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p><code>getDraggedFile</code> gives <code>{ name, url }</code> for a file that was given as a URL, or <code>{ name, file }</code> for one that was given as a file or as bytes. The second kind can be dropped only on the same page.</p>
+
+<h2 id="own-lists">Dragging from your own lists</h2>
+<pre><code data-lang="tsx">import { setDraggedFile } from 'univiewer';
+
+export function FileList({ files }: { files: { name: string; url: string }[] }) {
+  return (
+    &lt;ul&gt;
+      {files.map((file) =&gt; (
+        &lt;li key={file.url} draggable onDragStart={(event) =&gt; setDraggedFile(event.dataTransfer, file.url, file.name)}&gt;
+          {file.name}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</code></pre>
+
+<h2 id="desktop">To the desktop, and to other programs</h2>
+<p>In Chrome and Edge the file can also be dropped on the desktop or in a folder. The browser then saves a copy there. For a URL it downloads the file, with the cookies of the user.</p>
+<p>A web page cannot hand a file to another program, such as a chat or a CAD program. The <a href="app-look.html">desktop app</a> can.</p>

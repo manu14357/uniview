@@ -1,0 +1,40 @@
+<!--
+title: Measuring a 3D model
+description: Read lengths, diameters, distances and angles from a 3D model, and know how exact they are.
+group: Library
+order: 70
+-->
+<p>After this page you can read sizes from a model, and you know how far you can trust them. You do not have to set up anything: the ruler is in the toolbar of every 3D model.</p>
+
+<h2 id="how">How to measure</h2>
+<ol>
+  <li>Click the ruler. The length, the width and the height of the model appear at once, and the diameters of its main holes. They turn with the model.</li>
+  <li>Click an edge, a hole or a face. You see its length, its diameter and radius, or its area.</li>
+  <li>Click a second one. You see the distance between the two, or the angle.</li>
+  <li><kbd>Esc</kbd> clears what you clicked. Press it again to end measuring.</li>
+</ol>
+<table>
+  <thead><tr><th>You click</th><th>You get</th></tr></thead>
+  <tbody>
+    <tr><td>One edge or curve</td><td>Its length</td></tr>
+    <tr><td>One circle, hole or round face</td><td>Diameter and radius</td></tr>
+    <tr><td>One face</td><td>Its area</td></tr>
+    <tr><td>Two circles</td><td>The distance between their centres</td></tr>
+    <tr><td>Two round faces that are parallel</td><td>The distance between their axes</td></tr>
+    <tr><td>Two parallel faces or edges</td><td>The distance between them</td></tr>
+    <tr><td>Two faces or edges that are not parallel</td><td>The angle between them</td></tr>
+  </tbody>
+</table>
+<p>A distance that does not run along one axis of the model is also given as X, Y and Z. All lengths are in millimetres. Select a part of an assembly to see its own size.</p>
+
+<h2 id="exact">How exact it is</h2>
+<p>UniView measures the shape that is in the file. These are not the dimensions and tolerances that the designer wrote on it.</p>
+<ul>
+  <li><strong>Exact formats</strong>, such as STEP and SolidWorks: right to a few thousandths of a millimetre.</li>
+  <li><strong>JT, glTF and OpenUSD</strong> hold triangles. A round shape there is only as round as the triangles make it.</li>
+</ul>
+<div class="note warn">Use it to check and to plan. For making a part, the drawing counts.</div>
+
+<h2 id="off">Without the ruler</h2>
+<pre><code data-lang="tsx">&lt;UniView file={file} allowMeasure={false} /&gt;</code></pre>
+<p>The line below the model still shows its size. The next page is about <a href="dragging.html">dragging files</a>; all keys are under <a href="toolbar-and-keys.html">Toolbar and keys</a>.</p>

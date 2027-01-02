@@ -1,0 +1,56 @@
+<!--
+title: Styling
+description: The size, the light and dark theme, and the colours of the viewer.
+group: Library
+order: 120
+-->
+<p>After this page the viewer has the right size in your layout, and its colours fit to your app.</p>
+
+<h2 id="size">The size</h2>
+<p>The viewer is as wide and as high as its parent. Give the parent a height:</p>
+<pre><code data-lang="tsx">&lt;div style={{ height: '80vh' }}&gt;
+  &lt;UniView file={file} /&gt;
+&lt;/div&gt;</code></pre>
+<p>In a flex layout, use <code>flex: 1</code> together with <code>min-height: 0</code>, so that the parent takes the free room and does not grow with its content:</p>
+<pre><code data-lang="tsx">&lt;div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}&gt;
+  &lt;header&gt;Order 4711&lt;/header&gt;
+  &lt;div style={{ flex: 1, minHeight: 0 }}&gt;
+    &lt;UniView file={file} /&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+<p>The toolbar follows the width of the viewer, not of the window, so it also fits into a narrow column.</p>
+
+<h2 id="theme">Light and dark</h2>
+<pre><code data-lang="tsx">&lt;UniView file={file} theme="auto" /&gt;</code></pre>
+<p>The theme is <code>'light'</code> unless you change it. <code>'dark'</code> is dark, and <code>'auto'</code> follows the system. If your app has a switch of its own, pass its value. The file stays open when the theme changes. Pages of documents keep the colours that they have in the file.</p>
+
+<h2 id="colours">Your own colours</h2>
+<p><code>className</code> and <code>style</code> go to the outermost element. The colours are CSS variables on it, so you can set them there:</p>
+<pre><code data-lang="tsx">import type { CSSProperties } from 'react';
+import { UniView } from 'univiewer';
+
+const brand = { '--uv-accent': '#0f766e', '--uv-radius': '4px' } as CSSProperties;
+
+export function BrandViewer({ file }: { file: File }) {
+  return &lt;UniView file={file} style={brand} /&gt;;
+}</code></pre>
+<p>Or in a stylesheet. Name your class together with <code>.uv-root</code>, so that your rule wins over the one of the package:</p>
+<pre><code data-lang="css">.my-viewer.uv-root {
+  --uv-accent: #0f766e;
+}
+.my-viewer.uv-root[data-theme='dark'] {
+  --uv-accent: #5eead4;
+}</code></pre>
+<table>
+  <thead><tr><th>Variable</th><th>What it colours</th></tr></thead>
+  <tbody>
+    <tr><td><code>--uv-accent</code>, <code>--uv-accent-soft</code>, <code>--uv-accent-text</code></td><td>Buttons, links and what is selected; a light version of it; text on it</td></tr>
+    <tr><td><code>--uv-bg</code>, <code>--uv-surface</code>, <code>--uv-surface-2</code></td><td>Backgrounds of the viewer and its panels</td></tr>
+    <tr><td><code>--uv-canvas</code></td><td>The ground behind pages and pictures</td></tr>
+    <tr><td><code>--uv-text</code>, <code>--uv-muted</code></td><td>Text, and text that matters less</td></tr>
+    <tr><td><code>--uv-border</code>, <code>--uv-border-strong</code>, <code>--uv-hover</code></td><td>Lines, and what is under the pointer</td></tr>
+    <tr><td><code>--uv-font</code>, <code>--uv-mono</code>, <code>--uv-radius</code></td><td>Fonts of the buttons and of text files; round corners</td></tr>
+  </tbody>
+</table>
+<div class="note">These variables are the only names that are meant for you, together with <code>.uv-root</code> and <code>data-theme</code>. The other classes that begin with <code>uv-</code> can change in any version.</div>
+<p>3D models and drawings are painted on a canvas with colours of their own for light and dark. CSS does not reach them.</p>

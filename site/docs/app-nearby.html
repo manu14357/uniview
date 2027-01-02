@@ -1,0 +1,40 @@
+<!--
+title: Sending files to a computer nearby
+description: Send files straight to another computer in your network, encrypted and without a server.
+group: Desktop app
+order: 70
+-->
+<p>After this page you can send files and folders to another computer in the same network, with no cloud and no USB stick. Both computers need UniView.</p>
+<figure><img src="../img/app/nearby.webp" alt="The window of Nearby with another computer and the number to compare"><figcaption>Both screens show the same number.</figcaption></figure>
+
+<h2 id="send">Sending</h2>
+<ol>
+  <li>Open <strong>Nearby</strong> on both computers and turn it on. Windows may ask once whether UniView may use the network: allow it for private networks.</li>
+  <li>Select files or folders, right-click them, and choose <strong>Send to a computer nearby</strong>.</li>
+  <li>Choose the other computer.</li>
+  <li>The first time, both screens show a number with six digits. Compare them. If they are the same, choose <strong>Yes, send</strong>.</li>
+  <li>The other person sees what comes, and accepts it.</li>
+</ol>
+<p>The number is asked for only once for each computer. Who often gets files from the same computer can tick <strong>Always accept from this computer</strong>. Where received files go is set in the same window.</p>
+
+<h2 id="safe">How safe it is</h2>
+<ul>
+  <li>Nearby is off until you turn it on. While it is off, no port is open and nothing is sent.</li>
+  <li>While it is on, others in your network can see the name that you gave your computer, its public key and a port number. They see nothing about you or your files.</li>
+  <li>Everything is encrypted from one computer to the other. Somebody who watches the network sees that two computers exchange data, and how much, but not what.</li>
+  <li>Anyone in the network can choose any name. This is why you compare the number. Before you said that it is the same, not even the names of your files go out.</li>
+  <li>Each file is checked when it arrives, and nothing is ever overwritten.</li>
+</ul>
+<p>For those who want to know it exactly: the connection uses the Noise protocol (XX) with X25519, ChaCha20-Poly1305 and BLAKE2s.</p>
+<h2 id="break">When the connection breaks</h2>
+<p>The Wi-Fi was gone for a moment, or one computer went to sleep? Leave UniView open on both. They look for each other for half an hour, and the transfer goes on by itself where it stopped, also in the middle of a large file. The sender can click <strong>Try again now</strong> instead of waiting.</p>
+<p>If they do not find each other again, what has arrived is kept for a day. Send the same files again in this time, and only the rest goes over. If a file was changed in the meantime, it begins again. When you cancel a transfer yourself, what has arrived is removed.</p>
+<h2 id="not-found">When the computers do not find each other</h2>
+<ol>
+  <li><strong>Is UniView open on both, and is Nearby on?</strong> Both have to be awake, too.</li>
+  <li><strong>Are both in the same network?</strong> A computer with a cable and one with Wi-Fi are mostly in the same one. A phone’s hotspot, a VPN or a second router is another network. Turn a VPN off to try it.</li>
+  <li><strong>Is it a guest Wi-Fi, or one in a hotel or an office?</strong> Many of these do not let computers talk to each other. Nothing in UniView can change that. Use another network, or a cable.</li>
+  <li><strong>Does a firewall block it?</strong> On Windows, open <strong>Windows Security, Firewall &amp; network protection, Allow an app through firewall</strong>, and tick UniView for private networks. Also check that your Wi-Fi is set as a private network. On a Mac, look under <strong>System Settings, Network, Firewall</strong>, and since macOS 15 also under <strong>Privacy &amp; Security, Local Network</strong>.</li>
+</ol>
+<p>For an administrator: the computers find each other with multicast messages over UDP port 48533, to the address 239.255.85.86. The files go over a TCP connection to a port that the system chooses.</p>
+<div class="note">Nearby has not been tried in many kinds of networks yet. If it does not work in yours, please <a href="https://github.com/manu14357/uniview/issues">tell us</a> what kind of network it is.</div>

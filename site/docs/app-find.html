@@ -1,0 +1,59 @@
+<!--
+title: Finding files
+description: Search in a folder with conditions, over the whole computer at once, and go to places by typing.
+group: Desktop app
+order: 30
+-->
+<p>After this page you find a file in seconds, even if you only know a part of its name, about when you changed it, or how large it is.</p>
+<table>
+  <thead><tr><th>You want to</th><th>Keys</th></tr></thead>
+  <tbody>
+    <tr><td>search in this folder and below</td><td><kbd>Ctrl+F</kbd></td></tr>
+    <tr><td>search the whole computer</td><td><kbd>Ctrl+Shift+F</kbd></td></tr>
+    <tr><td>go to a folder by its path</td><td><kbd>Ctrl+L</kbd></td></tr>
+    <tr><td>find a command or a place</td><td><kbd>Ctrl+Shift+P</kbd></td></tr>
+  </tbody>
+</table>
+
+<h2 id="folder">In a folder</h2>
+<figure><img src="../img/app/search.webp" alt="A search in a folder with words and conditions"><figcaption>Words and conditions in one line.</figcaption></figure>
+<p>Press <kbd>Ctrl+F</kbd> and type. Words find all names that have them, in any order, and large or small letters do not matter. The files appear while you type. A switch beside the field decides whether the folders below are searched too. The small menu there adds conditions with the mouse.</p>
+<p>On the built-in disks, the app <a href="#computer">knows all names already</a>, so the folders below answer at once. On network drives and USB disks it has to go through the folders, which takes longer.</p>
+
+<h2 id="conditions">All conditions</h2>
+<table>
+  <thead><tr><th>Type</th><th>To find</th></tr></thead>
+  <tbody>
+    <tr><td><code>valve</code></td><td>names with “valve” in them</td></tr>
+    <tr><td><code>valve dn50</code></td><td>names with both words</td></tr>
+    <tr><td><code>*.stp</code></td><td>names that end with <code>.stp</code></td></tr>
+    <tr><td><code>part-?.stp</code></td><td><code>?</code> is one letter, <code>*</code> any number of them. With one of these signs the word has to fit the whole name.</td></tr>
+    <tr><td><code>ext:stp,step</code></td><td>files with one of these endings</td></tr>
+    <tr><td><code>kind:model</code></td><td>files of a kind: <code>model</code>, <code>drawing</code>, <code>document</code>, <code>sheet</code>, <code>image</code> or <code>text</code></td></tr>
+    <tr><td><code>kind:folder</code></td><td>only folders</td></tr>
+    <tr><td><code>size:&gt;10mb</code>, <code>size:&lt;1gb</code></td><td>files that are larger, or smaller</td></tr>
+    <tr><td><code>size:5mb..10mb</code></td><td>files between two sizes</td></tr>
+    <tr><td><code>date:today</code>, <code>yesterday</code>, <code>week</code>, <code>month</code>, <code>year</code></td><td>what was changed in this time</td></tr>
+    <tr><td><code>date:2026</code>, <code>date:2026-05</code>, <code>date:2026-05-12</code></td><td>what was changed in this year, month or day</td></tr>
+    <tr><td><code>tag:red</code>, <code>tag:"to do"</code></td><td>files with this <a href="app-folders.html#tags">colour tag</a>, in the open folder</td></tr>
+  </tbody>
+</table>
+<p>You can use several at once: <code>flange ext:stp size:&gt;10mb date:month</code> finds STEP files with “flange” in the name that are larger than 10 MB and were changed this month.</p>
+<div class="note">The search looks at names, sizes and dates. It does not look for words inside of files. In an open text you can do that with <kbd>Ctrl+F</kbd>.</div>
+
+<h2 id="computer">On the whole computer</h2>
+<figure><img src="../img/app/find.webp" alt="The search over all files of the computer"><figcaption>All names on the built-in disks, while you type.</figcaption></figure>
+<p><kbd>Ctrl+Shift+F</kbd> searches all files at once. <kbd>Enter</kbd> opens a file, and <kbd>Ctrl+Enter</kbd> shows it in its folder. The same conditions work, except <code>tag:</code>.</p>
+<p>This is quick because the app keeps the names of all files on the built-in disks, on this computer only, and follows their changes. On a laptop with 3.46 million names, most searches took 3 to 11 ms. At the first start it needs some time to read all names; until then it tells you that it is not ready.</p>
+<p>Network drives and USB disks are never in this list. Search those in their folder. On a Mac, the list has the disk of the system. You can turn it off in the <a href="app-settings.html#search">settings</a>; then nothing of it stays on the computer.</p>
+<h2 id="everywhere">From every program</h2>
+<p>With this, a small search opens over whatever you are doing. It finds programs, files and folders. Turn it on in the settings under <strong>System, Search from everywhere</strong>. Then press <kbd>Ctrl+Alt+Space</kbd> (on a Mac <kbd>⌃⌥Space</kbd>), type a few letters, and press <kbd>Enter</kbd>.</p>
+<p>What you open often comes first. Programs are also found by their first letters: <code>vsc</code> finds one that is called Visual Studio Code. You can choose other keys in the settings. The search works while UniView is running, so it is best to <a href="app-system.html#background">keep it running in the background</a>.</p>
+<h2 id="address">The address line</h2>
+<p><kbd>Ctrl+L</kbd> turns the path into a field. Type or paste the path of a folder or a file. The app suggests the folders that fit, and <kbd>Tab</kbd> takes one of them.</p>
+<h3 id="programs">Starting a program there</h3>
+<p>Type the name of a program in place of a path, and it starts in the folder that is open: <code>cmd</code> or <code>powershell</code> for a terminal, <code>code .</code> for an editor with this folder, or <code>notepad notes.txt</code>. A program without a window of its own closes its window as soon as it is done; use a terminal for those. The app shows what you typed and asks before it starts. You can turn off the question, or all of this, in the <a href="app-settings.html#files">settings</a>.</p>
+<p>Programs are only looked for where your system has its programs, never in the open folder. One program is started at a time: signs such as <code>|</code> and <code>&gt;</code> work only in a terminal.</p>
+<h2 id="commands">The list of commands</h2>
+<figure><img src="../img/app/palette.webp" alt="The list of all commands with a few letters typed"><figcaption>A few letters are enough.</figcaption></figure>
+<p><kbd>Ctrl+Shift+P</kbd> shows everything that the app can do, with its keys. Type a few letters, not necessarily side by side: <code>cpa</code> finds “Copy the path”. Your drives and folders are in the list too, and a path that you type goes there.</p>

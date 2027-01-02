@@ -1,0 +1,49 @@
+<!--
+title: Browsers and limits
+description: Which browsers can show files with UniView, and what the viewer does not do.
+group: Library
+order: 150
+-->
+<p>After this page you can tell whether UniView fits for your users and your files.</p>
+
+<h2 id="browsers">Browsers</h2>
+<table>
+  <thead><tr><th>Browser</th><th>Version</th></tr></thead>
+  <tbody>
+    <tr><td>Chrome and Edge</td><td>Current versions</td></tr>
+    <tr><td>Firefox</td><td>114 or later</td></tr>
+    <tr><td>Safari</td><td>16.4 or later</td></tr>
+  </tbody>
+</table>
+<p>Our tests run in Chromium, Firefox and WebKit. 3D models and drawings need WebGL2. Where it is switched off, the viewer explains it and <code>onError</code> gets <code>WEBGL_UNAVAILABLE</code>; documents still open.</p>
+<p>Some things work only in Chrome and Edge, because the other browsers do not have them: remembering the folder of an assembly, and dropping a file from the viewer on the desktop.</p>
+
+<h2 id="react">React</h2>
+<p>React 18 or later, with <code>react-dom</code>.</p>
+
+<h2 id="reader">It is a reader, not an editor</h2>
+<ul>
+  <li>Files are shown, never changed. You cannot edit, mark or sign them, or fill in forms.</li>
+  <li>It does not convert files. The only exception: drawings can be exported as PDF, SVG or PNG.</li>
+  <li>There is no print button. Export a drawing as PDF, or download the file and print it with its own program.</li>
+  <li>There is no function yet to turn the page or to move the model from your code. <code>initialPage</code> sets the first page.</li>
+  <li>The words in the viewer are English.</li>
+</ul>
+
+<h2 id="formats">Formats with limits</h2>
+<table>
+  <thead><tr><th>Format</th><th>Limit</th></tr></thead>
+  <tbody>
+    <tr><td>DWG</td><td>AutoCAD 2000 and later. Files that the drawing only links to are not loaded.</td></tr>
+    <tr><td>SolidWorks and Inventor drawings</td><td>Of old files only the saved picture is shown. See <a href="drawings.html">Drawings</a>.</td></tr>
+    <tr><td>CATIA</td><td>V5 parts, assemblies and CGR. No drawings (<code>.CATDrawing</code>).</td></tr>
+    <tr><td>Inventor</td><td>No presentations (<code>.ipn</code>).</td></tr>
+    <tr><td>Word, Excel, PowerPoint</td><td>No macros, films or animations. See <a href="office-and-mail.html">Documents</a>.</td></tr>
+    <tr><td>OpenDocument</td><td>Spreadsheets only (<code>.ods</code>).</td></tr>
+    <tr><td>Photos</td><td>No HEIC.</td></tr>
+  </tbody>
+</table>
+<p>How large files can be is under <a href="speed.html#very-large">Speed and large files</a>.</p>
+
+<h2 id="problem">If a file does not open</h2>
+<p>Please <a href="https://github.com/manu14357/uniview/issues">report it</a>, with the program and the version that saved it. The card that the viewer shows has a link that fills in most of the report. The name and the content of the file are not sent. Issues are public, so do not add confidential files.</p>

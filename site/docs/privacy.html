@@ -1,0 +1,53 @@
+<!--
+title: Privacy
+description: What stays on your computer, what the app asks the internet for, and where its data is kept.
+group: Help
+order: 20
+-->
+<p>After this page you know what UniView does with your files and your data. The short answer: nothing is uploaded, and nobody counts what you do.</p>
+
+<h2 id="library">In a web page</h2>
+<ul>
+  <li>Files are read in the browser. They are not sent to us or to anybody else, and there is no server of ours.</li>
+  <li>The viewer downloads only what your page tells it to: the file, its parts, and the engines, which come from your own site or from <a href="bundlers.html#own-host">where you put them</a>.</li>
+  <li>Large 3D models are kept in the browser of the user, so that they open faster the next time. You can <a href="speed.html#second-time">turn this off</a>. Folders that the user allowed for <a href="assemblies.html#folder">assemblies</a> are remembered there too.</li>
+  <li>In emails and web pages, scripts are blocked. Pictures from the web are loaded only after a click, because the sender could see that.</li>
+  <li>The link “Report this problem” opens a page on GitHub in a new tab. It has the kind of the error, the format, the size of the file, the version and the browser, but not the name or the content of the file. Nothing is sent before you do it there. You can take the link away with <code>allowReport={false}</code>.</li>
+</ul>
+
+<h2 id="app">In the desktop app</h2>
+<p>The app sends nothing about you or your files. It talks to others only in these cases:</p>
+<table>
+  <thead><tr><th>When</th><th>With whom</th><th>What is sent</th></tr></thead>
+  <tbody>
+    <tr><td>At the start, and every six hours while it is open</td><td>GitHub</td><td>A request for the newest version. As with every web page, GitHub sees your network address.</td></tr>
+    <tr><td>Nearby is on</td><td>Other computers in your network</td><td>The name that you gave your computer, its public key and a port number</td></tr>
+    <tr><td>You open an FTP server that you added</td><td>This server</td><td>Your user name and password, and the files that you copy there. Encrypted, unless you turned that off.</td></tr>
+    <tr><td>You send files with Nearby</td><td>The computer that you chose</td><td>The files, encrypted, after the other side accepted them</td></tr>
+  </tbody>
+</table>
+<p>Nearby is off until you turn it on. See <a href="app-nearby.html">Sending files to a computer nearby</a>.</p>
+
+<h2 id="kept">What the app keeps on your computer</h2>
+<table>
+  <thead><tr><th>What</th><th>How to remove it</th></tr></thead>
+  <tbody>
+    <tr><td>The names and places of all files on the built-in disks, for the quick search. Never of network drives or USB disks, and never what is in the files.</td><td>Settings, Search: turn off <strong>Find files on this computer at once</strong></td></tr>
+    <tr><td>The names and places of CAD files, if you searched your drives for missing parts</td><td>Settings, System, <strong>Parts of assemblies</strong>: Forget</td></tr>
+    <tr><td>The list of recent files: names and places only</td><td>Settings, System, <strong>Recent files</strong>: Forget</td></tr>
+    <tr><td>Large 3D models, so that they open faster the next time</td><td>Settings, System, <strong>Kept models</strong>: Clear</td></tr>
+    <tr><td>Your settings, tabs, groups of tabs, tags, rules for tidying up, the basket and pinned folders</td><td>In the app</td></tr>
+    <tr><td>What you opened with the search from everywhere, so that it comes first the next time: names and places of the last 300</td><td>It goes away with the folder of the app, see below</td></tr>
+    <tr><td>FTP servers that you added. Their passwords are kept by Windows or the keychain, not by the app.</td><td>Right-click the server in the sidebar: Remove from this list</td></tr>
+    <tr><td>The name and the key of your computer for Nearby, and the computers you know</td><td>In the window of Nearby: Forget</td></tr>
+  </tbody>
+</table>
+<p>All of this is in the folder of the app in your own account:</p>
+<ul>
+  <li>Windows: <code>%LOCALAPPDATA%\io.github.manu14357.uniview</code>, and a small file of settings in <code>%APPDATA%\io.github.manu14357.uniview</code></li>
+  <li>macOS: <code>~/Library/Application Support/io.github.manu14357.uniview</code>, and the data of its pages in <code>~/Library/WebKit</code></li>
+</ul>
+<p>Files that had to be unpacked for a moment, such as an archive that you looked into, are in the folder of the system for temporary files. They are removed when the app starts again. Files that you opened from a server or a phone stay there for a day.</p>
+
+<h2 id="files">What happens to your files</h2>
+<p>Looking at a file never changes it. Files are changed, moved or deleted only when you tell the app to. See <a href="app-files.html">Working with files</a>.</p>

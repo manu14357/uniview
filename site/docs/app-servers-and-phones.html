@@ -1,0 +1,41 @@
+<!--
+title: Servers and phones
+description: Open FTP servers and, on Windows, phones and cameras on a USB cable, and copy files to and from them.
+group: Desktop app
+order: 80
+-->
+<p>After this page you can open an FTP server or a phone like a drive, and copy files to it and from it.</p>
+
+<h2 id="ftp">Adding an FTP server</h2>
+<ol>
+  <li>Choose <strong>Add an FTP server…</strong> in the sidebar or <strong>Add a server…</strong> in the <a href="app-find.html#commands">list of commands</a>, or type its address into the <a href="app-find.html#address">address line</a>, such as <code>ftp://ftp.example.com</code>.</li>
+  <li>Fill in the address, your user name and your password. The port is 21 for most servers. Without a user name, UniView goes in as a guest, if the server allows that.</li>
+  <li>Choose <strong>Connect and save</strong>. <strong>Test the connection</strong> only tries it.</li>
+</ol>
+<p>The server is then in the sidebar. A right-click there changes or removes it. The files on the server stay when you remove it from the list.</p>
+<p>Your password is kept by Windows, or by the keychain on a Mac, and not by UniView. If you do not want that, take the tick away: then the app asks for it after each start.</p>
+
+<h3 id="encryption">Encryption</h3>
+<p>The connection is encrypted unless you choose otherwise (FTP over TLS). Two questions can come up:</p>
+<ul>
+  <li><strong>“Is this really your server?”</strong> Many servers at home and in offices made their certificate themselves, so nobody vouches for it. Compare the fingerprint with the one that the owner of the server tells you. Trust it only if they are the same.</li>
+  <li><strong>“This server does not offer encryption.”</strong> Ask its owner to turn it on. You can go on without it, but then others can read your password and your files on their way. Do this only in a network that you trust.</li>
+</ul>
+<div class="note">SFTP is something else, and cannot be opened yet. Many of these servers also speak FTP with encryption: try that.</div>
+
+<h2 id="phones">Phones and cameras</h2>
+<p>This works on Windows only.</p>
+<ol>
+  <li>Connect the phone or the camera with a USB cable.</li>
+  <li>Unlock the phone. On an Android phone, choose <strong>File transfer</strong> in the message about USB. On an iPhone, allow access when it asks.</li>
+  <li>The device is now beside your drives. Open it and go to the folder that you want. Photos are mostly in <code>DCIM</code>.</li>
+</ol>
+<p>If nothing is to be seen in it, unlock the phone and look again, or unplug it and plug it in again. What is allowed depends on the device: many phones do not let others rename files, and an iPhone only shows its photos and videos.</p>
+
+<h2 id="difference">What is different from a drive</h2>
+<ul>
+  <li><strong>There is no Recycle Bin.</strong> What you delete on a server or a phone is gone for good. The app asks first.</li>
+  <li>Files are only fetched when you open or copy them, so the list shows no pictures of them. Files of more than 1 GB have to be copied first.</li>
+  <li>To drag a file into another program, or to do other things with it that need a file on your computer, copy it to a drive first.</li>
+  <li>A search on a server takes up to a minute and goes through at most 3,000 folders. On phones and cameras you cannot search: copy the folder to your computer and search there.</li>
+</ul>
