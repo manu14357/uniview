@@ -56,5 +56,7 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.{ts,tsx}'],
     environment: 'node',
+    // The desktop app has packages of its own, which are not there when only the library was installed.
+    alias: [{ find: /^@tauri-apps\/api\/.*$/, replacement: resolve(root, 'tests/unit/support/tauri.ts') }],
   },
 });
