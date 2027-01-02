@@ -42,7 +42,7 @@ impl std::fmt::Display for ReadError {
         f.write_str(match self {
             Self::NotRhino => "This is not a Rhino file, or it is damaged.",
             Self::Empty => {
-                "No 3D shape was found in this Rhino file. It may hold only curves and text, or a kind of shape that cannot be read yet."
+                "No 3D shape was found in this Rhino file. It may hold only points and text, or a kind of shape that cannot be read yet."
             }
         })
     }

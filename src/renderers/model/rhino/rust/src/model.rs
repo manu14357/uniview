@@ -3,16 +3,21 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use uniview_brep::{Curve, Limits};
 use uniview_model::{Mesh, Node, Placement, Scene, DEFAULT_COLOR};
 
 use crate::archive::Uuid;
 use crate::document::{Document, Record};
-use crate::{brep, extrusion, mesh, solid, subd, ReadError};
+use crate::{brep, extrusion, mesh, shapes, solid, subd, ReadError};
 
 /// Parts beyond this are left out: the viewer could not show them.
 const MAX_NODES: usize = 200_000;
 /// Blocks in blocks in blocks: deeper ones are left out.
 const DEPTH: usize = 32;
+/// What Rhino calls the type of all kinds of curves.
+const CURVE: u32 = 0x4;
+/// Curves are as smooth in every size.
+const SMOOTH: Limits = Limits { chord: 1e9, angle: 0.1 };
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -21,6 +26,7 @@ enum Kind {
     Extrusion,
     SubD,
     Placed,
+    Curve,
     Other,
 }
 
@@ -32,6 +38,7 @@ fn kind(record: &Record) -> Kind {
         0x36F5_3175 => Kind::Extrusion,
         0xF09B_A4D9 => Kind::SubD,
         0xF9CF_B638 => Kind::Placed,
+        _ if record.kind == CURVE => Kind::Curve,
         _ => Kind::Other,
     }
 }
@@ -44,6 +51,7 @@ impl Kind {
             Self::Extrusion => "Extrusion",
             Self::SubD => "SubD",
             Self::Placed => "Block",
+            Self::Curve => "Curves",
             Self::Other => "Object",
         }
     }
@@ -54,7 +62,7 @@ pub fn build(document: &Document) -> Result<Scene, ReadError> {
         document.records.iter().enumerate().filter(|(_, r)| kind(r) != Kind::Other).map(|(i, r)| (r.attributes.id, i)).collect();
     let find = |members: &[Uuid]| members.iter().filter_map(|id| by_id.get(id).copied()).collect();
     let members = document.blocks.iter().map(|(id, block)| (*id, find(&block.members))).collect();
-    let mut builder = Builder { document, scene: Scene::default(), members, shapes: Vec::new(), counts: HashMap::new(), cut: false };
+    let mut builder = Builder { document, scene: Scene::default(), members, shapes: Vec::new(), curves: BTreeMap::new(), counts: HashMap::new(), cut: false };
     let root = builder.scene.add_node(Node::new("Model", None));
     for (i, record) in document.records.iter().enumerate() {
         if !record.attributes.in_block && !record.attributes.on_sheet {
@@ -62,12 +70,13 @@ pub fn build(document: &Document) -> Result<Scene, ReadError> {
         }
     }
     builder.draw();
+    let unread = builder.draw_curves();
     let mut scene = builder.scene;
     scene.version = "Rhino".to_owned();
     if scene.nodes.iter().all(|n| n.meshes.is_empty() && n.missing.is_none()) {
         return Err(ReadError::Empty);
     }
-    scene.notes.extend(left_out(document));
+    scene.notes.extend(left_out(document, unread));
     Ok(scene)
 }
 
@@ -78,6 +87,8 @@ struct Builder<'a> {
     members: HashMap<Uuid, Vec<usize>>,
     /// Parts with the record they show.
     shapes: Vec<(u32, usize)>,
+    /// The curves of a part or the model, which share one line of the tree.
+    curves: BTreeMap<u32, Vec<usize>>,
     /// How many objects of a kind have no name.
     counts: HashMap<&'static str, usize>,
     /// Parts were left out.
@@ -98,6 +109,12 @@ impl<'a> Builder<'a> {
             return;
         }
         let attributes = &record.attributes;
+        if kind == Kind::Curve {
+            if self.document.visible(attributes) {
+                self.curves.entry(parent).or_default().push(index);
+            }
+            return;
+        }
         let mut node = Node::new(attributes.name.trim(), Some(parent));
         node.color = self.document.color(attributes, block);
         node.visible = self.document.visible(attributes);
@@ -169,7 +186,9 @@ impl<'a> Builder<'a> {
             let (parts, are) = if hidden.len() == 1 { ("part", "is") } else { ("parts", "are") };
             self.scene.notes.push(format!("{} hidden {parts} without triangles {are} left out.", hidden.len()));
             self.remove(&hidden);
-            places.values_mut().flatten().for_each(|node| *node -= hidden.partition_point(|gone| *gone < *node) as u32);
+            let now = |node: u32| node - hidden.partition_point(|gone| *gone < node) as u32;
+            places.values_mut().flatten().for_each(|node| *node = now(*node));
+            self.curves = std::mem::take(&mut self.curves).into_iter().map(|(node, curves)| (now(node), curves)).collect();
         }
 
         self.scene.pack_early();
@@ -225,6 +244,26 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Adds the lines of the curves, and counts those that cannot be read.
+    fn draw_curves(&mut self) -> usize {
+        let mut unread = 0;
+        for (parent, curves) in std::mem::take(&mut self.curves) {
+            let mut lines = Vec::with_capacity(curves.len());
+            for index in curves {
+                let Some(line) = line_of(&self.document.records[index], self.document.scale) else {
+                    unread += 1;
+                    continue;
+                };
+                lines.push(line);
+            }
+            if !lines.is_empty() {
+                let mesh = self.scene.add_mesh(Mesh { edges: Some(lines), ..Mesh::default() });
+                self.scene.add_node(Node { meshes: vec![mesh], ..Node::new(Kind::Curve.name(), Some(parent)) });
+            }
+        }
+        unread
+    }
+
     /// Puts the mesh of a record, in the units of the file, into its parts.
     fn show(&mut self, index: usize, mut mesh: Mesh, nodes: &[u32]) {
         let record = &self.document.records[index];
@@ -260,6 +299,20 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// The points of a curve in millimetres.
+fn line_of(record: &Record, scale: f64) -> Option<Vec<[f64; 3]>> {
+    let found = shapes::curve(&record.object)?;
+    let [from, to] = found.domain.map(|t| found.map.at(t));
+    points_of(&found.curve, from, to, scale)
+}
+
+pub fn points_of(curve: &Curve, from: f64, to: f64, scale: f64) -> Option<Vec<[f64; 3]>> {
+    let mut points = Vec::new();
+    curve.sample(from, to, SMOOTH, &mut points);
+    let line: Vec<_> = points.into_iter().map(|(point, _)| point.map(|v| v * scale)).collect();
+    (line.len() > 1 && line.iter().flatten().all(|v| v.is_finite())).then_some(line)
+}
+
 /// The block that a record places, and where.
 fn read_reference(record: &Record, scale: f64) -> Option<(Uuid, Placement)> {
     let mut data = record.object.data;
@@ -277,13 +330,12 @@ fn read_reference(record: &Record, scale: f64) -> Option<(Uuid, Placement)> {
 }
 
 /// Says what the file shows and the viewer does not.
-fn left_out(document: &Document) -> Option<String> {
-    let mut counts = [0usize; 6];
+fn left_out(document: &Document, curves: usize) -> Option<String> {
+    let mut counts = [curves, 0, 0, 0, 0, 0];
     for record in document.records.iter().filter(|r| document.visible(&r.attributes)) {
         let place = match record.kind {
             _ if record.attributes.on_sheet => 5,
             _ if kind(record) != Kind::Other => continue,
-            0x4 => 0,
             0x1 | 0x2 => 1,
             0x200 | 0x2000 => 2,
             0x8 => 3,
@@ -348,10 +400,12 @@ mod tests {
             ("Lid", Some([1, 2, 3, 255]), true),
             ("Mesh 3", blue, false),
             ("Mesh 4", blue, false),
+            ("Curves", None, true),
         ];
         assert_eq!(found, expected);
         assert_eq!(scene.meshes[0].positions[1], [25.4, 0.0, 0.0]);
-        assert_eq!(scene.notes, ["Not shown: 1 curve."]);
+        assert_eq!(scene.meshes[5].edges, Some(vec![vec![[0.0; 3], [25.4, 25.4, 0.0]]]));
+        assert!(scene.notes.is_empty());
     }
 
     #[test]
@@ -388,8 +442,11 @@ mod tests {
 
     #[test]
     fn says_when_there_is_nothing_to_show() {
-        let empty = read(&file(2, &[(OBJECTS, vec![record(0x4, line([0.0, 0.0], [1.0, 1.0]), 1, 0, &[])])]));
+        let empty = read(&file(2, &[(OBJECTS, vec![record(0x1, object(0xC310_1A1D, &[16]), 1, 0, &[])])]));
         assert!(matches!(empty, Err(ReadError::Empty)));
+        let wrong = record(0x4, object(0x4ED7_D4DB, &[16]), 2, 0, &[]);
+        let scene = read(&file(2, &[(OBJECTS, vec![record(0x20, triangle(), 1, 0, &[]), wrong])])).expect("a model");
+        assert_eq!(scene.notes, ["Not shown: 1 curve."]);
         let broken = record(0x40000, object(0xF09B_A4D9, &[1, 2, 3]), 2, 0, &[]);
         let scene = read(&file(2, &[(OBJECTS, vec![record(0x20, triangle(), 1, 0, &[]), broken])])).expect("a model");
         assert_eq!(scene.notes, ["1 shape of this file could not be read and is missing here."]);

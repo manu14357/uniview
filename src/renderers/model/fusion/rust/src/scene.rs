@@ -262,7 +262,7 @@ impl<'m> Builder<'m> {
         }
         scene.notes = notes;
         if !(0..scene.mesh_count() as u32).any(|mesh| scene.shows(mesh)) && scene.nodes.iter().all(|node| node.missing.is_none()) {
-            return Err(if faces > 0 { "None of the surfaces in this Fusion design could be drawn." } else { "This Fusion design holds no bodies." });
+            return Err(if faces > 0 { "None of the surfaces in this Fusion design could be drawn." } else { "This Fusion design holds no bodies, only things like sketches." });
         }
         Ok(scene)
     }
