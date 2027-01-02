@@ -18,6 +18,7 @@ order: 50
   </tbody>
 </table>
 <p>It is called for up to a dozen parts at the same time. The assembly is shown with its first parts, and grows while the others are read. Files that hold all their parts, such as most STEP and JT files, need no <code>resolveFile</code>.</p>
+<p>The same function gives a <code>.gltf</code> file its <code>.bin</code> files, and an OpenUSD scene the files that it builds on. Their <code>path</code> leads from the folder of the opened file, such as <code>../materials/steel.usda</code>. Use it, and not the name alone: in OpenUSD projects many files have the same name in different folders.</p>
 
 <h2 id="picked">All files that the user picked</h2>
 <p>Let people choose the assembly together with its parts, or a whole folder:</p>

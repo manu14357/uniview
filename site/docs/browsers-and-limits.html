@@ -36,8 +36,14 @@ order: 150
   <tbody>
     <tr><td>DWG</td><td>AutoCAD 2000 and later. Files that the drawing only links to are not loaded.</td></tr>
     <tr><td>SolidWorks and Inventor drawings</td><td>Of old files only the saved picture is shown. See <a href="drawings.html">Drawings</a>.</td></tr>
-    <tr><td>CATIA</td><td>V5 parts, assemblies and CGR. No drawings (<code>.CATDrawing</code>).</td></tr>
-    <tr><td>Inventor</td><td>No presentations (<code>.ipn</code>).</td></tr>
+    <tr><td>glTF, OpenUSD</td><td>No textures: the parts that have them are in a flat colour. Movement is not played. A <code>.gltf</code> file needs its <code>.bin</code> files, and a USD scene the files that it builds on. Of OpenUSD, volumes, materials in MaterialX files and value clips are not read, and trimmed surfaces are shown whole.</td></tr>
+    <tr><td>CATIA</td><td>V5 parts, assemblies and CGR, with the shape that CATIA saved for the screen; a part saved without one does not open. No drawings (<code>.CATDrawing</code>).</td></tr>
+    <tr><td>Inventor</td><td>No presentations (<code>.ipn</code>). Parts that hold only sketches show nothing.</td></tr>
+    <tr><td>SolidWorks, Solid Edge</td><td>Of a part without bodies its sketches are shown, without their dimensions.</td></tr>
+    <tr><td>Siemens NX</td><td>Parts that only hold curves or sketches, and drawings, show nothing. Bodies on a layer that is switched off are shown, too.</td></tr>
+    <tr><td>Creo, Pro/ENGINEER</td><td>Some old files hide the exact shape. Of these the shape that was on the screen is shown, in one colour.</td></tr>
+    <tr><td>STL</td><td>The format has no unit. Sizes are shown as millimetres.</td></tr>
+    <tr><td>OBJ</td><td>The colours in a material file (<code>.mtl</code>) next to it are not read.</td></tr>
     <tr><td>Word, Excel, PowerPoint</td><td>No macros, films or animations. See <a href="office-and-mail.html">Documents</a>.</td></tr>
     <tr><td>OpenDocument</td><td>Spreadsheets only (<code>.ods</code>).</td></tr>
     <tr><td>Photos</td><td>No HEIC.</td></tr>

@@ -5,7 +5,7 @@
     "items": [
       { "name": "SolidWorks", "logo": "dassaultsystemes", "endings": [".sldprt", ".sldasm"], "text": "Parts and assemblies" },
       { "name": "Autodesk Inventor", "logo": "autodesk", "endings": [".ipt", ".iam"], "text": "Parts and assemblies" },
-      { "name": "Siemens NX", "endings": [".prt"], "text": "Parts and assemblies" },
+      { "name": "Siemens NX", "endings": [".prt"], "text": "Parts and assemblies, also of old versions without a saved mesh" },
       { "name": "Creo and Pro/ENGINEER", "endings": [".prt", ".asm"], "text": "Parts and assemblies, also numbered versions such as bolt.prt.3" },
       { "name": "CATIA V5", "logo": "dassaultsystemes", "endings": [".catpart", ".catproduct", ".cgr"], "text": "Parts, products and CGR models" },
       { "name": "Solid Edge", "endings": [".par", ".psm", ".asm"], "text": "Parts, sheet metal and assemblies" },
@@ -17,10 +17,13 @@
       { "name": "Parasolid", "endings": [".x_t", ".x_b", ".xmt_txt", ".xmt_bin"], "text": "Exact solids, as text or binary" },
       { "name": "ACIS", "endings": [".sat", ".sab", ".asat", ".asab", ".smt", ".smb", ".smbh"], "text": "Exact solids, as text or binary" },
       { "name": "STEP", "endings": [".step", ".stp", ".stpz", ".p21"], "text": "Parts and assemblies. Files of more than 2 GB are read in pieces" },
-      { "name": "IGES", "endings": [".iges", ".igs"], "text": "Models" },
-      { "name": "JT", "endings": [".jt"], "text": "Parts and assemblies" },
-      { "name": "glTF", "endings": [".glb", ".gltf"], "text": "Meshes" },
-      { "name": "OpenUSD", "endings": [".usd", ".usda", ".usdc", ".usdz"], "text": "Meshes and scenes" }
+      { "name": "IGES", "endings": [".iges", ".igs"], "text": "Surfaces, solids and curves" },
+      { "name": "JT", "endings": [".jt"], "text": "Parts and assemblies, and the display models of NX" },
+      { "name": "glTF", "endings": [".glb", ".gltf"], "text": "Meshes, lines and points, also with their .bin files. Textures are not shown" },
+      { "name": "STL", "endings": [".stl"], "text": "Meshes, binary and text, with the colours of their triangles. STL has no unit: numbers are taken as millimetres" },
+      { "name": "OBJ", "endings": [".obj"], "text": "Meshes and lines. Colours in a material file (.mtl) next to it are not read" },
+      { "name": "3MF", "endings": [".3mf"], "text": "Models for 3D printing, with the places and colours of their parts" },
+      { "name": "OpenUSD", "endings": [".usd", ".usda", ".usdc", ".usdz"], "text": "Scenes, also in many files that build on one another: meshes, curves and points. Textures are not shown" }
     ]
   },
   {
