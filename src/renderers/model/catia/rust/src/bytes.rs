@@ -70,6 +70,12 @@ pub fn u32_be(data: &[u8], at: usize) -> Option<u32> {
     u32_le(data, at).map(u32::swap_bytes)
 }
 
+/// Old files have names in the letters of western Europe.
+pub fn to_text(bytes: &[u8]) -> String {
+    let latin = || bytes.iter().map(|byte| char::from(*byte)).collect();
+    std::str::from_utf8(bytes).map_or_else(|_| latin(), str::to_owned)
+}
+
 /// Where `what` occurs in `data`, from the front.
 pub fn find_all<'a>(data: &'a [u8], what: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
     let mut at = 0;
