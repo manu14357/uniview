@@ -19,6 +19,7 @@ pub enum JobKind {
     Delete,
     Extract,
     Pack,
+    Tidy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -90,6 +91,8 @@ pub struct Job {
     pub problems: Vec<Problem>,
     pub made: Vec<String>,
     pub skipped: u64,
+    /// There is no way back from it.
+    pub is_final: bool,
 }
 
 /// What work on files tells, and asks.
@@ -112,6 +115,8 @@ pub trait Host: Progress {
     fn is_ended(&self) -> bool;
     /// A folder is about to be moved, renamed or removed, which Windows refuses while it is watched.
     fn lets_go(&self, folder: &Path);
+    /// What is done cannot be undone, which the page then does not offer.
+    fn has_no_way_back(&self) {}
 }
 
 /// The page is told no more often than this.
@@ -231,6 +236,7 @@ impl Work {
             problems: Vec::new(),
             made: Vec::new(),
             skipped: 0,
+            is_final: false,
         };
         let now = Instant::now();
         let state = State {
@@ -429,6 +435,10 @@ impl Host for Work {
 
     fn lets_go(&self, folder: &Path) {
         (self.let_go)(&files::shown(folder));
+    }
+
+    fn has_no_way_back(&self) {
+        held(&self.state).job.is_final = true;
     }
 }
 

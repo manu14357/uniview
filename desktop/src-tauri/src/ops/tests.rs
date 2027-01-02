@@ -320,6 +320,24 @@ fn makes_new_things_again_where_the_bin_gives_nothing_back() {
 }
 
 #[test]
+fn makes_a_pasted_file_and_takes_it_back() {
+    for restores in [true, false] {
+        let (_kept, root) = tree(&[("a", "1")]);
+        let mut bin = FakeBin::new();
+        bin.restores = restores;
+        let before = listing(&root);
+        let filled = |name: &str, contents: &[u8]| Again::Filled(root.join(name), Arc::new(contents.to_vec()));
+        let step = Step::making(filled("new.txt", b"text"), &FakeHost::new(), &bin).unwrap();
+        assert_eq!(listing(&root), ["a=1", "new.txt=text"]);
+        assert_eq!(step.again.is_some(), !restores);
+        goes_both_ways(&root, &before, step, &bin);
+        // What is there stays as it is.
+        assert!(Step::making(filled("a", b"other"), &FakeHost::new(), &bin).is_err());
+        assert!(listing(&root).contains(&"a=1".to_string()));
+    }
+}
+
+#[test]
 fn offers_no_way_back_that_would_delete_for_good() {
     let (_kept, root) = tree(&[("from/a", "new"), ("from/b", "2"), ("to/a", "old")]);
     let mut bin = FakeBin::new();

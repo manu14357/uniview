@@ -304,12 +304,12 @@ fn rename_checked(from: &Path, to: &Path) -> io::Result<()> {
 /// Another program, often one that looks for viruses, can hold a new file for a moment.
 pub fn rename_patiently(from: &Path, to: &Path) -> io::Result<()> {
     for wait in [10, 40, 150, 400] {
-        match rename_new(from, to) {
+        match rename_any(from, to) {
             Err(error) if is_in_use(&error) => std::thread::sleep(Duration::from_millis(wait)),
             result => return result,
         }
     }
-    rename_new(from, to)
+    rename_any(from, to)
 }
 
 /// As `rename_new`, but the new name can also be the old one with other large and small letters.

@@ -40,6 +40,7 @@ pub struct Plan {
 
 /// The path in our form, if it is a whole one.
 pub fn whole(path: &Path) -> Result<PathBuf, String> {
+    crate::remote::refuse(path)?;
     if !path.is_absolute() {
         return Err(format!("“{}” is not a whole path, from the drive on.", path.display()));
     }
@@ -81,13 +82,13 @@ fn folders_of(paths: &[PathBuf]) -> Vec<&Path> {
 
 /// Looks whether the work may be done, and says why not. Nothing is changed before all of it is good.
 pub fn prepare(request: &Request, bin: &dyn Bin) -> Result<Plan, String> {
-    if request.sources.is_empty() {
+    if request.sources.is_empty() || request.kind == JobKind::Tidy {
         return Err("Nothing is selected.".into());
     }
     let mut sources = request.sources.iter().map(|path| whole(path)).collect::<Result<Vec<_>, _>>()?;
     let mut archives: Vec<(PathBuf, Vec<String>)> = Vec::new();
     let target = match request.kind {
-        JobKind::Trash | JobKind::Delete => PathBuf::new(),
+        JobKind::Trash | JobKind::Delete | JobKind::Tidy => PathBuf::new(),
         _ => whole(request.target.as_deref().ok_or("Choose where to put it.")?)?,
     };
     match request.kind {
@@ -96,7 +97,7 @@ pub fn prepare(request: &Request, bin: &dyn Bin) -> Result<Plan, String> {
             check_target(files::folder_of(&target))?;
             names::check(&files::name_of(&target))?;
         }
-        JobKind::Trash | JobKind::Delete => {}
+        JobKind::Trash | JobKind::Delete | JobKind::Tidy => {}
     }
     match request.kind {
         JobKind::Copy | JobKind::Extract => {
@@ -125,6 +126,7 @@ pub fn prepare(request: &Request, bin: &dyn Bin) -> Result<Plan, String> {
             sources = files::outermost(sources);
         }
         JobKind::Pack => sources.iter().try_for_each(|source| check_outside(source))?,
+        JobKind::Tidy => {}
     }
     if matches!(request.kind, JobKind::Copy | JobKind::Move) {
         let into = files::Target::new(&target);
@@ -176,6 +178,7 @@ impl Plan {
             JobKind::Trash | JobKind::Delete => "Delete",
             JobKind::Extract => "Extract",
             JobKind::Pack => "Pack",
+            JobKind::Tidy => "Tidy up",
         };
         let inside = self.archives.iter().flat_map(|(path, wanted)| {
             let all = wanted.is_empty().then(|| files::name_of(path));
@@ -194,6 +197,8 @@ impl Plan {
                 self.delete(host);
                 (Vec::new(), Step::default())
             }
+            // Made from steps, and not from one plan: see `tidy`.
+            JobKind::Tidy => (Vec::new(), Step::default()),
         }
     }
 
