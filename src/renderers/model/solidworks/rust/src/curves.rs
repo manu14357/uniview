@@ -24,11 +24,7 @@ pub enum Curve {
 /// Points on an arc, which goes counter-clockwise around its normal. It goes
 /// all around when it ends where it starts.
 pub fn arc(arc: &Arc) -> (Vec<Point>, Curve) {
-    let from = sub(arc.start, arc.centre);
-    let across = cross(arc.normal, from);
-    let to = sub(arc.end, arc.centre);
-    let angle = forward(dot(to, across).atan2(dot(to, from)), arc.start, arc.end);
-    let points = around(arc.centre, from, across, 0.0, angle);
+    let (points, angle) = arc_by(arc, STEP);
     // Seen from the side an arc is no arc.
     let curve = match arc.normal[2].abs() > 0.999 {
         true => Curve::Even(arc.normal[2].signum() * angle / (points.len() - 1) as f64),
@@ -37,8 +33,21 @@ pub fn arc(arc: &Arc) -> (Vec<Point>, Curve) {
     (points, curve)
 }
 
+/// The points, parts between which turn by `step` at most, and the whole turn.
+pub fn arc_by(arc: &Arc, step: f64) -> (Vec<Point>, f64) {
+    let from = sub(arc.start, arc.centre);
+    let across = cross(arc.normal, from);
+    let to = sub(arc.end, arc.centre);
+    let angle = forward(dot(to, across).atan2(dot(to, from)), arc.start, arc.end);
+    (around(arc.centre, from, across, 0.0, angle, step), angle)
+}
+
 /// Points on a part of an ellipse.
 pub fn ellipse(ellipse: &Ellipse) -> Vec<Point> {
+    ellipse_by(ellipse, STEP)
+}
+
+pub fn ellipse_by(ellipse: &Ellipse, step: f64) -> Vec<Point> {
     let [x, y] = [0, 1].map(|i| {
         let axis = ellipse.axes[i];
         let size = ellipse.radii[i] / dot(axis, axis).sqrt().max(1e-300);
@@ -50,13 +59,13 @@ pub fn ellipse(ellipse: &Ellipse) -> Vec<Point> {
     };
     let start = angle(ellipse.start);
     let turn = forward(angle(ellipse.end) - start, ellipse.start, ellipse.end);
-    around(ellipse.centre, x, y, start, turn)
+    around(ellipse.centre, x, y, start, turn, step)
 }
 
 /// Points around `centre` from an angle on; `x` and `y` lead to the points at
 /// 0 and 90 degrees.
-fn around(centre: Point, x: Point, y: Point, from: f64, turn: f64) -> Vec<Point> {
-    let steps = (turn / STEP).ceil().max(1.0) as usize;
+fn around(centre: Point, x: Point, y: Point, from: f64, turn: f64, step: f64) -> Vec<Point> {
+    let steps = (turn / step).ceil().max(1.0) as usize;
     let at = |step: usize| {
         let (sin, cos) = (from + turn * step as f64 / steps as f64).sin_cos();
         [0, 1, 2].map(|i| centre[i] + x[i] * cos + y[i] * sin)

@@ -7,6 +7,7 @@ use uniview_model::{Node, Scene};
 
 use crate::bytes::{find, u32_at};
 use crate::container::{unpack_frames, Container, PACKED};
+use crate::explode::{explode, is_packed};
 use crate::{ReadError, NO_BODY};
 
 pub(crate) const DAMAGED: ReadError = ReadError("The shape in this SolidWorks file is damaged and cannot be shown.");
@@ -87,19 +88,47 @@ impl Found {
     /// the mark of packed data, after its length.
     fn add(&mut self, data: &[u8], scene: &mut Scene, root: u32) {
         self.packed |= !data.is_empty();
+        if self.add_old(data, scene, root).is_some() {
+            return;
+        }
         let mut from = 0;
         while let Some(mark) = find(data, &PACKED, from, data.len()) {
             let length = mark.checked_sub(4).and_then(|at| u32_at(data, at)).map(|n| n as usize);
             let end = length.and_then(|n| mark.checked_add(n)).filter(|end| *end <= data.len() && *end > mark + PACKED.len());
             from = end.unwrap_or(mark + PACKED.len());
             let Some(stream) = unpack_frames(&data[mark + PACKED.len()..end.unwrap_or(data.len())]) else { continue };
-            let head = &stream[..stream.len().min(HEADER)];
-            if find(head, DELTAS, 0, head.len()).is_some() {
-                continue;
-            }
-            self.streams += 1;
-            self.damaged |= uniview_parasolid::add_to(&stream, scene, Some(root)).is_err();
+            self.add_stream(&stream, scene, root);
         }
+    }
+
+    /// The same in files from before about 2007, which pack them differently:
+    /// each after its length. `None` when the data is of another kind.
+    fn add_old(&mut self, data: &[u8], scene: &mut Scene, root: u32) -> Option<()> {
+        let part = |at: usize| {
+            let start = at.checked_add(4)?;
+            let end = start.checked_add(u32_at(data, at)? as usize)?;
+            data.get(start..end).filter(|part| is_packed(part)).map(|part| (part, end))
+        };
+        let (mut stream, mut next) = part(0)?;
+        loop {
+            match explode(stream) {
+                Some(stream) => self.add_stream(&stream, scene, root),
+                None => self.damaged = true,
+            }
+            (stream, next) = match part(next) {
+                Some(more) => more,
+                None => return Some(()),
+            };
+        }
+    }
+
+    fn add_stream(&mut self, stream: &[u8], scene: &mut Scene, root: u32) {
+        let head = &stream[..stream.len().min(HEADER)];
+        if find(head, DELTAS, 0, head.len()).is_some() {
+            return;
+        }
+        self.streams += 1;
+        self.damaged |= uniview_parasolid::add_to(stream, scene, Some(root)).is_err();
     }
 }
 

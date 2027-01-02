@@ -37,7 +37,7 @@ pub fn read(data: &[u8]) -> Option<Tree> {
     }
     class(&mut reader, "moMateGroup_c")?;
     let own = files.list.pop()?;
-    (components.len() == files.list.len()).then_some(Tree { name: own.name, components })
+    (components.len() == files.list.len()).then_some(Tree { name: own.name, components, suppressed: Vec::new() })
 }
 
 fn component(reader: &mut Reader, files: &Files) -> Option<Component> {

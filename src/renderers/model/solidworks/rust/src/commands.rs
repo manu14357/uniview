@@ -1,9 +1,10 @@
-//! The drawing commands of a sheet or a view, one after the other.
+//! The drawing commands of a sheet or a view of a drawing, or of the sketches
+//! of a part, one after the other.
 //!
 //! Every list starts with the number of its commands, and every command with
 //! its size in the memory of SolidWorks (which is of no use here) and its kind.
 
-use uniview_solidworks::bytes::Reader;
+use crate::bytes::Reader;
 
 pub type Point = [f64; 3];
 
@@ -14,6 +15,12 @@ pub const TEXT: [u8; 3] = [0xff, 0xfe, 0xff];
 pub const WITH_SYMBOL_STROKES: u32 = 15000;
 /// SolidWorks 2009. Lines have a thickness in metres from here on.
 pub const WITH_THICKNESS: u32 = 4100;
+/// SolidWorks 2008. Lines are on layers from here on.
+const WITH_LAYERS: u32 = 3800;
+/// About SolidWorks 2005. A line has three bytes less from here on.
+const SHORT_LINES: u32 = 2500;
+/// The smallest size in front of a command.
+const SMALLEST: u32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Arc {
@@ -142,7 +149,7 @@ fn arc(reader: &mut Reader) -> Option<Arc> {
     Some(Arc { start: point(reader)?, end: point(reader)?, centre: point(reader)?, normal: point(reader)? })
 }
 
-fn command(reader: &mut Reader, version: u32) -> Option<Command> {
+pub(crate) fn command(reader: &mut Reader, version: u32) -> Option<Command> {
     reader.skip(4)?;
     Some(match reader.u32()? {
         1 => {
@@ -164,18 +171,22 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
         }),
         4 => {
             let line = Command::Line(point(reader)?, point(reader)?);
-            reader.skip(1)?;
+            reader.skip(if version < SHORT_LINES { 4 } else { 1 })?;
             line
         }
         5 => {
             let lines = Command::Lines(points(reader)?);
-            reader.skip(4)?;
+            // Older ones have nothing before the next command.
+            if reader.clone().u32().is_none_or(|next| next < SMALLEST) {
+                reader.skip(4)?;
+            }
             lines
         }
         6 => Command::Polygon { filled: reader.u32()? != 0, points: points(reader)? },
         9 => {
             let length = match version {
-                ..WITH_THICKNESS => 28,
+                ..WITH_LAYERS => 24,
+                WITH_LAYERS..WITH_THICKNESS => 28,
                 WITH_THICKNESS..7000 => 30,
                 _ => 34,
             };
@@ -193,10 +204,14 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
             let [r, g, b, _] = *reader.take(4)?.first_chunk()?;
             let weight = reader.u16()?;
             let thickness = if version >= WITH_THICKNESS { f32_of(reader)? } else { reader.u16().map(|_| 0.0)? };
-            let layer = reader.u32()? as i32;
-            reader.skip(4)?;
+            let mut layer = -1;
+            if version >= WITH_LAYERS {
+                layer = reader.u32()? as i32;
+                reader.skip(4)?;
+            }
             Command::Style(Style { rgb: [r, g, b], weight, thickness, layer, line: reader.text()? })
         }
+        13 => skipped(reader, 140)?,
         16 => Command::BeginFill,
         17 => Command::EndFill,
         18 => {
@@ -246,6 +261,7 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
         }
         24 | 116 => skipped(reader, 36)?,
         25 | 26 => skipped(reader, 4)?,
+        27 => Command::Other,
         29 => {
             reader.skip(8)?;
             for _ in 0..count(reader, 4)? {
@@ -256,9 +272,10 @@ fn command(reader: &mut Reader, version: u32) -> Option<Command> {
                 texts(reader)?;
                 reader.skip(4)?;
                 texts(reader)?;
-                (0..3).try_for_each(|_| reader.raw_text().map(|_| ()))?;
+                while reader.data[reader.at..].starts_with(&TEXT) {
+                    reader.raw_text()?;
+                }
             }
-            reader.raw_text()?;
             Command::Other
         }
         30 => skipped(reader, 28)?,
