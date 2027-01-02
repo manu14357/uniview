@@ -10,7 +10,7 @@ const PART: [u8; 12] = [0xfb, 0x38, 0xd1, 0x11, 0xa5, 0x06, 0x00, 0x60, 0x97, 0x
 const LATE_LOADED: [u8; 12] = [0xbd, 0xfb, 0xd1, 0x11, 0xa3, 0xa7, 0x00, 0xaa, 0x00, 0xd1, 0x09, 0x54];
 const PRIMITIVES: [u8; 12] = [0xd9, 0x1a, 0xd3, 0x11, 0x9d, 0xaf, 0x00, 0xa0, 0xc9, 0xc7, 0xdd, 0xc2];
 const GRAPH: [u8; 16] = [1; 16];
-pub const VERSIONS: [&str; 4] = ["8.1", "9.5", "10.0", "10.5"];
+pub const VERSIONS: [&str; 5] = ["8.1", "9.0", "9.5", "10.0", "10.5"];
 
 /// A tetrahedron with three edges along the axes.
 pub const CORNERS: [[f32; 3]; 4] = [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [3.0, 0.0, 0.0], [0.0, 0.0, 4.0]];
@@ -278,7 +278,8 @@ impl File {
         if self.major > 9 {
             data = data.raw(&[0; 25]);
         }
-        data = local(local(data).u32(0));
+        // JT 9.0 has no checksum between the two versions.
+        data = if self.version == "9.0" { local(local(data)) } else { local(self.local(data, 2).u32(0)) };
         // Degrees of the points by context, corners, faces, and flags.
         for symbols in [&[3, 3, 3][..], &[3], &[], &[], &[], &[], &[], &[], &[3; 4], &[0, 1, 2, 3], &[0; 4]] {
             data = list(data, symbols);
