@@ -7,6 +7,7 @@ const FOLDER = 1;
 const HIDDEN = 2;
 const LINK = 4;
 const READ_ONLY = 8;
+const ONLINE = 16;
 const CUT = 1;
 const ARCHIVE = 2;
 const MORE = 4;
@@ -70,6 +71,7 @@ export function unpack(bytes: ArrayBuffer, started: number): Listing {
     if (flag & HIDDEN) entry.isHidden = true;
     if (flag & LINK) entry.isLink = true;
     if (flag & READ_ONLY) entry.isReadOnly = true;
+    if (flag & ONLINE) entry.isOnline = true;
     entries[i] = entry;
   }
   const listing: Listing = { path, parent: parentOf(path), entries, isCut: (what & CUT) !== 0, isArchive: (what & ARCHIVE) !== 0, readMs, totalMs: performance.now() - started };
@@ -78,7 +80,7 @@ export function unpack(bytes: ArrayBuffer, started: number): Listing {
 }
 
 const isSame = (a: Entry, b: Entry) =>
-  a.path === b.path && a.size === b.size && a.modified === b.modified && a.isFolder === b.isFolder && a.created === b.created && a.isHidden === b.isHidden && a.isLink === b.isLink && a.isReadOnly === b.isReadOnly;
+  a.path === b.path && a.size === b.size && a.modified === b.modified && a.isFolder === b.isFolder && a.created === b.created && a.isHidden === b.isHidden && a.isLink === b.isLink && a.isReadOnly === b.isReadOnly && a.isOnline === b.isOnline;
 
 /** The new listing with the entry objects of the one before where nothing changed, so that their rows need not be drawn again. */
 export function withKept(before: Listing | null, next: Listing): Listing {

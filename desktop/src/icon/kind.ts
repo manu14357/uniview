@@ -3,7 +3,7 @@ import { lookOf } from '../look/what';
 
 type Named = Pick<Entry, 'name' | 'isFolder'>;
 
-const IS_MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac');
+export const IS_MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac');
 
 /** Each of these has an icon of its own. Of `.ico` there is a picture. */
 const OWN = /.\.(exe|lnk|url|msc|cpl|scr|appref-ms)$/i;

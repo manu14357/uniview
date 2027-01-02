@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::hunt::Hunt;
 use crate::folders::{self, Entry};
-use crate::item::{Item, FOLDER, HIDDEN, LINK, READ_ONLY};
+use crate::item::{Item, FOLDER, HIDDEN, LINK, ONLINE, READ_ONLY};
 
 /// A disk that sleeps does not hold up the names: after this time they come without sizes and times.
 const PATIENCE: Duration = Duration::from_millis(120);
@@ -53,6 +53,7 @@ fn entry(hit: &Hit, item: Item) -> Entry {
         is_hidden: has(HIDDEN),
         is_link: has(LINK),
         is_read_only: has(READ_ONLY),
+        is_online: has(ONLINE),
         path,
     }
 }

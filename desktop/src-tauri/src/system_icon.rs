@@ -54,6 +54,12 @@ pub async fn shortcut_target(path: PathBuf) -> Option<Target> {
     beside(LONGEST_TARGET, move || if crate::remote::is_remote(&path) || is_in_archive(&path) { None } else { system::target(&path) }).await
 }
 
+/// Whether a folder is one thing for the system. On a Mac programs are folders, and so are some documents.
+#[tauri::command]
+pub async fn is_package(path: PathBuf) -> bool {
+    beside(LONGEST_TARGET, move || !crate::remote::is_remote(&path) && !is_in_archive(&path) && system::is_package(&path)).await
+}
+
 fn icon(path: &Path, size: u32) -> Vec<u8> {
     let own = if has_own(path) && is_near(path) { system::of_file(path, size) } else { None };
     own.or_else(|| system::of_ending(&ending_of(path), size)).unwrap_or_default()
@@ -387,6 +393,10 @@ mod system {
         })
     }
 
+    pub fn is_package(_: &Path) -> bool {
+        false
+    }
+
     pub fn target(path: &Path) -> Option<Target> {
         if ending_of(path) != "lnk" {
             return None;
@@ -427,6 +437,10 @@ mod system {
         autoreleasepool(|_| picture(&NSWorkspace::sharedWorkspace().iconForFileType(&NSString::from_str(ending)), size))
     }
 
+    pub fn is_package(path: &Path) -> bool {
+        autoreleasepool(|_| NSWorkspace::sharedWorkspace().isFilePackageAtPath(&NSString::from_str(&path.to_string_lossy())))
+    }
+
     /// An icon has several sizes: this is the one that fits best.
     fn picture(image: &NSImage, size: u32) -> Option<Vec<u8>> {
         let mut place = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(f64::from(size), f64::from(size)));
@@ -464,6 +478,10 @@ mod system {
         None
     }
 
+    pub fn is_package(_: &Path) -> bool {
+        false
+    }
+
     pub fn target(_: &Path) -> Option<Target> {
         None
     }
@@ -485,6 +503,19 @@ mod tests {
         assert!(!has_own(Path::new("exe")));
         assert_eq!(ending_of(Path::new("a.tar.GZ")), "gz");
         assert_eq!(ending_of(Path::new(&format!("a.{}", "x".repeat(40)))), "");
+    }
+
+    #[test]
+    fn only_a_mac_takes_a_folder_for_one_thing() {
+        let folder = tempfile::tempdir().unwrap();
+        let named = |name: &str| {
+            let path = folder.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            tauri::async_runtime::block_on(is_package(path))
+        };
+        assert_eq!(named("Notes.app"), cfg!(target_os = "macos"));
+        assert!(!named("version 1.2"));
+        assert!(!named("Job"));
     }
 
     #[test]

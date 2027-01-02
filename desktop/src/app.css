@@ -821,7 +821,7 @@ button {
   object-fit: contain;
 }
 
-.tile-picture img {
+.tile-picture :is(img, canvas) {
   padding: 0;
 }
 

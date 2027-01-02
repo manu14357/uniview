@@ -3,14 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../desktop/src/entry';
 import { IconCache, pixelsFor } from '../../desktop/src/icon/cache';
-import { followed, hasShortcut } from '../../desktop/src/icon/follow';
+import { followed, hasToBeFollowed, mayBePackage } from '../../desktop/src/icon/follow';
 import { iconOf, isPale, isShortcut, plainName } from '../../desktop/src/icon/kind';
 import { showSystemIcons } from '../../desktop/src/icon/shown';
 import { shownName } from '../../desktop/src/pane/cells';
 import { NameField } from '../../desktop/src/pane/NameField';
 import { Badge } from '../../desktop/src/Tile';
 
-const app = vi.hoisted(() => ({ icon: vi.fn(), target: vi.fn(), fileEntry: vi.fn() }));
+const app = vi.hoisted(() => ({ icon: vi.fn(), target: vi.fn(), isPackage: vi.fn(), fileEntry: vi.fn() }));
 vi.mock('../../desktop/src/icon/api', () => ({ iconApi: app }));
 vi.mock('../../desktop/src/api', () => ({ api: app, urlOf: () => '' }));
 
@@ -206,8 +206,34 @@ describe('opening shortcuts', () => {
     expect(await names('gone.lnk')).toEqual([['C:\\desk\\gone.lnk', false]]);
   });
   it('is only asked for shortcuts, and not for very many', () => {
-    expect(hasShortcut([entry('a.stp'), entry('b.url')])).toBe(false);
-    expect(hasShortcut([entry('a.stp'), entry('b.lnk')])).toBe(true);
-    expect(hasShortcut(Array.from({ length: 30 }, () => entry('b.lnk')))).toBe(false);
+    expect(hasToBeFollowed([entry('a.stp'), entry('b.url')])).toBe(false);
+    expect(hasToBeFollowed([entry('a.stp'), entry('b.lnk')])).toBe(true);
+    expect(hasToBeFollowed(Array.from({ length: 30 }, () => entry('b.lnk')))).toBe(false);
+  });
+});
+
+describe('a folder that is one thing for a Mac', () => {
+  const folder = (name: string): Entry => ({ ...entry(name), path: `/Applications/${name}`, isFolder: true });
+  beforeEach(() => {
+    app.isPackage.mockReset();
+    app.isPackage.mockImplementation(async (path: string) => path.endsWith('.app'));
+  });
+
+  it('is opened as a file, and all others stay folders', async () => {
+    const [notes, version, job] = await followed([folder('Notes.app'), folder('version 1.2'), folder('Job')], true, true);
+    expect([notes.isFolder, version.isFolder, job.isFolder]).toEqual([false, true, true]);
+    // Without an ending there is nothing to ask for.
+    expect(app.isPackage.mock.calls.map(([path]) => path)).toEqual(['/Applications/Notes.app', '/Applications/version 1.2']);
+  });
+  it('stays a folder when the system does not answer', async () => {
+    app.isPackage.mockRejectedValue(new Error('gone'));
+    expect((await followed([folder('Notes.app')], true, true))[0].isFolder).toBe(true);
+  });
+  it('is only looked for on a Mac, and not on servers', () => {
+    expect(mayBePackage(folder('Notes.app'), true)).toBe(true);
+    expect(mayBePackage(folder('Notes.app'), false)).toBe(false);
+    expect(mayBePackage({ ...folder('Notes.app'), isFolder: false }, true)).toBe(false);
+    expect(mayBePackage({ ...folder('Notes.app'), path: 'ftp://server/Notes.app' }, true)).toBe(false);
+    expect(mayBePackage(folder('.config'), true)).toBe(false);
   });
 });

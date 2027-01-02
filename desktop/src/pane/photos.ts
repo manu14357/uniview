@@ -1,9 +1,16 @@
 import { urlOf } from '../api';
 import { isRemote } from '../remote/address';
 import type { Entry } from '../entry';
+import { keepPicture, pictureKey, recallPicture, WORTH_MS } from '../keptPictures';
 import { extensionOf, kindOf } from '../kinds';
 
 const MOST_AT_ONCE = 6;
+/** From the disk they come fast. */
+const MOST_RECALLED = 12;
+/** So high, in pixels, are the pictures on the disk: for a list, and for a wall of large ones. */
+const HEIGHTS = [360, 960];
+/** A smaller file may have a smaller picture than is asked for, which stays as it is. */
+const SMALL_FILE = 1e6;
 /** All small pictures together, in pixels of four bytes each: about 100 MB. */
 const MOST_KEPT = 25e6;
 /** The proportions of so many pictures are remembered. They take little room. */
@@ -15,7 +22,7 @@ const STILL_AT_S = 1;
 /** What gives no picture in this time never will. */
 const MOST_WAITED_MS = 20_000;
 
-const keyOf = ({ path, modified }: Entry) => `${path}|${modified}`;
+const keyOf = ({ path, modified, isOnline }: Entry) => `${path}|${modified}|${isOnline ?? false}`;
 
 // ── Proportions ────────────────────────────────────────────────────────────
 
@@ -66,6 +73,7 @@ export function inTurns(most: number) {
 }
 
 const inTurn = inTurns(MOST_AT_ONCE);
+const inShortTurn = inTurns(MOST_RECALLED);
 
 // ── Pictures ───────────────────────────────────────────────────────────────
 
@@ -93,11 +101,19 @@ function keep(key: string, image: ImageBitmap, height: number) {
 
 const small = (height: number): ImageBitmapOptions => ({ resizeHeight: Math.max(Math.round(height), 1), resizeQuality: 'medium' });
 
+/** The same picture, not higher than this. The given one is released when it is not the same. */
+async function lowered(image: ImageBitmap, height: number): Promise<ImageBitmap> {
+  if (image.height <= height) return image;
+  const made = await createImageBitmap(image, small(height));
+  image.close();
+  return made;
+}
+
 async function smallPicture(entry: Entry, height: number, signal: AbortSignal): Promise<ImageBitmap> {
-  const response = await fetch(urlOf(entry), { signal });
+  const response = await fetch(urlOf(entry, true), { signal });
   if (!response.ok) throw new Error('The picture could not be read.');
   const bytes = await response.blob();
-  if (extensionOf(entry.name) !== 'svg') return createImageBitmap(bytes, small(height));
+  if (extensionOf(entry.name) !== 'svg') return bytes.size > SMALL_FILE ? createImageBitmap(bytes, small(height)) : lowered(await createImageBitmap(bytes), height);
   // A drawing has no pixels of its own, and can only be made small by an element.
   const image = new Image();
   const address = URL.createObjectURL(new Blob([bytes], { type: 'image/svg+xml' }));
@@ -126,7 +142,7 @@ async function stillOf(entry: Entry, height: number, signal: AbortSignal): Promi
     video.muted = true;
     video.preload = 'auto';
     const isReady = until('loadeddata');
-    video.src = urlOf(entry);
+    video.src = urlOf(entry, true);
     await isReady;
     if (!video.videoWidth) throw new Error('The video has no picture that could be shown.');
     const at = Math.min(STILL_AT_S, (video.duration || 0) / 3);
@@ -160,10 +176,32 @@ export function showKept(entry: Entry, height: number, show: Show): boolean {
   return true;
 }
 
+/** One from the disk that is high enough, if there is one. */
+async function recalled(entry: Entry, height: number, signal: AbortSignal): Promise<ImageBitmap | null> {
+  return inShortTurn(async () => {
+    for (const high of HEIGHTS) {
+      if (high < height) continue;
+      const found = await recallPicture(pictureKey(entry, high));
+      if (found) return createImageBitmap(found.blob).then((image) => lowered(image, height)).catch(() => null);
+    }
+    return null;
+  }, signal);
+}
+
+/** Made from the file, and kept on the disk when that took a while. */
+async function made(entry: Entry, height: number, signal: AbortSignal): Promise<ImageBitmap> {
+  if (entry.isOnline) throw new Error('The file is only in the cloud.');
+  const started = performance.now();
+  const high = HEIGHTS.find((one) => one >= height) ?? Math.ceil(height);
+  const image = await (kindOf(entry.name).group === 'video' ? stillOf : smallPicture)(entry, high, signal);
+  if (HEIGHTS.includes(high) && performance.now() - started >= WORTH_MS) keepPicture(pictureKey(entry, high), image, { isPhoto: /^(jpe?g|jpe|jfif)$/.test(extensionOf(entry.name)) || kindOf(entry.name).group === 'video' });
+  return lowered(image, height);
+}
+
 /** Makes a small picture and gives it to `show`. Tells whether its proportions were not known before. */
 export async function loadPicture(entry: Entry, height: number, show: Show, signal: AbortSignal): Promise<boolean> {
   const key = keyOf(entry);
-  const image = await inTurn(() => (kindOf(entry.name).group === 'video' ? stillOf : smallPicture)(entry, height, signal), signal);
+  const image = (await recalled(entry, height, signal)) ?? (await inTurn(() => made(entry, height, signal), signal));
   if (signal.aborted) {
     image.close();
     return false;

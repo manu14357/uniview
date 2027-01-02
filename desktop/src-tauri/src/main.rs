@@ -434,6 +434,7 @@ fn main() {
             names::find_again,
             system_icon::file_icon,
             system_icon::shortcut_target,
+            system_icon::is_package,
             system_menu::system_menu,
             system_menu::share_sheet,
             usage::disk_usage,

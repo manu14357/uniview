@@ -10,4 +10,6 @@ export interface Entry {
   isHidden?: boolean;
   isLink?: boolean;
   isReadOnly?: boolean;
+  /** Its content is only in the cloud: to read it downloads it. */
+  isOnline?: boolean;
 }

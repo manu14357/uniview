@@ -1,7 +1,8 @@
 name: Firefox and WebKit
 
 # The website and the releases are tested in Chromium. This runs the same
-# tests in Firefox and in WebKit, the engine of Safari.
+# tests in Firefox and in WebKit, the engine of Safari, on a Mac: there it is
+# closest to Safari. Its build for Windows now and then stops drawing.
 on:
   push:
     branches: [main]
@@ -18,11 +19,13 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.browser }}
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        include:
+          - { browser: firefox, os: windows-latest }
+          - { browser: webkit, os: macos-latest }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

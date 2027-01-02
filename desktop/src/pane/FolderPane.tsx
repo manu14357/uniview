@@ -3,6 +3,7 @@ import { api } from '../api';
 import { Menu } from '../around/Menu';
 import { dragOut } from '../drag';
 import type { Entry } from '../entry';
+import { mayBePackage } from '../icon/follow';
 import { canShow, type Group } from '../kinds';
 import type { FolderPaneHandle, FolderPaneProps } from '../props';
 import { canSearchBelow } from '../remote/address';
@@ -180,7 +181,7 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
   const open = useCallback((opened: Entry[], where?: 'tab' | 'pane') => {
     const { props: given, order: all } = now.current;
     if (!opened.length) return;
-    if (!where && opened.length === 1 && opened[0].isFolder) given.onGo(opened[0].path);
+    if (!where && opened.length === 1 && opened[0].isFolder && !mayBePackage(opened[0])) given.onGo(opened[0].path);
     else given.onOpen(opened, all.filter(({ isFolder, name }) => !isFolder && canShow(name)), where);
   }, []);
   const openOne = useCallback((entry: Entry) => open([entry]), [open]);

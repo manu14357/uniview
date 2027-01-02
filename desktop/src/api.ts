@@ -157,17 +157,20 @@ export const api = {
 let address: Start['address'] = { base: '', key: '' };
 export const setAddress = (given: Start['address']) => (address = given);
 
-/** Where the page gets the bytes of a file. Another version of the file has another address. */
-export function urlOf({ name, path, modified }: Entry): string {
-  const query = new URLSearchParams({ path, changed: String(modified), signature: address.key });
+/**
+ * Where the page gets the bytes of a file. Another version of the file has another address. With `isOnlyHere` there are
+ * none of a file that is only in the cloud: for what nobody asked for, such as its picture in a list.
+ */
+export function urlOf({ name, path, modified }: Entry, isOnlyHere = false): string {
+  const query = new URLSearchParams({ path, changed: String(modified), signature: isOnlyHere ? `${address.key}-here` : address.key });
   return `${address.base}/${encodeURIComponent(name)}?${query}`;
 }
 
 /** Gives the viewer the parts of an assembly, which it knows by the paths that the assembly stores. */
-export const partsOf = (assembly: Entry, tell?: (stored: string, part: Part | null) => void) => async (name: string, { path }: { path: string }) => {
+export const partsOf = (assembly: Entry, tell?: (stored: string, part: Part | null) => void, isOnlyHere = false) => async (name: string, { path }: { path: string }) => {
   // `valve.iam*…` is inside of `valve.iam`: there is no file to look for.
   if (name.includes('*') || path.includes('*')) return null;
   const part = await api.findPart(assembly.path, path || name).catch(() => null);
   tell?.(path || name, part);
-  return part && urlOf(part.entry);
+  return part && urlOf(part.entry, isOnlyHere);
 };

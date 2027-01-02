@@ -578,6 +578,10 @@
   overflow: auto hidden;
 }
 
+.pane-columns-spare {
+  flex: none;
+}
+
 .pane-column {
   display: flex;
   flex: 0 0 248px;

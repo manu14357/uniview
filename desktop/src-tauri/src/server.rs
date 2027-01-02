@@ -21,7 +21,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 
-use crate::{archive, remote};
+use crate::{archive, folders, remote};
 
 /// The same one each time if it is free: the viewer knows a model that it has
 /// kept by its address.
@@ -33,11 +33,15 @@ const PAGES: [&str; 4] = ["http://tauri.localhost", "https://tauri.localhost", "
 
 /// Where the page finds a file: `base`/name?path=…&signature=key. The viewer
 /// leaves a signature out of the address by which it knows a model again.
+/// With `HERE` behind the key only files are given that are on this computer.
 #[derive(Clone, Serialize)]
 pub struct Address {
     base: String,
     key: String,
 }
+
+/// A picture that nobody asked for is not worth a download from the cloud.
+const HERE: &str = "-here";
 
 struct Gate {
     key: String,
@@ -76,8 +80,12 @@ async fn answer(State(gate): State<Arc<Gate>>, method: Method, headers: HeaderMa
     }
     let mut response = match (method.as_str(), wanted) {
         ("OPTIONS", _) => StatusCode::NO_CONTENT.into_response(),
-        ("GET" | "HEAD", Ok(Query(wanted))) if is_same(&wanted.signature, &gate.key) => {
-            file(&wanted.path, text(header::RANGE), text(header::IF_NONE_MATCH), method == Method::HEAD).await.unwrap_or_else(refuse)
+        ("GET" | "HEAD", Ok(Query(wanted))) if is_same(wanted.signature.strip_suffix(HERE).unwrap_or(&wanted.signature), &gate.key) => {
+            if wanted.signature.ends_with(HERE) && is_away(&wanted.path).await {
+                StatusCode::CONFLICT.into_response()
+            } else {
+                file(&wanted.path, text(header::RANGE), text(header::IF_NONE_MATCH), method == Method::HEAD).await.unwrap_or_else(refuse)
+            }
         }
         ("GET" | "HEAD", _) => StatusCode::FORBIDDEN.into_response(),
         _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
@@ -102,6 +110,11 @@ async fn answer(State(gate): State<Arc<Gate>>, method: Method, headers: HeaderMa
 /// Takes as long for a wrong key as for the right one.
 fn is_same(given: &str, key: &str) -> bool {
     given.len() == key.len() && given.bytes().zip(key.bytes()).fold(0, |sum, (a, b)| sum | (a ^ b)) == 0
+}
+
+/// Whether its content is only in the cloud. It is not opened for that.
+async fn is_away(path: &Path) -> bool {
+    !remote::is_remote(path) && tokio::fs::metadata(path).await.is_ok_and(|about| folders::is_online(&about))
 }
 
 fn refuse(error: std::io::Error) -> Response {
@@ -246,6 +259,24 @@ mod tests {
         (String::from_utf8_lossy(&all[..end]).to_lowercase(), all[end + 4..].to_vec())
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn what_is_only_in_the_cloud_is_not_fetched_for_a_picture() {
+        tauri::async_runtime::block_on(async {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("a.txt");
+            std::fs::write(&path, b"0123456789").unwrap();
+            folders::mark_online(&path);
+            let address = serve().await.unwrap();
+            let name: String = path.to_str().unwrap().bytes().map(|byte| format!("%{byte:02X}")).collect();
+            let query = format!("path={name}&signature={}", address.key);
+            let (head, body) = ask(&address, "GET", &format!("{query}-here"), "").await;
+            assert!(head.starts_with("http/1.1 409") && body.is_empty(), "{head}");
+            // Whoever opens it gets it.
+            assert!(ask(&address, "GET", &query, "").await.0.starts_with("http/1.1 200"));
+        });
+    }
+
     #[test]
     fn gives_files_only_to_the_page() {
         tauri::async_runtime::block_on(async {
@@ -267,10 +298,12 @@ mod tests {
             assert!(ask(&address, "GET", &query, &format!("If-None-Match: {version}\r\n")).await.0.starts_with("http/1.1 304"));
             let (head, body) = ask(&address, "HEAD", &query, "").await;
             assert!(head.contains("content-length: 10") && body.is_empty(), "{head}");
+            assert!(ask(&address, "GET", &format!("{query}-here"), page).await.0.starts_with("http/1.1 200"));
 
             for (method, query, headers, status) in [
                 ("GET", format!("path={name}&signature={}", "0".repeat(64)), page, 403),
                 ("GET", format!("path={name}"), page, 403),
+                ("GET", format!("path={name}&signature=-here"), page, 403),
                 ("GET", query.clone(), "Origin: https://example.com\r\n", 403),
                 ("GET", query.clone(), "Host: example.com\r\n", 403),
                 ("POST", query.clone(), page, 405),

@@ -28,7 +28,7 @@ import { GroupCards, GroupList } from './groups/GroupList';
 import { GroupsDialog } from './groups/GroupsDialog';
 import { useGroups } from './groups/useGroups';
 import { Guard } from './Guard';
-import { followed, hasShortcut } from './icon/follow';
+import { followed, hasToBeFollowed } from './icon/follow';
 import { CloseIcon } from './icons';
 import { useKept } from './kept';
 import { canShow, collator, isArchive } from './kinds';
@@ -36,7 +36,7 @@ import { FindEverywhere } from './find/FindEverywhere';
 import { NearbyAsk, NearbyPanel, NearbyStatus } from './nearby/NearbyPanel';
 import { cleaned, stepsOf } from './pane/crumbs';
 import { FolderPane } from './pane/FolderPane';
-import { folderOf, isSamePlace } from './paths';
+import { folderOf, isOnTheWay, isSamePlace } from './paths';
 import type { FolderPaneHandle } from './props';
 import { isRemote, isTooFar, TOO_FAR } from './remote/address';
 import { onFarDrag, type DragTold } from './remote/farDrag';
@@ -76,6 +76,13 @@ interface Seen {
 }
 const NOTHING_SEEN: Seen = { selected: [], listing: null };
 const NO_PATHS: string[] = [];
+/** The same object for the same view, so that the files need not be put in order again. */
+const AS_COLUMNS = new WeakMap<ViewState, ViewState>();
+function asColumns(view: ViewState): ViewState {
+  if (view.view === 'columns') return view;
+  if (!AS_COLUMNS.has(view)) AS_COLUMNS.set(view, { ...view, view: 'columns' });
+  return AS_COLUMNS.get(view)!;
+}
 /** A path on its own, for what only asks for its folder. */
 const asEntry = (path: string): Entry => ({ path, name: nameOf(path), isFolder: false, size: 0, modified: 0 });
 const isSame = (a: string | null, b: string | null) => a?.toLowerCase() === b?.toLowerCase();
@@ -259,6 +266,10 @@ export function App({ start }: { start: Start }) {
     },
     [change, remember, say],
   );
+  const usualView = useMemo<ViewState>(() => ({ view: settings.view, sort: settings.sort, isReversed: settings.isReversed, then: { sort: settings.thenSort, isReversed: settings.isThenReversed }, group: settings.group, gridSize: settings.gridSize }), [settings.view, settings.sort, settings.isReversed, settings.thenSort, settings.isThenReversed, settings.group, settings.gridSize]);
+  /** Folders that were come to through columns, which stay then. How they are shown otherwise is not changed by that. */
+  const [inColumns, setInColumns] = useState<readonly string[]>(NO_PATHS);
+  const viewOfRef = useRef<(folder: string) => ViewState>(() => usualView);
   const go = useCallback(
     (to: string | null, where?: 'tab' | 'pane') => {
       if (where === 'pane') {
@@ -270,7 +281,12 @@ export function App({ start }: { start: Start }) {
       if (where !== 'tab') {
         const now = tabsRef.current.all.find(({ id }) => id === tabsRef.current.active);
         // The tab of a file stays as it is.
-        if (now?.kind === 'folder') return change({ do: 'go', path: to });
+        if (now?.kind === 'folder') {
+          const from = now.panes[now.active].path;
+          const stays = from !== null && to !== null && isOnTheWay(from, to) && viewOfRef.current(from).view === 'columns';
+          if (to !== null) setInColumns((all) => (all.includes(to) === stays ? all : stays ? [...all, to] : all.filter((one) => one !== to)));
+          return change({ do: 'go', path: to });
+        }
       }
       const known = settings.reusesTabs && tabsRef.current.all.find((one) => one.kind === 'folder' && isSame(one.panes[one.active].path, to));
       if (known) change({ do: 'show', id: known.id });
@@ -293,13 +309,13 @@ export function App({ start }: { start: Start }) {
     },
     [go, openFile, openElsewhere, settings.opensInViewer],
   );
-  /** A shortcut to a folder or to a file that UniView shows leads there, and is not started. */
+  /** A shortcut to a folder or to a file that UniView shows leads there, and is not started. What is opened beside is looked into, also a program of a Mac. */
   const open = useCallback(
     (entries: Entry[], siblings?: Entry[], where?: 'tab' | 'pane') => {
-      if (hasShortcut(entries)) void followed(entries, settings.opensInViewer).then((found) => openFound(found, [], where));
+      if (hasToBeFollowed(entries, isMac && !where)) void followed(entries, settings.opensInViewer, isMac && !where).then((found) => openFound(found, [], where));
       else openFound(entries, siblings, where);
     },
-    [openFound, settings.opensInViewer],
+    [isMac, openFound, settings.opensInViewer],
   );
   /** Files from outside of this window: each gets a tab, and a single one knows the others in its folder. */
   const settingsRef = useRef(settings);
@@ -348,7 +364,7 @@ export function App({ start }: { start: Start }) {
   );
   const openAll = useCallback(
     (entries: Entry[]) => {
-      if (hasShortcut(entries)) void followed(entries, true).then(openAllFound);
+      if (hasToBeFollowed(entries, false)) void followed(entries, true, false).then(openAllFound);
       else openAllFound(entries);
     },
     [openAllFound],
@@ -404,10 +420,14 @@ export function App({ start }: { start: Start }) {
   );
 
   // ── How folders are shown ──────────────────────────────────────────────────
-  const usualView = useMemo<ViewState>(() => ({ view: settings.view, sort: settings.sort, isReversed: settings.isReversed, then: { sort: settings.thenSort, isReversed: settings.isThenReversed }, group: settings.group, gridSize: settings.gridSize }), [settings.view, settings.sort, settings.isReversed, settings.thenSort, settings.isThenReversed, settings.group, settings.gridSize]);
-  const viewOf = (folder: string) => (settings.remembersViews && views[folder]) || usualView;
+  const viewOf = (folder: string) => {
+    const own = (settings.remembersViews && views[folder]) || usualView;
+    return inColumns.includes(folder) ? asColumns(own) : own;
+  };
+  viewOfRef.current = viewOf;
   const changeView = useCallback(
     (folder: string, next: Partial<ViewState>) => {
+      if (next.view) setInColumns((all) => (all.includes(folder) ? all.filter((one) => one !== folder) : all));
       if (!settings.remembersViews) {
         const { then, ...rest } = next;
         return onSettings('then' in next ? { ...rest, thenSort: then?.sort ?? 'name', isThenReversed: then?.isReversed ?? false } : rest);
@@ -1083,8 +1103,7 @@ export function App({ start }: { start: Start }) {
           <FindEverywhere
             onOpen={(entry) => {
               setFront(null);
-              if (entry.isFolder) go(entry.path);
-              else if (canShow(entry.name)) openAll([entry]);
+              if (!entry.isFolder && canShow(entry.name)) openAll([entry]);
               // It was chosen by its name: a program starts, and all else opens with its usual one.
               else open([entry]);
             }}

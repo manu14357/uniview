@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '../../desktop/src/entry';
 import { canShow, extensionOf, formatSize, kindOf } from '../../desktop/src/kinds';
-import { folderOf, isSamePlace } from '../../desktop/src/paths';
+import { folderOf, isOnTheWay, isSamePlace } from '../../desktop/src/paths';
 import { ACCEPTED_EXTENSIONS, formatFamily, formatFromName } from '../../src/core/formats';
 
 const root = join(import.meta.dirname, '../../desktop/src-tauri');
@@ -67,4 +67,13 @@ it('knows a folder however it is written', () => {
   expect(isSamePlace('C:\\', 'C:')).toBe(true);
   expect(isSamePlace('C:\\Work', 'C:\\Work\\Parts')).toBe(false);
   expect(isSamePlace(null, 'C:\\')).toBe(false);
+});
+
+it('knows whether one folder is in the other', () => {
+  expect(isOnTheWay('C:\\Work', 'c:\\work\\Parts\\Old')).toBe(true);
+  expect(isOnTheWay('/Users/me/Work', '/Users')).toBe(true);
+  expect(isOnTheWay('/', '/Users')).toBe(true);
+  expect(isOnTheWay('C:\\', 'C:\\')).toBe(true);
+  expect(isOnTheWay('C:\\Work', 'C:\\Workshop')).toBe(false);
+  expect(isOnTheWay('C:\\Work', 'D:\\Work\\Parts')).toBe(false);
 });

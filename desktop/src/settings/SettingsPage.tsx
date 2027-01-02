@@ -4,6 +4,7 @@ import { clearModelCache } from '../../../src';
 import { downloadBlob } from '../../../src/utils/download';
 import { api, type Association, type KnownParts } from '../api';
 import { CloseIcon, ExternalIcon, SearchIcon } from '../icons';
+import { clearPictures } from '../keptPictures';
 import type { SettingsPageProps } from '../props';
 import { DEFAULTS, type Settings } from '../state/settings';
 import { findCommands } from './commandKeys';
@@ -147,7 +148,7 @@ export function SettingsPage({ settings, onSettings, isMac, version, commands, h
         </div>
       ),
     },
-    'kept-models': { control: <OnceButton label="Clear" done="Cleared" run={clearModelCache} onProblem={fail} /> },
+    'kept-models': { control: <OnceButton label="Clear" done="Cleared" run={() => Promise.all([clearModelCache(), clearPictures()])} onProblem={fail} /> },
     'recent-files': {
       control: (
         <button type="button" className="button" disabled={!hasRecent} onClick={onForgetRecent}>
