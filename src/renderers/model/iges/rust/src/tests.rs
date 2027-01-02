@@ -292,6 +292,10 @@ fn boundaries_in_parameters_alone_trim() {
 fn subfigures_place_one_mesh_twice() {
     let mut w = Writer::default();
     let faces = w.cube(1.0);
+    for face in &faces {
+        // Not marked as part of the subfigure, as some files have it.
+        w.set(*face, TOP, 0.0, 0);
+    }
     let mut members = vec![P::N(0.0), P::T("Block"), P::N(6.0)];
     members.extend(faces.iter().map(|f| P::N(*f)));
     let definition = w.add(308, 0, &members);
@@ -303,7 +307,7 @@ fn subfigures_place_one_mesh_twice() {
     let blocks: Vec<_> = scene.nodes.iter().filter(|n| n.name == "Block").collect();
     assert_eq!(blocks.len(), 2);
     assert_eq!(blocks[1].placement[0], [2.0, 0.0, 0.0, 5.0]);
-    assert_eq!(scene.meshes.len(), 1);
+    assert_eq!((scene.meshes.len(), scene.nodes.iter().filter(|n| !n.meshes.is_empty()).count()), (1, 2));
 }
 
 #[test]
@@ -317,9 +321,41 @@ fn hidden_surfaces_stay_hidden_and_curves_are_noted() {
     let line = w.line([0.0; 3], [1.0; 3]);
     w.set(line, TOP, 0.0, 0);
     let scene = read(w.finish(2).as_bytes()).unwrap();
-    let hidden: Vec<_> = scene.nodes.iter().filter(|n| !n.visible).collect();
-    assert_eq!(hidden.len(), 1);
-    assert_eq!(scene.notes, ["The file also holds 1 curve without surfaces, which are not shown."]);
+    let hidden: Vec<_> = scene.nodes.iter().filter(|n| !n.visible).map(|n| n.name.as_str()).collect();
+    assert_eq!(hidden, ["Hidden surfaces", "Curves"]);
+    assert_eq!(scene.notes, ["The file also holds 1 curve without surfaces, which is hidden. It can be shown in the parts list."]);
+}
+
+#[test]
+fn curves_are_shown_where_there_is_nothing_else() {
+    let mut w = Writer::default();
+    let line = w.line([0.0; 3], [3.0, 4.0, 0.0]);
+    let circle = w.numbers(100, 0, &[1.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0]);
+    let path = w.numbers(106, 12, &[2.0, 3.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 5.0]);
+    let points = w.numbers(106, 2, &[2.0, 2.0, 0.0, 0.0, 0.0, 90.0, 0.0, 0.0]);
+    let both = w.numbers(102, 0, &[2.0, line, path]);
+    for curve in [line, circle, path, points, both] {
+        w.set(curve, TOP, 0.0, 0);
+    }
+    let scene = read(w.finish(10).as_bytes()).unwrap();
+    assert_eq!(scene.nodes.iter().map(|n| (n.name.as_str(), n.visible)).collect::<Vec<_>>(), [("Model", true), ("Curves", true)]);
+    assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+    // The line and the path are part of another curve, and are drawn once.
+    let edges = scene.meshes[0].edges.as_ref().unwrap();
+    assert_eq!(edges.len(), 3);
+    assert!(edges.contains(&vec![[0.0; 3], [30.0, 40.0, 0.0]]));
+    assert!(edges.contains(&vec![[0.0; 3], [10.0, 0.0, 0.0], [10.0, 10.0, 50.0]]));
+    let circle = edges.iter().find(|line| line.len() > 8).unwrap();
+    for end in [circle[0], circle[circle.len() - 1]] {
+        assert!((0..3).all(|k| (end[k] - [20.0, 0.0, 10.0][k]).abs() < 1e-9));
+    }
+    assert!(circle.iter().all(|p| (p[0].hypot(p[1]) - 20.0).abs() < 1e-9));
+
+    let mut w = Writer::default();
+    let line = w.line([0.0; 3], [1.0; 3]);
+    w.set(line, HIDDEN, 0.0, 0);
+    let scene = read(w.finish(2).as_bytes()).unwrap();
+    assert!(scene.nodes.iter().all(|n| n.visible));
 }
 
 #[test]

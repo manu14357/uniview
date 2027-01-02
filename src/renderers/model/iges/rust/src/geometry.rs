@@ -392,6 +392,12 @@ fn moved(curve: Curve, m: &Matrix) -> Curve {
 /// `A x² + B xy + C y² + D x + E y + F = 0` from `start` to `end`,
 /// counter-clockwise, in the XY plane.
 fn conic([a, b, c, d, e, f]: [f64; 6], start: [f64; 2], end: [f64; 2], form: i32) -> Option<(Curve, [f64; 2])> {
+    // Files that round to a few places lose the smallest number first. The ends
+    // are on the curve, and so they tell it.
+    let constant = |[x, y]: [f64; 2]| -(a * x * x + b * x * y + c * y * y + d * x + e * y);
+    let (at_start, at_end) = (constant(start), constant(end));
+    let close = |one: f64, other: f64| (one - other).abs() <= 0.05 * one.abs().max(other.abs());
+    let f = if close(at_start, at_end) && !close(f, at_start) { (at_start + at_end) / 2.0 } else { f };
     let angle = 0.5 * b.atan2(a - c);
     let (s, co) = angle.sin_cos();
     // The axes of the conic.
@@ -594,6 +600,10 @@ mod tests {
         let (curve, range) = conic([1.0, 0.0, 4.0, 0.0, 0.0, -16.0], [4.0, 0.0], [0.0, 2.0], 1).unwrap();
         assert!(distance(curve.point(range[0]), [4.0, 0.0, 0.0]) < 1e-9);
         assert!(distance(curve.point(range[1]), [0.0, 2.0, 0.0]) < 1e-9);
+        // The same in metres, as a file writes it that leaves out small numbers.
+        let (curve, range) = conic([0.0000000025, 0.0, 0.00000001, 0.0, 0.0, 0.0], [0.004, 0.0], [0.0, 0.002], 1).unwrap();
+        assert!(distance(curve.point(range[0]), [0.004, 0.0, 0.0]) < 1e-9);
+        assert!(distance(curve.point(range[1]), [0.0, 0.002, 0.0]) < 1e-9);
         // y = x², from (-1, 1) to (2, 4).
         let (curve, range) = conic([1.0, 0.0, 0.0, 0.0, -1.0, 0.0], [-1.0, 1.0], [2.0, 4.0], 3).unwrap();
         assert!(distance(curve.point(range[0]), [-1.0, 1.0, 0.0]) < 1e-9);
