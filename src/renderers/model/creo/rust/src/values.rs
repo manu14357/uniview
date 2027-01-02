@@ -152,7 +152,27 @@ impl<'a> Values<'a> {
     pub fn list<const N: usize>(&mut self) -> Option<[f64; N]> {
         self.count(0)?;
         let mut list = [0.0; N];
-        self.fill(&mut list)?;
+        self.fill(&mut list, Self::number)?;
+        Some(list)
+    }
+
+    /// A list of numbers of half the size, as lists for the screen have them.
+    pub fn singles(&mut self, count: usize) -> Option<Vec<f32>> {
+        if count > LONGEST {
+            return None;
+        }
+        let mut list = vec![0.0; count];
+        self.fill(&mut list, Self::single)?;
+        Some(list)
+    }
+
+    /// A list of whole numbers.
+    pub fn ints(&mut self, count: usize) -> Option<Vec<u32>> {
+        if count > LONGEST {
+            return None;
+        }
+        let mut list = vec![0; count];
+        self.fill(&mut list, Self::int)?;
         Some(list)
     }
 
@@ -163,7 +183,7 @@ impl<'a> Values<'a> {
             return None;
         }
         let mut list = vec![0.0; count];
-        self.fill(&mut list)?;
+        self.fill(&mut list, Self::number)?;
         Some(list)
     }
 
@@ -172,7 +192,7 @@ impl<'a> Values<'a> {
         Some(numbers.as_chunks().0.to_vec())
     }
 
-    fn fill(&mut self, list: &mut [f64]) -> Option<()> {
+    fn fill<T: Copy>(&mut self, list: &mut [T], read: fn(&mut Self) -> Option<T>) -> Option<()> {
         let mut done = 0;
         while done < list.len() {
             let repeats = match self.peek()? {
@@ -185,7 +205,7 @@ impl<'a> Values<'a> {
                     self.int()? as usize
                 }
                 _ => {
-                    list[done] = self.number()?;
+                    list[done] = read(self)?;
                     done += 1;
                     continue;
                 }
@@ -195,6 +215,54 @@ impl<'a> Values<'a> {
             done += repeats;
         }
         Some(())
+    }
+
+    /// A number of four bytes, shortened in the manner of [`Values::number`].
+    /// Found by what fits: normals have the length 1, and the corners of a flat
+    /// face lie in one plane.
+    fn single(&mut self) -> Option<f32> {
+        /// The first two bytes of common numbers from 0x50 on, and of those
+        /// below 0 from 0xa4 on.
+        const ABOVE: [u16; 78] = [
+            0x3c75, 0x3cf5, 0x3d2d, 0x3d4c, 0x3d56, 0x3d57, 0x3d61, 0x3d78, 0x3d79, 0x3d7f, 0x3d80, 0x3d83, 0x3d86, 0x3d87, 0x3d89, 0x3d8a,
+            0x3df1, 0x3dff, 0x3e00, 0x3e1d, 0x3e20, 0x3e21, 0x3e3b, 0x3e46, 0x3e80, 0x3e84, 0x3ea6, 0x3eae, 0x3ec6, 0x3f08, 0x3f0a, 0x3f0b,
+            0x3f0c, 0x3f0d, 0x3f0e, 0x3f0f, 0x3f10, 0x3f17, 0x3f21, 0x3f57, 0x3f80, 0x3f94, 0x3f95, 0x3f98, 0x3f9a, 0x3fa1, 0x3fa2, 0x3fa3,
+            0x3fa4, 0x3fa5, 0x3fae, 0x3faf, 0x3fb0, 0x3fb4, 0x3fb6, 0x3fb7, 0x3fb8, 0x3fb9, 0x3fbb, 0x3fc9, 0x3fca, 0x3fd0, 0x3fd2, 0x3fea,
+            0x3ff4, 0x4000, 0x4004, 0x4006, 0x4007, 0x400a, 0x400d, 0x401b, 0x4020, 0x4023, 0x4037, 0x403f, 0x4049, 0x4050,
+        ];
+        const BELOW: [u16; 60] = [
+            0xbc75, 0xbcf5, 0xbd23, 0xbd56, 0xbd57, 0xbd61, 0xbd70, 0xbd75, 0xbd78, 0xbd79, 0xbd7f, 0xbd80, 0xbd83, 0xbd86, 0xbd87, 0xbd89,
+            0xbd8a, 0xbdff, 0xbe00, 0xbe16, 0xbe20, 0xbe46, 0xbe48, 0xbe72, 0xbe80, 0xbe84, 0xbeb2, 0xbecf, 0xbee4, 0xbeea, 0xbeee, 0xbef5,
+            0xbf0a, 0xbf1c, 0xbf20, 0xbf27, 0xbf32, 0xbf46, 0xbf60, 0xbf66, 0xbf7a, 0xbf80, 0xbf85, 0xbf8a, 0xbf8e, 0xbf95, 0xbf98, 0xbf9a,
+            0xbf9e, 0xbfa2, 0xbfa5, 0xbfb2, 0xbfbb, 0xbfc9, 0xbfcc, 0xbfd8, 0xc01a, 0xc01b, 0xc087, 0xc089,
+        ];
+        let first = self.byte()?;
+        let value = match first {
+            0x00 => 0.0,
+            0x09 => 0.25,
+            0x0b => 1.0,
+            0x20 => -0.25,
+            0x27 => -0.98,
+            0x28 => -1.0,
+            0x30..=0x4f => {
+                let head = if first < 0x40 { first + 0x07 } else { first + 0x77 };
+                let [a, b, c] = self.bytes()?;
+                f32::from_be_bytes([head, a, b, c])
+            }
+            0x50..=0xdf => {
+                let (heads, at): (&[u16], _) = if first < 0xa4 { (&ABOVE, first - 0x50) } else { (&BELOW, first - 0xa4) };
+                let [a, b] = heads.get(usize::from(at))?.to_be_bytes();
+                let [c, d] = self.bytes()?;
+                f32::from_be_bytes([a, b, c, d])
+            }
+            0xea | 0xee => {
+                let [a, b, c] = self.bytes()?;
+                f32::from_be_bytes([a, b, c, 0])
+            }
+            0xeb => f32::from_be_bytes(self.bytes()?),
+            _ => return None,
+        };
+        value.is_finite().then_some(value)
     }
 
     pub fn number(&mut self) -> Option<f64> {

@@ -21,6 +21,14 @@ impl Colors {
     pub fn of(&self, face: u32) -> [u8; 4] {
         self.faces.get(&face).copied().or(self.part).unwrap_or(DEFAULT_COLOR)
     }
+
+    /// The colour of a part whose faces are not known: its own, or the one that
+    /// all coloured faces share.
+    pub fn of_part(&self) -> [u8; 4] {
+        let mut colors = self.faces.values();
+        let shared = colors.next().filter(|first| colors.all(|color| color == *first));
+        self.part.or(shared.copied()).unwrap_or(DEFAULT_COLOR)
+    }
 }
 
 fn read(data: &[u8]) -> Option<Colors> {

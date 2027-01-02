@@ -284,7 +284,61 @@ fn says_what_is_wrong() {
     assert_eq!(error(b""), NOT_CREO);
     assert_eq!(error(b"#UGC:2 PART 1\n"), NOT_CREO);
     assert_eq!(error(&file("PART", &[inches()])), NO_SHAPE);
-    assert_eq!(error(&file("PART", &[("VisibGeom", b"\xe0\0Sl\x07\x5f\x49\x4c".to_vec()), inches()])), SCRAMBLED);
+    assert_eq!(error(&file("PART", &[scrambled(1000), inches()])), SCRAMBLED);
+    assert_eq!(error(&file("PART", &[scrambled(500), inches()])), NO_SHAPE);
+}
+
+fn scrambled(length: usize) -> (&'static str, Vec<u8>) {
+    ("VisibGeom", [&b"\xe0\0Sl"[..], &[0x5f, 7, 0x49].repeat(length / 3)].concat())
+}
+
+/// A square of 2 x 2 as a strip of triangles, seen from above, and another one
+/// with a strip more that stands on its edge.
+fn strips() -> Vec<u8> {
+    let single = |value: f32| match value.to_be_bytes() {
+        [0, ..] => vec![0],
+        [head, rest @ ..] => [&[if head < 0x80 { head - 0x07 } else { head - 0x77 }][..], &rest].concat(),
+    };
+    let point = |normal: [u8; 3], place: [f32; 3]| [&normal[..], &place.into_iter().flat_map(single).collect::<Vec<u8>>()].concat();
+    let flat = |z: f32| [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0], [2.0, 2.0]].map(|[x, y]| point([0, 0, 0x0b], [x, y, z])).concat();
+    let after = [&[3, 0][..], &[0xeb, 0xff, 0xff, 0xff, 0xff, 0xf6, 0xf6, 0xc1, 0, 12, 0x81, 0x1a, 0xc1, 0, 12, 0x81, 0x1a]].concat();
+    let first = [
+        field(0, "value(prim_tristripsetwithatt)"),
+        [&[0xe3][..], &field(1, "obj_type"), b"T", &field(9, "size"), &[40], &field(1, "num_offsets"), &[4], &[0xf8, 1, 4]].concat(),
+        after.clone(),
+        field(6, "mv_p_NxNyNzxyz"),
+        [vec![0xf8, 24], flat(0.0)].concat(),
+    ];
+    // 0x28 is -1 in short.
+    let upright = [[0.0, 0.0], [0.0, 2.0], [2.0, 0.0]].map(|[y, z]| point([0x28, 0, 0], [-1.0, y, z])).concat();
+    let second = [b"\xe3\xe3T\x50\x04\xf8\x02\x04\x07".to_vec(), after, vec![0xf8, 42], flat(1.0), upright];
+    [first.concat(), second.concat()].concat()
+}
+
+#[test]
+fn shows_the_triangles_of_the_screen_when_the_shape_is_scrambled() {
+    let sections = [scrambled(1000), ("SolidPrimdata", strips()), ("NeuPrtSld", colors()), inches()];
+    let scene = scene(&sections);
+    assert_eq!((scene.nodes.len(), &scene.notes[..]), (1, &[][..]));
+    let mesh = &scene.meshes[0];
+    assert_eq!((mesh.positions.len(), mesh.triangles.len()), (11, 5));
+    assert_eq!(mesh.positions[7], [50.8, 50.8, 25.4]);
+    for triangle in &mesh.triangles {
+        let [a, b, c] = triangle.map(|i| mesh.positions[i as usize]);
+        let side = |p: Point| [0, 1, 2].map(|k| p[k] - a[k]);
+        let front = crate::vector::cross(side(b), side(c));
+        let normal = mesh.normals[triangle[0] as usize].map(f64::from);
+        assert!(crate::vector::dot(front, normal) > 0.0);
+    }
+}
+
+#[test]
+fn reads_short_forms_of_half_numbers() {
+    let data = [0x38, 0x40, 0, 0, 0xe4, 0x48, 0x40, 0, 0, 0x91, 0, 0, 0xcd, 0x80, 0, 0xea, 0x3a, 0, 0, 0xeb, 0x3a, 0, 0, 1, 0x20];
+    let list = Values::new(&data, 0).singles(8).unwrap();
+    assert_eq!(list[..6], [0.75, 0.75, -0.75, 2.0, -1.003_906_3, f32::from_bits(0x3a00_0000)]);
+    assert_eq!(list[6..], [f32::from_bits(0x3a00_0001), -0.25]);
+    assert!(Values::new(&[0x2f], 0).singles(1).is_none());
 }
 
 /// Files that are cut off or damaged give an error or a part of the shape, and
@@ -307,6 +361,14 @@ fn survives_damage() {
             bytes[at] = random(256) as u8;
         }
         drop(read(&bytes));
+    }
+    let whole = file("PART", &[scrambled(1000), ("SolidPrimdata", strips()), inches()]);
+    for at in 0..whole.len() {
+        for value in [0, 0x54, 0xe7, 0xf8, 0xff] {
+            let mut bytes = whole.clone();
+            bytes[at] = value;
+            drop(read(&bytes));
+        }
     }
 }
 
