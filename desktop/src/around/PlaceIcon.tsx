@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { DesktopIcon, DiskIcon, DocumentsIcon, DownloadsIcon, FolderIcon, NetworkIcon, PicturesIcon } from '../icons';
+import { CloudIcon, DesktopIcon, DiskIcon, DocumentsIcon, DownloadsIcon, FolderIcon, NetworkIcon, PicturesIcon } from '../icons';
 import { formatSize } from '../state/formats';
 import type { Drive } from '../types';
 import { MusicIcon, StickIcon, VideosIcon } from './icons';
@@ -7,6 +7,8 @@ import { freeShare, roomOf } from './places';
 
 const ICONS: Record<string, (props: { size?: number }) => ReactNode> = {
   desktop: DesktopIcon,
+  sharedDesktop: DesktopIcon,
+  cloud: CloudIcon,
   documents: DocumentsIcon,
   downloads: DownloadsIcon,
   pictures: PicturesIcon,

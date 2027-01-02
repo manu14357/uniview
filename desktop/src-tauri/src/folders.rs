@@ -39,9 +39,12 @@ pub struct Place {
 pub enum Kind {
     Home,
     Desktop,
+    /// What is on the desktop of everybody who uses this computer.
+    SharedDesktop,
     Documents,
     Downloads,
     Pictures,
+    Cloud,
 }
 
 /// The name of a file or folder, or the whole path for a drive.
@@ -173,22 +176,76 @@ pub fn roots() -> Vec<Root> {
     disks.into_iter().map(|drive| Root { is_shared: drive.kind == drives::Kind::Network, path: drive.path }).collect()
 }
 
+/// Where the system keeps a folder of the user. People and OneDrive move them, so that a guess can be wrong: an empty
+/// folder of the same name may have stayed in the other place.
+#[cfg(windows)]
+fn known(kind: Kind) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures, FOLDERID_PublicDesktop, SHGetKnownFolderPath,
+    };
+    let id = match kind {
+        Kind::Desktop => FOLDERID_Desktop,
+        Kind::SharedDesktop => FOLDERID_PublicDesktop,
+        Kind::Documents => FOLDERID_Documents,
+        Kind::Downloads => FOLDERID_Downloads,
+        Kind::Pictures => FOLDERID_Pictures,
+        Kind::Home | Kind::Cloud => return None,
+    };
+    let mut text = std::ptr::null_mut();
+    let is_known = unsafe { SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut text) } >= 0;
+    let path = (is_known && !text.is_null()).then(|| {
+        let length = (0..).take_while(|at| unsafe { *text.add(*at) } != 0).count();
+        PathBuf::from(std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(text, length) }))
+    });
+    unsafe { CoTaskMemFree(text.cast()) };
+    path
+}
+
+#[cfg(not(windows))]
+fn known(_: Kind) -> Option<PathBuf> {
+    None
+}
+
+/// The folder that the system names, or else the one with the usual name.
+fn place_of(known: Option<PathBuf>, home: &Path, name: &str) -> Option<PathBuf> {
+    known.into_iter().chain([home.join(name)]).find(|path| path.is_dir())
+}
+
+/// What OneDrive keeps, for each account.
+fn clouds() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for name in ["OneDriveConsumer", "OneDriveCommercial", "OneDrive"] {
+        let path = std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute() && path.is_dir());
+        found.extend(path.filter(|path| !found.contains(path)));
+    }
+    found
+}
+
+fn has_visible(folder: &Path) -> bool {
+    fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| entry.metadata().is_ok_and(|about| !is_hidden(&entry.file_name().to_string_lossy(), &about)))
+}
+
 /// The folders of the user. The drives have a list of their own, in `drives`.
 pub fn places() -> Vec<Place> {
     let mut places = Vec::new();
-    if let Some(home) = std::env::home_dir() {
-        let folders = [("Desktop", Kind::Desktop), ("Documents", Kind::Documents), ("Downloads", Kind::Downloads), ("Pictures", Kind::Pictures)];
-        for (name, kind) in folders {
-            // OneDrive takes some of them to a folder of its own.
-            let found = [home.join("OneDrive").join(name), home.join(name)].into_iter().find(|path| path.is_dir());
-            if let Some(path) = found {
-                places.push(Place { name: name.into(), path, kind });
+    let Some(home) = std::env::home_dir() else { return places };
+    let folders = [("Desktop", Kind::Desktop), ("Documents", Kind::Documents), ("Downloads", Kind::Downloads), ("Pictures", Kind::Pictures)];
+    for (name, kind) in folders {
+        if let Some(path) = place_of(known(kind), &home, name) {
+            places.push(Place { name: name.into(), path, kind });
+        }
+        // The screen shows both as one. Most programs put their icons there for all users of the computer.
+        if kind == Kind::Desktop {
+            if let Some(path) = known(Kind::SharedDesktop).filter(|path| has_visible(path)) {
+                places.push(Place { name: "Desktop of all users".into(), path, kind: Kind::SharedDesktop });
             }
         }
-        // By the name of the user, as the system has it: the first page is called Home already.
-        let name = home.file_name().map_or_else(|| "Home".into(), |name| name.to_string_lossy().into_owned());
-        places.push(Place { name, path: home, kind: Kind::Home });
     }
+    places.extend(clouds().into_iter().map(|path| Place { name: name_of(&path), path, kind: Kind::Cloud }));
+    // By the name of the user, as the system has it: the first page is called Home already.
+    places.push(Place { name: name_of(&home), path: home, kind: Kind::Home });
     places
 }
 
@@ -213,6 +270,42 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let root = entry(folder.path().ancestors().last().unwrap()).unwrap();
         assert!(root.is_folder && !root.is_hidden && !root.name.is_empty());
+    }
+
+    #[test]
+    fn takes_the_folders_that_the_system_names() {
+        let home = tempfile::tempdir().unwrap();
+        // An empty one that OneDrive left behind is not the desktop.
+        fs::create_dir_all(home.path().join("OneDrive/Desktop")).unwrap();
+        fs::create_dir(home.path().join("Desktop")).unwrap();
+        fs::create_dir(home.path().join("Moved")).unwrap();
+        assert_eq!(place_of(Some(home.path().join("Moved")), home.path(), "Desktop"), Some(home.path().join("Moved")));
+        assert_eq!(place_of(Some(home.path().join("gone")), home.path(), "Desktop"), Some(home.path().join("Desktop")));
+        assert_eq!(place_of(None, home.path(), "Desktop"), Some(home.path().join("Desktop")));
+        assert_eq!(place_of(None, home.path(), "Pictures"), None);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn asks_windows_for_them() {
+        for kind in [Kind::Desktop, Kind::Documents, Kind::Downloads, Kind::Pictures] {
+            let Some(path) = known(kind) else { continue };
+            assert!(path.is_absolute());
+            if path.is_dir() {
+                assert!(places().iter().any(|place| place.kind == kind && place.path == path), "{path:?}");
+            }
+        }
+        assert_eq!(known(Kind::Home), None);
+    }
+
+    #[test]
+    fn sees_whether_there_is_something_to_see() {
+        let folder = tempfile::tempdir().unwrap();
+        assert!(!has_visible(folder.path()) && !has_visible(&folder.path().join("gone")));
+        fs::write(folder.path().join("~$a.docx"), "").unwrap();
+        assert!(!has_visible(folder.path()));
+        fs::write(folder.path().join("a.lnk"), "").unwrap();
+        assert!(has_visible(folder.path()));
     }
 
     #[test]

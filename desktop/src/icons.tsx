@@ -15,6 +15,7 @@ export const LogoIcon = icon(<path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 
 export const HomeIcon = icon(<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />);
 export const FolderIcon = icon(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);
 export const DesktopIcon = icon(<path d="M4 5h16v11H4zM9 20h6M12 16v4" />);
+export const CloudIcon = icon(<path d="M7 18.500a4 4 0 0 1-.6-7.950 5.500 5.500 0 0 1 10.600-1.400A4.700 4.700 0 0 1 17.200 18.500z" />);
 export const DocumentsIcon = icon(<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" />);
 export const DownloadsIcon = icon(<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14" />);
 export const PicturesIcon = icon(<path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01" />);

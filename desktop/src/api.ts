@@ -5,7 +5,7 @@ import type { Drive, FolderSize, History, JobRequest, Listing, SearchQuery, Spee
 
 export type { Entry };
 
-export type PlaceKind = 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'disk' | 'removable' | 'network';
+export type PlaceKind = 'home' | 'desktop' | 'sharedDesktop' | 'cloud' | 'documents' | 'downloads' | 'pictures' | 'disk' | 'removable' | 'network';
 
 export interface Place {
   name: string;
