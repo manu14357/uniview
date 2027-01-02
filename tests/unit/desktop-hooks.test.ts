@@ -15,6 +15,7 @@ const app = vi.hoisted(() => ({
   listFolder: vi.fn(),
   watch: vi.fn(),
   searchFolder: vi.fn(),
+  moreFound: vi.fn(),
   stopSearch: vi.fn(),
   measureFolders: vi.fn(),
   stopMeasuring: vi.fn(),
@@ -179,6 +180,7 @@ describe('a search', () => {
     expect(result.current).toMatchObject({ found: { path: '/work' }, isSearching: false });
   });
   it('needs no letters with another condition', async () => {
+    app.searchFolder.mockResolvedValue(listing('/work', 'bolt'));
     search({ words: '', extensions: ['stp'] });
     await wait(200);
     expect(app.searchFolder).toHaveBeenCalledTimes(1);
@@ -197,6 +199,43 @@ describe('a search', () => {
     expect(app.stopSearch.mock.calls).toEqual([[app.searchFolder.mock.calls[1][0]]]);
     await act(async () => waiting[1].give(listing('/work', 'bolt')));
     expect(result.current.found).toBeNull();
+  });
+  it('puts right what was found at once, in the same time', async () => {
+    app.searchFolder.mockResolvedValue({ ...listing('/work', 'bolt'), totalMs: 2 });
+    const { result } = search(words('bo'));
+    await wait(200);
+    const [id] = app.searchFolder.mock.calls[0];
+    const first = result.current.found!;
+    app.moreFound.mockResolvedValue({ ...listing('/work', 'bolt', 'box'), totalMs: 90 });
+    await tell('search-more', { id: id + 1 });
+    expect(app.moreFound).not.toHaveBeenCalled();
+    await tell('search-more', { id });
+    expect(result.current).toMatchObject({ found: { entries: [{ name: 'bolt' }, { name: 'box' }], totalMs: 2 }, isSearching: false });
+    expect(result.current.found!.entries[0]).toBe(first.entries[0]);
+  });
+  it('goes on while there is more to come, and ends that when it is left', async () => {
+    app.searchFolder.mockResolvedValue({ ...listing('/work', 'bolt'), isPartial: true });
+    const { result, rerender } = search(words('bo'));
+    await wait(200);
+    expect(result.current).toMatchObject({ found: { entries: [{ name: 'bolt' }] }, isSearching: true });
+    rerender({ query: words('bol') });
+    expect(app.stopSearch).toHaveBeenCalledTimes(1);
+    // A folder that answers at once is asked sooner.
+    await wait(60);
+    expect(app.searchFolder).toHaveBeenCalledTimes(2);
+    app.moreFound.mockResolvedValue({ ...listing('/work', 'bolt', 'bolt 2'), totalMs: 90 });
+    await tell('search-more', { id: app.searchFolder.mock.calls[1][0] });
+    expect(result.current).toMatchObject({ found: { entries: [{}, {}], totalMs: 90 }, isSearching: false });
+  });
+  it('takes the second answer also when it comes first', async () => {
+    const { waiting, ask } = later<Listing>();
+    app.searchFolder.mockImplementation(ask);
+    app.moreFound.mockResolvedValue(listing('/work', 'bolt', 'box'));
+    const { result } = search(words('bo'));
+    await wait(200);
+    await tell('search-more', { id: app.searchFolder.mock.calls[0][0] });
+    await act(async () => waiting[0].give({ ...listing('/work', 'bolt'), isPartial: true }));
+    expect(result.current).toMatchObject({ found: { entries: [{}, {}] }, isSearching: false });
   });
   it('says what is wrong', async () => {
     app.searchFolder.mockRejectedValue('The drive is away.');

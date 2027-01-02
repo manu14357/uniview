@@ -157,7 +157,7 @@ describe('the page', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     Element.prototype.scrollIntoView = () => undefined;
     app.diskUsage.mockResolvedValue(folder('C:\\w', folder('C:\\w\\a', file('C:\\w\\a\\1', 90)), file('C:\\w\\2', 10)));
-    const does = { onGo: vi.fn(), onTrash: vi.fn(), onMenu: vi.fn(), onClose: vi.fn(), onProblem: vi.fn() };
+    const does = { onGo: vi.fn(), onTrash: vi.fn(), onDuplicates: vi.fn(), onMenu: vi.fn(), onClose: vi.fn(), onProblem: vi.fn() };
     const view = render(createElement(DiskUse, { path: 'C:\\w', ...does }));
     await act(async () => undefined);
     const list = () => view.getByRole('listbox');
@@ -169,6 +169,9 @@ describe('the page', () => {
     expect(does.onGo).toHaveBeenCalledWith('C:\\w', 'C:\\w\\2');
     fireEvent.click(view.getByText(/^Move to the/));
     expect(does.onTrash).toHaveBeenCalledWith(['C:\\w\\2']);
+    // Of a file, its folder is meant.
+    fireEvent.click(view.getByText('Find duplicates'));
+    expect(does.onDuplicates).toHaveBeenCalledWith('C:\\w');
     // The user said no to this one, and then yes.
     fileEntry.mockResolvedValueOnce({});
     await act(async () => heard.get('job')!({ kind: 'trash', state: 'cancelled' }));
