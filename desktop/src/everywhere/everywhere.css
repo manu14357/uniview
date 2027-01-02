@@ -1,0 +1,39 @@
+/* The small window of the search from everywhere: the search is all there is in it. */
+
+html[data-window='finder'] .palette.find {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* It is there at once. */
+  animation: none !important;
+}
+
+html[data-window='finder'] .palette.find::backdrop {
+  background: none;
+  animation: none !important;
+}
+
+html[data-window='finder'] .palette-inner {
+  height: 100%;
+  max-height: none;
+}
+
+html[data-window='finder'] .find-foot {
+  margin-top: auto;
+}
+
+.everywhere-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-page-row .everywhere-hint {
+  margin: 4px 0 0;
+}
