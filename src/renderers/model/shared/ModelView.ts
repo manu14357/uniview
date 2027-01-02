@@ -150,7 +150,9 @@ void main() {
   float key = max(dot(n, normalize(vec3(-0.35, 0.55, 0.76))), 0.0);
   float fill = max(dot(n, normalize(vec3(0.7, -0.2, 0.68))), 0.0);
   float shine = pow(max(dot(n, normalize(vec3(-0.18, 0.28, 0.94))), 0.0), 48.0);
-  vec3 lit = vColor.rgb * (0.34 + 0.56 * key + 0.2 * fill) + vec3(0.1 * shine);
+  // Something pure black would have no shape: no light changes it, and its lines are as dark.
+  vec3 seen = vColor.rgb + max(0.0, 0.2 - max(vColor.r, max(vColor.g, vColor.b)));
+  vec3 lit = seen * (0.34 + 0.56 * key + 0.2 * fill) + vec3(0.1 * shine);
   outColor = vec4(lit, solid ? 1.0 : vColor.a);
 }`;
 
