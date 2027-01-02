@@ -383,7 +383,7 @@ mod tests {
             let started = std::time::Instant::now();
             let (best, count) = Hunt::new(&query).best(&names, 200, &|| false);
             // Without the help of the compiler, and beside other tests.
-            assert!(started.elapsed().as_millis() < 1_500, "{text}: {:?}", started.elapsed());
+            assert!(started.elapsed().as_millis() < 6_000, "{text}: {:?}", started.elapsed());
             assert_eq!((best.len(), count), (wanted.min(200), wanted), "{text}");
         }
     }

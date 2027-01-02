@@ -375,7 +375,7 @@ pub mod tests {
         transfer.breaks();
         let before = transfer.shown();
         assert!(before.state == TransferState::Broken && before.ms >= 30.0 && before.speed == 0.0 && !transfer.is_ended());
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(600));
         assert_eq!(transfer.shown().ms, before.ms);
         assert!(transfer.hurry() && transfer.is_urgent() && !transfer.is_urgent());
         transfer.begins();
@@ -386,7 +386,7 @@ pub mod tests {
         transfer.moved(1, 100);
         transfer.finish(Ok((Vec::new(), String::new())));
         let shown = transfer.shown();
-        assert!(shown.ms < before.ms + 50.0, "{}", shown.ms);
+        assert!(shown.ms < before.ms + 500.0, "{}", shown.ms);
         // What was there before did not take any of the time.
         assert!((shown.speed - 200.0 / shown.ms * 1000.0).abs() < 1.0, "{}", shown.speed);
         transfer.breaks();

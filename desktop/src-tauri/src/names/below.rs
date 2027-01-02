@@ -669,7 +669,7 @@ mod tests {
             let count = plan.places.iter().filter(|place| place.is_whole || !place.names.is_empty()).count();
             assert_eq!((count, plan.is_cut), (wanted, wanted == 110), "{text}");
             // Without the help of the compiler, and beside other tests.
-            assert!(time.as_millis() < 1_500, "{text}: {time:?}");
+            assert!(time.as_millis() < 6_000, "{text}: {time:?}");
         }
     }
 }

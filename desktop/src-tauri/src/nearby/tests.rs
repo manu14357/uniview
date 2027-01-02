@@ -107,9 +107,23 @@ impl Computer {
         self.engine.state().transfers.into_iter().find(|transfer| transfer.id == id)
     }
 
-    /// How it has ended.
+    /// How it has ended. A slow computer may take its time, as long as something happens.
     pub fn ended(&self, id: u64) -> Shown {
-        wait_for(|| self.shown(id).filter(|shown| !is_going(shown)))
+        let (start, mut last) = (Instant::now(), None);
+        let mut since = start;
+        loop {
+            let shown = self.shown(id);
+            let now = shown.as_ref().map(|shown| (shown.state, shown.files, shown.bytes, shown.here));
+            if let Some(shown) = shown.filter(|shown| !is_going(shown)) {
+                return shown;
+            }
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+            assert!(since.elapsed() < Duration::from_secs(30), "nothing happens any more: {last:?}");
+            assert!(start.elapsed() < Duration::from_secs(240), "it took too long: {last:?}");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     pub fn received(&self) -> Vec<String> {

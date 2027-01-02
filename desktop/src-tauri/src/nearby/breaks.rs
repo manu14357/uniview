@@ -99,6 +99,10 @@ fn hand_on(mut from: TcpStream, mut to: TcpStream, (caller, called): &(TcpStream
             *cut = cable.cuts.lock().unwrap().pop_front();
         }
         let (mut passes, mut is_cut) = (count, false);
+        // The other way was cut, and that counts once for both.
+        if matches!(*cut, Some(Cut::Silent(0))) {
+            return;
+        }
         if let Some(Cut::Both(left) | Cut::Silent(left)) = cut.as_mut() {
             passes = count.min(*left);
             is_cut = *left <= count;
