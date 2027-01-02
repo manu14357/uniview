@@ -500,18 +500,23 @@ mod tests {
 
     #[test]
     fn waits_while_it_is_paused() {
+        let started = Instant::now();
         let (work, told) = work();
         work.ends_count();
         work.control(Control::Pause);
         until(&told, JobState::Paused);
+        let paused = Instant::now();
         let (send, went_on) = mpsc::channel();
         let other = work.clone();
         std::thread::spawn(move || send.send(other.goes_on()));
         assert!(went_on.recv_timeout(Duration::from_millis(150)).is_err());
+        let pause = paused.elapsed();
         work.control(Control::Resume);
         assert!(went_on.recv_timeout(LONG).unwrap());
         work.finish(&[]);
-        assert!(until(&told, JobState::Done).ms < 140, "the pause counted");
+        // However slow this computer is: all the time but that of the pause.
+        let ms = until(&told, JobState::Done).ms;
+        assert!(u128::from(ms) <= (started.elapsed() - pause).as_millis() + 1, "the pause counted");
     }
 
     #[test]

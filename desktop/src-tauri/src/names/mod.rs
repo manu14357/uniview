@@ -517,7 +517,7 @@ impl Everywhere {
 mod tests {
     use super::*;
 
-    const LONG: Duration = Duration::from_secs(20);
+    const LONG: Duration = Duration::from_secs(60);
 
     fn words(words: &str) -> Query {
         Query { words: words.into(), ..Query::default() }

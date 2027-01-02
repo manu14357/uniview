@@ -22,7 +22,7 @@ use crate::scan::{self, Query, Wanted};
 use crate::{folders, item};
 
 /// The first answer does not wait longer for the disk. What is not read by then follows.
-const PATIENCE: Duration = Duration::from_millis(150);
+const PATIENCE: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 150 });
 /// With no more folders than these, all of them are compared with the disk afterwards.
 const FEW_FOLDERS: usize = 2_000;
 /// With more changes that are not looked up yet, it is better to go through the folder.

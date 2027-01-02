@@ -367,6 +367,7 @@ pub mod tests {
     fn a_break_takes_no_time() {
         let transfer = transfer();
         transfer.expects(3, 300);
+        let started = Instant::now();
         transfer.begins();
         transfer.stands(1, 100);
         transfer.moved(1, 150);
@@ -375,9 +376,11 @@ pub mod tests {
         transfer.breaks();
         let before = transfer.shown();
         assert!(before.state == TransferState::Broken && before.ms >= 30.0 && before.speed == 0.0 && !transfer.is_ended());
-        std::thread::sleep(Duration::from_millis(600));
+        let broken = Instant::now();
+        std::thread::sleep(Duration::from_millis(60));
         assert_eq!(transfer.shown().ms, before.ms);
         assert!(transfer.hurry() && transfer.is_urgent() && !transfer.is_urgent());
+        let pause = broken.elapsed();
         transfer.begins();
         // Less is there than what went out.
         transfer.stands(1, 200);
@@ -386,7 +389,9 @@ pub mod tests {
         transfer.moved(1, 100);
         transfer.finish(Ok((Vec::new(), String::new())));
         let shown = transfer.shown();
-        assert!(shown.ms < before.ms + 500.0, "{}", shown.ms);
+        // However slow this computer is: all the time but that of the break.
+        let most = (started.elapsed() - pause).as_secs_f64() * 1000.0;
+        assert!(shown.ms <= most + 1.0, "{} of {most}", shown.ms);
         // What was there before did not take any of the time.
         assert!((shown.speed - 200.0 / shown.ms * 1000.0).abs() < 1.0, "{}", shown.speed);
         transfer.breaks();

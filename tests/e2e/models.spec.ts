@@ -119,6 +119,8 @@ test('a model turns with the cube, the keys and the mouse, also over the top', a
       const m = new DOMMatrix((box as HTMLElement).style.transform);
       return [m.m11, m.m32, m.m33].map((v) => Math.round(v * 100) / 100 + 0);
     });
+  // The cube is placed a moment after the size is told. Until then it is not turned at all.
+  await expect.poll(cube).not.toEqual([1, 0, 1]);
   const isometric = await cube();
   await page.getByRole('button', { name: 'Front view' }).press('Enter');
   await expect.poll(cube).toEqual([1, -1, 0]);
