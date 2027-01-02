@@ -2,13 +2,14 @@ import type { ResolveFile } from '../../src';
 import { previewModel } from '../../src/preview/readPreview';
 import type { SavedImage } from '../../src/preview/picture';
 import { partsOf, urlOf, type Entry } from './api';
+import { keepPicture, pictureKey, recallPicture, WORTH_MS } from './keptPictures';
 import { extensionOf, kindOf } from './kinds';
 import { isRemote } from './remote/address';
 
 /** A picture as large as a card needs it, on a screen with fine pixels. */
 const WIDTH = 360;
 const HEIGHT = 270;
-/** Kept until the app is closed, and never on the disk. */
+/** So many stay in memory. On the disk there are more of them. */
 const MOST_KEPT = 500;
 const MOST_AT_ONCE = 4;
 /** So much is read at once to draw a model without a saved picture: enough for most, and it stays quick. */
@@ -31,6 +32,8 @@ interface Making {
   stop: AbortController;
   /** Starts one that waits for its turn. */
   start?: () => void;
+  /** It is not to wait for its turn. */
+  isNext?: boolean;
 }
 
 const kept = new Map<string, Making>();
@@ -90,7 +93,8 @@ function inSlowTurn<T>(making: Making, work: () => Promise<T>): Promise<T> {
       reject(making.stop.signal.reason as Error);
     });
     slow.push(making);
-    nextSlow();
+    if (making.isNext) making.start();
+    else nextSlow();
   });
 }
 
@@ -103,14 +107,29 @@ async function small({ image, content: { x, y, width, height }, background }: Sa
 }
 
 async function make(entry: Entry, theme: 'light' | 'dark', signal: AbortSignal): Promise<Picture | null> {
-  const url = urlOf(entry);
+  const started = performance.now();
+  const keep = (picture: Picture, drawnFor?: string) => {
+    if (performance.now() - started >= WORTH_MS) keepPicture(pictureKey(entry, 'model'), picture.image, { background: picture.background, theme: drawnFor });
+    return picture;
+  };
+  const url = urlOf(entry, true);
   const model = await previewModel(url, { fileName: entry.name, signal });
   if (!model) return null;
-  if (model.picture) return small(model.picture);
+  if (model.picture) return keep(await small(model.picture));
   const { drawPicture } = await import('../../src/preview/drawnPicture');
-  const drawn = await drawPicture(url, model, { fileName: entry.name, theme, resolveFile: partsOf(entry) as ResolveFile, most: isSlow(entry) ? LARGEST_DRAWN : LARGEST_QUICK, signal });
+  let hasParts = false;
+  const resolveFile = partsOf(entry, () => (hasParts = true), true) as ResolveFile;
+  const drawn = await drawPicture(url, model, { fileName: entry.name, theme, resolveFile, most: isSlow(entry) ? LARGEST_DRAWN : LARGEST_QUICK, signal });
+  if (!drawn) return null;
   // That of a large file is also the one beside the list.
-  return drawn && small(drawn, isSlow(entry) ? 2 : 1);
+  const picture = await small(drawn, isSlow(entry) ? 2 : 1);
+  // When a part changes, the assembly does not: nothing would tell that its picture is an old one.
+  return hasParts ? picture : keep(picture, theme);
+}
+
+async function fromDisk(entry: Entry, theme: 'light' | 'dark'): Promise<Picture | null> {
+  const found = await recallPicture(pictureKey(entry, 'model'), theme);
+  return found && { image: await createImageBitmap(found.blob), background: found.background };
 }
 
 /** What is on a server or phone is never fetched by itself. */
@@ -124,7 +143,7 @@ export const isSlow = ({ name, size }: Entry) => size > LARGEST_QUICK && size <=
  * made to its end. With `isNext`, a large file does not wait for its turn.
  */
 export function thumbnailOf(entry: Entry, theme: 'light' | 'dark', signal: AbortSignal, isNext = false): Promise<Picture | null> {
-  const key = `${entry.path}|${entry.modified}`;
+  const key = `${entry.path}|${entry.modified}|${entry.isOnline ?? false}`;
   let making = kept.get(key);
   // The ones used last are kept longest.
   kept.delete(key);
@@ -135,8 +154,16 @@ export function thumbnailOf(entry: Entry, theme: 'light' | 'dark', signal: Abort
       return make(entry, theme, stop.signal);
     };
     const own: Making = { picture: Promise.resolve(null), waiting: 0, stop };
-    own.picture = isSlow(entry) ? inSlowTurn(own, work) : inTurn(work);
-    own.picture.catch(() => undefined);
+    // One from the disk does not wait behind those that are made.
+    own.picture = fromDisk(entry, theme)
+      .catch(() => null)
+      .then((found) => {
+        if (found || entry.isOnline) return found;
+        stop.signal.throwIfAborted();
+        return isSlow(entry) ? inSlowTurn(own, work) : inTurn(work);
+      });
+    // What went wrong once may go well the next time.
+    own.picture.catch(() => kept.get(key) === own && kept.delete(key));
     making = own;
   }
   kept.set(key, making);
@@ -151,7 +178,10 @@ export function thumbnailOf(entry: Entry, theme: 'light' | 'dark', signal: Abort
     if (kept.get(key) === current) kept.delete(key); // to be made when it is seen again
     stop.abort();
   });
-  if (isNext) making.start?.();
+  if (isNext) {
+    making.isNext = true;
+    making.start?.();
+  }
   for (const [old, { waiting: count }] of kept) {
     if (kept.size <= MOST_KEPT) break;
     if (count === 0) kept.delete(old);
