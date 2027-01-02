@@ -104,6 +104,15 @@
   color: var(--accent);
 }
 
+/* A long search is there to be read: it takes the room that the path leaves. */
+.pane-search {
+  transition: flex-basis 0.14s ease-out;
+}
+
+.pane-search:has(input:not(:placeholder-shown)) {
+  flex-basis: 480px;
+}
+
 /* ---------- Commands ---------- */
 
 .pane-commands {
@@ -171,6 +180,10 @@
 @container pane-top (width < 780px) {
   .pane-search {
     flex-basis: 220px;
+  }
+
+  .pane-search:has(input:not(:placeholder-shown)) {
+    flex-basis: 340px;
   }
 }
 
