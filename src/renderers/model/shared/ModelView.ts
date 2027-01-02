@@ -1042,9 +1042,9 @@ export class ModelView {
     canvas.style.height = `${canvas.height / dpr}px`;
   }
 
-  /** The size of the view in pixels of the screen. */
+  /** The size of the view in pixels of the screen. One that is only seen in part is drawn too: it would stay black. */
   private pixels(): [number, number] {
-    return [Math.max(1, Math.round(this.cssWidth * this.dpr)), Math.max(1, Math.round(this.cssHeight * this.dpr))];
+    return [Math.max(1, Math.ceil(this.cssWidth * this.dpr)), Math.max(1, Math.ceil(this.cssHeight * this.dpr))];
   }
 
   /** Where another view of this size can draw on the canvas of this one, from the top left: beside what is seen of it. */
