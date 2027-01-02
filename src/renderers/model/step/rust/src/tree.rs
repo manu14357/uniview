@@ -71,6 +71,8 @@ pub struct Builder<'a> {
     /// Mesh of each shape, or `None` for a shape without anything to show.
     meshes: QuickMap<Entity, Option<u32>>,
     units: QuickMap<Entity, Units>,
+    /// The items of the representations that a placement was looked up in.
+    items: QuickMap<Entity, QuickSet<Entity>>,
     /// Solids of kinds that are not read.
     unread: usize,
     scene: Scene,
@@ -96,6 +98,7 @@ impl<'a> Builder<'a> {
             sources: Vec::new(),
             meshes: QuickMap::default(),
             units: QuickMap::default(),
+            items: QuickMap::default(),
             unread: 0,
             scene: Scene::default(),
         }
@@ -275,12 +278,22 @@ impl<'a> Builder<'a> {
         }
         let mut args = self.file.args(transformation);
         args.skip_many(2);
-        let (from, to) = (args.entity()?, args.entity()?);
+        let (mut from, mut to) = (args.entity()?, args.entity()?);
+        // The first is to be an item of the first representation. Some
+        // programs write the two the other way round.
+        if !self.has_item(a, from) && self.has_item(b, from) && self.has_item(a, to) {
+            (from, to) = (to, from);
+        }
         self.geometry.units = self.units_of(a);
         let from = self.geometry.transform(from)?;
         self.geometry.units = self.units_of(b);
         let to = self.geometry.transform(to)?;
         Some(compose(&to, &inverse(&from)))
+    }
+
+    fn has_item(&mut self, rep: Entity, item: Entity) -> bool {
+        let file = self.file;
+        self.items.entry(rep).or_insert_with(|| file.args(rep).skip_many(1).list().into_iter().collect()).contains(&item)
     }
 
     /// Where a usage places its child. Most files name the child's
@@ -570,7 +583,7 @@ impl<'a> Builder<'a> {
     fn add_rest(&mut self) {
         let file = self.file;
         let solid = |kind| {
-            matches!(kind, Kind::ManifoldSolid | Kind::BrepWithVoids | Kind::FacetedBrep | Kind::ShellBasedModel | Kind::FaceBasedModel)
+            matches!(kind, Kind::ManifoldSolid | Kind::BrepWithVoids | Kind::FacetedBrep | Kind::ShellBasedModel)
         };
         let is_empty = self.scene.nodes.is_empty();
         let loose = |kind| {
@@ -586,6 +599,18 @@ impl<'a> Builder<'a> {
         if items.is_empty() {
             return;
         }
+        // Planes of sections and the like, which are not part of the shape.
+        let helpers: QuickSet<Entity> = find(&|kind| kind == Kind::ConstructiveGeometry).into_iter().flat_map(|e| file.args(e).skip_many(1).list()).collect();
+        let (helpers, items): (Vec<_>, Vec<_>) = items.into_iter().partition(|e| !is_empty && helpers.contains(e));
+        self.add_loose(items, "Model", true);
+        self.add_loose(helpers, "Construction geometry", false);
+    }
+
+    fn add_loose(&mut self, items: Vec<Entity>, name: &str, shown: bool) {
+        if items.is_empty() {
+            return;
+        }
+        let file = self.file;
         let units = self.any_units();
         let mut looks = Vec::new();
         for item in items {
@@ -595,7 +620,9 @@ impl<'a> Builder<'a> {
                 looks.push(Look { mesh, name, placement: IDENTITY, color: None, visible, curves: self.is_curves(mesh) });
             }
         }
-        let at = self.scene.add_node(Node::new("Model", None));
+        let mut node = Node::new(name, None);
+        node.visible = shown;
+        let at = self.scene.add_node(node);
         self.add_looks(at, &looks, None);
     }
 }

@@ -343,6 +343,18 @@ mod tests {
     }
 
     #[test]
+    fn construction_geometry_is_hidden() {
+        let text = file(
+            "#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#61),#60);#42=SHELL_BASED_SURFACE_MODEL('section',(#40));\
+             #43=SHELL_BASED_SURFACE_MODEL('loose',(#40));#71=CONSTRUCTIVE_GEOMETRY_REPRESENTATION('supplemental geometry',(#61,#42),#60);",
+        );
+        let scene = read(text.as_bytes()).unwrap();
+        let root = |name: &str| scene.nodes.iter().find(|n| n.parent.is_none() && n.name == name).map(|n| n.visible);
+        assert_eq!((root("Construction geometry"), root("Part")), (Some(false), Some(true)));
+        assert_eq!(scene.nodes.iter().filter(|n| !n.meshes.is_empty()).count(), 3);
+    }
+
+    #[test]
     fn an_assembly_with_a_part_twice_and_one_in_another_file() {
         let text = file(
             "#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#61),#60);\
@@ -367,6 +379,25 @@ mod tests {
         assert_eq!(scene.meshes.len(), 1);
         assert_eq!(scene.nodes.iter().filter(|n| n.meshes == [0]).count(), 2);
         assert!(scene.nodes.iter().any(|n| n.missing.as_deref() == Some("bolt.stp")));
+    }
+
+    #[test]
+    fn a_placement_with_its_items_the_other_way_round() {
+        let assembly = |items: &str| {
+            file(&format!(
+                "#70=FACETED_BREP_SHAPE_REPRESENTATION('',(#41,#61),#60);\
+                 #100=PRODUCT('top','top','',());#101=PRODUCT_DEFINITION_FORMATION('','',#100);#102=PRODUCT_DEFINITION('','',#101,$);\
+                 #103=PRODUCT_DEFINITION_SHAPE('','',#102);#104=SHAPE_REPRESENTATION('',(#61,#105),#60);#106=SHAPE_DEFINITION_REPRESENTATION(#103,#104);\
+                 #105=AXIS2_PLACEMENT_3D('',#107,$,$);#107=CARTESIAN_POINT('',(0.,20.,0.));\
+                 #110=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','a','',#102,#82,$);#111=PRODUCT_DEFINITION_SHAPE('','',#110);\
+                 #112=ITEM_DEFINED_TRANSFORMATION('','',{items});\
+                 #113=(REPRESENTATION_RELATIONSHIP('','',#70,#104)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#112)SHAPE_REPRESENTATION_RELATIONSHIP());\
+                 #114=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#113,#111);"
+            ))
+        };
+        let place = |items| read(assembly(items).as_bytes()).unwrap().nodes.iter().find(|n| !n.meshes.is_empty()).unwrap().placement.map(|row| row[3]);
+        assert_eq!(place("#61,#105")[1], place("#105,#61")[1]);
+        assert!(place("#61,#105")[1] > 0.0);
     }
 
     #[test]

@@ -582,7 +582,7 @@ impl<'a> Geometry<'a> {
         self.faceted = false;
         self.shells.clear();
         match self.file.kind(entity) {
-            Kind::ManifoldSolid | Kind::FacetedBrep | Kind::BrepWithVoids | Kind::ShellBasedModel | Kind::FaceBasedModel => {
+            Kind::ManifoldSolid | Kind::FacetedBrep | Kind::BrepWithVoids | Kind::ShellBasedModel => {
                 let body = self.shape.body();
                 let mut shells = args.list();
                 // The shells of voids follow the outer one.
@@ -594,7 +594,7 @@ impl<'a> Geometry<'a> {
                     self.shell(shell, false, color);
                     self.shells.push(first..self.shape.faces.len() as u32);
                 }
-                if matches!(self.file.kind(entity), Kind::ShellBasedModel | Kind::FaceBasedModel) {
+                if self.file.kind(entity) == Kind::ShellBasedModel {
                     self.shells.clear();
                 }
                 Some(body)
