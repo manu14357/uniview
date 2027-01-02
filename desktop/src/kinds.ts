@@ -51,6 +51,9 @@ const KINDS = new Map<string, Kind>([
     fcstd: ['FreeCAD model'],
     'onshape-bundle': ['Onshape bundle'],
     'glb gltf': ['glTF model', 'gltf'],
+    stl: ['STL model'],
+    obj: ['OBJ model'],
+    '3mf': ['3MF model'],
     'usd usda usdc usdz': ['OpenUSD model'],
   }),
   ...kinds('drawing', {

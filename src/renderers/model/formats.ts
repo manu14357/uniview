@@ -10,6 +10,7 @@ import { gltf } from './gltf';
 import { iges } from './iges';
 import { inventor } from './inventor';
 import { jt } from './jt';
+import { mesh } from './mesh';
 import { nx } from './nx';
 import { onshape } from './onshape';
 import { parasolid } from './parasolid';
@@ -23,6 +24,7 @@ import { usd } from './usd';
 export const MODEL_FORMATS: readonly ModelFormat[] = [
   step,
   gltf,
+  mesh,
   jt,
   iges,
   solidworks,

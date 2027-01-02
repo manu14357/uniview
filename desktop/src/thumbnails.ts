@@ -16,7 +16,7 @@ export const LARGEST_QUICK = 40e6;
 /** Larger ones take seconds, and memory of about four times their size. */
 export const LARGEST_DRAWN = 1e9;
 /** Programs save no picture in these: all of the file is read for one. */
-const NEVER_SAVED = /^(step|stp|stpz|p21|iges|igs|x_t|x_b|sat|sab|gltf|glb|usd[acz]?)$/;
+const NEVER_SAVED = /^(step|stp|stpz|p21|iges|igs|x_t|x_b|sat|sab|gltf|glb|stl|obj|3mf|usd[acz]?)$/;
 
 export interface Picture {
   image: ImageBitmap;

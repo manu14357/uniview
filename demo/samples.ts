@@ -36,6 +36,7 @@ export const GROUPS: SampleGroup[] = ['3D CAD', '2D CAD', 'Documents', 'Spreadsh
  */
 export const SAMPLES: Sample[] = [
   { file: 'gears.glb', title: 'Gear pair', detail: 'glTF binary · 5 parts', group: '3D CAD', logo: 'gltf' },
+  { file: 'gear.stl', title: 'Gear with a hub', detail: 'STL binary · colours', group: '3D CAD' },
   { file: 'nist-ctc-01.stp', title: 'Machined block', detail: 'STEP AP242 · NIST test part', group: '3D CAD' },
   { file: 'nist-ftc-06.sldprt', title: 'Bracket', detail: 'SolidWorks 2018 · NIST test part', group: '3D CAD', logo: 'dassaultsystemes' },
   { file: 'nist-ctc-03.ipt', title: 'Fixture plate', detail: 'Inventor 2021 · NIST test part', group: '3D CAD', logo: 'autodesk' },

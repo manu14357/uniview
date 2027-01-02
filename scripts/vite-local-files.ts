@@ -11,7 +11,7 @@ export const LOCAL_FILE_ROUTE = '/@uniview/local-file';
 
 /** CAD files only; Creo also keeps versions as `bolt.prt.3`. */
 const CAD_FILE =
-  /\.(ipt|iam|ipn|sldprt|sldasm|prt|asm|xpr|xas|par|psm|catpart|catproduct|cgr|x_t|x_b|xmt_txt|xmt_bin|jt|step|stp|stpz|p21|iges|igs|3dm|f3d|f3z|sat|sab|smt|smb|fcstd|glb|gltf|bin|usd|usda|usdc|usdz)(\.\d+)?$/i;
+  /\.(ipt|iam|ipn|sldprt|sldasm|prt|asm|xpr|xas|par|psm|catpart|catproduct|cgr|x_t|x_b|xmt_txt|xmt_bin|jt|step|stp|stpz|p21|iges|igs|3dm|f3d|f3z|sat|sab|smt|smb|fcstd|glb|gltf|bin|stl|obj|3mf|usd|usda|usdc|usdz)(\.\d+)?$/i;
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 

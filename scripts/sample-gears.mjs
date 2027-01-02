@@ -55,6 +55,25 @@ export function gearsGlb(teeth = [24, 12]) {
   return glb(gltf, Buffer.concat(chunks));
 }
 
+/** The larger gear with a hub, as a binary STL file with the colours of its triangles. Z is up, millimetres. */
+export function gearStl() {
+  const [orange, grey] = [[31, 18, 4], [20, 21, 23]].map(([r, g, b]) => 0x8000 | (r << 10) | (g << 5) | b);
+  const angles = turns(72);
+  const hub = ring(circle(0.008, angles), circle(0.004, angles), 0.018);
+  const triangles = [...gear(24, 0.008).map((triangle) => [triangle, orange]), ...hub.map((triangle) => [triangle, grey])];
+  const bytes = Buffer.alloc(84 + 50 * triangles.length);
+  bytes.write('UniView sample: a gear with a hub', 0, 'latin1');
+  bytes.writeUInt32LE(triangles.length, 80);
+  triangles.forEach(([triangle, color], i) => {
+    const at = 84 + 50 * i;
+    const place = ([x, y, z]) => [x, -z, y].map((v) => v * 1000);
+    const corners = triangle.map(place);
+    [normal(corners), ...corners].flat().forEach((v, k) => bytes.writeFloatLE(v, at + 4 * k));
+    bytes.writeUInt16LE(color, at + 48);
+  });
+  return bytes;
+}
+
 function glb(gltf, data) {
   const text = Buffer.from(JSON.stringify(gltf));
   const json = Buffer.concat([text, Buffer.alloc(-text.length & 3, ' ')]);
