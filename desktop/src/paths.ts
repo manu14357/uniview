@@ -13,3 +13,9 @@ export function isSamePlace(a: string | null, b: string | null): boolean {
   const plain = (path: string | null) => path?.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
   return plain(a) === plain(b);
 }
+
+/** Whether one of two folders is somewhere in the other. */
+export function isOnTheWay(a: string, b: string): boolean {
+  const [short, long] = [a, b].map((path) => `${path.replace(/[\\/]+$/, '').toLowerCase()}/`.replace(/\\/g, '/')).sort((one, other) => one.length - other.length);
+  return long.startsWith(short);
+}
