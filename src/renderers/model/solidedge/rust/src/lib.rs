@@ -12,6 +12,8 @@ mod edges;
 mod shape;
 mod styles;
 
+use std::borrow::Cow;
+
 use uniview_model::{Node, PackedModel, Scene, DEFAULT_COLOR};
 use wasm_bindgen::prelude::*;
 
@@ -33,6 +35,12 @@ impl std::error::Error for ReadError {}
 
 const NOT_SOLID_EDGE: ReadError = ReadError("This file is not a Solid Edge part or assembly, or it is damaged.");
 const NO_BODY: ReadError = ReadError("This Solid Edge file has no bodies to show, only things like sketches or settings.");
+const NO_PARTS: ReadError = ReadError("This Solid Edge assembly holds no parts.");
+/// The viewer knows the mark at the front and gives what [`exact_part`] takes
+/// out of the file to the reader of Parasolid files.
+const NO_MESH: ReadError = ReadError("NEEDS_EXACT:This Solid Edge file has no bodies to show, only things like sketches or settings.");
+/// The exact shape, or else the sketches, both as Parasolid files.
+const EXACT: [&str; 3] = ["PARASOLID/STREAM0.P_B", "PARASOLID/STREAM0.X_B", "PARASOLID/SKETCH.P_B"];
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let file = Container::open(bytes).ok_or(NOT_SOLID_EDGE)?;
@@ -41,8 +49,18 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     }
     let mut scene = Scene { version: "Solid Edge".into(), ..Scene::default() };
     scene.pack_early();
-    part(&file, "", &mut scene).ok_or(NO_BODY)?;
-    Ok(scene)
+    if part(&file, "", &mut scene).is_some() {
+        return Ok(scene);
+    }
+    Err(match exact(&file) {
+        Some(_) => NO_MESH,
+        None if file.stream("JAsmPhysicalPropertiesAttr").is_some() => NO_PARTS,
+        None => NO_BODY,
+    })
+}
+
+fn exact<'a>(file: &Container<'a>) -> Option<Cow<'a, [u8]>> {
+    EXACT.iter().find_map(|name| file.stream(name).filter(|data| !data.is_empty()))
 }
 
 /// The number of the first body, which `Display/Cache0` and `Cache1` hold.
@@ -117,6 +135,12 @@ pub fn open(bytes: &[u8]) -> Result<PackedModel, JsError> {
     Ok(read(bytes)?.pack())
 }
 
+/// The Parasolid file inside a part without a display mesh. Empty if there is none.
+#[wasm_bindgen(js_name = exactPart)]
+pub fn exact_part(bytes: &[u8]) -> Vec<u8> {
+    Container::open(bytes).and_then(|file| exact(&file).map(Cow::into_owned)).unwrap_or_default()
+}
+
 /// Reads a small built-in part. Browsers compile a function when it first
 /// runs; after this the first file opens as fast as later ones.
 #[wasm_bindgen(js_name = warmUp)]
@@ -126,7 +150,7 @@ pub fn warm_up() {
 
 #[cfg(test)]
 mod tests {
-    use super::read;
+    use super::{exact_part, read, NO_BODY, NO_PARTS};
     use crate::container::tests::file;
 
     /// A cube of 10 mm as Solid Edge keeps it for display.
@@ -190,6 +214,17 @@ mod tests {
         }
         assert!((area - 600.0).abs() < 1e-6 && (volume - 1000.0).abs() < 1e-6, "{area} {volume}");
         assert_eq!(mesh.edges.as_ref().map(Vec::len), Some(12));
+    }
+
+    #[test]
+    fn gives_the_exact_shape_of_a_part_without_a_mesh() {
+        let part = |names: &[&str]| file(&names.iter().map(|name| (*name, name.as_bytes().to_vec())).collect::<Vec<_>>());
+        let sketch = part(&["PARASOLID/SKETCH.P_B"]);
+        assert!(read(&sketch).unwrap_err().to_string().starts_with("NEEDS_EXACT:"));
+        assert_eq!(exact_part(&sketch), b"PARASOLID/SKETCH.P_B");
+        assert_eq!(exact_part(&part(&["PARASOLID/SKETCH.P_B", "PARASOLID/STREAM0.X_B"])), b"PARASOLID/STREAM0.X_B");
+        assert_eq!(read(&part(&["JAsmPhysicalPropertiesAttr"])).unwrap_err(), NO_PARTS);
+        assert_eq!((read(&part(&["PSMcluster0"])).unwrap_err(), exact_part(b"no file").len()), (NO_BODY, 0));
     }
 
     #[test]
