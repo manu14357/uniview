@@ -1,0 +1,44 @@
+/* Saved groups of tabs: in the sidebar, on the page Home, and the dialog that asks for a name. */
+
+.groups-list .groups-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groups-list .groups-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-folder.groups-card {
+  min-height: 56px;
+}
+
+.groups-about {
+  display: grid;
+  min-width: 0;
+}
+
+.groups-about > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groups-about strong {
+  font-weight: 600;
+}
+
+.groups-about span {
+  color: var(--muted);
+  font-size: 0.93em;
+  font-weight: 400;
+}
+
+.ask-problem[data-note] {
+  color: var(--muted);
+}

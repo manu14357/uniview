@@ -32,7 +32,7 @@ export type TabChange =
   /** Another file in the tab of a file. */
   | { do: 'file'; id: number; entry: Entry; others?: Entry[] };
 
-const MOST_CLOSED = 20;
+export const MOST_CLOSED = 20;
 const MOST_BACK = 100;
 /** More would not fit into the store when a folder is very full. */
 const MOST_KEPT_OTHERS = 100;
@@ -46,7 +46,7 @@ export function firstTabs(path: string | null): Tabs {
 
 /** With one more at a place. */
 const inserted = (all: Tab[], at: number, tab: Tab) => [...all.slice(0, at), tab, ...all.slice(at)];
-const pinnedFirst = (all: Tab[]) => [...all.filter(({ isPinned }) => isPinned), ...all.filter(({ isPinned }) => !isPinned)];
+export const pinnedFirst = (all: Tab[]) => [...all.filter(({ isPinned }) => isPinned), ...all.filter(({ isPinned }) => !isPinned)];
 
 function show(now: Tabs, id: number): Tabs {
   if (now.active === id || !now.all.some((tab) => tab.id === id)) return now;
@@ -66,7 +66,7 @@ const replaced = (now: Tabs, tab: Tab): Tabs => ({ ...now, all: now.all.map((one
 const withPane = (tab: FolderTab, at: number, pane: PaneState): FolderTab => ({ ...tab, panes: tab.panes.map((one, i) => (i === at ? pane : one)) });
 
 /** A tab with only Home in it is not worth opening again. */
-const isBlank = (tab: Tab) => tab.kind === 'folder' && tab.panes.every(({ path, back, forward }) => path === null && !back.length && !forward.length);
+export const isBlank = (tab: Tab) => tab.kind === 'folder' && tab.panes.every(({ path, back, forward }) => path === null && !back.length && !forward.length);
 
 function close(now: Tabs, isClosed: (tab: Tab, place: number) => boolean): Tabs {
   const gone = now.all.filter(isClosed);
