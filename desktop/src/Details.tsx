@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { UniView, type ResolveFile } from '../../src';
 import { partsOf, urlOf, type Entry } from './api';
 import { Badge, Drawn } from './Tile';
+import { plainName } from './icon/kind';
 import { CopyIcon, OpenIcon, RevealIcon } from './icons';
 import { canShow, formatDate, formatSize, kindOf } from './kinds';
 import { Look } from './look/Look';
 import { lookOf } from './look/what';
 import { folderOf } from './paths';
+import { isRemote } from './remote/address';
 import { plural } from './state/formats';
 import { Properties } from './Properties';
 import { isSlow, LARGEST_QUICK, thumbnailOf, type Picture } from './thumbnails';
@@ -87,8 +89,10 @@ export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal
   }
   const { group } = kindOf(entry.name);
   const look = lookOf(entry);
-  const hasLook = look === 'video' || look === 'sound' || look === 'text' || look === 'archive';
-  const isShown = !entry.isFolder && canShow(entry.name) && (group === 'model' || entry.size <= LARGEST_SHOWN);
+  // To look into it, all of it would have to be fetched: only when it is opened.
+  const isFar = isRemote(entry.path);
+  const hasLook = !isFar && (look === 'video' || look === 'sound' || look === 'text' || look === 'archive');
+  const isShown = !entry.isFolder && !isFar && canShow(entry.name) && (group === 'model' || entry.size <= LARGEST_SHOWN);
   return (
     <aside className="details" aria-label="Preview">
       <div className="details-view">
@@ -99,18 +103,20 @@ export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal
         ) : hasLook && isSettled ? (
           <Look key={url} entry={entry} theme={theme} isSmall />
         ) : (
-          <Badge name={entry.name} isFolder={entry.isFolder} size="large" />
+          <Badge name={entry.name} isFolder={entry.isFolder} size="large" of={entry} />
         )}
       </div>
       <div className="details-about">
-        <h2 title={entry.name}>{entry.name}</h2>
+        <h2 title={entry.name}>{plainName(entry)}</h2>
         <div className="details-actions">
           <button type="button" className="button button-main" onClick={() => onOpen(entry)}>
             <OpenIcon size={16} /> Open
           </button>
-          <button type="button" className="button" title={revealLabel} aria-label={revealLabel} onClick={() => onReveal(entry)}>
-            <RevealIcon size={16} />
-          </button>
+          {!isFar && (
+            <button type="button" className="button" title={revealLabel} aria-label={revealLabel} onClick={() => onReveal(entry)}>
+              <RevealIcon size={16} />
+            </button>
+          )}
           <button type="button" className="button" title="Copy the path" aria-label="Copy the path" onClick={() => onCopyPath(entry)}>
             <CopyIcon size={16} />
           </button>
@@ -120,7 +126,14 @@ export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal
             Changed {formatDate(entry.modified)}, in {folderOf(entry)}
           </p>
         ) : (
-          isSettled && <Properties entry={entry} onCopy={onCopy} />
+          <>
+            {isFar && (
+              <p className="details-folder">
+                {formatSize(entry.size)}, changed {formatDate(entry.modified)}. It is not on this computer: open it or press the space bar to fetch it and look into it.
+              </p>
+            )}
+            {isSettled && !isFar && <Properties entry={entry} onCopy={onCopy} />}
+          </>
         )}
       </div>
     </aside>

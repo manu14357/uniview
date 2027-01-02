@@ -74,6 +74,11 @@
       animation: grow 0.18s var(--quick);
     }
 
+    /* A viewer measures the room it has: that must not be smaller for a moment. */
+    & .quicklook[open] {
+      animation: appear 0.16s ease-out;
+    }
+
     & .modal[open]::backdrop,
     & .settings-page[open],
     & .usage {

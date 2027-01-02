@@ -17,11 +17,13 @@ tauri-build = { version = "2.8", features = [] }
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
 caddyrust = { version = "=0.2.1", default-features = false, features = ["parallel"] }
+blake2 = "0.11"
 cfb = "0.10"
 drag = "2.2"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 getrandom = { version = "0.3", features = ["std"] }
 kamadak-exif = "0.6"
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
 memchr = "2"
 memmap2 = "0.9"
 notify = "9"
@@ -31,11 +33,15 @@ rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd", "util"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 snow = "0.10"
 socket2 = "0.6"
 tar = { version = "0.4", default-features = false }
-tauri = { version = "2.13", features = [] }
+suppaftp = { version = "13", features = ["rustls-ring"] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.9"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
@@ -47,8 +53,10 @@ uniview-solidworks = { path = "../../src/renderers/model/solidworks/rust", defau
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Storage_Search", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+png = "0.18"
+windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Storage_Search", "Storage_Streams", "Win32_Devices_PortableDevices", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windows-collections = "0.3"
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
@@ -64,6 +72,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Registry",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_System_WindowsProgramming",
@@ -76,8 +85,8 @@ winreg = "0.55"
 arboard = { version = "3.7", default-features = false }
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSSharingService", "NSView"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSBitmapImageRep", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "NSResponder", "NSSharingService", "NSView", "NSWorkspace", "objc2-core-graphics"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
 
 [dev-dependencies]
 tempfile = "3"

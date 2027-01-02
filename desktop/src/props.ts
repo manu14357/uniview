@@ -22,6 +22,8 @@ export interface FolderPaneProps {
   onBack: () => void;
   onForward: () => void;
   onGo: (path: string) => void;
+  /** What was typed for the address and ended with Enter: a place, or a program to start in the folder. */
+  onAddress: (text: string) => void;
   onOpen: (entries: Entry[], siblings: Entry[], where?: 'tab' | 'pane') => void;
   /** Used last, and the one that keys go to. */
   isActive: boolean;
@@ -83,6 +85,10 @@ export interface SidebarProps {
   onMenu: (at: Point, path: string) => void;
   /** Below the places: the colour tags that are in use. */
   more?: ReactNode;
+  /** The servers, and how to add one. */
+  servers?: { list: ReactNode; onAdd: () => void };
+  /** The saved groups of tabs, if there are some. */
+  groups?: ReactNode;
 }
 
 /** src/around/Home.tsx */
@@ -101,6 +107,8 @@ export interface HomeProps {
   onMenu: (at: Point, entry: Entry | null) => void;
   dropTarget: string | null;
   onProblem: (cause: unknown) => void;
+  /** The saved groups of tabs, if there are some. */
+  groups?: ReactNode;
 }
 
 /** src/around/Menu.tsx: closes itself after a choice, a click elsewhere or Escape. */

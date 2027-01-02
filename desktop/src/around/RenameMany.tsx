@@ -164,7 +164,7 @@ export function RenameMany({ entries, taken, onDone }: RenameManyProps) {
                 return (
                   <div key={entry.path} className="rename-row" role="row" aria-rowindex={at + 1} style={{ height: ROW }} data-same={name === entry.name || undefined} data-wrong={problem ? true : undefined}>
                     <span role="cell" title={entry.path}>
-                      <Badge name={entry.name} isFolder={entry.isFolder} />
+                      <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
                       <span>{entry.name}</span>
                     </span>
                     <span role="cell" title={problem ?? name}>

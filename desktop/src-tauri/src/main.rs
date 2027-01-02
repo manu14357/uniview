@@ -3,26 +3,36 @@
 
 mod archive;
 mod association;
+mod background;
 mod clipboard;
+#[cfg(windows)]
+mod dib;
 mod drives;
+mod duplicates;
+mod finder;
 mod folders;
 mod index;
 mod item;
+mod login;
 mod names;
 mod nearby;
 mod ops;
 mod parts;
 mod projects;
 mod properties;
+mod remote;
+mod run;
 mod scan;
 mod send;
 mod server;
 mod shell;
 mod speed;
+mod system_icon;
 mod system_menu;
 mod update;
 mod usage;
 mod watch;
+mod win_e;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -69,6 +79,8 @@ struct Start {
     /// What another window handed over, as the page wrote it.
     tab: Option<String>,
     is_main: bool,
+    /// Made for later: the event `shown` tells when somebody looks at it.
+    is_hidden: bool,
     separator: char,
     is_mac: bool,
     version: String,
@@ -85,6 +97,7 @@ async fn start(app: AppHandle, window: tauri::WebviewWindow) -> Answer<Start> {
         files,
         tab: app.state::<Handed>().0.lock().unwrap().remove(window.label()),
         is_main,
+        is_hidden: background::is_hidden(&app, window.label()),
         separator: std::path::MAIN_SEPARATOR,
         is_mac: cfg!(target_os = "macos"),
         version: app.package_info().version.to_string(),
@@ -162,6 +175,7 @@ async fn pick_folder(app: AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn reveal(app: AppHandle, path: PathBuf) -> Answer<()> {
     // What is in an archive is not in a folder: the archive is shown.
+    remote::refuse(&path)?;
     let path = archive::split(&path).map_or(path, |(archive, _)| archive);
     app.opener().reveal_item_in_dir(path).map_err(|error| error.to_string())
 }
@@ -170,6 +184,7 @@ fn reveal(app: AppHandle, path: PathBuf) -> Answer<()> {
 /// Answers when they were dropped, or not.
 #[tauri::command]
 async fn drag_out(window: tauri::WebviewWindow, paths: Vec<PathBuf>, image: Vec<u8>) -> Answer<bool> {
+    remote::refuse_any(&paths)?;
     let paths = beside(move || paths.iter().map(|path| archive::real(path)).collect::<Result<Vec<_>, _>>()).await??;
     if let Some(gone) = paths.iter().find(|path| !path.exists()) {
         return Err(format!("“{}” is not there any more.", gone.file_name().unwrap_or_default().to_string_lossy()));
@@ -194,6 +209,7 @@ async fn drag_out(window: tauri::WebviewWindow, paths: Vec<PathBuf>, image: Vec<
 /// Packs an assembly with its parts, and tells by the event `pack` how much is done.
 #[tauri::command]
 async fn pack(app: AppHandle, path: PathBuf, parts: Vec<PathBuf>) -> Answer<Entry> {
+    remote::refuse(&path)?;
     beside(move || {
         let mut told = std::time::Instant::now();
         let packed = send::pack(&path, &parts, |share| {
@@ -243,15 +259,7 @@ fn files_in(words: impl IntoIterator<Item = String>, folder: &Path) -> Vec<PathB
 }
 
 fn open_files(app: &AppHandle, paths: Vec<PathBuf>) {
-    // The window that is used, or the first one.
-    let windows = app.webview_windows();
-    let used = windows.values().find(|window| window.is_focused().unwrap_or(false));
-    let window = used.or_else(|| windows.get(MAIN)).or_else(|| windows.values().next()).cloned();
-    if let Some(window) = &window {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    let (label, _) = background::front(app);
     if paths.is_empty() {
         return;
     }
@@ -262,10 +270,31 @@ fn open_files(app: &AppHandle, paths: Vec<PathBuf>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(files) = beside(move || entries(&paths)).await {
-            let label = window.map_or(MAIN.into(), |window| window.label().to_string());
             let _ = app.emit_to(label, "open-files", files);
         }
     });
+}
+
+/// Makes the first window on a thread of its own. Until its page asks for them, files wait for it.
+fn make_first(app: &AppHandle, failed: impl FnOnce() + Send + 'static) {
+    app.state::<Waiting>().0.lock().unwrap().get_or_insert_with(Vec::new);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = build_window(&app, MAIN) {
+            eprintln!("the window could not be made: {error}");
+            failed();
+        }
+    });
+}
+
+/// Makes another window, with the tab that it begins with.
+fn build_further(app: &AppHandle, tab: Option<String>) -> tauri::Result<()> {
+    static NEXT: AtomicU32 = AtomicU32::new(2);
+    let label = format!("{MAIN}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    if let Some(tab) = tab {
+        app.state::<Handed>().0.lock().unwrap().insert(label.clone(), tab);
+    }
+    build_window(app, &label)
 }
 
 fn build_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
@@ -315,9 +344,11 @@ fn build_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
 /// The menu at the top of the screen. The usual one closes the window with Command+W, where here a tab is closed.
 #[cfg(target_os = "macos")]
 fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{AboutMetadata, MenuBuilder, SubmenuBuilder};
+    use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    // One of our own: it asks before it ends work on files.
+    let quit = MenuItemBuilder::with_id(background::QUIT, "Quit UniView").accelerator("Cmd+Q").build(app)?;
     let about = AboutMetadata { version: Some(app.package_info().version.to_string()), ..Default::default() };
-    let own = SubmenuBuilder::new(app, "UniView").about(Some(about)).separator().services().separator().hide().hide_others().show_all().separator().quit().build()?;
+    let own = SubmenuBuilder::new(app, "UniView").about(Some(about)).separator().services().separator().hide().hide_others().show_all().separator().item(&quit).build()?;
     let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
     let window = SubmenuBuilder::new(app, "Window").minimize().maximize().fullscreen().build()?;
     MenuBuilder::new(app).items(&[&own, &edit, &window]).build()
@@ -329,16 +360,19 @@ fn main() {
     }
     let folder = std::env::current_dir().unwrap_or_default();
     let first = files_in(std::env::args(), &folder);
+    let wish = background::wish_of(&std::env::args().collect::<Vec<_>>(), &folder);
     tauri::Builder::default()
         // The first one: another start only hands its files to the app that runs.
-        .plugin(tauri_plugin_single_instance::init(|app, words, folder| open_files(app, files_in(words, Path::new(&folder)))))
+        .plugin(tauri_plugin_single_instance::init(|app, words, folder| background::hear(app, &words, Path::new(&folder))))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(window_state()).build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(window_state()).with_denylist(&[finder::LABEL]).build())
         .manage(Waiting(Mutex::new(Some(first))))
         .manage(scan::Running::default())
         .manage(usage::Running::default())
+        .manage(duplicates::Running::default())
         .manage(watch::Watches::default())
         .manage(ops::Jobs::default())
         .manage(ops::Past::default())
@@ -350,12 +384,15 @@ fn main() {
             scan::list_folder,
             scan::search_folder,
             scan::stop_search,
+            scan::more_found,
             scan::measure_folders,
             scan::stop_measuring,
             watch::watch,
             drives::drives,
             ops::safety,
             ops::start_job,
+            ops::tidy,
+            ops::files_below,
             ops::control_job,
             ops::answer_job,
             ops::new_folder,
@@ -367,16 +404,27 @@ fn main() {
             ops::history,
             clipboard::copy_files,
             clipboard::copied_files,
+            clipboard::clipboard_kind,
+            clipboard::paste_as_file,
+            run::look_up,
+            run::run_in,
             shell::open_terminal,
             shell::system_properties,
             shell::open_with,
             speed::test_speed,
+            remote::remote_servers,
+            remote::remote_save,
+            remote::remote_remove,
+            remote::remote_test,
+            remote::remote_answer,
+            remote::remote_phones,
             nearby::nearby_state,
             nearby::nearby_set,
             nearby::nearby_folder,
             nearby::nearby_send,
             nearby::nearby_answer,
             nearby::nearby_cancel,
+            nearby::nearby_try_again,
             nearby::nearby_confirm,
             nearby::nearby_forget_trusted,
             nearby::nearby_forget_transfer,
@@ -384,10 +432,16 @@ fn main() {
             names::find_state,
             names::find_set,
             names::find_again,
+            system_icon::file_icon,
+            system_icon::shortcut_target,
             system_menu::system_menu,
             system_menu::share_sheet,
             usage::disk_usage,
             usage::stop_usage,
+            duplicates::find_duplicates,
+            duplicates::stop_duplicates,
+            duplicates::check_duplicates,
+            duplicates::gone_files,
             file_entry,
             properties,
             find_part,
@@ -404,12 +458,23 @@ fn main() {
             association,
             set_association,
             default_apps,
+            background::background_state,
+            background::come_forward,
+            background::keep_running,
+            background::start_with_system,
+            background::open_by_keys,
+            finder::finder_set,
+            finder::finder_hold,
+            finder::finder_programs,
+            finder::finder_show,
+            finder::finder_hide,
+            finder::finder_open,
             update::newer_version,
             update::install_update,
             show_window,
             new_window
         ])
-        .setup(|app| {
+        .setup(move |app| {
             app.manage(tauri::async_runtime::block_on(server::serve())?);
             #[cfg(target_os = "macos")]
             app.set_menu(menu(app.handle())?)?;
@@ -420,11 +485,14 @@ fn main() {
             app.manage(index);
             app.manage(Finder::new(folders::roots().into_iter().map(|root| root.path).chain(std::env::home_dir()).collect()));
             names::start(app.handle())?;
+            remote::begin(app.handle(), &app.path().app_local_data_dir()?);
             nearby::begin(app.handle())?;
             let handle = app.handle().clone();
             // Beside the window: a list of many files takes a moment to read.
             std::thread::spawn(move || handle.state::<Index>().load(&folders::roots()));
-            build_window(app.handle(), MAIN)?;
+            finder::manage(app.handle());
+            background::begin(app.handle(), &wish)?;
+            finder::begin(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -435,28 +503,36 @@ fn main() {
             if let tauri::RunEvent::Opened { urls } = &event {
                 open_files(app, urls.iter().filter_map(|url| url.to_file_path().ok()).collect());
             }
-            if let tauri::RunEvent::Exit = &event {
-                nearby::close(app);
+            match &event {
+                // The last window is closed. When the app is told to end there is a code.
+                tauri::RunEvent::ExitRequested { code: None, api, .. } if background::goes_on(app) => api.prevent_exit(),
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => background::closed(app, label),
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. } if label == finder::LABEL => finder::blurred(app),
+                // A click on the icon in the Dock.
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { has_visible_windows: false, .. } => drop(background::front(app)),
+                tauri::RunEvent::Exit => nearby::close(app),
+                _ => {}
             }
         });
 }
 
 /// The page is drawn. Until then the window is not shown.
 #[tauri::command]
-fn show_window(window: tauri::WebviewWindow) {
-    let _ = window.show();
-    let _ = window.set_focus();
+fn show_window(app: AppHandle, window: tauri::WebviewWindow) {
+    if window.label() == finder::LABEL {
+        return finder::drawn(&app);
+    }
+    if background::drawn(&app, window.label()) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 /// Opens a further window, with a tab that the page writes and reads itself.
 #[tauri::command]
 async fn new_window(app: AppHandle, tab: Option<String>) -> Answer<()> {
-    static NEXT: AtomicU32 = AtomicU32::new(2);
-    let label = format!("{MAIN}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    if let Some(tab) = tab {
-        app.state::<Handed>().0.lock().unwrap().insert(label.clone(), tab);
-    }
-    build_window(&app, &label).map_err(|error| format!("The window could not be opened: {error}"))
+    build_further(&app, tab).map_err(|error| format!("The window could not be opened: {error}"))
 }
 
 fn window_state() -> tauri_plugin_window_state::StateFlags {

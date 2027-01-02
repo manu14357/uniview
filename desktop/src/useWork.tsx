@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { Ask, AskName, RenameMany } from './around/dialogs';
+import { nameOf } from './around/places';
 import type { Entry } from './entry';
 import { isPackName } from './kinds';
 import { folderOf } from './paths';
 import type { AskProps, ChangeSettings } from './props';
+import { isRemote } from './remote/address';
 import { plural } from './state/formats';
 import { freeName } from './state/names';
 import type { Settings } from './state/settings';
 import { useHistory } from './state/useHistory';
 import { useJobs } from './state/useJobs';
+import { startTidy } from './tidy/files';
+import type { AskedStep } from './tidy/plan';
 import type { Job, JobKind, Listing } from './types';
 
 export interface Toast {
@@ -31,22 +35,25 @@ interface WorkProps {
   onProblem: (cause: unknown) => void;
   /** These are new in a folder, to select them there. */
   onMade: (folder: string, paths: string[]) => void;
+  /** This one was made with a name that the user may want to change at once. */
+  onNew: (path: string) => void;
   /** Folders are to be read again. */
   onChanged: () => void;
 }
 
 /** A shorter job is over before anyone could look at it. */
 const SHOWN_MS = 500;
-const DONE: Record<JobKind, string> = { copy: 'Copied', move: 'Moved', trash: 'Deleted', delete: 'Deleted forever', extract: 'Unpacked', pack: 'Packed' };
+const DONE: Record<JobKind, string> = { copy: 'Copied', move: 'Moved', trash: 'Deleted', delete: 'Deleted forever', extract: 'Unpacked', pack: 'Packed', tidy: 'Tidied up' };
 
-const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const folderOfPath = (path: string) => folderOf({ path, name: nameOf(path), isFolder: false, size: 0, modified: 0 });
 const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** All that changes files, with the questions before it and the words after it. */
-export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMade, onChanged }: WorkProps) {
+export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMade, onNew, onChanged }: WorkProps) {
   const [dialog, setDialog] = useState<ReactNode>(null);
   const [copied, setCopied] = useState<Copied | null>(null);
+  /** Whether something that can become a file is on the clipboard. */
+  const [hasContent, setHasContent] = useState(false);
   const history = useHistory();
   const bin = isMac ? 'Trash' : 'Recycle Bin';
   const current = useRef({ settings, onToast, onMade, onChanged });
@@ -79,26 +86,46 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
   const { jobs, start, control, answer, forget } = useJobs(
     useCallback(
       (job: Job) => {
-        const { settings: now, onToast: tell, onMade: made } = current.current;
+        const { settings: now, onToast: tell, onMade: made, onChanged: changed } = current.current;
+        // Nothing may be left to select, and a network drive does not always tell what changed.
+        if (job.kind === 'tidy') changed();
         if (job.made.length && job.state !== 'cancelled' && now.selectsNew && job.kind !== 'trash' && job.kind !== 'delete') made(job.place, job.made);
+        // Servers and phones do not tell their changes.
+        if (job.isFinal || isRemote(job.place)) current.current.onChanged();
         // Another window of the app hears of it, too: the one in use tells it.
         if (!document.hasFocus()) return;
         // The panel tells of the longer ones, and of all that went wrong.
         if (job.state === 'failed' && !now.showsJobs) tell({ text: job.problems[0]?.reason ?? 'It could not be done.' });
         if (job.state !== 'done' || job.problems.length || (now.showsJobs && job.ms >= SHOWN_MS && job.kind !== 'trash')) return;
         const files = plural(Math.max(job.files, job.made.length, 1), 'item');
-        tell({ text: job.kind === 'trash' ? `${files} moved to the ${bin}.` : `${DONE[job.kind]} ${files} in ${Math.max(1, Math.round(job.ms)).toLocaleString()} ms.`, action: job.kind === 'delete' ? undefined : ['Undo', () => void undo()] });
+        tell({ text: job.kind === 'trash' ? `${files} moved to the ${bin}.` : `${DONE[job.kind]} ${files} in ${Math.max(1, Math.round(job.ms)).toLocaleString()} ms.`, action: job.kind === 'delete' || job.isFinal ? undefined : ['Undo', () => void undo()] });
       },
       [bin, undo],
     ),
   );
 
   /** What is on the clipboard may come from another program. */
-  const look = useCallback(() => void api.copiedFiles().then(setCopied, () => setCopied(null)), []);
+  const look = useCallback(async () => {
+    const kind = await api.clipboardKind().catch(() => null);
+    setHasContent(kind === 'picture' || kind === 'text');
+    setCopied(kind === 'files' ? await api.copiedFiles().catch(() => null) : null);
+  }, []);
   useEffect(() => {
-    look();
-    window.addEventListener('focus', look);
-    return () => window.removeEventListener('focus', look);
+    void look();
+    // These come before the new text is there, and a picture of the screen takes a moment.
+    const soon = () => setTimeout(() => void look(), 100);
+    const onKeyUp = ({ key }: KeyboardEvent) => key === 'PrintScreen' && soon();
+    const onFocus = () => void look();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('copy', soon);
+    window.addEventListener('cut', soon);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('copy', soon);
+      window.removeEventListener('cut', soon);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [look]);
 
   const ask = useCallback(
@@ -137,7 +164,7 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
       if (!paths.length) return;
       try {
         const { hasBin } = await api.safety(paths);
-        if (!hasBin) return await erase(paths, `There is no ${bin} on this drive.`);
+        if (!hasBin) return await erase(paths, `There is no ${bin} ${paths.some(isRemote) ? 'on servers and phones' : 'on this drive'}.`);
         if (current.current.settings.asksBeforeTrash) {
           const { isConfirmed, isTicked } = await ask({ title: `Move ${plural(paths.length, 'item')} to the ${bin}?`, text: 'You can take them back from there.', names: paths.map(nameOf), confirm: 'Delete', option: 'Do not ask again' });
           if (isTicked) onSettings({ asksBeforeTrash: false });
@@ -156,7 +183,7 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
     async (paths: string[], target: string, isMove: boolean) => {
       const sources = isMove ? paths.filter((path) => !isSame(folderOfPath(path), target)) : paths;
       if (!sources.length) return false;
-      if (isMove && current.current.settings.asksOnNetwork) {
+      if (isMove && current.current.settings.asksOnNetwork && !sources.some(isRemote)) {
         const { isNetwork } = await api.safety(sources).catch(() => ({ isNetwork: true }));
         if (isNetwork) {
           const { isConfirmed, isTicked } = await ask({
@@ -176,10 +203,35 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
     [ask, run, onSettings],
   );
 
+  /** Does what the rules of a folder say, as the user saw it. False when the user does not want it after all. */
+  const tidy = useCallback(
+    async (folder: string, steps: AskedStep[]) => {
+      const leaving = steps.filter(({ deed }) => deed.does !== 'tag').map(({ path }) => path);
+      if (leaving.length && current.current.settings.asksOnNetwork) {
+        const { isNetwork } = await api.safety(leaving).catch(() => ({ isNetwork: true }));
+        if (isNetwork) {
+          const { isConfirmed, isTicked } = await ask({
+            title: `Tidy up ${plural(leaving.length, 'item')} on the network drive?`,
+            text: 'Others who use the drive do not find them in the old place, or under the old name, any more.',
+            names: leaving.map(nameOf),
+            confirm: 'Tidy up',
+            option: 'Do not ask again',
+          });
+          if (isTicked && isConfirmed) onSettings({ asksOnNetwork: false });
+          if (!isConfirmed) return false;
+        }
+      }
+      await startTidy(folder, steps, current.current.settings.verifies);
+      return true;
+    },
+    [ask, onSettings],
+  );
+
   const copy = useCallback(
     (paths: string[], isCut: boolean) =>
       void api.copyFiles(paths, isCut).then(() => {
         setCopied({ paths, isCut });
+        setHasContent(false);
         current.current.onToast({ text: `${plural(paths.length, 'item')} ${isCut ? 'cut' : 'copied'}. Go to a folder and paste.` });
       }, onProblem),
     [onProblem],
@@ -189,7 +241,12 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
       try {
         const files = await api.copiedFiles();
         setCopied(files);
-        if (!files?.paths.length) return;
+        if (!files?.paths.length) {
+          // A picture or a text becomes a file.
+          const made = await api.pasteAsFile(target);
+          current.current.onMade(target, [made]);
+          return onNew(made);
+        }
         const isPut = await put(files.paths, target, files.isCut);
         // What was cut can only be pasted once.
         if (isPut && files.isCut) {
@@ -200,7 +257,7 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
         onProblem(cause);
       }
     },
-    [put, onProblem],
+    [put, onProblem, onNew],
   );
 
   const askName = useCallback(
@@ -244,7 +301,7 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
               const started = performance.now();
               void api.renameMany(names).then((paths) => {
                 if (paths.length) current.current.onMade(folderOfPath(paths[0]), paths);
-                current.current.onToast({ text: `${plural(names.length, 'name')} changed in ${Math.max(1, Math.round(performance.now() - started)).toLocaleString()} ms.`, action: ['Undo', () => void undo()] });
+                current.current.onToast({ text: `${plural(names.length, 'name')} changed in ${Math.max(1, Math.round(performance.now() - started)).toLocaleString()} ms.`, action: isRemote(names[0].path) ? undefined : ['Undo', () => void undo()] });
               }, onProblem);
             }
           }}
@@ -271,5 +328,5 @@ export function useWork({ settings, onSettings, isMac, onToast, onProblem, onMad
 
   const shownJobs = useMemo(() => jobs.filter((job) => job.question || job.problems.length || (settings.showsJobs && job.ms >= SHOWN_MS)), [jobs, settings.showsJobs]);
   const cut = useMemo(() => new Set(copied?.isCut ? copied.paths : []), [copied]);
-  return { jobs: shownJobs, control, answer, forget, history, undo, redo, copied, cut, dialog, trash, erase, put, run, copy, paste, make, rename, renameMany, pack };
+  return { jobs: shownJobs, control, answer, forget, history, undo, redo, canPaste: hasContent || !!copied?.paths.length, look, ask, cut, dialog, trash, erase, put, tidy, run, copy, paste, make, rename, renameMany, pack };
 }

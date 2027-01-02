@@ -956,6 +956,16 @@ button {
   content: ' ↓';
 }
 
+/* The second in the order. */
+.heads button[data-second]::after {
+  content: ' ²↑';
+  color: var(--accent);
+}
+
+.heads button[data-second='descending']::after {
+  content: ' ²↓';
+}
+
 .heads .cell-size,
 .row .cell-size {
   text-align: right;

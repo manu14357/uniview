@@ -45,7 +45,11 @@ pub async fn install_update(app: AppHandle, progress: Channel<Progress>) -> Resu
         let _ = progress.send(Progress { done, all });
     };
     // On Windows the installer ends this app here, and starts the new one.
-    update.download_and_install(tell, || {}).await.map_err(|error| error.to_string())?;
+    crate::background::updates(&app);
+    update.download_and_install(tell, || {}).await.map_err(|error| {
+        crate::background::did_not_update(&app);
+        error.to_string()
+    })?;
     app.request_restart();
     Ok(())
 }

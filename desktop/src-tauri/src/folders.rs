@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::index::Root;
 use crate::item::{self, Item};
-use crate::{archive, drives};
+use crate::{archive, drives, remote};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +73,7 @@ pub(crate) fn described(name: String, about: &Metadata) -> Item {
         (is_hidden(&name, about), item::HIDDEN),
         // On a folder it only says that the folder has an icon of its own.
         (!is_folder && about.permissions().readonly(), item::READ_ONLY),
+        (!is_folder && is_online(about), item::ONLINE),
     ];
     Item {
         name,
@@ -100,6 +101,9 @@ fn of(item: Item, path: PathBuf) -> Entry {
 }
 
 pub fn entry(path: &Path) -> Result<Entry, String> {
+    if remote::is_remote(path) {
+        return remote::entry(path).map(|(item, path)| of(item, path));
+    }
     if let Some((archive, inside)) = archive::split(path).filter(|(_, inside)| !inside.is_empty()) {
         return entry_in(&archive, &inside, path);
     }
@@ -146,6 +150,33 @@ fn is_hidden(name: &str, about: &Metadata) -> bool {
         false
     };
     is_marked || has_hidden_name(name)
+}
+
+/// A file of OneDrive or iCloud that is not on this computer. To look at it is free, but to read it downloads it.
+pub(crate) fn is_online(about: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        has_online_attribute(about.file_attributes())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        /// `SF_DATALESS`
+        const DATALESS: u32 = 0x4000_0000;
+        about.st_flags() & DATALESS != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = about;
+        false
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn has_online_attribute(attributes: u32) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN};
+    attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN) != 0
 }
 
 #[cfg(windows)]

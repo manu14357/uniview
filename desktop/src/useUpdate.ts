@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { whenLookedAt } from './everywhere/look';
 
 /** For an app that stays open. */
 const CHECK_MS = 6 * 60 * 60 * 1000;
@@ -49,9 +50,18 @@ export function useUpdate(isMain: boolean): { newer: Newer | null; check: () => 
   useEffect(() => {
     // Further windows leave it to the first one.
     if (!isMain) return;
-    void look(true).catch(() => undefined);
-    const timer = setInterval(() => !isPutOff.current && void look(false).catch(() => undefined), CHECK_MS);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let isCurrent = true;
+    void whenLookedAt().then((wasHidden) => {
+      if (!isCurrent) return;
+      // A window that was ready in the background is wanted at once: there the new version is only offered.
+      void look(!wasHidden).catch(() => undefined);
+      timer = setInterval(() => !isPutOff.current && void look(false).catch(() => undefined), CHECK_MS);
+    });
+    return () => {
+      isCurrent = false;
+      clearInterval(timer);
+    };
   }, [look, isMain]);
   const check = useCallback(() => {
     isPutOff.current = false;

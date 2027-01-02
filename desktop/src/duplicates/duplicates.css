@@ -1,0 +1,239 @@
+/* Duplicate files: the frame is that of what takes the room. */
+
+.duplicates-places {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duplicates-select {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.duplicates-select select {
+  max-width: 300px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.duplicates-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.duplicates-hint {
+  flex: 1;
+  min-width: 180px;
+  color: var(--muted);
+  font-size: 0.93em;
+}
+
+.duplicates-list {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 20px 20px;
+  overflow: hidden auto;
+}
+
+.duplicates-group {
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  /* What is out of sight is not laid out: there can be hundreds. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+/* In the box and not on its line. */
+.duplicates-group legend {
+  display: flex;
+  float: left;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 0.93em;
+}
+
+.duplicates-group legend strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 1.07em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duplicates-group legend > span:last-child {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.duplicates-row {
+  display: grid;
+  clear: both;
+  grid-template-columns: 18px 64px minmax(90px, 1fr) minmax(120px, 2fr) 150px 28px;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 34px;
+  padding: 0 10px 0 14px;
+}
+
+.duplicates-row:hover {
+  background: var(--hover);
+}
+
+.duplicates-row[data-kept] {
+  background: var(--accent-soft);
+}
+
+.duplicates-row input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.duplicates-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.93em;
+}
+
+.duplicates-row[data-kept] .duplicates-keep {
+  color: var(--text);
+}
+
+.duplicates-name,
+.duplicates-folder {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duplicates-folder {
+  justify-self: start;
+  max-width: 100%;
+  /* Its text stands in line with the others. */
+  margin-left: -6px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.93em;
+}
+
+.duplicates-folder:hover {
+  background: var(--press);
+  color: var(--text);
+}
+
+.duplicates-date {
+  color: var(--muted);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.duplicates-row .duplicates-show {
+  width: 28px;
+  height: 28px;
+}
+
+.duplicates-note {
+  grid-column: 3 / -1;
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.86em;
+}
+
+.duplicates-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: 18px 0 6px;
+  color: var(--muted);
+}
+
+.duplicates-bar {
+  flex: none;
+  width: min(320px, 80%);
+  height: 5px;
+  border-radius: 3px;
+  background: var(--press);
+  overflow: hidden;
+}
+
+.duplicates-tools .duplicates-bar {
+  width: 180px;
+}
+
+.duplicates-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 150ms linear;
+}
+
+[data-still] .duplicates-bar span {
+  transition: none;
+}
+
+.duplicates-question {
+  max-width: 520px;
+  color: var(--muted);
+}
+
+.duplicates-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .duplicates-row {
+    grid-template-columns: 18px 64px minmax(0, 1fr) 28px;
+    padding-block: 4px;
+  }
+
+  .duplicates-name {
+    grid-column: 3;
+  }
+
+  .duplicates-show {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .duplicates-folder,
+  .duplicates-date,
+  .duplicates-note {
+    grid-column: 3 / -1;
+  }
+}

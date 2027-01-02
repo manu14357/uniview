@@ -13,6 +13,8 @@ export interface ViewState {
   view: View;
   sort: SortKey;
   isReversed: boolean;
+  /** What counts where the first one is the same. Without it, the names do. */
+  then?: { sort: SortKey; isReversed: boolean };
   group: GroupKey;
   gridSize: GridSize;
 }
@@ -26,6 +28,8 @@ export interface Listing {
   isCut: boolean;
   /** Inside of an archive nothing can be changed. */
   isArchive: boolean;
+  /** Of a search: more of them are still looked for, and the event `search-more` tells when they are there. */
+  isPartial?: boolean;
   /** How long reading took, and until it was ready for the page, in milliseconds. */
   readMs: number;
   totalMs: number;
@@ -56,7 +60,7 @@ export interface FolderSize {
 
 // ── Places ─────────────────────────────────────────────────────────────────
 
-export type DriveKind = 'disk' | 'removable' | 'network';
+export type DriveKind = 'disk' | 'removable' | 'network' | 'phone';
 export interface Drive {
   name: string;
   path: string;
@@ -69,7 +73,7 @@ export interface Drive {
 
 // ── Work on files ──────────────────────────────────────────────────────────
 
-export type JobKind = 'copy' | 'move' | 'trash' | 'delete' | 'extract' | 'pack';
+export type JobKind = 'copy' | 'move' | 'trash' | 'delete' | 'extract' | 'pack' | 'tidy';
 export type Conflict = 'ask' | 'replace' | 'skip' | 'both';
 
 export interface JobRequest {
@@ -110,6 +114,8 @@ export interface Job {
   /** What was made, to select it. */
   made: string[];
   skipped: number;
+  /** There is no way back from it. */
+  isFinal?: boolean;
 }
 
 /** What can be undone and redone, in words such as `Rename “a.stp”`. */

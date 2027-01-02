@@ -1,3 +1,4 @@
+import { nameOf } from '../around/places';
 import type { Entry } from '../entry';
 import { formatSize, plural } from '../state/formats';
 import { movedPath } from '../tags/tags';
@@ -39,7 +40,7 @@ export function movedIn(now: readonly Entry[], from: string, to: string): readon
     const path = movedPath(entry.path, from, to);
     if (path === null) return entry;
     isChanged = true;
-    return { ...entry, path, name: path.split(/[\\/]/).filter(Boolean).pop() ?? entry.name };
+    return { ...entry, path, name: nameOf(path) };
   });
   return isChanged ? next : now;
 }

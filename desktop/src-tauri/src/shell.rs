@@ -12,6 +12,7 @@ fn name_of(path: &Path) -> String {
 }
 
 fn check(path: &Path) -> Result<(), String> {
+    crate::remote::refuse(path)?;
     match std::fs::symlink_metadata(path) {
         Ok(_) if path.is_absolute() => Ok(()),
         _ => Err(format!("“{}” is not there any more, or its drive is not connected.", name_of(path))),

@@ -3,6 +3,7 @@ import { previewModel } from '../../src/preview/readPreview';
 import type { SavedImage } from '../../src/preview/picture';
 import { partsOf, urlOf, type Entry } from './api';
 import { extensionOf, kindOf } from './kinds';
+import { isRemote } from './remote/address';
 
 /** A picture as large as a card needs it, on a screen with fine pixels. */
 const WIDTH = 360;
@@ -112,7 +113,8 @@ async function make(entry: Entry, theme: 'light' | 'dark', signal: AbortSignal):
   return drawn && small(drawn, isSlow(entry) ? 2 : 1);
 }
 
-export const hasThumbnail = ({ name, isFolder }: Entry) => !isFolder && kindOf(name).group === 'model';
+/** What is on a server or phone is never fetched by itself. */
+export const hasThumbnail = ({ name, path, isFolder }: Entry) => !isFolder && !isRemote(path) && kindOf(name).group === 'model';
 
 /** Its picture takes a while, as all of a large file has to be read for it. */
 export const isSlow = ({ name, size }: Entry) => size > LARGEST_QUICK && size <= LARGEST_DRAWN && NEVER_SAVED.test(extensionOf(name));

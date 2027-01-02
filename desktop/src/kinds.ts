@@ -90,7 +90,7 @@ const KINDS = new Map<string, Kind>([
   }),
   ...kinds('video', { 'mp4 m4v webm mov mkv ogv': ['Video'] }),
   ...kinds('sound', { 'mp3 wav flac m4a aac ogg oga opus': ['Sound'] }),
-  ...kinds('other', { 'zip 7z tar tgz rar': ['Archive'], 'lnk url': ['Shortcut'] }),
+  ...kinds('other', { 'zip 7z tar tgz rar': ['Archive'], 'lnk url appref-ms': ['Shortcut'] }),
 ]);
 
 const ACCEPTED = new Set(ACCEPTED_EXTENSIONS);

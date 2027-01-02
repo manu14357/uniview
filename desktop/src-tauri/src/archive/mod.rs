@@ -97,11 +97,17 @@ fn is_archive_piece(piece: Component) -> bool {
 
 /// Whether a path could lead into an archive. Does not look at the disk.
 pub fn may_be_inside(path: &Path) -> bool {
+    if crate::remote::is_remote(path) {
+        return false;
+    }
     path.parent().is_some_and(|folder| folder.components().any(is_archive_piece))
 }
 
 /// The archive that a path leads to or into, and the path inside of it, with `/`. `None` if there is no archive on the way.
 pub fn split(path: &Path) -> Option<(PathBuf, String)> {
+    if crate::remote::is_remote(path) {
+        return None;
+    }
     let mut archive = PathBuf::new();
     let mut pieces = path.components();
     while let Some(piece) = pieces.next() {
@@ -713,8 +719,12 @@ impl Drop for Turn {
     }
 }
 
-/// The path of a file as other programs can open it: one inside of an archive is unpacked, other paths come back as they are.
+/// The path of a file as other programs can open it: one inside of an archive is unpacked, one on a server or phone is
+/// fetched, other paths come back as they are.
 pub fn real(path: &Path) -> Result<PathBuf, String> {
+    if crate::remote::is_remote(path) {
+        return crate::remote::fetched(path);
+    }
     real_in(&place(), path)
 }
 

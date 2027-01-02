@@ -22,7 +22,7 @@ interface SendProps {
 function Card({ entry, about, onReveal, onProblem }: { entry: Entry; about?: string; onReveal: (entry: Entry) => void; onProblem: (cause: unknown) => void }) {
   return (
     <div className="send-card" draggable title="Drag it into another program" onDragStart={(event) => dragOut(event, entry.name, [entry.path], onProblem)}>
-      <Badge name={entry.name} isFolder={false} />
+      <Badge name={entry.name} isFolder={false} of={entry} />
       <span className="send-name">
         <strong>{entry.name}</strong>
         <span>{[formatSize(entry.size), about].filter(Boolean).join(' · ')}</span>

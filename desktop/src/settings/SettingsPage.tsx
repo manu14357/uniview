@@ -9,10 +9,12 @@ import { DEFAULTS, type Settings } from '../state/settings';
 import { findCommands } from './commandKeys';
 import { findApi } from '../find/api';
 import { useFindState } from '../find/useFind';
+import { useSystemLines } from '../everywhere/useSystemLines';
 import { Choice, ColourField, ColumnsField, FolderField, NumberField, OnceButton, Row, Switch } from './fields';
 import { findSettings, inWordsOf, isUsual, LINES, readSettings, SECTIONS, settingsFile, usualOf, type Line, type OwnId, type SectionId } from './list';
 import { Shortcuts } from './Shortcuts';
 import { SpeedTest, useSpeed } from './SpeedTest';
+import { keptRules, takeRules } from '../tidy/useRules';
 import './settings.css';
 
 declare const __UNIVIEW_VERSION__: string;
@@ -75,6 +77,7 @@ export function SettingsPage({ settings, onSettings, isMac, version, commands, h
   }, []);
 
   const names = useFindState();
+  const system = useSystemLines(isMac, fail);
 
   const associate = (isOn: boolean) => void api.setAssociation(isOn).then(setAssociation, fail);
   const lookForUpdate = () => {
@@ -98,18 +101,21 @@ export function SettingsPage({ settings, onSettings, isMac, version, commands, h
     onSettings(to);
   };
   const load = async (chosen: File) => {
-    const read = chosen.size > MOST_IN_FILE ? null : readSettings(await chosen.text());
-    if (read) change(read, `The settings from “${chosen.name}” are used now.`);
+    const text = chosen.size > MOST_IN_FILE ? '' : await chosen.text();
+    const read = readSettings(text);
+    const folders = read ? takeRules(text) : 0;
+    if (read) change(read, `The settings from “${chosen.name}” are used now${folders ? `, and its rules for ${folders === 1 ? 'a folder' : `${folders} folders`}` : ''}.`);
     else fail(`“${chosen.name}” is not a file with settings of UniView. Choose one that was saved here.`);
   };
 
   const isSearching = words.trim() !== '';
-  const lines = (isSearching ? findSettings(words) : LINES.filter((line) => line.section === section)).filter(({ id }) => id !== 'usual-program' || association === 'on');
+  const lines = (isSearching ? findSettings(words) : LINES.filter((line) => line.section === section)).filter(({ id }) => (id !== 'usual-program' || association === 'on') && (id !== 'win-e' || !isMac));
   const hasShortcuts = lines.some(({ id }) => id === 'shortcuts');
   const foundCommands = isSearching && !hasShortcuts ? findCommands(words, commands, settings.shortcuts, isMac) : undefined;
   const shown = foundCommands?.length ? [...lines, ...LINES.filter(({ id }) => id === 'shortcuts')] : lines;
 
   const own: Record<OwnId, Own> = {
+    ...system,
     shortcuts: { below: <Shortcuts commands={commands} found={foundCommands} shortcuts={settings.shortcuts} isMac={isMac} onSettings={set} /> },
     'speed-test': { below: <SpeedTest speed={speed} about={`UniView ${version} on ${isMac ? 'macOS' : 'Windows'}`} onProblem={fail} /> },
     'folder-views': { control: <OnceButton label="Forget" done="Forgotten" run={onForgetViews} onProblem={fail} /> },
@@ -152,7 +158,7 @@ export function SettingsPage({ settings, onSettings, isMac, version, commands, h
     'settings-file': {
       control: (
         <div className="settings-page-buttons">
-          <button type="button" className="button" onClick={() => downloadBlob(new Blob([settingsFile(settings)], { type: 'application/json' }), 'UniView settings.json')}>
+          <button type="button" className="button" onClick={() => downloadBlob(new Blob([settingsFile(settings, keptRules())], { type: 'application/json' }), 'UniView settings.json')}>
             Save
           </button>
           <button type="button" className="button" onClick={() => file.current?.click()}>

@@ -27,6 +27,7 @@ pub async fn system_menu(
     is_background: Option<bool>,
     is_extended: Option<bool>,
 ) -> Result<Option<String>, String> {
+    crate::remote::refuse_any(&paths)?;
     let scale = window.scale_factor().unwrap_or(1.0);
     #[cfg(windows)]
     let own = window.hwnd().map_or(0, |window| window.0 as isize);
@@ -49,6 +50,7 @@ pub async fn share_sheet(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> R
     if paths.is_empty() {
         return Err("Choose the files to share first.".into());
     }
+    crate::remote::refuse_any(&paths)?;
     let paths = crate::beside(move || paths.iter().map(|path| crate::archive::real(path)).collect::<Result<Vec<_>, _>>()).await??;
     system::share(window, paths).await
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Entry } from '../entry';
+import { plainName } from '../icon/kind';
 import { BackIcon, CloseIcon, ForwardIcon, OpenIcon } from '../icons';
 import { CompareLook } from '../look/CompareLook';
 import { Look } from '../look/Look';
@@ -102,8 +103,8 @@ export function QuickLook({ entry, siblings, theme, pair, onStep, onOpen, onClos
           {pair ? (
             pair.map((one) => (
               <div key={one.path} className="quicklook-one">
-                <Badge name={one.name} isFolder={one.isFolder} />
-                <strong title={one.path}>{one.name}</strong>
+                <Badge name={one.name} isFolder={one.isFolder} of={one} />
+                <strong title={one.path}>{plainName(one)}</strong>
                 <button type="button" className="button" title={`Open ${one.name}`} aria-label={`Open ${one.name}`} onClick={() => onOpen(one)}>
                   <OpenIcon size={16} /> Open
                 </button>
@@ -111,8 +112,8 @@ export function QuickLook({ entry, siblings, theme, pair, onStep, onOpen, onClos
             ))
           ) : (
             <>
-              <Badge name={entry.name} isFolder={entry.isFolder} />
-              <strong title={entry.path}>{entry.name}</strong>
+              <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
+              <strong title={entry.path}>{plainName(entry)}</strong>
               <span className="quicklook-about">{[!entry.isFolder && formatSize(entry.size), formatDate(entry.modified)].filter(Boolean).join(' · ')}</span>
             </>
           )}
@@ -145,7 +146,7 @@ export function QuickLook({ entry, siblings, theme, pair, onStep, onOpen, onClos
             <Look key={`${entry.path} ${entry.modified}`} entry={entry} theme={theme} />
           ) : (
             <div className="quicklook-waiting">
-              <Badge name={entry.name} isFolder={entry.isFolder} size="large" />
+              <Badge name={entry.name} isFolder={entry.isFolder} size="large" of={entry} />
             </div>
           )}
         </div>

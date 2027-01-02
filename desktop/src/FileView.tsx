@@ -5,6 +5,7 @@ import { BackIcon, CopyIcon, ExternalIcon, ForwardIcon, FolderIcon, InfoIcon, Re
 import { formatDate, formatSize, kindOf } from './kinds';
 import { PartsChip, WantedParts } from './PartsChip';
 import { folderOf } from './paths';
+import { isRemote } from './remote/address';
 import { Properties } from './Properties';
 import { Send } from './Send';
 import { useParts } from './useParts';
@@ -36,6 +37,7 @@ function countOf({ pageCount, layers, format }: DocumentInfo): string {
 export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, onReveal, onCopyPath, onElsewhere, hasProperties, onProperties, onCopy, onProblem }: FileViewProps) {
   const [info, setInfo] = useState<DocumentInfo | null>(null);
   const url = urlOf(entry);
+  const isFar = isRemote(entry.path);
   const { resolveFile, round, ...parts } = useParts(entry);
   const at = others.findIndex(({ path }) => path === entry.path);
   const step = (by: number) => others[at + by] && onStep(others[at + by]);
@@ -69,13 +71,15 @@ export function FileView({ entry, others, theme, revealLabel, onStep, onFolder, 
           <button type="button" className="tool" aria-pressed={hasProperties} title="Properties (Ctrl+I)" aria-label="Properties" onClick={onProperties}>
             <InfoIcon />
           </button>
-          <Send entry={entry} parts={parts.files} missing={parts.missing.length} onReveal={onReveal} onProblem={onProblem} />
+          {!isFar && <Send entry={entry} parts={parts.files} missing={parts.missing.length} onReveal={onReveal} onProblem={onProblem} />}
           <button type="button" className="tool" title="Copy the path" aria-label="Copy the path" onClick={() => onCopyPath(entry)}>
             <CopyIcon />
           </button>
-          <button type="button" className="tool" title={revealLabel} aria-label={revealLabel} onClick={() => onReveal(entry)}>
-            <RevealIcon />
-          </button>
+          {!isFar && (
+            <button type="button" className="tool" title={revealLabel} aria-label={revealLabel} onClick={() => onReveal(entry)}>
+              <RevealIcon />
+            </button>
+          )}
           <button type="button" className="tool" title="Open with its usual program" aria-label="Open with its usual program" onClick={() => onElsewhere(entry)}>
             <ExternalIcon />
           </button>

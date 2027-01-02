@@ -1,9 +1,10 @@
 import type { MouseEvent } from 'react';
 import type { Entry } from '../entry';
+import { isRemote, lastName } from '../remote/address';
 import type { Drive } from '../types';
 
 /** The last piece of a path; of a root all that it has. */
-export const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+export const nameOf = (path: string): string => (isRemote(path) ? lastName(path) : (path.split(/[\\/]/).filter(Boolean).pop() ?? path));
 
 /** A folder of which only the path is known. */
 export const folderEntry = (path: string, name = nameOf(path)): Entry => ({ name, path, isFolder: true, size: 0, modified: 0 });
@@ -18,7 +19,7 @@ export function roomOf(drive: Drive): Room {
 }
 
 export const isOnNetwork = (path: string, drives: readonly Drive[]): boolean =>
-  /^(\\\\|\/\/)/.test(path) || drives.some((drive) => drive.kind === 'network' && path.toLowerCase().startsWith(drive.path.toLowerCase()));
+  isRemote(path) || /^(\\\\|\/\/)/.test(path) || drives.some((drive) => drive.kind === 'network' && path.toLowerCase().startsWith(drive.path.toLowerCase()));
 
 /** A click goes to a place; with Ctrl, or with the middle button, it opens in a new tab. */
 export const openers = (path: string, onGo: (path: string, where?: 'tab') => void) => ({
