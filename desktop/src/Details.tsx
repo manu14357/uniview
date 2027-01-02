@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { UniView, type ResolveFile } from '../../src';
 import { partsOf, urlOf, type Entry } from './api';
-import { Badge, Drawn } from './Tile';
+import { Badge, Drawn, Tile } from './Tile';
 import { plainName } from './icon/kind';
 import { CopyIcon, OpenIcon, RevealIcon } from './icons';
 import { canShow, formatDate, formatSize, kindOf } from './kinds';
@@ -89,10 +89,11 @@ export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal
   }
   const { group } = kindOf(entry.name);
   const look = lookOf(entry);
-  // To look into it, all of it would have to be fetched: only when it is opened.
   const isFar = isRemote(entry.path);
-  const hasLook = !isFar && (look === 'video' || look === 'sound' || look === 'text' || look === 'archive');
-  const isShown = !entry.isFolder && !isFar && canShow(entry.name) && (group === 'model' || entry.size <= LARGEST_SHOWN);
+  /** To look into it, all of it would have to be fetched: only when it is opened. */
+  const isAway = isFar || entry.isOnline === true;
+  const hasLook = !isAway && (look === 'video' || look === 'sound' || look === 'text' || look === 'archive');
+  const isShown = !entry.isFolder && !isAway && canShow(entry.name) && (group === 'model' || entry.size <= LARGEST_SHOWN);
   return (
     <aside className="details" aria-label="Preview">
       <div className="details-view">
@@ -102,6 +103,8 @@ export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal
           <UniView key={url} file={url} fileName={entry.name} theme={theme} toolbar={false} previewImg previewLimit={LARGEST_QUICK} allowDownload={false} resolveFile={resolveFile!} />
         ) : hasLook && isSettled ? (
           <Look key={url} entry={entry} theme={theme} isSmall />
+        ) : entry.isOnline && !isFar ? (
+          <Tile key={url} entry={entry} theme={theme} />
         ) : (
           <Badge name={entry.name} isFolder={entry.isFolder} size="large" of={entry} />
         )}
@@ -127,12 +130,12 @@ export function Details({ entry, many = [], theme, revealLabel, onOpen, onReveal
           </p>
         ) : (
           <>
-            {isFar && (
+            {isAway && (
               <p className="details-folder">
-                {formatSize(entry.size)}, changed {formatDate(entry.modified)}. It is not on this computer: open it or press the space bar to fetch it and look into it.
+                {formatSize(entry.size)}, changed {formatDate(entry.modified)}. It is not on this computer: open it or press the space bar to {isFar ? 'fetch' : 'download'} it and look into it.
               </p>
             )}
-            {isSettled && !isFar && <Properties entry={entry} onCopy={onCopy} />}
+            {isSettled && !isAway && <Properties entry={entry} onCopy={onCopy} />}
           </>
         )}
       </div>

@@ -25,6 +25,8 @@ pub struct Entry {
     pub is_hidden: bool,
     pub is_link: bool,
     pub is_read_only: bool,
+    /// Its content is only in the cloud.
+    pub is_online: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,6 +99,7 @@ fn of(item: Item, path: PathBuf) -> Entry {
         is_hidden: has(item::HIDDEN),
         is_link: has(item::LINK),
         is_read_only: has(item::READ_ONLY),
+        is_online: has(item::ONLINE),
     }
 }
 
@@ -171,6 +174,15 @@ pub(crate) fn is_online(about: &Metadata) -> bool {
         let _ = about;
         false
     }
+}
+
+/// For tests: the mark of a file that is not on this computer.
+#[cfg(all(test, windows))]
+pub(crate) fn mark_online(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_OFFLINE};
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_OFFLINE) }, 0);
 }
 
 #[cfg(windows)]

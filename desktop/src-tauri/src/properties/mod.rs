@@ -89,7 +89,9 @@ const CUSTOM: &str = "Custom properties";
 pub fn read(path: &Path) -> Result<Vec<Group>, String> {
     let about = fs::metadata(path).map_err(|error| error.to_string())?;
     let mut groups = Groups::default();
-    if about.is_file() {
+    let is_away = crate::folders::is_online(&about);
+    // To look inside would download it.
+    if about.is_file() && !is_away {
         // A file that is damaged, or of another kind than its name says, only has less to tell.
         let _ = inside(path, &mut groups);
     }
@@ -98,6 +100,9 @@ pub fn read(path: &Path) -> Result<Vec<Group>, String> {
     groups.time("File", "Changed", time(about.modified()));
     if about.permissions().readonly() {
         groups.add("File", "Access", "Read-only");
+    }
+    if is_away {
+        groups.add("File", "Place", "Only in the cloud");
     }
     Ok(groups.0)
 }
@@ -199,6 +204,18 @@ mod tests {
             assert!(groups.iter().any(|group| group.title == "File"), "{name}");
         }
         assert!(read(&folder.path().join("gone")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_is_only_in_the_cloud_is_not_opened() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.stp");
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo/public/samples/nist-ctc-01.stp"), &path).unwrap();
+        assert!(read(&path).unwrap().iter().any(|group| group.title == "STEP"));
+        crate::folders::mark_online(&path);
+        assert_eq!(read(&path).unwrap().iter().map(|group| group.title).collect::<Vec<_>>(), ["File"]);
+        assert!(crate::folders::entry(&path).unwrap().is_online);
     }
 
     /// What the samples of the demo say.

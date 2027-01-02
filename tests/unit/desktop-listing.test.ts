@@ -34,12 +34,12 @@ const read = (path: string, items: Item[] = [], what = 0) => unpack(pack(path, i
 
 describe('a folder as it comes from Rust', () => {
   it('has all that is known of its entries, and nothing that is not', () => {
-    const { entries, totalMs, ...about } = read('C:\\Gärten', [{ name: 'Häuser', flags: 1 }, { name: 'a.stp', size: 5e9, modified: 1_700_000_000_123, created: 7, flags: 2 | 4 | 8 }], 1);
+    const { entries, totalMs, ...about } = read('C:\\Gärten', [{ name: 'Häuser', flags: 1 }, { name: 'a.stp', size: 5e9, modified: 1_700_000_000_123, created: 7, flags: 2 | 4 | 8 | 16 }], 1);
     expect(about).toEqual({ path: 'C:\\Gärten', parent: 'C:\\', isCut: true, isArchive: false, readMs: 1.5 });
     expect(totalMs).toBeGreaterThanOrEqual(0);
     expect(entries).toStrictEqual([
       { name: 'Häuser', path: 'C:\\Gärten\\Häuser', isFolder: true, size: 0, modified: 0 },
-      { name: 'a.stp', path: 'C:\\Gärten\\a.stp', isFolder: false, size: 5e9, modified: 1_700_000_000_123, created: 7, isHidden: true, isLink: true, isReadOnly: true },
+      { name: 'a.stp', path: 'C:\\Gärten\\a.stp', isFolder: false, size: 5e9, modified: 1_700_000_000_123, created: 7, isHidden: true, isLink: true, isReadOnly: true, isOnline: true },
     ]);
   });
 
