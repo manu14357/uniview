@@ -24,6 +24,9 @@ export interface Settings {
   view: View;
   sort: SortKey;
   isReversed: boolean;
+  /** What counts where the first one is the same. */
+  thenSort: SortKey;
+  isThenReversed: boolean;
   group: GroupKey;
   gridSize: GridSize;
   /** Each folder keeps the view it was last shown in. */
@@ -40,11 +43,16 @@ export interface Settings {
   /** Counts what is in folders without being asked, on drives of this computer. */
   countsFolders: boolean;
   hasThumbnails: boolean;
+  /** Programs, shortcuts and files that UniView has no sign for are shown with the icon of the system. */
+  hasSystemIcons: boolean;
   networkThumbnails: boolean;
   /** Opens with one click instead of two. */
   opensByClick: boolean;
   /** Files that the viewer knows open in a tab of it; otherwise all open with their usual program. */
   opensInViewer: boolean;
+  /** A program that is typed for the address starts in the folder, and whether that is asked before. */
+  startsPrograms: boolean;
+  asksBeforePrograms: boolean;
   // Tabs and panes
   startsWith: 'home' | 'session' | 'folder';
   startFolder: string;
@@ -95,6 +103,8 @@ export const DEFAULTS: Settings = {
   view: 'grid',
   sort: 'name',
   isReversed: false,
+  thenSort: 'name',
+  isThenReversed: false,
   group: 'none',
   gridSize: 'medium',
   remembersViews: true,
@@ -108,9 +118,12 @@ export const DEFAULTS: Settings = {
   sizes: 'auto',
   countsFolders: false,
   hasThumbnails: true,
+  hasSystemIcons: true,
   networkThumbnails: true,
   opensByClick: false,
   opensInViewer: true,
+  startsPrograms: true,
+  asksBeforePrograms: true,
   startsWith: 'home',
   startFolder: '',
   newTab: 'home',
@@ -142,6 +155,7 @@ const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   density: ['compact', 'normal', 'roomy'],
   view: ['details', 'grid', 'list', 'columns', 'photos'],
   sort: ['name', 'modified', 'created', 'kind', 'size'],
+  thenSort: ['name', 'modified', 'created', 'kind', 'size'],
   group: ['none', 'kind', 'modified', 'size', 'name'],
   gridSize: ['small', 'medium', 'large', 'huge'],
   dates: ['relative', 'short', 'long', 'iso'],

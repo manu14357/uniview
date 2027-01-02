@@ -10,6 +10,7 @@ mod outline;
 mod packet;
 mod primitive;
 mod shape;
+mod table;
 mod topology;
 mod tree;
 
@@ -18,6 +19,12 @@ use uniview_model::PackedModel;
 use uniview_model::Scene;
 #[cfg(feature = "engine")]
 use wasm_bindgen::prelude::*;
+
+pub use table::{documents, entries, Entry};
+
+/// NX keeps lengths in metres, and its JT documents state no unit.
+const METRE: f64 = 1000.0;
+const UNNAMED_BODY: &str = "Body";
 
 /// Why a file cannot be shown, as a sentence for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +39,11 @@ impl std::fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
-    let (mut scene, _) = read_document(bytes, 1.0, false, true)?;
+    let mut scene = if file::version(bytes).is_none() && table::is_at_start(bytes) {
+        table::read(bytes)
+    } else {
+        read_document(bytes, Options { early: true, ..Options::default() })?.0
+    };
     hide_lines(&mut scene);
     if scene.nodes.iter().any(|node| !node.meshes.is_empty() || node.missing.is_some()) {
         return Ok(scene);
@@ -65,6 +76,9 @@ pub struct Outline {
 /// a file; only these two places have to be within it. `None` if the picture
 /// needs more than `most` bytes, or there is nothing on it.
 pub fn outline(start: &[u8], most: usize) -> Result<Option<Outline>, ReadError> {
+    if file::version(start).is_none() && table::is_at_start(start) {
+        return Ok(None); // these have only one level
+    }
     outline::of(start, most).map_err(|fault| ReadError(format!("This JT file could not be read: {fault}.")))
 }
 
@@ -73,20 +87,37 @@ pub fn outline(start: &[u8], most: usize) -> Result<Option<Outline>, ReadError> 
 /// in millimetres, for when the document does not state one. The scene may
 /// have no meshes.
 pub fn read_embedded(bytes: &[u8], unit: f64) -> Result<Scene, ReadError> {
-    read_document(bytes, unit, false, false).map(|(scene, _)| scene)
+    read_document(bytes, Options { unit, ..Options::default() }).map(|(scene, _)| scene)
 }
 
 /// Like [`read_embedded`], and for every mesh of the scene tells which face
 /// each triangle is part of. Such a list is empty if the file does not say.
 pub fn read_with_faces(bytes: &[u8], unit: f64) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
-    read_document(bytes, unit, true, false)
+    read_document(bytes, Options { unit, with_faces: true, early: false })
 }
 
-fn read_document(bytes: &[u8], unit: f64, with_faces: bool, early: bool) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
+/// How to read a document.
+#[derive(Clone, Copy)]
+struct Options {
+    /// Millimetres per unit, where the document does not say.
+    unit: f64,
+    /// Whether the faces of the triangles are wanted.
+    with_faces: bool,
+    /// Whether the scene is shown while it grows.
+    early: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { unit: 1.0, with_faces: false, early: false }
+    }
+}
+
+fn read_document(bytes: &[u8], options: Options) -> Result<(Scene, Vec<Vec<u32>>), ReadError> {
     let read = || {
         let document = file::Document::open(bytes)?;
         let graph = graph::Graph::read(&document.graph()?, document.generation)?;
-        tree::build(&document, &graph, unit, with_faces, early)
+        tree::build(&document, &graph, options)
     };
     read().map_err(|fault| ReadError(format!("This JT file could not be read: {fault}.")))
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { choicesOf, findChoices, usedNext } from '../../desktop/src/around/finding';
 import { compareFiles, progressOf, shareOf, spokenOf, titleOf } from '../../desktop/src/around/jobWords';
 import { folderEntry, isOnNetwork, nameOf, roomOf } from '../../desktop/src/around/places';
+import { steady } from '../../desktop/src/around/Menu';
 import { planRenaming, problemOfPattern } from '../../desktop/src/around/renaming';
 import { scoreOf } from '../../desktop/src/around/score';
 import type { Entry } from '../../desktop/src/entry';
@@ -49,6 +50,18 @@ it('goes to a path that is typed', () => {
   expect(first('/Users/ada')).toBe('/Users/ada');
   expect(first('D:')).toBe('D:');
   expect(first('copy')).toBeUndefined();
+});
+
+describe('a menu that is open', () => {
+  const first = [action('open', 'Open'), action('unpack', 'Unpack'), action('trash', 'Move to the Recycle Bin')];
+  it('keeps every row in its place', () => {
+    const now = steady(first, [action('measure', 'Measure'), action('trash', 'Move to the Recycle Bin', { isOff: true }), action('open', 'Open all')]);
+    expect(now.map(({ id, label, isOff }) => [id, label, isOff ?? false])).toEqual([
+      ['open', 'Open all', false],
+      ['unpack', 'Unpack', true],
+      ['trash', 'Move to the Recycle Bin', true],
+    ]);
+  });
 });
 
 describe('what work on files says', () => {

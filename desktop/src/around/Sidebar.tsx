@@ -1,10 +1,12 @@
 import { useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { plainName } from '../icon/kind';
 import { CloseIcon, ForwardIcon, HomeIcon, OpenIcon, PinIcon, SettingsIcon } from '../icons';
 import type { SidebarProps } from '../props';
 import { DEFAULTS } from '../state/settings';
 import { Badge } from '../Tile';
 import type { Drive } from '../types';
 import { PlaceIcon, RoomBar, roomText } from './PlaceIcon';
+import { PlusIcon } from './icons';
 import { nameOf, openers } from './places';
 import './around.css';
 
@@ -152,7 +154,7 @@ function Edge({ width, onWidth, onEnd }: { width: number; onWidth: (width: numbe
   );
 }
 
-export function Sidebar({ places, drives, pinned, recent, path, isHome, settings, onSettings, dropTarget, onHome, onGo, onPinned, onRecent, onOpenFiles, onShowSettings, onMenu, more }: SidebarProps) {
+export function Sidebar({ places, drives, pinned, recent, path, isHome, settings, onSettings, dropTarget, onHome, onGo, onPinned, onRecent, onOpenFiles, onShowSettings, onMenu, more, groups, servers }: SidebarProps) {
   const [dragged, setDragged] = useState<number | null>(null);
   const width = dragged ?? settings.sidebarWidth;
   const own = places.filter(({ kind }) => !/^(disk|removable|network)$/.test(kind));
@@ -167,15 +169,16 @@ export function Sidebar({ places, drives, pinned, recent, path, isHome, settings
       onMenu({ x: event.clientX, y: event.clientY }, to);
     },
   });
-  const section = (key: string, label: string, content: ReactNode) => {
+  const section = (key: string, label: string, content: ReactNode, tool?: ReactNode) => {
     const isClosed = settings.closedSections.includes(key);
     const toggle = () => onSettings({ closedSections: isClosed ? settings.closedSections.filter((other) => other !== key) : [...settings.closedSections, key] });
     return (
       <section>
-        <h2 className="sidebar-head">
+        <h2 className={`sidebar-head${tool ? ' sidebar-head-more' : ''}`}>
           <button type="button" aria-expanded={!isClosed} onClick={toggle}>
             <ForwardIcon size={11} /> {label}
           </button>
+          {tool}
         </h2>
         {!isClosed && content}
       </section>
@@ -207,6 +210,7 @@ export function Sidebar({ places, drives, pinned, recent, path, isHome, settings
           </li>
         </ul>
         {pinned.length > 0 && section('pinned', 'Pinned', <Pinned pinned={pinned} onPinned={onPinned} onGo={onGo} markOf={markOf} />)}
+        {groups && section('groups', 'Tab groups', groups)}
         {own.length > 0 &&
           section(
             'places',
@@ -223,6 +227,15 @@ export function Sidebar({ places, drives, pinned, recent, path, isHome, settings
             </ul>,
           )}
         {drives.length > 0 && section('drives', 'Drives', <ul>{drives.map(driveRow)}</ul>)}
+        {servers &&
+          section(
+            'servers',
+            'Servers',
+            servers.list,
+            <button type="button" className="tool" title="Add a server" aria-label="Add a server" onClick={servers.onAdd}>
+              <PlusIcon size={14} />
+            </button>,
+          )}
         {more && section('tags', 'Tags', more)}
         {recent.length > 0 &&
           section(
@@ -232,8 +245,8 @@ export function Sidebar({ places, drives, pinned, recent, path, isHome, settings
               {recent.slice(0, MOST_RECENT).map((entry) => (
                 <li key={entry.path}>
                   <button type="button" className="place place-file" title={entry.path} onClick={() => onRecent(entry)}>
-                    <Badge name={entry.name} isFolder={false} />
-                    <span>{entry.name}</span>
+                    <Badge name={entry.name} isFolder={false} of={entry} />
+                    <span>{plainName(entry)}</span>
                   </button>
                 </li>
               ))}

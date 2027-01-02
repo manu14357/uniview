@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 /** The 3D samples, and what the demo says about their format. */
 const MODELS = [
   ['gears.glb', 'GLB'],
+  ['gear.stl', 'STL'],
   ['nist-ctc-01.stp', 'STEP'],
   ['nist-ftc-06.sldprt', 'SLDPRT'],
   ['nist-ctc-03.ipt', 'IPT'],

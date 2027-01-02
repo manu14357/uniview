@@ -31,6 +31,12 @@ export function nearby(
   if (!name) return [];
   const tried = new Set<string>();
   const places: { place: string; base: string; kept: number }[] = [];
+  // A path that starts nowhere leads from the folder itself.
+  if (all.length > 0 && !/^([\\/]|[a-z]:)/i.test(stored)) {
+    const place = join(folder, ...all, name);
+    tried.add(place.toLowerCase());
+    places.push({ place, base: folder, kept: all.length });
+  }
   for (let kept = 0; kept <= Math.min(DOWN, all.length); kept++) {
     let base = folder;
     for (let up = 0; up <= UP; up++) {

@@ -19,7 +19,7 @@ export const SmallRow = memo(function SmallRow(props: CellProps) {
     <div className="row pane-row pane-row-small" {...attributesOf(props)}>
       <span className="pane-cell-name">
         <span className="pane-hold" draggable={!isSelected && !naming}>
-          <Badge name={entry.name} isFolder={entry.isFolder} />
+          <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
           <Name entry={entry} look={look} naming={naming} className="row-name" />
         </span>
         {place && <span className="row-place">{place}</span>}

@@ -23,6 +23,8 @@ export interface Engine {
   };
   /** Tells which parts of a large file a small picture needs, from the start of it. Nothing if they are more than `most` bytes. */
   outline?: (start: Uint8Array, most: number) => Uint8Array;
+  /** What the exact engine is to read, where that is not the whole file but a part of it. */
+  exactPart?: (bytes: Uint8Array) => Uint8Array;
   /** Sets who gets what there is of a model while `open` or `finish` still reads it, each time only what is new. */
   onLook: (callback?: ((part: PackedModel) => void) | null) => void;
   /** Reads a small built-in file, so that the browser compiles the engine. */
@@ -33,6 +35,7 @@ export interface Engine {
 export const ENGINES: Record<string, () => Promise<Engine>> = {
   step: () => import('./step/engine/step.js'),
   gltf: () => import('./gltf/engine/gltf.js'),
+  mesh: () => import('./mesh/engine/mesh.js'),
   jt: () => import('./jt/engine/jt.js'),
   iges: () => import('./iges/engine/iges.js'),
   solidworks: () => import('./solidworks/engine/solidworks.js'),

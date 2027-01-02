@@ -13,14 +13,30 @@ mod tree;
 
 pub use error::ReadError;
 
-use uniview_model::{PackedModel, Scene};
+use uniview_model::{Node, PackedModel, Scene};
 use wasm_bindgen::prelude::*;
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let parts = file::split(bytes)?;
     let json = String::from_utf8_lossy(parts.json);
     let document = file::parse(&json)?;
-    tree::build(&document, &accessor::Data::new(&document, parts.binary))
+    let data = accessor::Data::new(&document, parts.binary, parts.others);
+    tree::build(&document, &data).or_else(|error| {
+        let missing = data.missing();
+        if missing.is_empty() { Err(error) } else { Ok(elsewhere(missing)) }
+    })
+}
+
+/// What there is of a model whose geometry is in files that are not there:
+/// their names.
+fn elsewhere(files: Vec<String>) -> Scene {
+    let note = "This glTF file keeps its geometry in other files. A .glb file holds everything in one.";
+    let mut scene = Scene { version: "glTF 2.0".into(), y_up: true, notes: vec![note.into()], ..Scene::default() };
+    for file in files {
+        let name = file.rsplit('/').next().unwrap_or(&file).to_owned();
+        scene.add_node(Node { missing: Some(file), ..Node::new(name, None) });
+    }
+    scene
 }
 
 #[wasm_bindgen]

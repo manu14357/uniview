@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { showSystemIcons } from './icon/shown';
 import type { ChangeSettings } from './props';
 import { accentIn } from './settings/list';
 import { goodSettings, type Settings, type Theme } from './state/settings';
@@ -68,6 +69,7 @@ export function useSettings(): { settings: Settings; change: ChangeSettings; the
       else root.style.removeProperty(name);
     }
   }, [theme, density, hasAnimations, hasStripes, accent]);
+  useEffect(() => showSystemIcons(settings.hasSystemIcons), [settings.hasSystemIcons]);
   useEffect(() => {
     getCurrentWindow()
       .setTheme(settings.theme === 'auto' ? null : settings.theme)

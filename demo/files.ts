@@ -3,9 +3,41 @@ export interface FileSet {
   main: File;
   /** By lower-case name, without folders. */
   byName: Map<string, File>;
+  /** By name, and of several with that name the one in the folders of `path`. */
+  find: (name: string, path: string) => File | undefined;
 }
 
 const ASSEMBLY = /\.(sldasm|iam|catproduct|asm(\.\d+)?|prt(\.\d+)?)$/i;
+const SCENE = /\.usd[acz]?$/i;
+/** Names that studios give the files with a share of a model. */
+const SHARE = /(^|[._-])(looks?|mtl|materials?|geo|geom|payload)\.usd[acz]?$/i;
+
+/** Where dropped files are inside the dropped folder. */
+const places = new WeakMap<File, string>();
+const pathOf = (file: File) => places.get(file) ?? (file.webkitRelativePath || file.name);
+
+const stepsOf = (path: string) =>
+  path
+    .toLowerCase()
+    .split(/[\\/]+/)
+    .filter((step) => step && step !== '.' && step !== '..')
+    .reverse();
+
+/**
+ * The scene that a folder of OpenUSD files is about: the one nearest to the
+ * top, and of several the one with the name of its folder or the shortest name.
+ */
+function mainScene(files: File[]): File {
+  const rank = (file: File) => {
+    const [name, folder] = stepsOf(pathOf(file));
+    return [stepsOf(pathOf(file)).length, SHARE.test(name) ? 1 : 0, name.replace(SCENE, '') === folder ? 0 : 1, name.length];
+  };
+  return files.reduce((best, file) => {
+    const [a, b] = [rank(file), rank(best)];
+    const first = a.findIndex((value, i) => value !== b[i]);
+    return first >= 0 && a[first] < b[first] ? file : best;
+  });
+}
 
 /** Picks the file to show: the largest assembly, or else the first file. */
 export function fileSet(files: File[]): FileSet | null {
@@ -18,8 +50,17 @@ export function fileSet(files: File[]): FileSet | null {
     if (!byName.has(name)) byName.set(name, file);
   }
   const rank = (file: File) => (ASSEMBLY.test(file.name) ? (/\.prt/i.test(file.name) ? 1 : 2) : 0);
-  const main = files.reduce((best, file) => (rank(file) > rank(best) || (rank(file) === rank(best) && rank(file) > 0 && file.size > best.size) ? file : best));
-  return { main, byName };
+  const scenes = files.filter((file) => SCENE.test(file.name));
+  const isScene = scenes.length > 1 && !files.some((file) => rank(file) > 0);
+  const main = isScene ? mainScene(scenes) : files.reduce((best, file) => (rank(file) > rank(best) || (rank(file) === rank(best) && rank(file) > 0 && file.size > best.size) ? file : best));
+  const find = (name: string, path: string) => {
+    const wanted = stepsOf(path);
+    const same = files.filter((file) => file.name.toLowerCase() === name.toLowerCase());
+    const inCommon = (file: File) => stepsOf(pathOf(file)).findIndex((step, i) => step !== wanted[i]);
+    const score = (file: File) => (inCommon(file) < 0 ? Infinity : inCommon(file));
+    return same.length > 1 ? same.reduce((best, file) => (score(file) > score(best) ? file : best)) : byName.get(name.toLowerCase());
+  };
+  return { main, byName, find };
 }
 
 /** Every dropped file, those inside dropped folders too. */
@@ -33,7 +74,9 @@ export async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
 
 async function filesOf(entry: FileSystemEntry): Promise<File[]> {
   if (entry.isFile) {
-    return [await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject))];
+    const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+    places.set(file, entry.fullPath.replace(/^\//, ''));
+    return [file];
   }
   const reader = (entry as FileSystemDirectoryEntry).createReader();
   const files: File[] = [];

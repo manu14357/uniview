@@ -16,6 +16,7 @@ use super::bin::{Bin, Binned, BIN};
 use super::files::{self, Found, Kind, Part};
 use super::work::{Choice, Host, Question, Side};
 use super::{held, names, within};
+use crate::drives;
 use crate::item::Progress;
 
 /// Files from this size on are copied one after another: several at once would only slow each other down.
@@ -127,6 +128,8 @@ pub struct Transfer<'a> {
     /// Held while one of those gets its name.
     twins: Mutex<()>,
     has_bin: OnceLock<bool>,
+    /// On a disk of this computer: see `all`.
+    is_on_disk: bool,
 }
 
 /// Passes on how many bytes are done, and knows them for the case that it was in vain.
@@ -175,6 +178,7 @@ impl<'a> Transfer<'a> {
             has_twins: false,
             twins: Mutex::new(()),
             has_bin: OnceLock::new(),
+            is_on_disk: false,
         }
     }
 
@@ -184,6 +188,7 @@ impl<'a> Transfer<'a> {
         if self.has_twins {
             held(&self.own).extend(pairs.iter().map(|(from, _)| files::key(from)));
         }
+        self.is_on_disk = pairs.first().is_some_and(|(_, to)| drives::kind_of(&files::shown(files::folder_of(to))) == drives::Kind::Disk);
         let this = &self;
         let mut done = Vec::new();
         let mut errands = Vec::new();
@@ -285,7 +290,10 @@ impl<'a> Transfer<'a> {
         let is_large = |errand: &Errand| !errand.renames && files::size_of(&errand.item.about) >= LARGE;
         let (large, others): (Vec<Errand>, Vec<Errand>) = errands.into_iter().partition(is_large);
         let bring = |errand: &Errand| self.bring(errand, is_in_new);
-        let mut done: Vec<Done> = if others.len() > 1 { others.par_iter().with_max_len(1).map(bring).collect() } else { others.iter().map(bring).collect() };
+        // Windows refuses a new name while another thread changes the same folder. Waiting for that takes far longer than one after another.
+        let (renames, others): (Vec<Errand>, Vec<Errand>) = others.into_iter().partition(|errand| errand.renames && self.is_on_disk);
+        let mut done: Vec<Done> = renames.iter().map(bring).collect();
+        done.extend::<Vec<Done>>(if others.len() > 1 { others.par_iter().with_max_len(1).map(bring).collect() } else { others.iter().map(bring).collect() });
         done.extend(large.iter().map(bring));
         done
     }
@@ -677,7 +685,7 @@ impl<'a> Transfer<'a> {
     }
 
     /// Puts `new` in the place of the file at `to`, which goes into the bin if there is one. If anything fails, all is as it was.
-    fn replace(&self, new: &Path, to: &Path) -> Result<Old, String> {
+    pub fn replace(&self, new: &Path, to: &Path) -> Result<Old, String> {
         let words = |error: &std::io::Error| files::in_words(error, to);
         if *self.has_bin.get_or_init(|| self.bin.is_for(to)) {
             let binned = self.bin.put(to)?;

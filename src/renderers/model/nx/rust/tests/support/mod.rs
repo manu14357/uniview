@@ -247,6 +247,14 @@ pub fn face(style: Style, body: u32, number: u32, color: Option<u32>) -> Vec<u8>
     row(style, 2, [body, number], color, false, if style == Style::Packed { 22 } else { 21 })
 }
 
+/// A row as some parts of NX 4 and 5 have it: one of a body, or of a flat face.
+pub fn early_row(is_body: bool, [body, number]: [u32; 2], color: Option<u32>, is_hidden: bool) -> Vec<u8> {
+    let (kind, end, surface) = if is_body { (1, 0x8e, 2) } else { (3, 0x8c, 22) };
+    let color = color.map_or(vec![0xc0, 0x7f, 0xff], |color| packed(Some(color)));
+    let flags = [0x84, if is_hidden { 4 } else { 0 }];
+    [&[kind, 4, 1, 0x47][..], &color, &[2], &flags, &packed(Some(body)), &packed(Some(number)), &[0x93, end, surface]].concat()
+}
+
 fn row(style: Style, kind: u8, numbers: [u32; 2], color: Option<u32>, is_hidden: bool, surface: u8) -> Vec<u8> {
     let end = if kind == 0 { 0x8e } else { 0x8c };
     let flag = if is_hidden { 4 } else { 0 };
@@ -294,6 +302,102 @@ pub fn parasolid(numbers: [u32; 4]) -> Vec<u8> {
     data
 }
 
+/// The tetrahedron as a whole Parasolid file, for the body with this number.
+pub fn exact(body: u32, numbers: [u32; 4]) -> Vec<u8> {
+    enum V {
+        Link(u16),
+        Int(u32),
+        Letter(u8),
+        Vector([f64; 3]),
+    }
+    use V::{Int, Letter, Link, Vector};
+    // Where the numbers of each kind of node start.
+    let [body_node, shell, region] = [1, 2, 3];
+    let [face_node, plane, ring, fins, edges, vertex, point] = [10, 20, 30, 40, 60, 80, 90];
+    const EDGES: [[usize; 2]; 6] = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+    let title = |text: &str| [&(text.len() as u32).to_be_bytes()[..], text.as_bytes()].concat();
+    let mut data = [b"PS".to_vec(), title(": TRANSMIT FILE created by a test"), title("SCH_1300000_13006"), vec![0; 4]].concat();
+    // The letters are the kinds of the fields; those without a value are 0.
+    let mut record = |kind: u16, count: Option<u32>, index: u16, fields: &str, set: &[(usize, V)]| {
+        data.extend(kind.to_be_bytes());
+        data.extend(count.into_iter().flat_map(u32::to_be_bytes));
+        data.extend((index + 1).to_be_bytes());
+        for (i, field) in fields.bytes().enumerate() {
+            match (set.iter().find(|(at, _)| *at == i).map(|(_, value)| value), field) {
+                (Some(Link(to)), _) => data.extend((to + 1).to_be_bytes()),
+                (Some(Int(value)), _) => data.extend(value.to_be_bytes()),
+                (Some(Letter(letter)), _) => data.push(*letter),
+                (Some(Vector(v)), _) => data.extend(v.iter().flat_map(|v| v.to_be_bytes())),
+                (None, b'p') => data.extend([0, 1]),
+                (None, b'd') => data.extend([0; 4]),
+                (None, b'f') => data.extend([0; 8]),
+                (None, _) => data.push(0),
+            }
+        }
+    };
+    let corners = jt::CORNERS.map(|corner| corner.map(f64::from));
+    let sub = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = |a: [f64; 3]| a.map(|v| v / dot(a, a).sqrt());
+    record(12, None, body_node, "dppppppffpppupuuppppppp", &[(14, Letter(1)), (16, Link(shell)), (20, Link(region))]);
+    record(13, None, shell, "dpppppppp", &[(2, Link(body_node)), (4, Link(face_node)), (7, Link(region))]);
+    record(19, None, region, "dpppppc", &[(2, Link(body_node)), (5, Link(shell)), (6, Letter(b'S'))]);
+    // The corners of each face, so that it is seen from outside.
+    let mut normals = [[0.0; 3]; 4];
+    let faces: [[usize; 3]; 4] = std::array::from_fn(|i| {
+        let [a, b, c] = FACES[i];
+        let [u, v] = [b, c].map(|k| sub(corners[k], corners[a]));
+        normals[i] = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if dot(normals[i], sub(corners[6 - a - b - c], corners[a])) > 0.0 {
+            normals[i] = normals[i].map(|v| -v);
+            [a, c, b]
+        } else {
+            [a, b, c]
+        }
+    });
+    let ends = |face: usize, k: usize| [faces[face][k], faces[face][(k + 1) % 3]];
+    let fin = |face: usize, k: usize| fins + (3 * face + k % 3) as u16;
+    for face in 0..4 {
+        let n = face as u16;
+        let links = [(0, Int(numbers[face])), (5, Link(ring + n)), (6, Link(shell)), (7, Link(plane + n)), (8, Letter(b'+'))];
+        record(14, None, face_node + n, "dpfpppppcppppp", &links);
+        let (start, side) = (corners[faces[face][0]], sub(corners[faces[face][1]], corners[faces[face][0]]));
+        let on = [(6, Letter(b'+')), (7, Vector(start)), (8, Vector(unit(normals[face]))), (9, Vector(unit(side)))];
+        record(50, None, plane + n, "dpppppcvvv", &on);
+        record(15, None, ring + n, "dpppp", &[(2, Link(fin(face, 0))), (3, Link(face_node + n))]);
+        for k in 0..3 {
+            let [from, to] = ends(face, k);
+            let edge = EDGES.iter().position(|edge| *edge == [from.min(to), from.max(to)]).unwrap() as u16;
+            let other = (0..12).find(|at| ends(at / 3, at % 3) == [to, from]).unwrap();
+            let links = [
+                (1, Link(ring + n)),
+                (2, Link(fin(face, k + 1))),
+                (3, Link(fin(face, k + 2))),
+                (4, Link(vertex + to as u16)),
+                (5, Link(fins + other as u16)),
+                (6, Link(edges + edge)),
+                (9, Letter(if from < to { b'+' } else { b'-' })),
+            ];
+            record(17, None, fin(face, k), "pppppppppc", &links);
+        }
+    }
+    for (i, edge) in EDGES.iter().enumerate() {
+        let side = (0..12).find(|at| ends(at / 3, at % 3) == *edge).unwrap();
+        record(16, None, edges + i as u16, "dpfppppppp", &[(3, Link(fins + side as u16))]);
+    }
+    for (i, corner) in corners.iter().enumerate() {
+        record(18, None, vertex + i as u16, "dpppppfp", &[(5, Link(point + i as u16))]);
+        record(29, None, point + i as u16, "dppppv", &[(5, Vector(*corner))]);
+    }
+    let name = b"body_id".iter().enumerate().map(|(i, letter)| (i, Letter(*letter))).collect::<Vec<_>>();
+    record(79, Some(7), 101, "ccccccc", &name);
+    record(80, Some(1), 100, "ppduuuuuuuupllllllllllllllu", &[(1, Link(101))]);
+    record(81, Some(1), 102, "dppppppp", &[(1, Link(100)), (2, Link(body_node)), (7, Link(103))]);
+    record(82, Some(1), 103, "d", &[(0, Int(body))]);
+    data.extend([0, 1, 0, 1]);
+    data
+}
+
 /// The exact shapes as they follow the objects, packed or not.
 pub fn shapes(files: &[Vec<u8>], is_packed: bool) -> Vec<u8> {
     let mut data = b"**END_OF_HEADER*********\n+".to_vec();
@@ -334,8 +438,39 @@ pub fn placed(style: Style, part: u8, matrix: [f64; 16]) -> Vec<u8> {
     }
 }
 
+/// The same in files without the stream of references: what is known of the
+/// part are its number, if that is there, and where it was made.
+pub fn early_placed(is_packed: bool, part: Option<u32>, origin: &str, matrix: [f64; 16]) -> Vec<u8> {
+    if is_packed {
+        let text = |text: &str| [&[3, text.len() as u8 + 2], text.as_bytes(), &[0]].concat();
+        let numbers = part.map_or(vec![0xff, 7, 0xff, 2], |part| [&[2], &packed(Some(part))[..], &[0xff, 0xff]].concat());
+        let places = matrix.into_iter().flat_map(packed_float).collect::<Vec<_>>();
+        return [vec![1, 4, 1, 0x45], places, numbers, text(" inherited"), text(origin)].concat();
+    }
+    let text = |text: &str| [&[3][..], &u32s(&[text.len() as u32 + 1]), text.as_bytes(), &[0]].concat();
+    // Without a number of the part, that of the next use is in its place.
+    let numbers = u32s(&part.map_or([NONE, 3, NONE, 1], |part| [1, part, NONE, NONE]));
+    [vec![3, 0, 0, 0, 0x44, 0], f64s(&matrix), numbers, text(" inherited"), text(origin)].concat()
+}
+
+/// The names of the files as these have them among their objects.
+pub fn early_names(is_packed: bool, names: &[&str]) -> Vec<u8> {
+    let entry = |name: &&str| {
+        let text = format!("2RM{name} O");
+        let length = if is_packed { vec![text.len() as u8 + 1] } else { u32s(&[text.len() as u32]) };
+        [&length[..], text.as_bytes(), &[9, 0, 0, 0], b"D:\\parts"].concat()
+    };
+    names.iter().flat_map(entry).collect()
+}
+
 pub fn read(file: &[u8]) -> Scene {
     uniview_nx::read(file).unwrap()
+}
+
+/// What the viewer shows of a file without meshes.
+pub fn read_exact(file: &[u8]) -> Scene {
+    assert!(error(file).starts_with("NEEDS_EXACT:The shape in this NX part"));
+    uniview_parasolid::read(&uniview_nx::exact_part(file)).unwrap()
 }
 
 pub fn error(file: &[u8]) -> String {

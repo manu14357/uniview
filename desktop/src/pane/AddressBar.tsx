@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { api } from '../api';
+import { nameOf as lastOf } from '../around/places';
 import { BackIcon, FolderIcon, ForwardIcon, HomeIcon, PinIcon, RefreshIcon, UpIcon } from '../icons';
 import type { PaneState, Action } from '../types';
-import { cleaned, leftOut, stepsOf, typedPieces } from './crumbs';
+import { leftOut, stepsOf, typedPieces } from './crumbs';
 import { MenuButton, type ShowMenu } from './MenuButton';
 
 const PAUSE_MS = 90;
@@ -17,11 +18,12 @@ interface FieldProps {
   separator: string;
   showsHidden: boolean;
   onGo: (path: string) => void;
+  onText: (text: string) => void;
   onEnd: (isByKey: boolean) => void;
 }
 
 /** The path as text, with the folders that fit to what is typed. */
-function AddressField({ path, separator, showsHidden, onGo, onEnd }: FieldProps) {
+function AddressField({ path, separator, showsHidden, onGo, onText, onEnd }: FieldProps) {
   const [typed, setTyped] = useState(path);
   /** The folders in the one that is typed so far. */
   const [known, setKnown] = useState<{ folder: string; paths: { name: string; path: string }[] } | null>(null);
@@ -77,7 +79,12 @@ function AddressField({ path, separator, showsHidden, onGo, onEnd }: FieldProps)
       onEnd(true);
     } else if (event.key === 'Enter') {
       event.stopPropagation();
-      go(suggested[at]?.path ?? cleaned(typed));
+      // Only what is typed can start a program, and never a folder that was chosen.
+      if (suggested[at]) go(suggested[at].path);
+      else {
+        onEnd(true);
+        if (typed.trim()) onText(typed);
+      }
     } else if (event.key === 'Tab' && !event.shiftKey && suggested.length && pieces) take(suggested[Math.max(at, 0)].path);
     else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && suggested.length) {
       // Once around: between the last and the first one nothing is marked.
@@ -92,7 +99,7 @@ function AddressField({ path, separator, showsHidden, onGo, onEnd }: FieldProps)
         ref={field}
         value={typed}
         role="combobox"
-        aria-label="Path of a folder or file"
+        aria-label="Path of a folder or file, or a program to start here"
         aria-expanded={suggested.length > 0}
         aria-controls={list}
         aria-autocomplete="list"
@@ -191,6 +198,8 @@ interface AddressBarProps extends Omit<CrumbsProps, 'onType'> {
   history: Pick<PaneState, 'back' | 'forward'>;
   showsHidden: boolean;
   isTyping: boolean;
+  /** What was typed and ended with Enter. */
+  onText: (text: string) => void;
   onTyping: (isTyping: boolean) => void;
   /** The keys are to go to the files again. */
   onLeave: () => void;
@@ -198,10 +207,10 @@ interface AddressBarProps extends Omit<CrumbsProps, 'onType'> {
   onForward: () => void;
 }
 
-const nameOf = (path: string | null) => (path === null ? 'Home' : (path.split(/[\\/]/).filter(Boolean).pop() ?? path));
+const nameOf = (path: string | null) => (path === null ? 'Home' : lastOf(path));
 
 /** Back, forward and up, and where the pane is. */
-export function AddressBar({ path, separator, parent, history, showsHidden, dropTarget, isTyping, onTyping, onLeave, onBack, onForward, onGo, showMenu }: AddressBarProps) {
+export function AddressBar({ path, separator, parent, history, showsHidden, dropTarget, isTyping, onTyping, onLeave, onBack, onForward, onGo, onText, showMenu }: AddressBarProps) {
   /** The places before or after this one, the nearest first. */
   const showTrail = (trail: (string | null)[], step: () => void) => (event: MouseEvent) => {
     event.preventDefault();
@@ -239,6 +248,7 @@ export function AddressBar({ path, separator, parent, history, showsHidden, drop
           separator={separator}
           showsHidden={showsHidden}
           onGo={onGo}
+          onText={onText}
           onEnd={(isByKey) => {
             onTyping(false);
             if (isByKey) onLeave();

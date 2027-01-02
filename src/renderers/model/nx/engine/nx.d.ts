@@ -27,6 +27,12 @@ export class PackedModel {
 }
 
 /**
+ * The exact shapes of a part without a display mesh, for the reader of
+ * Parasolid files. Empty if this is no NX file.
+ */
+export function exactPart(bytes: Uint8Array): Uint8Array;
+
+/**
  * From now on `callback` gets what there is of a scene now and then, each time
  * only what is new. Without one, scenes are only shown whole.
  */
@@ -49,6 +55,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly exactPart: (a: number, b: number) => [number, number];
     readonly open: (a: number, b: number) => [number, number, number];
     readonly warmUp: () => void;
     readonly __wbg_packedmodel_free: (a: number, b: number) => void;
@@ -62,8 +69,8 @@ export interface InitOutput {
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Entry } from '../entry';
+import { plainName } from '../icon/kind';
 import { kindOf } from '../kinds';
 import { folderOf } from '../paths';
 import { formatDate, formatSize } from '../state/formats';
@@ -27,7 +28,7 @@ export function FactsLook({ entry, theme, note }: { entry: Entry; theme: 'light'
         <Tile entry={entry} theme={theme} />
       </div>
       <div className="look-facts-words">
-        <h2>{entry.name}</h2>
+        <h2>{plainName(entry)}</h2>
         {note && (
           <div className="look-facts-note" role="status">
             {note}

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ACCEPTED_EXTENSIONS } from '../../src';
-import { actionsOf, commandsOf, FOR_ENTRY, FOR_FOLDER, pickActions, type Desk, type Told } from './actions';
+import { actionsOf, commandsOf, FOR_ENTRY, FOR_FOLDER, type Desk, type Told } from './actions';
 import { api, type Entry, type Place, type Start } from './api';
 import { BASKET_DROP } from './basket/basket';
 import { BasketPanel } from './basket/BasketPanel';
@@ -11,31 +11,48 @@ import { useBasket } from './basket/useBasket';
 import { Compare } from './around/Compare';
 import { Home } from './around/Home';
 import { JobsPanel } from './around/JobsPanel';
-import { Menu } from './around/Menu';
+import { Menu, SteadyMenu } from './around/Menu';
 import { Palette } from './around/Palette';
+import { nameOf } from './around/places';
 import { QuickLook } from './around/QuickLook';
 import { Sidebar } from './around/Sidebar';
 import { TabStrip } from './around/TabStrip';
 import { Details } from './Details';
 import { isDraggingOut } from './drag';
+import { DuplicateFiles } from './duplicates/DuplicateFiles';
 import { Edge } from './Edge';
+import type { Asked } from './everywhere/api';
+import { ComesForward } from './everywhere/ComesForward';
 import { FileView } from './FileView';
+import { GroupCards, GroupList } from './groups/GroupList';
+import { GroupsDialog } from './groups/GroupsDialog';
+import { useGroups } from './groups/useGroups';
 import { Guard } from './Guard';
+import { followed, hasShortcut } from './icon/follow';
 import { CloseIcon } from './icons';
 import { useKept } from './kept';
 import { canShow, collator, isArchive } from './kinds';
 import { FindEverywhere } from './find/FindEverywhere';
 import { NearbyAsk, NearbyPanel, NearbyStatus } from './nearby/NearbyPanel';
+import { cleaned, stepsOf } from './pane/crumbs';
 import { FolderPane } from './pane/FolderPane';
 import { folderOf, isSamePlace } from './paths';
 import type { FolderPaneHandle } from './props';
+import { isRemote, isTooFar, TOO_FAR } from './remote/address';
+import { onFarDrag, type DragTold } from './remote/farDrag';
+import { ServerList, serverMenu } from './remote/ServerList';
+import { useRemote } from './remote/useRemote';
 import { SettingsPage } from './settings/SettingsPage';
+import { plural } from './state/formats';
+import { addGroup, broughtBack, hasPlaces, named, openGroup, type TabGroup } from './state/groups';
 import { commandFor, isTyping, keysFor, keysOf } from './state/keys';
 import { arrange } from './state/order';
 import { changeTabs, firstTabs, goodTabs, keptTabs, type TabChange, type Tabs } from './state/tabs';
 import { useHeard } from './state/useHeard';
 import { TaggedFiles, TagList, TagsContext, useTags } from './tags';
 import { pauseSlow } from './thumbnails';
+import { canTidy } from './tidy/rules';
+import { TidyDialog } from './tidy/TidyDialog';
 import type { Action, Drive, Listing, Point, ViewState } from './types';
 import { UpdatePage } from './UpdatePage';
 import { DiskUse } from './usage/DiskUse';
@@ -60,7 +77,7 @@ interface Seen {
 const NOTHING_SEEN: Seen = { selected: [], listing: null };
 const NO_PATHS: string[] = [];
 /** A path on its own, for what only asks for its folder. */
-const asEntry = (path: string): Entry => ({ path, name: path.split(/[\\/]/).pop()!, isFolder: false, size: 0, modified: 0 });
+const asEntry = (path: string): Entry => ({ path, name: nameOf(path), isFolder: false, size: 0, modified: 0 });
 const isSame = (a: string | null, b: string | null) => a?.toLowerCase() === b?.toLowerCase();
 
 /** Tells this window of the app apart from others. */
@@ -86,7 +103,7 @@ export function App({ start }: { start: Start }) {
   const [recent, setRecent] = useKept<Entry[]>('recent', []);
   const [views, setViews] = useKept<Record<string, ViewState>>('views', {});
   const [places, setPlaces] = useState<Place[]>([]);
-  const [drives, setDrives] = useState<Drive[]>([]);
+  const [disks, setDrives] = useState<Drive[]>([]);
   const [tabs, setTabs] = useState(() => openedTabs(start, settings.startsWith, settings.startFolder));
   const [seen, setSeen] = useState<Record<string, Seen>>({});
   const seenRef = useRef(seen);
@@ -102,11 +119,18 @@ export function App({ start }: { start: Start }) {
   const [pair, setPair] = useState<[Entry, Entry]>();
   /** The folder that the map of the disk is about, and the tag whose files are listed. */
   const [measured, setMeasured] = useState<string | null>(null);
+  /** The folders in which files with the same content are looked for. */
+  const [doubled, setDoubled] = useState<string[] | null>(null);
   const [shownTag, setShownTag] = useState<string | null>(null);
+  /** The folder whose rules are shown. */
+  const [tidied, setTidied] = useState<string | null>(null);
   /** What is to go to another computer. */
   const [sent, setSent] = useState<string[] | null>(null);
   const basket = useBasket();
   const tags = useTags();
+  const groups = useGroups();
+  /** A group that is to get a name: one that is there, or the tabs of this window. */
+  const [naming, setNaming] = useState<TabGroup | 'new' | null>(null);
   const [front, setFront] = useState<'palette' | 'settings' | 'compare' | 'find-everywhere' | null>(null);
   /** Files are above the window, and above this folder in it. */
   const [drop, setDrop] = useState<{ target: string | null; part: string } | null>(null);
@@ -123,6 +147,13 @@ export function App({ start }: { start: Start }) {
   const change = useCallback((next: TabChange) => {
     tabsRef.current = changeTabs(tabsRef.current, next); // several can come at once
     setTabs(tabsRef.current);
+  }, []);
+  /** Files in tabs that were not looked at since they came from a group, which knows only their places. */
+  const unseen = useRef(new Set(tabs.all.flatMap((one) => (one.kind === 'file' && !one.others.length ? [one.id] : []))));
+  const putTabs = useCallback((next: Tabs) => {
+    for (const one of next.all) if (one.kind === 'file' && !one.others.length) unseen.current.add(one.id);
+    tabsRef.current = next;
+    setTabs(next);
   }, []);
   const tab = tabs.all.find(({ id }) => id === tabs.active) ?? tabs.all[0];
   const folderTab = tab.kind === 'folder' ? tab : null;
@@ -141,7 +172,7 @@ export function App({ start }: { start: Start }) {
     setTurn((n) => n + 1);
   }, []);
   const onChanged = useCallback(() => setTurn((n) => n + 1), []);
-  const work = useWork({ settings, onSettings, isMac, onToast: setToast, onProblem: say, onMade, onChanged });
+  const work = useWork({ settings, onSettings, isMac, onToast: setToast, onProblem: say, onMade, onNew: setRenaming, onChanged });
 
   // Tags and the basket go along with the files.
   useHeard<[from: string, to: string][]>('moved', (moves) => {
@@ -149,6 +180,18 @@ export function App({ start }: { start: Start }) {
       tags.moved(from, to);
       basket.moved(from, to);
     }
+  });
+
+  // Rules can give tags, and undo takes them again.
+  useHeard<[path: string, tag: string, isOn: boolean][]>('tagged', (given) => {
+    const groups = new Map<string, string[]>();
+    for (const [path, tag, isOn] of given) {
+      const key = `${isOn ? '+' : '-'}${tag}`;
+      const known = groups.get(key);
+      if (known) known.push(path);
+      else groups.set(key, [path]);
+    }
+    groups.forEach((paths, key) => tags.set(paths, key.slice(1), key.startsWith('+')));
   });
 
   // ── Places ─────────────────────────────────────────────────────────────────
@@ -161,13 +204,13 @@ export function App({ start }: { start: Start }) {
   }, [lookForDrives]);
   // The free space is another one after files were copied or deleted.
   useEffect(lookForDrives, [work.history, lookForDrives]);
-  const isNetwork = useCallback((folder: string) => folder.startsWith('\\\\') || drives.some((drive) => drive.kind === 'network' && folder.toLowerCase().startsWith(drive.path.toLowerCase())), [drives]);
+  const isNetwork = useCallback((folder: string) => isRemote(folder) || folder.startsWith('\\\\') || disks.some((drive) => drive.kind === 'network' && folder.toLowerCase().startsWith(drive.path.toLowerCase())), [disks]);
 
   // ── The window ─────────────────────────────────────────────────────────────
   useEffect(() => {
     if (start.isMain) localStorage.setItem('tabs', JSON.stringify(keptTabs(tabs)));
   }, [tabs, start.isMain]);
-  const title = tab.kind === 'file' ? tab.entry.name : path?.split(/[\\/]/).filter(Boolean).pop();
+  const title = tab.kind === 'file' ? tab.entry.name : path && nameOf(path);
   useEffect(() => {
     getCurrentWindow()
       .setTitle(title ? `${title} – UniView` : 'UniView')
@@ -193,23 +236,28 @@ export function App({ start }: { start: Start }) {
   // ── Files ──────────────────────────────────────────────────────────────────
   const reveal = useCallback((entry: Entry) => void api.reveal(entry.path).catch(say), [say]);
   const openElsewhere = useCallback((entry: Entry) => void api.openElsewhere(entry.path).catch(say), [say]);
+  const { look, ask } = work;
   const copyText = useCallback(
     (text: string) =>
       void navigator.clipboard.writeText(text).then(
-        () => setToast({ text: `Copied: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}` }),
+        () => {
+          setToast({ text: `Copied: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}` });
+          void look();
+        },
         () => say('It could not be copied.'),
       ),
-    [say],
+    [look, say],
   );
   const copyPath = useCallback((entry: Entry) => copyText(entry.path), [copyText]);
   const remember = useCallback((entry: Entry) => setRecent((now) => [entry, ...now.filter((one) => one.path !== entry.path)].slice(0, MOST_RECENT)), [setRecent]);
 
   const openFile = useCallback(
     (entry: Entry, others: Entry[] = []) => {
+      if (isTooFar(entry)) return say(TOO_FAR);
       change({ do: 'open-file', entry, others });
       remember(entry);
     },
-    [change, remember],
+    [change, remember, say],
   );
   const go = useCallback(
     (to: string | null, where?: 'tab' | 'pane') => {
@@ -230,7 +278,7 @@ export function App({ start }: { start: Start }) {
     },
     [change, settings.reusesTabs],
   );
-  const open = useCallback(
+  const openFound = useCallback(
     (entries: Entry[], siblings: Entry[] = [], where?: 'tab' | 'pane') => {
       const folders = entries.filter(({ isFolder, name }) => isFolder || isArchive(name));
       const files = entries.filter((entry) => !folders.includes(entry));
@@ -245,20 +293,20 @@ export function App({ start }: { start: Start }) {
     },
     [go, openFile, openElsewhere, settings.opensInViewer],
   );
+  /** A shortcut to a folder or to a file that UniView shows leads there, and is not started. */
+  const open = useCallback(
+    (entries: Entry[], siblings?: Entry[], where?: 'tab' | 'pane') => {
+      if (hasShortcut(entries)) void followed(entries, settings.opensInViewer).then((found) => openFound(found, [], where));
+      else openFound(entries, siblings, where);
+    },
+    [openFound, settings.opensInViewer],
+  );
   /** Files from outside of this window: each gets a tab, and a single one knows the others in its folder. */
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const openAll = useCallback(
-    (entries: Entry[]) => {
-      const folders = entries.filter(({ isFolder, name }) => isFolder || isArchive(name));
-      const files = entries.filter((entry) => !folders.includes(entry));
-      folders.forEach(({ path: folder }, i) => go(folder, i > 0 ? 'tab' : undefined));
-      for (const entry of files) {
-        if (canShow(entry.name)) openFile(entry, files.length > 1 ? files : []);
-        else setToast({ text: `UniView cannot show “${entry.name}”.`, action: ['Open with its usual program', () => openElsewhere(entry)] });
-      }
-      if (files.length !== 1 || !canShow(files[0].name)) return;
-      const [entry] = files;
+  /** The other files in the folder of one in a tab, for the way to the next. */
+  const findOthers = useCallback(
+    (entry: Entry) => {
       api
         .listFolder(folderOf(entry))
         .then(({ entries: all }) => {
@@ -271,18 +319,76 @@ export function App({ start }: { start: Start }) {
         })
         .catch(() => undefined); // it is only for the way to the next file
     },
-    [change, go, openFile, openElsewhere],
+    [change],
   );
+  useEffect(() => {
+    if (tab.kind !== 'file' || !unseen.current.delete(tab.id)) return;
+    const { id, entry: known } = tab;
+    void api.fileEntry(known.path).then(
+      (entry) => {
+        // It may have been changed since.
+        if (entry.modified !== known.modified || entry.size !== known.size) change({ do: 'file', id, entry });
+        findOthers(entry);
+      },
+      () => undefined, // the viewer says that it is gone
+    );
+  }, [tab.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openAllFound = useCallback(
+    (entries: Entry[]) => {
+      const folders = entries.filter(({ isFolder, name }) => isFolder || isArchive(name));
+      const files = entries.filter((entry) => !folders.includes(entry));
+      folders.forEach(({ path: folder }, i) => go(folder, i > 0 ? 'tab' : undefined));
+      for (const entry of files) {
+        if (canShow(entry.name)) openFile(entry, files.length > 1 ? files : []);
+        else setToast({ text: `UniView cannot show “${entry.name}”.`, action: ['Open with its usual program', () => openElsewhere(entry)] });
+      }
+      if (files.length === 1 && canShow(files[0].name)) findOthers(files[0]);
+    },
+    [findOthers, go, openFile, openElsewhere],
+  );
+  const openAll = useCallback(
+    (entries: Entry[]) => {
+      if (hasShortcut(entries)) void followed(entries, true).then(openAllFound);
+      else openAllFound(entries);
+    },
+    [openAllFound],
+  );
+  const remote = useRemote({ isMac, onGo: go, onChanged, onProblem: say });
+  const { phones, wants } = remote;
+  const drives = useMemo(() => [...disks, ...phones], [disks, phones]);
   /** A typed path can be of a folder or of a file. */
   const goTo = useCallback(
     (to: string, where?: 'tab') => {
+      if (wants(to)) return;
       const now = tabsRef.current.all.find(({ id }) => id === tabsRef.current.active);
       const here = now?.kind === 'folder' ? now.panes[now.active].path : null;
       // The folders above and those that are listed are known to be folders: a slow drive is not asked once more.
       if (where || here?.toLowerCase().startsWith(to.toLowerCase()) || Object.values(seenRef.current).some(({ listing: one }) => one?.entries.some((entry) => entry.isFolder && entry.path === to))) return go(to, where);
       void api.fileEntry(to).then((entry) => openAll([entry]), say);
     },
-    [go, openAll, say],
+    [go, openAll, say, wants],
+  );
+  /** What is typed for the address is a place, or else a program that starts in the folder. */
+  const goToText = useCallback(
+    (text: string, folder: string) => {
+      if (wants(cleaned(text))) return;
+      const above = stepsOf(folder, start.separator).find((step) => isSamePlace(step.path, cleaned(text)));
+      if (above) return go(above.path);
+      const run = async () => {
+        const found = await api.lookUp(folder, text, settings.startsPrograms);
+        if (found.kind === 'place') return openAll([found.entry]);
+        if (settings.asksBeforePrograms) {
+          const place = nameOf(folder);
+          const { isConfirmed, isTicked } = await ask({ title: `Start “${found.name}” in this folder?`, text: `This is not a folder or file to open, so the program of this name starts in “${place}”, as if you had typed it in a terminal.`, names: [text.trim()], confirm: 'Start', option: 'Do not ask again' });
+          if (!isConfirmed) return;
+          if (isTicked) onSettings({ asksBeforePrograms: false });
+        }
+        const note = await api.runIn(folder, text);
+        if (note) setToast({ text: note });
+      };
+      run().catch(say);
+    },
+    [ask, go, onSettings, openAll, say, settings.asksBeforePrograms, settings.startsPrograms, start.separator, wants],
   );
   const pickFiles = useCallback(() => void api.pickFiles(ACCEPTED_EXTENSIONS.map((extension) => extension.slice(1))).then(openAll, say), [openAll, say]);
   const pickFolder = useCallback(() => void api.pickFolder().then((folder) => folder && go(folder), say), [go, say]);
@@ -298,11 +404,14 @@ export function App({ start }: { start: Start }) {
   );
 
   // ── How folders are shown ──────────────────────────────────────────────────
-  const usualView = useMemo<ViewState>(() => ({ view: settings.view, sort: settings.sort, isReversed: settings.isReversed, group: settings.group, gridSize: settings.gridSize }), [settings.view, settings.sort, settings.isReversed, settings.group, settings.gridSize]);
+  const usualView = useMemo<ViewState>(() => ({ view: settings.view, sort: settings.sort, isReversed: settings.isReversed, then: { sort: settings.thenSort, isReversed: settings.isThenReversed }, group: settings.group, gridSize: settings.gridSize }), [settings.view, settings.sort, settings.isReversed, settings.thenSort, settings.isThenReversed, settings.group, settings.gridSize]);
   const viewOf = (folder: string) => (settings.remembersViews && views[folder]) || usualView;
   const changeView = useCallback(
     (folder: string, next: Partial<ViewState>) => {
-      if (!settings.remembersViews) return onSettings(next);
+      if (!settings.remembersViews) {
+        const { then, ...rest } = next;
+        return onSettings('then' in next ? { ...rest, thenSort: then?.sort ?? 'name', isThenReversed: then?.isReversed ?? false } : rest);
+      }
       setViews((now) => {
         const { [folder]: own, ...rest } = now;
         // The ones used last come last, and the first ones go.
@@ -312,17 +421,18 @@ export function App({ start }: { start: Start }) {
     [settings.remembersViews, onSettings, setViews, usualView],
   );
   const quietSettings = useMemo(() => ({ ...settings, hasThumbnails: false }), [settings]);
-  const settingsFor = (folder: string) => (settings.hasThumbnails && !settings.networkThumbnails && isNetwork(folder) ? quietSettings : settings);
+  const settingsFor = (folder: string) => (settings.hasThumbnails && (isRemote(folder) || (!settings.networkThumbnails && isNetwork(folder))) ? quietSettings : settings);
 
   // ── What the system and other programs hand over ──────────────────────────
+  const showAsked = useRef<(asked: Asked) => void>(() => undefined);
   const dropped = useRef<(paths: string[], at: Point, target: string | null) => void>(() => undefined);
   dropped.current = (paths, at, target) => {
     const openThem = () => void Promise.all(paths.map((one) => api.fileEntry(one).catch(() => null))).then((entries) => openAll(entries.filter((entry) => entry !== null)));
     if (target === BASKET_DROP) return void Promise.all(paths.map((one) => api.fileEntry(one).catch(() => null))).then((entries) => putIntoBasket(entries.filter((entry) => entry !== null)));
     if (!target) return isDraggingOut() ? undefined : openThem();
     // Let go where they are already.
-    if (isDraggingOut() && paths.every((one) => isSame(folderOf({ path: one, name: one.split(/[\\/]/).pop()! } as Entry), target) || isSame(one, target))) return;
-    const name = target.split(/[\\/]/).filter(Boolean).pop() ?? target;
+    if (isDraggingOut() && paths.every((one) => isSame(folderOf(asEntry(one)), target) || isSame(one, target))) return;
+    const name = nameOf(target);
     setMenu({
       at,
       actions: [
@@ -336,27 +446,37 @@ export function App({ start }: { start: Start }) {
   useEffect(() => {
     openAll(start.files);
     if (start.isMain) void Promise.all(takeReopened().map((before) => api.fileEntry(before).catch(() => null))).then((entries) => entries.forEach((entry) => entry && openAll([entry])));
+    const dragged = (told: DragTold) => {
+      if (told.type === 'leave') return setDrop(null);
+      const { at } = told;
+      const element = document.elementFromPoint(at.x, at.y);
+      const target = element?.closest<HTMLElement>('[data-drop]')?.dataset.drop ?? null;
+      // A folder can be there more than once, in the sidebar and as a tab: only the one below the pointer is marked.
+      const part = element?.closest<HTMLElement>('[data-part]')?.dataset.part ?? '';
+      if (told.type === 'over') return setDrop((now) => (now && now.target === target && now.part === part ? now : { target, part }));
+      setDrop(null);
+      dropped.current(told.paths, at, target);
+    };
+    const endFar = onFarDrag(dragged);
     // Only what is meant for this window.
     const here = getCurrentWebview();
     const stops = [
       here.listen<Entry[]>('open-files', ({ payload }) => openAll(payload)),
+      here.listen<Asked>('show-here', ({ payload }) => showAsked.current(payload)),
       here.listen<string | null>('exported', ({ payload }) => {
         if (!payload) setToast({ text: 'The file could not be saved.' });
         else setToast({ text: `Saved in your downloads as “${payload.split(/[\\/]/).pop()}”.`, action: [revealLabel, () => void api.reveal(payload).catch(say)] });
       }),
       here.onDragDropEvent(({ payload }) => {
-        if (payload.type === 'leave') return setDrop(null);
+        if (payload.type === 'leave') return dragged({ type: 'leave' });
         const at = { x: payload.position.x / devicePixelRatio, y: payload.position.y / devicePixelRatio };
-        const element = document.elementFromPoint(at.x, at.y);
-        const target = element?.closest<HTMLElement>('[data-drop]')?.dataset.drop ?? null;
-        // A folder can be there more than once, in the sidebar and as a tab: only the one below the pointer is marked.
-        const part = element?.closest<HTMLElement>('[data-part]')?.dataset.part ?? '';
-        if (payload.type !== 'drop') return setDrop((now) => (now && now.target === target && now.part === part ? now : { target, part }));
-        setDrop(null);
-        dropped.current(payload.paths, at, target);
+        dragged(payload.type === 'drop' ? { type: 'drop', paths: payload.paths, at } : { type: 'over', paths: [], at });
       }),
     ];
-    return () => stops.forEach((stop) => void stop.then((end) => end()));
+    return () => {
+      endFar();
+      stops.forEach((stop) => void stop.then((end) => end()));
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Commands ───────────────────────────────────────────────────────────────
@@ -385,10 +505,29 @@ export function App({ start }: { start: Start }) {
     const handed = keptTabs({ all: [moved], active: id, used: [id], closed: [], nextId: id + 1 });
     void api.newWindow(JSON.stringify(handed)).then(() => change({ do: 'close', id }), say);
   };
+  /** A group in place of the tabs, which can be brought back. */
+  const showGroup = (group: TabGroup) => {
+    const before = tabsRef.current;
+    putTabs(openGroup(before, group));
+    if (hasPlaces(before)) setToast({ text: `“${group.name}” is open in place of ${plural(before.all.length, 'tab')}.`, action: ['Undo', () => putTabs(broughtBack(tabsRef.current, before))] });
+  };
+  const toNewWindow = (group: TabGroup) => void api.newWindow(JSON.stringify(group.tabs)).catch(say);
+  const nameGroup = (name: string | null) => {
+    setNaming(null);
+    if (!name) return;
+    if (naming !== 'new') return naming ? groups.rename(naming.id, name) : undefined;
+    const same = named(groups.groups, name);
+    groups.save(name, tabsRef.current);
+    setToast({ text: `${plural(tabsRef.current.all.length, 'tab')} saved as “${same?.name ?? name}”.`, action: same && ['Undo', () => groups.replace(same.id, same.tabs)] });
+  };
+  useEffect(() => {
+    if (groups.isFull) say('There is no more room to keep groups of tabs. Delete some that you do not need.');
+  }, [groups.isFull, say]);
   const told = (what: Told) => {
     const handle = handles.current.get(paneId);
     switch (what) {
       case 'quick-look': {
+        if (selected.some(isTooFar)) return say(TOO_FAR);
         setPair(selected.length === 2 && selected.every(({ isFolder }) => !isFolder) ? [selected[0], selected[1]] : undefined);
         return setLooked(selected[0] ?? null);
       }
@@ -410,6 +549,10 @@ export function App({ start }: { start: Start }) {
         return onSettings({ hasBasket: !settings.hasBasket });
       case 'disk-use':
         return setMeasured((selected.length === 1 && selected[0].isFolder ? selected[0].path : path) ?? null);
+      case 'duplicates':
+        return setDoubled(selected.length ? selected.map((entry) => entry.path) : path ? [path] : null);
+      case 'tidy':
+        return setTidied((selected.length === 1 && selected[0].isFolder ? selected[0].path : path) ?? null);
       case 'tagged':
         return setShownTag(tags.tags.find(({ id }) => tags.all(id).length)?.id ?? tags.tags[0].id);
       case 'select-all':
@@ -428,7 +571,10 @@ export function App({ start }: { start: Start }) {
         return handle?.search();
       case 'pin':
         return path ? togglePin(path) : undefined;
+      case 'add-server':
+        return remote.add();
       case 'refresh':
+        remote.again();
         return setTurn((n) => n + 1);
       case 'back':
         return change({ do: 'back' });
@@ -448,6 +594,8 @@ export function App({ start }: { start: Start }) {
         return void api.newWindow(null).catch(say);
       case 'tab-to-window':
         return toWindow(tab.id);
+      case 'save-group':
+        return setNaming('new');
       case 'close-tab':
         return change({ do: 'close', id: tab.id });
       case 'reopen-tab':
@@ -499,6 +647,11 @@ export function App({ start }: { start: Start }) {
     onRename: setRenaming,
     onNew: makeNew,
     tags,
+    groups: groups.groups,
+    onGroup: (id) => {
+      const group = groups.groups.find((one) => one.id === id);
+      if (group) showGroup(group);
+    },
     hasBasket: settings.hasBasket,
     onBasket: putIntoBasket,
     onCopyText: copyText,
@@ -508,7 +661,7 @@ export function App({ start }: { start: Start }) {
   const actions = actionsOf(desk);
 
   // Panes and dialogs have menus and windows of their own.
-  const isCovered = () => document.querySelector('dialog[open], .menu-level') !== null || sent !== null || hasUpdatePage || measured !== null || shownTag !== null || front !== null || looked !== null || menu !== null || work.dialog !== null;
+  const isCovered = () => document.querySelector('dialog[open], .menu-level') !== null || sent !== null || hasUpdatePage || measured !== null || remote.dialog !== null || doubled !== null || shownTag !== null || tidied !== null || front !== null || looked !== null || menu !== null || work.dialog !== null;
   const onKey = (event: KeyboardEvent) => {
     if (isCovered() || event.defaultPrevented) return;
     if (tab.kind === 'file' && event.ctrlKey && (event.key === 'PageUp' || event.key === 'PageDown')) {
@@ -531,7 +684,8 @@ export function App({ start }: { start: Start }) {
     // A button in use has the space bar for itself.
     if (!/\+|^F\d/.test(keys) && event.target instanceof Element && event.target.closest('button, a, select, [role="menuitem"], [role="separator"]')) return;
     event.preventDefault();
-    if (!action.isOff) action.run();
+    // The clipboard can change without a word: pasting looks at it anew.
+    if (!action.isOff || (action.id === 'paste' && !listing?.isArchive)) action.run();
   };
   /** A key can come right after a click, before this window heard what was clicked. */
   const catchUp = () => {
@@ -571,8 +725,13 @@ export function App({ start }: { start: Start }) {
         ...(folderTab ? [{ id: 'open-pane', label: 'Open in the other pane', run: () => go(folder, 'pane') }] : []),
         { id: 'pin', label: pinned.includes(folder) ? 'Unpin' : 'Pin', startsGroup: true, run: () => togglePin(folder) },
         { id: 'copy-path', label: 'Copy the path', run: () => copyText(folder) },
-        { id: 'terminal', label: 'Open a terminal here', run: () => void api.openTerminal(folder).catch(say) },
-        { id: 'reveal', label: revealLabel, run: () => void api.reveal(folder).catch(say) },
+        ...(canTidy(folder) ? [{ id: 'tidy', label: 'Tidy up…', run: () => setTidied(folder) }] : []),
+        ...(isRemote(folder)
+          ? []
+          : [
+              { id: 'terminal', label: 'Open a terminal here', run: () => void api.openTerminal(folder).catch(say) },
+              { id: 'reveal', label: revealLabel, run: () => void api.reveal(folder).catch(say) },
+            ]),
       ],
     });
   const entryMenu = (at: Point, entry: Entry | null) => {
@@ -585,11 +744,41 @@ export function App({ start }: { start: Start }) {
         { id: 'folder', label: 'Open its folder', run: () => go(folderOf(entry)) },
         { id: 'open-elsewhere', label: 'Open with its usual program', run: () => openElsewhere(entry) },
         { id: 'copy-path', label: 'Copy the path', startsGroup: true, run: () => copyPath(entry) },
-        { id: 'reveal', label: revealLabel, run: () => reveal(entry) },
+        ...(isRemote(entry.path) ? [] : [{ id: 'reveal', label: revealLabel, run: () => reveal(entry) }]),
         { id: 'forget', label: 'Take out of this list', startsGroup: true, run: () => setRecent((now) => now.filter((one) => one.path !== entry.path)) },
       ],
     });
   };
+  const groupMenu = (at: Point, group: TabGroup) =>
+    setMenu({
+      at,
+      actions: [
+        { id: 'open', label: 'Open in place of these tabs', run: () => showGroup(group) },
+        { id: 'add', label: 'Add to these tabs', run: () => putTabs(addGroup(tabsRef.current, group)) },
+        { id: 'window', label: 'Open in a new window', run: () => toNewWindow(group) },
+        {
+          id: 'save',
+          label: 'Save these tabs in it',
+          startsGroup: true,
+          run: () => {
+            groups.replace(group.id, tabsRef.current);
+            setToast({ text: `“${group.name}” has these tabs now.`, action: ['Undo', () => groups.replace(group.id, group.tabs)] });
+          },
+        },
+        { id: 'rename', label: 'Rename…', run: () => setNaming(group) },
+        {
+          id: 'delete',
+          label: 'Delete the group',
+          startsGroup: true,
+          isDanger: true,
+          run: () => {
+            const place = groups.groups.findIndex((one) => one.id === group.id);
+            groups.remove(group.id);
+            setToast({ text: `The group “${group.name}” is deleted. Its files and folders are not touched.`, action: ['Undo', () => groups.bringBack(group, place)] });
+          },
+        },
+      ],
+    });
   const tabMenu = (at: Point, id: number) => {
     const one = tabs.all.find((each) => each.id === id);
     if (!one) return;
@@ -600,6 +789,7 @@ export function App({ start }: { start: Start }) {
         { id: 'new-tab', label: 'New tab', run: newTab },
         { id: 'duplicate-tab', label: 'Duplicate', isOff: one.kind === 'file', run: () => change({ do: 'duplicate', id }) },
         { id: 'pin-tab', label: one.isPinned ? 'Unpin the tab' : 'Pin the tab', run: () => change({ do: 'pin', id }) },
+        { id: 'save-group', label: 'Save all tabs as a group…', run: () => setNaming('new') },
         { id: 'window', label: 'Move to a new window', isOff: tabs.all.length < 2, run: () => toWindow(id) },
         { id: 'copy-path', label: 'Copy the path', isOff: !place, run: () => place && copyText(place) },
         { id: 'close', label: 'Close', startsGroup: true, run: () => change({ do: 'close', id }) },
@@ -624,6 +814,11 @@ export function App({ start }: { start: Start }) {
     go(folder);
     const now = tabsRef.current.all.find(({ id }) => id === tabsRef.current.active);
     if (chosen && now?.kind === 'folder') select(idOf(now.id, now.active), [chosen]);
+  };
+  showAsked.current = (asked) => {
+    if (asked.what === 'settings') return setFront('settings');
+    setFront(null);
+    showIn(folderOf(asEntry(asked.path)), asked.path);
   };
 
   return (
@@ -665,6 +860,23 @@ export function App({ start }: { start: Start }) {
               onOpenFiles={pickFiles}
               onShowSettings={() => setFront('settings')}
               onMenu={placeMenu}
+              servers={{
+                list: (
+                  <ServerList
+                    servers={remote.servers}
+                    path={path}
+                    dropTarget={dropIn('sidebar')}
+                    onGo={(to, where) => {
+                      remote.again();
+                      go(to, where);
+                    }}
+                    onMenu={(at, server) => setMenu({ at, actions: serverMenu(server, { onGo: go, onChange: () => remote.change(server), onRemove: () => remote.remove(server), onCopyText: copyText }) })}
+                    onAdd={() => remote.add()}
+                  />
+                ),
+                onAdd: () => remote.add(),
+              }}
+              groups={groups.groups.length ? <GroupList groups={groups.groups} onOpen={showGroup} onWindow={toNewWindow} onMenu={groupMenu} onMove={groups.move} /> : undefined}
               more={tags.tags.some(({ id }) => tags.all(id).length) ? <TagList tags={tags} onShow={setShownTag} /> : undefined}
             />
           )}
@@ -707,6 +919,7 @@ export function App({ start }: { start: Start }) {
                                 onMenu={entryMenu}
                                 dropTarget={dropIn(id)}
                                 onProblem={say}
+                                groups={groups.groups.length ? <GroupCards groups={groups.groups} onOpen={showGroup} onWindow={toNewWindow} onMenu={groupMenu} /> : undefined}
                               />
                             ) : (
                               <FolderPane
@@ -723,6 +936,7 @@ export function App({ start }: { start: Start }) {
                                 onBack={() => change({ do: 'back' })}
                                 onForward={() => change({ do: 'forward' })}
                                 onGo={goTo}
+                                onAddress={(text) => goToText(text, pane.path!)}
                                 onOpen={open}
                                 isActive={isActive}
                                 onActive={() => !isActive && change({ do: 'pane', at: i })}
@@ -738,7 +952,11 @@ export function App({ start }: { start: Start }) {
                                 actions={actions}
                                 onMenu={(at, entry) => {
                                   menuAt.current = at;
-                                  setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
+                                  // What was just clicked is selected first: the menu is about that, and not about the file before.
+                                  requestAnimationFrame(() => {
+                                    catchUpRef.current();
+                                    setMenu({ at, ids: entry ? FOR_ENTRY : FOR_FOLDER });
+                                  });
                                 }}
                                 onProblem={say}
                                 dropTarget={dropIn(id)}
@@ -860,13 +1078,15 @@ export function App({ start }: { start: Start }) {
             }}
           />
         )}
-        {front === 'palette' && <Palette actions={actions.filter(({ id }) => id !== 'palette')} places={[...places, ...drives, ...pinned.map((folder) => ({ name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, path: folder }))]} onGo={(to) => goTo(to)} onClose={() => setFront(null)} />}
+        {front === 'palette' && <Palette actions={actions.filter(({ id }) => id !== 'palette')} places={[...places, ...drives, ...pinned.map((folder) => ({ name: nameOf(folder), path: folder })), ...remote.servers]} onGo={(to) => goTo(to)} onClose={() => setFront(null)} />}
         {front === 'find-everywhere' && (
           <FindEverywhere
             onOpen={(entry) => {
               setFront(null);
               if (entry.isFolder) go(entry.path);
-              else openAll([entry]);
+              else if (canShow(entry.name)) openAll([entry]);
+              // It was chosen by its name: a program starts, and all else opens with its usual one.
+              else open([entry]);
             }}
             onShow={(entry) => {
               setFront(null);
@@ -914,9 +1134,27 @@ export function App({ start }: { start: Start }) {
               showIn(folder, chosen);
             }}
             onTrash={(paths) => void work.trash(paths)}
+            onDuplicates={(folder) => {
+              setMeasured(null);
+              setDoubled([folder]);
+            }}
             onMenu={entryMenu}
             onClose={() => setMeasured(null)}
             onProblem={say}
+          />
+        )}
+        {doubled && (
+          <DuplicateFiles
+            paths={doubled}
+            settings={settings}
+            isMac={isMac}
+            onGo={(folder, chosen) => {
+              setDoubled(null);
+              showIn(folder, chosen);
+            }}
+            onTrash={(paths) => void work.trash(paths)}
+            onMenu={entryMenu}
+            onClose={() => setDoubled(null)}
           />
         )}
         {shownTag !== null && (
@@ -934,7 +1172,10 @@ export function App({ start }: { start: Start }) {
             onClose={() => setShownTag(null)}
           />
         )}
+        {naming && <GroupsDialog groups={groups.groups} tabs={tabs.all} group={naming === 'new' ? null : naming} onDone={nameGroup} />}
+        {tidied !== null && <TidyDialog folder={tidied} isMac={isMac} tags={tags} onRun={work.tidy} onPickFolder={() => api.pickFolder().catch(() => null)} onClose={() => setTidied(null)} />}
         <NearbyAsk onProblem={say} />
+        {start.isHidden && <ComesForward />}
         {sent && (
           <NearbyPanel
             paths={sent}
@@ -946,8 +1187,9 @@ export function App({ start }: { start: Start }) {
             onProblem={say}
           />
         )}
-        {menu && <Menu at={menu.at} actions={'ids' in menu ? pickActions(actions, menu.ids) : menu.actions} onClose={() => setMenu(null)} />}
+        {menu && ('ids' in menu ? <SteadyMenu at={menu.at} all={actions} ids={menu.ids} onClose={() => setMenu(null)} /> : <Menu at={menu.at} actions={menu.actions} onClose={() => setMenu(null)} />)}
         {work.dialog}
+        {remote.dialog}
         {hasUpdatePage && (
           <UpdatePage
             key={newer.version}

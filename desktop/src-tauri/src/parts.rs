@@ -98,6 +98,21 @@ impl Finder {
                 return found;
             }
         }
+        // A path that starts nowhere leads from the folder itself: `../parts/wheel.usd`.
+        if !Path::new(stored).is_absolute() && !above.is_empty() {
+            let mut place = folder.to_path_buf();
+            let is_there = above.iter().all(|piece| match *piece {
+                "." => true,
+                ".." => place.pop(),
+                piece => {
+                    place.push(piece);
+                    true
+                }
+            });
+            if let Some(found) = is_there.then(|| self.in_folder(&place, name)).flatten() {
+                return Some(found);
+            }
+        }
         // Around this assembly before anything that was learnt from others: a project can be there in two copies.
         if let Some((found, learnt)) = self.follow(above, name, folder) {
             let mut moves = self.moves.lock().unwrap();
@@ -314,8 +329,27 @@ mod tests {
         let find = |stored: &str| finder.find(stored, &assembly, &index).map(|part| part.entry.path);
         assert_eq!(find(r"W:\Work\Customer\job\CAD\Parts\New\bolt.ipt"), Some(bolt));
         assert_eq!(find(r"\\server\cad\Library\Norm\DIN\nut.ipt"), Some(library));
-// Gone from there: then the one beside the assembly, as CAD programs do.
+        // Gone from there: then the one beside the assembly, as CAD programs do.
         assert_eq!(find(r"W:\Work\Customer\job\CAD\Parts\Old\bolt.ipt"), Some(beside));
+    }
+
+    #[test]
+    fn follows_a_path_from_the_folder_itself() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let scene = file(root.join("car/scene/main.usda"));
+        let wheel = file(root.join("car/parts/wheel.usd"));
+        // One with the same folder and name is below the scene.
+        let other = file(root.join("car/scene/parts/wheel.usd"));
+        let data = file(root.join("car/scene/data/main.bin"));
+        let finder = Finder::default();
+        let index = Index::new(root.join("kept"));
+        let find = |stored: &str| finder.find(stored, &scene, &index).map(|part| part.entry.path);
+        assert_eq!(find("../parts/wheel.usd"), Some(wheel));
+        assert_eq!(find("./parts/wheel.usd"), Some(other.clone()));
+        assert_eq!(find("parts/wheel.usd"), Some(other));
+        assert_eq!(find("data/main.bin"), Some(data));
+        assert_eq!(find("../parts/gone.usd"), None);
     }
 
     #[test]

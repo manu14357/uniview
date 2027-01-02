@@ -5,10 +5,11 @@ import { dragOut } from '../drag';
 import type { Entry } from '../entry';
 import { canShow, type Group } from '../kinds';
 import type { FolderPaneHandle, FolderPaneProps } from '../props';
+import { canSearchBelow } from '../remote/address';
 import { parseSearch, tagged } from '../state/filter';
 import { TagsContext } from '../tags';
 import { isTyping as isTypingIn } from '../state/keys';
-import { arrange } from '../state/order';
+import { arrange, thenOf } from '../state/order';
 import { NOTHING, select, selectAll, selectBox, selectOthers, selectSameKind, stillThere, type Selection } from '../state/selection';
 import { useFolder } from '../state/useFolder';
 import { useSearch } from '../state/useSearch';
@@ -72,7 +73,7 @@ const isKnown = ({ isFolder, name }: Entry) => isFolder || canShow(name);
 
 /** A folder: where it is, what can be done with it, and its files in one of five views. */
 export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function FolderPane(props, ref) {
-  const { id, path, separator, theme, settings, onSettings, onView, history, onBack, onForward, onGo, isActive, onActive, isPinned, onPin, wanted, renaming, cut, actions, onProblem, dropTarget } = props;
+  const { id, path, separator, theme, settings, onSettings, onView, history, onBack, onForward, onGo, onAddress, isActive, onActive, isPinned, onPin, wanted, renaming, cut, actions, onProblem, dropTarget } = props;
   const [words, setWords] = useState('');
   const [group, setGroup] = useState<Group | null>(null);
   /** With those that are gone or left out: `selection` is without them. */
@@ -108,14 +109,16 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
   const { listing, problem, isLoading } = useFolder(id, path, settings, turn);
   const { sizes, measure: measureSizes, stop: stopSizes } = useSizes();
   const query = useMemo(() => (words.trim() ? parseSearch(words) : null), [words]);
-  const isSearch = settings.searchesBelow && query !== null && isEnough(query);
+  const isSearch = settings.searchesBelow && canSearchBelow(path) && query !== null && isEnough(query);
   const search = useSearch(path, isSearch ? query : null, settings, turn);
   // Until the folders below have answered, what fits in this one is there at once.
   const found = isSearch ? search.found : null;
 
   const { view: viewKind, sort, isReversed, group: grouping, gridSize } = props.view;
+  const second = thenOf(props.view);
+  const [thenSort, isThenReversed] = [second?.sort, second?.isReversed ?? false];
   // The same object as long as nothing in it changes: with another one all files would be put in order again.
-  const view = useMemo<ViewState>(() => ({ view: viewKind, sort, isReversed, group: grouping, gridSize }), [viewKind, sort, isReversed, grouping, gridSize]);
+  const view = useMemo<ViewState>(() => ({ view: viewKind, sort, isReversed, then: thenSort && { sort: thenSort, isReversed: isThenReversed }, group: grouping, gridSize }), [viewKind, sort, isReversed, thenSort, isThenReversed, grouping, gridSize]);
   // The columns are folders, and what a search finds comes from many.
   const shownKind = found && viewKind === 'columns' ? 'details' : viewKind;
 
@@ -129,7 +132,7 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
   const visible = useMemo(() => (showsOthers || isWall ? matching : matching.filter(isKnown)), [matching, showsOthers, isWall]);
   const showable = useMemo(() => (isWall ? visible.filter(isOnWall) : visible), [visible, isWall]);
   const shown = useMemo(() => (group ? showable.filter((entry) => !entry.isFolder && groupOf(entry) === group) : showable), [showable, group]);
-  const sortingSizes = sort === 'size' || grouping === 'size' ? sizes : undefined;
+  const sortingSizes = sort === 'size' || thenSort === 'size' || grouping === 'size' ? sizes : undefined;
   // Of the settings only these two have to do with the order.
   const sections = useMemo(() => (isWall ? arrangeWall : arrange)(shown, view, settings, sortingSizes), [shown, isWall, view, settings.foldersFirst, showsOthers, sortingSizes]); // eslint-disable-line react-hooks/exhaustive-deps
   const order = useMemo(() => (sections.length === 1 ? sections[0].entries : sections.flatMap((section) => section.entries)), [sections]);
@@ -448,7 +451,7 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
   }, [measureSizes]);
   // What is counted for a folder that nobody looks at only keeps the drive busy.
   useEffect(() => stopSizes, [path, stopSizes]);
-  const showsSizes = sort === 'size' || grouping === 'size' || viewKind === 'grid' || (viewKind === 'details' && settings.columns.includes('size'));
+  const showsSizes = sort === 'size' || thenSort === 'size' || grouping === 'size' || viewKind === 'grid' || (viewKind === 'details' && settings.columns.includes('size'));
   const isCounting = settings.countsFolders && showsSizes;
   const listed = listing && !listing.isArchive ? listing.entries : NONE;
   useEffect(() => {
@@ -572,6 +575,7 @@ export const FolderPane = forwardRef<FolderPaneHandle, FolderPaneProps>(function
             onBack={onBack}
             onForward={onForward}
             onGo={onGo}
+            onText={onAddress}
             showMenu={showMenu}
           />
           <SearchBox field={searchField} words={words} onWords={setWords} isBelow={settings.searchesBelow} onBelow={(searchesBelow) => onSettings({ searchesBelow })} onLeave={leaveSearch} showMenu={showMenu} />

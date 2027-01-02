@@ -17,15 +17,30 @@ fn file(style: Style, container: impl Fn(&Streams) -> Vec<u8>) -> Vec<u8> {
     ])
 }
 
-fn files() -> [Vec<u8>; 3] {
-    [file(Style::Packed, newer), file(Style::Packed, |s| compound(s, 512, true)), file(Style::Plain, |s| compound(s, 4096, false))]
+/// A part and its uses of others as older versions write them, without meshes.
+fn early() -> Vec<u8> {
+    let rows = (1..=4).flat_map(|k| early_row(false, [7, k], Some(60 + k), false));
+    let objects = [early_row(true, [7, 1], Some(60), false), rows.collect()].concat();
+    let place = [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let parts = [early_names(false, &["Top.prt", "Bolt.prt"]), early_placed(false, None, "pc1", place)].concat();
+    newer(&vec![("UG_PART/Other", vec![0]), ("UG_PART/UG_PART", [objects, parts, shapes(&[exact(7, [1, 2, 3, 4])], false)].concat())])
+}
+
+fn files() -> [Vec<u8>; 4] {
+    [file(Style::Packed, newer), file(Style::Packed, |s| compound(s, 512, true)), file(Style::Plain, |s| compound(s, 4096, false)), early()]
+}
+
+fn open(file: &[u8]) {
+    if uniview_nx::read(file).is_err_and(|error| error.to_string().starts_with("NEEDS_EXACT:")) {
+        let _ = uniview_parasolid::read(&uniview_nx::exact_part(file));
+    }
 }
 
 #[test]
 fn survives_files_that_are_cut_short() {
     for file in files() {
         for end in (0..file.len()).step_by(7) {
-            let _ = uniview_nx::read(&file[..end]);
+            open(&file[..end]);
         }
     }
 }
@@ -37,7 +52,7 @@ fn survives_wrong_bytes() {
             for value in [0, 1, 0x80, 0xff] {
                 let mut broken = file.clone();
                 broken[at] = value;
-                let _ = uniview_nx::read(&broken);
+                open(&broken);
             }
         }
     }

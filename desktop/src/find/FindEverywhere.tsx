@@ -1,8 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { api } from '../api';
 import { Modal } from '../around/Modal';
 import type { Entry } from '../entry';
+import { plainName } from '../icon/kind';
 import { SearchIcon } from '../icons';
 import { folderOf } from '../paths';
 import { parseSearch } from '../state/filter';
@@ -20,11 +21,22 @@ export interface FindEverywhereProps {
   onOpen: (entry: Entry) => void;
   /** Shows it in its folder. */
   onShow: (entry: Entry) => void;
-  /** Comes after `onClose`: a menu cannot lie over this. */
-  onMenu: (at: Point, entry: Entry) => void;
+  /** Comes after `onClose`: a menu cannot lie over this. Without it there is no menu. */
+  onMenu?: (at: Point, entry: Entry) => void;
   onClose: () => void;
   onProblem: (cause: unknown) => void;
+  /** What the field is for, in place of files alone. */
+  label?: string;
+  /** Puts more to what was found, or in another order. */
+  arrange?: (text: string, found: readonly Entry[]) => Entry[];
+  /** How something is named, if not by its file and its folder. */
+  inWords?: (entry: Entry) => { name?: string; place?: string };
+  /** Something to say that has nothing to do with what is typed. */
+  note?: string;
 }
+
+const NOTHING: readonly Entry[] = [];
+const AS_IT_IS: NonNullable<FindEverywhereProps['inWords']> = () => ({});
 
 /** As high as `.find-row` is in find.css. */
 const ROW = 48;
@@ -40,12 +52,14 @@ interface RowProps {
   count: number;
   words: string;
   isActive: boolean;
+  inWords: NonNullable<FindEverywhereProps['inWords']>;
   onPoint: (place: number) => void;
   onChoose: (place: number, isShown: boolean) => void;
   onMenu: (place: number, at: Point) => void;
 }
 
-const Row = memo(function Row({ entry, place, count, words, isActive, onPoint, onChoose, onMenu }: RowProps) {
+const Row = memo(function Row({ entry, place, count, words, isActive, inWords, onPoint, onChoose, onMenu }: RowProps) {
+  const { name = plainName(entry), place: where } = inWords(entry);
   const [about, setAbout] = useState(entry);
   useEffect(() => {
     setAbout(entry);
@@ -81,21 +95,24 @@ const Row = memo(function Row({ entry, place, count, words, isActive, onPoint, o
         onMenu(place, { x: event.clientX, y: event.clientY });
       }}
     >
-      <Badge name={entry.name} isFolder={entry.isFolder} />
+      <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
       <span className="find-names">
-        <span className="find-name">{marked(entry.name, words).map(({ text, isFound }, at) => (isFound ? <mark key={at}>{text}</mark> : <span key={at}>{text}</span>))}</span>
-        <span className="find-folder">{folderOf(entry)}</span>
+        <span className="find-name">{marked(name, words).map(({ text, isFound }, at) => (isFound ? <mark key={at}>{text}</mark> : <span key={at}>{text}</span>))}</span>
+        <span className="find-folder">{where ?? folderOf(entry)}</span>
       </span>
-      <span className="find-about">
-        <span>{about.modified && !about.isFolder ? formatSize(about.size) : ''}</span>
-        <span>{formatDate(about.modified)}</span>
-      </span>
+      {/* Of a program only its entry in a menu is known. */}
+      {where === undefined && (
+        <span className="find-about">
+          <span>{about.modified && !about.isFolder ? formatSize(about.size) : ''}</span>
+          <span>{formatDate(about.modified)}</span>
+        </span>
+      )}
     </div>
   );
 });
 
 /** A field over the window that finds every file on the disks of this computer by its name. */
-export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem }: FindEverywhereProps) {
+export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem, label = 'Find a file on this computer', arrange, inWords = AS_IT_IS, note }: FindEverywhereProps) {
   const [text, setText] = useState(lastText);
   /** By its path: the list can change while it is looked at. Empty for the first one. */
   const [chosen, setChosen] = useState('');
@@ -103,7 +120,8 @@ export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem }: F
   /** Enter was pressed while it still looks: whether the folder is wanted. */
   const early = useRef<boolean | null>(null);
   const { found, isSearching, problem, state } = useFind(text);
-  const entries = found?.entries ?? [];
+  const all = found?.entries ?? NOTHING;
+  const entries = useMemo(() => (arrange ? arrange(text, all) : all), [arrange, text, all]);
   const { ref, onScroll, from, to, offset, total, show } = useRows(entries.length, { width: 0, height: ROW });
   const at = Math.min(Math.max(entries.findIndex(({ path }) => path === chosen), 0), entries.length - 1);
   const isOff = state?.isOn === false;
@@ -131,7 +149,7 @@ export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem }: F
   };
   const openMenu = (place: number, point: Point) => {
     const entry = entries[place];
-    if (entry) leave(() => onMenu(point, entry));
+    if (entry && onMenu) leave(() => onMenu(point, entry));
   };
   // The rows are only drawn again when something in them changes.
   const latest = useRef({ choose, openMenu, entries, at });
@@ -195,8 +213,8 @@ export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem }: F
             aria-expanded={entries.length > 0}
             aria-controls="find-list"
             aria-activedescendant={at >= from && at < to ? `find-${at}` : undefined}
-            aria-label="Find a file on this computer"
-            placeholder="Find a file on this computer"
+            aria-label={label}
+            placeholder={label}
             spellCheck={false}
             autoComplete="off"
             value={text}
@@ -215,7 +233,7 @@ export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem }: F
           <div role="presentation" style={{ height: total }}>
             <div role="presentation" style={{ transform: `translateY(${offset}px)` }}>
               {entries.slice(from, to).map((entry, row) => (
-                <Row key={entry.path} entry={entry} place={from + row} count={entries.length} words={words} isActive={from + row === at} {...forRows} />
+                <Row key={entry.path} entry={entry} place={from + row} count={entries.length} words={words} isActive={from + row === at} inWords={inWords} {...forRows} />
               ))}
             </div>
           </div>
@@ -227,6 +245,11 @@ export function FindEverywhere({ onOpen, onShow, onMenu, onClose, onProblem }: F
               Turn it on
             </button>
           </div>
+        )}
+        {note && (
+          <p className="palette-nothing" role="alert">
+            {note}
+          </p>
         )}
         {problem && <p className="palette-nothing">{problem}</p>}
         {found && !entries.length && !problem && (

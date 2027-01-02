@@ -24,6 +24,8 @@ pub enum Slot {
     Solid(u32),
     /// A shell (514) outside a solid.
     Shell(u32),
+    /// Curves that no surface has.
+    Curves(Vec<u32>),
 }
 
 /// What became of the slots.
@@ -34,6 +36,8 @@ pub struct Built {
     /// Faces in the file, and of them those that could not be read.
     pub faces: usize,
     pub lost: usize,
+    /// Loose curves that could be read.
+    pub curves: usize,
     /// Surface or curve types this reader does not know, found in faces.
     pub unknown: Vec<u16>,
 }
@@ -144,6 +148,7 @@ impl<'a> Builder<'a> {
                         part.piece.ends().into_iter().for_each(&mut grow);
                     }
                 }
+                Slot::Curves(_) => {}
                 Slot::Solid(entity) | Slot::Shell(entity) => {
                     for list in builder.vertex_lists(*entity) {
                         let p = iges.params(list);
@@ -162,6 +167,7 @@ impl<'a> Builder<'a> {
         builder.tolerance = if resolution > 0.0 { resolution.clamp(size * 1e-8, size * 1e-5) } else { size * 1e-7 };
         builder.near = (builder.tolerance * 20.0).max(size * 1e-5);
         let mut shells = Vec::with_capacity(slots.len());
+        let mut curves = 0;
         for (slot, faces) in slots.iter().zip(pending) {
             builder.shape.body();
             shells.push(match slot {
@@ -172,6 +178,10 @@ impl<'a> Builder<'a> {
                     Vec::new()
                 }
                 Slot::Solid(entity) => builder.solid(*entity),
+                Slot::Curves(entities) => {
+                    curves += entities.iter().filter(|entity| builder.wire(**entity)).count();
+                    Vec::new()
+                }
                 Slot::Shell(entity) => {
                     let m = builder.geometry.own(*entity);
                     builder.shell(*entity, &m, [0; 4]);
@@ -179,7 +189,35 @@ impl<'a> Builder<'a> {
                 }
             });
         }
-        Built { shape: builder.shape, shells, faces: builder.faces, lost: builder.lost, unknown: builder.unknown }
+        Built { shape: builder.shape, shells, faces: builder.faces, lost: builder.lost, curves, unknown: builder.unknown }
+    }
+
+    /// Adds a curve without a surface. False if there is nothing to draw.
+    fn wire(&mut self, entity: u32) -> bool {
+        let iges = self.iges;
+        let (mut pieces, mut matrix, mut curve) = (Vec::new(), Matrix::IDENTITY, entity);
+        if iges.kind(entity) == 142 {
+            // A curve on a surface also says where it runs in space.
+            matrix = self.geometry.own(entity);
+            curve = iges.pointer(token(iges.params(entity), 3));
+        }
+        if self.geometry.curve(curve, &matrix, &mut pieces).is_err() {
+            return false;
+        }
+        let mut any = false;
+        for piece in pieces {
+            let ends = piece.ends();
+            if !ends.iter().flatten().all(|c| c.is_finite()) {
+                continue;
+            }
+            let [from, to] = piece.range;
+            let ends = ends.map(|end| self.shape.vertex(end));
+            let curve = self.shape.curve(piece.curve);
+            let edge = self.shape.edge(Edge { curve, ends, reversed: from > to, range: Some([from, to]) });
+            self.shape.wire(edge);
+            any = true;
+        }
+        any
     }
 
     fn lose(&mut self, lost: Lost) {

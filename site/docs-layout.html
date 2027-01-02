@@ -1,0 +1,23 @@
+<div class="docs wrap">
+  <div class="side">
+    <button class="find-docs" type="button" data-search>{{icon search}}<span>Search the docs</span><kbd>/</kbd></button>
+    <details class="menu">
+      <summary>All pages</summary>
+      <nav aria-label="Documentation">
+{{menu}}
+      </nav>
+    </details>
+  </div>
+  <main id="content" class="doc">
+    <header>
+      {{group}}
+      <h1>{{title}}</h1>
+      <p class="lead">{{description}}</p>
+    </header>
+    {{here}}
+    <div class="prose">
+{{content}}
+    </div>
+    {{steps}}
+  </main>
+</div>

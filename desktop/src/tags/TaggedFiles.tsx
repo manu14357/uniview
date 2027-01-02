@@ -2,6 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Modal } from '../around/Modal';
 import { nameOf } from '../around/places';
 import { useLooks } from '../basket/looks';
+import { plainName } from '../icon/kind';
 import { CloseIcon, RevealIcon } from '../icons';
 import { folderOf } from '../paths';
 import { formatSize, plural } from '../state/formats';
@@ -76,8 +77,8 @@ function Files({ tags, tag, paths, onOpen, onShow }: { tags: Tags; tag: Tag; pat
             return (
               <div key={path} className="tags-row" role="listitem" data-at={from + place} data-gone={isGone || undefined} title={isGone ? look.problem : path} style={{ height: ROW }}>
                 <button type="button" className="tags-open" disabled={isGone} onClick={() => onOpen(path)}>
-                  <Badge name={entry.name} isFolder={entry.isFolder} />
-                  <span className="tags-name">{entry.name}</span>
+                  <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
+                  <span className="tags-name">{plainName(entry)}</span>
                   <span className="tags-place">{folderOf(entry)}</span>
                   <span className="tags-about">{isGone ? 'Not found' : !look ? '' : entry.isFolder ? 'Folder' : formatSize(entry.size)}</span>
                 </button>

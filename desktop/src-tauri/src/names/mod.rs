@@ -5,6 +5,7 @@
 //! and only wait for the short moments in which a folder is put into the table.
 
 mod about;
+mod below;
 mod disks;
 mod hunt;
 mod kept;
@@ -25,6 +26,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::folders::Entry;
 use crate::scan::Query;
 use about::Hit;
+pub use below::{First, Later};
 use hunt::Hunt;
 use news::News;
 use table::{Change, Names};
@@ -156,6 +158,8 @@ pub struct Everywhere {
     is_on: AtomicBool,
     is_ready: AtomicBool,
     is_walking: AtomicBool,
+    /// The names were compared with the disks, and all changes since then were heard.
+    is_sure: AtomicBool,
     updated: AtomicU64,
     /// Counts the searches: a new one ends the one before.
     search_turn: AtomicU64,
@@ -204,6 +208,7 @@ impl Everywhere {
             is_on: AtomicBool::new(is_on),
             is_ready: AtomicBool::new(false),
             is_walking: AtomicBool::new(false),
+            is_sure: AtomicBool::new(false),
             updated: AtomicU64::new(0),
             search_turn: AtomicU64::new(0),
             keeper_turn: AtomicU64::new(0),
@@ -250,6 +255,7 @@ impl Everywhere {
         let old = std::mem::take(&mut *self.names.write().unwrap());
         drop(old);
         self.is_ready.store(false, Ordering::Relaxed);
+        self.is_sure.store(false, Ordering::Relaxed);
         self.updated.store(0, Ordering::Relaxed);
         let file = self.file();
         if file.exists() {
@@ -334,6 +340,7 @@ impl Everywhere {
                 }
                 (is_lost, is_again) = (false, false);
                 compared = Some(Instant::now());
+                self.is_sure.store(hears_all, Ordering::Relaxed);
             }
             let heard = self.news.wait(if is_lost { REST } else { KEEP });
             if !goes_on() {
@@ -342,6 +349,9 @@ impl Everywhere {
             is_again |= heard.is_again;
             // A disk that tells nothing is compared now and then.
             is_lost |= heard.is_lost || heard.is_deaf || (!hears_all && compared.is_none_or(|time| time.elapsed() >= KEEP));
+            if is_lost || is_again {
+                self.is_sure.store(false, Ordering::Relaxed);
+            }
             if heard.is_deaf {
                 // The old one first: two would tell everything twice.
                 drop(watcher.take());
@@ -352,6 +362,7 @@ impl Everywhere {
                 self.updated.store(since_1970().as_millis() as u64, Ordering::Relaxed);
                 teller.after(TELL_SELDOM);
             }
+            self.news.done();
             self.repack();
             if kept.elapsed() >= KEEP && self.names.read().unwrap().changes >= MANY_CHANGES {
                 self.keep(whole);
@@ -359,6 +370,7 @@ impl Everywhere {
             }
         }
         self.is_walking.store(false, Ordering::Relaxed);
+        self.is_sure.store(false, Ordering::Relaxed);
     }
 
     /// Takes the names from the last time. Gives when all folders were read last, in seconds since 1970.
@@ -563,6 +575,15 @@ mod tests {
 
             let new = write(root.join("jobs/43/new plan.dwg"));
             until("a new folder was not seen", || found(&all, "new plan") == [new.clone()]);
+
+            // In its own folder a file is found as soon as it is there, heard of or not.
+            let newest = write(root.join("jobs/43/newest.dwg"));
+            let below = all.search_below(&root.join("jobs"), &words("newest"), false, 10, &|| false).unwrap();
+            let items = below.later.and_then(|later| later.finish(&|| false)).map_or(below.items, |(items, _)| items);
+            assert_eq!(items.iter().map(|item| root.join("jobs").join(&item.name)).collect::<Vec<_>>(), [newest.clone()]);
+            fs::remove_file(newest).unwrap();
+            // And once it was heard of, the names are good for folders of any size.
+            until("the names are not sure", || all.is_sure.load(Ordering::Relaxed));
 
             fs::remove_file(&plan).unwrap();
             until("a file is still there", || all.state().names == 7);

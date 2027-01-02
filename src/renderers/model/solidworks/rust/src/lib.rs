@@ -6,10 +6,13 @@
 
 mod assembly;
 pub mod bytes;
+pub mod commands;
 pub mod compound;
 pub mod container;
+pub mod curves;
 mod display;
 mod exact;
+mod explode;
 mod faces;
 mod inflate;
 mod looks;
@@ -19,6 +22,7 @@ pub mod shaded;
 mod testing;
 #[cfg(test)]
 mod tests;
+mod sketches;
 mod tree;
 mod window;
 
@@ -49,7 +53,10 @@ impl std::error::Error for ReadError {}
 
 const NOT_SOLIDWORKS: ReadError = ReadError("This file is not a SolidWorks part or assembly, or it is damaged.");
 const DRAWING: ReadError = ReadError("This is a SolidWorks drawing. Rename it to .slddrw to open it.");
-const NO_BODY: ReadError = ReadError("This SolidWorks file has no bodies to show. It may hold only sketches.");
+const NO_BODY: ReadError = ReadError("This SolidWorks part has no bodies to show, and no sketches that are on display.");
+const NO_PARTS: ReadError = ReadError("This SolidWorks assembly holds no parts.");
+const UNKNOWN_PARTS: ReadError =
+    ReadError("This SolidWorks assembly has neither a display mesh nor a list of its parts that can be read. Open it in SolidWorks and save it again.");
 /// The exact shape is read instead.
 const NO_MESH: ReadError = ReadError("This SolidWorks file has no display mesh to show.");
 const NOT_WHOLE: ReadError = ReadError("The display mesh in this SolidWorks file is not complete.");
@@ -63,9 +70,34 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     }
     let version = file.display_version().unwrap_or(ANY_VERSION);
     match shown(&file, version) {
-        Err(NO_MESH | NOT_WHOLE) => exact::read(&file, new_scene(version)),
+        // Nothing may be on display because all bodies are hidden, or because the
+        // mesh was left out when the file was saved.
+        Err(NO_MESH | NOT_WHOLE | NO_BODY) => match exact::read(&file, new_scene(version)) {
+            Err(NO_BODY) => without_bodies(&file, version),
+            scene => scene,
+        },
         scene => scene,
     }
+}
+
+/// What a file without any shape has to show: the sketches of a part.
+fn without_bodies(file: &Container, version: u32) -> Result<Scene, ReadError> {
+    // The data of a configuration starts with its class, such as moRouteAssembly_c.
+    // Each part that an assembly uses is a reference in it.
+    let data = file.stream("Contents", "Config-0").unwrap_or_default();
+    let has = |class: &[u8], end: usize| bytes::find(&data, class, 0, end.min(data.len())).is_some();
+    if has(b"Assembly_c", 32) {
+        return Err(if has(b"moReference_c", data.len()) { UNKNOWN_PARTS } else { NO_PARTS });
+    }
+    let lines = sketches::lines(&file.stream("Contents", "DisplayLists").ok_or(NO_BODY)?, version);
+    if lines.is_empty() {
+        return Err(NO_BODY);
+    }
+    let mut scene = new_scene(version);
+    let mesh = scene.add_mesh(Mesh { edges: Some(lines), ..Mesh::default() });
+    scene.add_node(Node { meshes: vec![mesh], ..Node::new("Sketches", None) });
+    scene.notes.push("This part has no bodies. Its sketches are shown.".into());
+    Ok(scene)
 }
 
 /// The scene from the display mesh.

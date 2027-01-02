@@ -3,6 +3,7 @@ import { CloudIcon, DesktopIcon, DiskIcon, DocumentsIcon, DownloadsIcon, FolderI
 import { formatSize } from '../state/formats';
 import type { Drive } from '../types';
 import { MusicIcon, StickIcon, VideosIcon } from './icons';
+import { PhoneIcon } from '../remote/icons';
 import { freeShare, roomOf } from './places';
 
 const ICONS: Record<string, (props: { size?: number }) => ReactNode> = {
@@ -17,6 +18,7 @@ const ICONS: Record<string, (props: { size?: number }) => ReactNode> = {
   disk: DiskIcon,
   removable: StickIcon,
   network: NetworkIcon,
+  phone: PhoneIcon,
 };
 
 export function PlaceIcon({ kind, size = 18 }: { kind: string; size?: number }) {

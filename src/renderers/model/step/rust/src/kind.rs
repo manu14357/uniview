@@ -42,6 +42,7 @@ kinds! {
     ConnectedEdgeSet = "CONNECTED_EDGE_SET",
     ConnectedFaceSet = "CONNECTED_FACE_SET",
     ConnectedFaceSubSet = "CONNECTED_FACE_SUB_SET",
+    ConstructiveGeometry = "CONSTRUCTIVE_GEOMETRY_REPRESENTATION",
     ContextShape = "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION",
     ContextStyledItem = "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM",
     ConversionUnit = "CONVERSION_BASED_UNIT",
@@ -61,7 +62,6 @@ kinds! {
     ExternalId = "APPLIED_EXTERNAL_IDENTIFICATION_ASSIGNMENT",
     Extrusion = "SURFACE_OF_LINEAR_EXTRUSION",
     Face = "FACE",
-    FaceBasedModel = "FACE_BASED_SURFACE_MODEL",
     FaceSurface = "FACE_SURFACE",
     FacetedBrep = "FACETED_BREP",
     GeometricCurveSet = "GEOMETRIC_CURVE_SET",
@@ -152,9 +152,11 @@ kinds! {
 // A digest has one more bit beside the kind.
 const _: () = assert!(KINDS.len() <= 128);
 
-/// The short names that ISO 10303 gives long ones. Siemens NX writes files with
-/// only these when asked for small ones.
-const SHORT_NAMES: &[(&str, Kind)] = &[
+/// Other names of the same kinds: one that is read in the same way as another,
+/// and the short names that ISO 10303 gives long ones. Siemens NX writes files
+/// with only these when asked for small ones.
+const MORE_NAMES: &[(&str, Kind)] = &[
+    ("FACE_BASED_SURFACE_MODEL", Kind::ShellBasedModel),
     ("ADVFC", Kind::AdvancedFace),
     ("AX1PLC", Kind::Axis1),
     ("A2PL3D", Kind::Axis2),
@@ -275,7 +277,7 @@ fn slot(name: &[u8]) -> usize {
 impl Names {
     pub fn new() -> Self {
         let mut slots = vec![(&b""[..], Kind::Other); SLOTS];
-        for (name, kind) in NAMES.iter().chain(SHORT_NAMES) {
+        for (name, kind) in NAMES.iter().chain(MORE_NAMES) {
             let mut at = slot(name.as_bytes());
             while !slots[at].0.is_empty() {
                 at = (at + 1) % SLOTS;
@@ -304,7 +306,7 @@ mod tests {
     #[test]
     fn every_name_is_found() {
         let names = Names::new();
-        for (name, kind) in NAMES.iter().chain(SHORT_NAMES) {
+        for (name, kind) in NAMES.iter().chain(MORE_NAMES) {
             assert_eq!(names.find(name.as_bytes()), *kind);
         }
         assert_eq!(names.find(b"CIRCLES"), Kind::Other);

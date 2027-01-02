@@ -1,7 +1,7 @@
 import type { DragEvent } from 'react';
 import type { Entry } from '../entry';
+import { isPale, plainName } from '../icon/kind';
 import { kindOf } from '../kinds';
-import { lookOf } from '../look/what';
 import { formatDate, formatSize } from '../state/formats';
 import { endingAt } from '../state/names';
 import type { Column, Settings } from '../state/settings';
@@ -55,7 +55,7 @@ export function attributesOf({ id, entry, index, count, left, top, width, height
     'data-odd': index % 2 === 1 || undefined,
     'data-cut': isCut || undefined,
     'data-hidden': entry.isHidden || undefined,
-    'data-dim': lookOf(entry) === 'facts' || undefined,
+    'data-dim': isPale(entry) || undefined,
     'data-naming': naming !== null || undefined,
     'data-drop': entry.isFolder ? entry.path : undefined,
     'data-target': isTarget || undefined,
@@ -66,7 +66,11 @@ export function attributesOf({ id, entry, index, count, left, top, width, height
   } as const;
 }
 
-export const shownName = ({ name, isFolder }: Entry, showsExtensions: boolean) => (showsExtensions ? name : name.slice(0, endingAt(name, isFolder)));
+export function shownName(entry: Entry, showsExtensions: boolean): string {
+  const name = plainName(entry);
+  // What is before the ending of a shortcut is all name, also with a dot in it.
+  return showsExtensions || name !== entry.name ? name : name.slice(0, endingAt(name, entry.isFolder));
+}
 
 /** The name with the tags behind it, or the field that changes it. */
 export function Name({ entry, look, naming, className }: { entry: Entry; look: Look; naming: Naming | null; className: string }) {
@@ -91,7 +95,7 @@ export function Picture({ entry, look }: { entry: Entry; look: Look }) {
   if (look.hasThumbnails) return <Tile entry={entry} theme={look.theme} />;
   return (
     <span className="tile tile-kind">
-      <Badge name={entry.name} isFolder={entry.isFolder} size="large" />
+      <Badge name={entry.name} isFolder={entry.isFolder} size="large" of={entry} />
     </span>
   );
 }

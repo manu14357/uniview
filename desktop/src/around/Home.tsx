@@ -2,8 +2,10 @@ import type { MouseEvent, ReactNode } from 'react';
 import { dragOut } from '../drag';
 import type { Entry } from '../entry';
 import { ClockIcon, FolderIcon, LogoIcon, OpenIcon, PinIcon } from '../icons';
+import { plainName } from '../icon/kind';
 import { kindOf } from '../kinds';
 import type { HomeProps } from '../props';
+import { isRemote } from '../remote/address';
 import { formatSize } from '../state/formats';
 import { Badge, Tile } from '../Tile';
 import type { DriveKind } from '../types';
@@ -12,10 +14,10 @@ import { folderEntry, isOnNetwork, nameOf, openers } from './places';
 import './around.css';
 
 const MOST_RECENT = 12;
-const DRIVE_WORDS: Record<DriveKind, string> = { disk: 'Drive', removable: 'Removable drive', network: 'Network drive' };
+const DRIVE_WORDS: Record<DriveKind, string> = { disk: 'Drive', removable: 'Removable drive', network: 'Network drive', phone: 'Phone or camera' };
 
 /** The first page: where files are, and those that were open of late. */
-export function Home({ places, drives, pinned, recent, theme, settings, onGo, onOpen, onOpenFiles, onOpenFolder, onForgetRecent, onMenu, onProblem, dropTarget }: HomeProps) {
+export function Home({ places, drives, pinned, recent, theme, settings, onGo, onOpen, onOpenFiles, onOpenFolder, onForgetRecent, onMenu, onProblem, dropTarget, groups }: HomeProps) {
   const own = places.filter(({ kind }) => !/^(disk|removable|network)$/.test(kind));
   const menuFor = (entry: Entry) => ({
     onContextMenu: (event: MouseEvent) => {
@@ -30,7 +32,7 @@ export function Home({ places, drives, pinned, recent, theme, settings, onGo, on
       <span>{name}</span>
     </button>
   );
-  const hasPicture = ({ path }: Entry) => settings.hasThumbnails && (settings.networkThumbnails || !isOnNetwork(path, drives));
+  const hasPicture = ({ path }: Entry) => !isRemote(path) && settings.hasThumbnails && (settings.networkThumbnails || !isOnNetwork(path, drives));
   return (
     <div
       className="home"
@@ -92,6 +94,8 @@ export function Home({ places, drives, pinned, recent, theme, settings, onGo, on
           </section>
         )}
 
+        {groups}
+
         {recent.length > 0 && (
           <section aria-labelledby="home-recent">
             <div className="home-title">
@@ -109,10 +113,10 @@ export function Home({ places, drives, pinned, recent, theme, settings, onGo, on
                     <Tile entry={entry} theme={theme} />
                   ) : (
                     <span className="tile tile-kind">
-                      <Badge name={entry.name} isFolder={false} size="large" />
+                      <Badge name={entry.name} isFolder={false} size="large" of={entry} />
                     </span>
                   )}
-                  <span className="card-name">{entry.name}</span>
+                  <span className="card-name">{plainName(entry)}</span>
                   <span className="card-about">
                     {kindOf(entry.name).label} · {formatSize(entry.size, settings.sizes)}
                   </span>

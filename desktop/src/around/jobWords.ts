@@ -21,11 +21,13 @@ function aboutOf(job: Job, count: number, isMac: boolean): string {
       return `${files} to ${binOf(isMac)}`;
     case 'delete':
       return place ? `${files} from ${place}` : files;
+    case 'tidy':
+      return place ? `${files} in ${place}` : files;
   }
 }
 
-const DOING: Record<Job['kind'], string> = { copy: 'Copying', move: 'Moving', trash: 'Moving', delete: 'Deleting', extract: 'Extracting', pack: 'Packing' };
-const DONE: Record<Job['kind'], string> = { copy: 'Copied', move: 'Moved', trash: 'Moved', delete: 'Deleted', extract: 'Extracted', pack: 'Packed' };
+const DOING: Record<Job['kind'], string> = { copy: 'Copying', move: 'Moving', trash: 'Moving', delete: 'Deleting', extract: 'Extracting', pack: 'Packing', tidy: 'Tidying up' };
+const DONE: Record<Job['kind'], string> = { copy: 'Copied', move: 'Moved', trash: 'Moved', delete: 'Deleted', extract: 'Extracted', pack: 'Packed', tidy: 'Tidied up' };
 
 /** What a job does, or did: `Copying 1,204 files to Parts`, `Copied 1,204 files in 842 ms`. */
 export function titleOf(job: Job, isMac: boolean): string {

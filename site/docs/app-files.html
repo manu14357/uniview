@@ -1,0 +1,73 @@
+<!--
+title: Working with files
+description: Copy, move, undo, delete, rename many files at once, tidy up folders and find duplicates.
+group: Desktop app
+order: 40
+-->
+<p>After this page you can copy, rename and delete many files at once, and you know how to take it back.</p>
+
+<h2 id="copy">Copying and moving</h2>
+<p><kbd>Ctrl+C</kbd> copies, <kbd>Ctrl+X</kbd> cuts, <kbd>Ctrl+V</kbd> pastes, also to and from other programs. Or drag files onto a folder, a tab, a drive or a place in the sidebar, and choose whether to copy or to move them. <kbd>Ctrl+D</kbd> makes a copy beside the file.</p>
+<p>When it takes longer, a panel in the corner shows how far it is. You can pause it or cancel it, and go on working.</p>
+<ul>
+  <li>A copy that fails or is cancelled leaves no half file behind.</li>
+  <li>When you move files to another drive, the original is deleted only after the copy is complete.</li>
+  <li>If you want, each copy is read again and compared with the original. Turn it on in the <a href="app-settings.html#copying">settings</a>: <strong>Check each copy</strong>.</li>
+</ul>
+<p>On our laptop with a built-in SSD and an antivirus program, 1,000 small files were copied in 0.7 to 0.9 seconds.</p>
+<h3 id="paste">A picture or a text becomes a file</h3>
+<p>Copy a picture or a text in any program, go to a folder and press <kbd>Ctrl+V</kbd>. UniView makes a file from it, such as <code>Picture 2027-01-02 09.05.png</code> or <code>Text 2027-01-02 09.05.txt</code>. If the text is nothing but the address of a web page, it becomes a link that opens the page.</p>
+<h2 id="same-name">When a name is taken</h2>
+<figure><img src="../img/app/question.webp" alt="The question about two files of the same name, with size and date of both"><figcaption>You see which of both is newer and which is larger.</figcaption></figure>
+<p>The app asks: <strong>Replace</strong>, <strong>Skip</strong>, or <strong>Keep both</strong>; then the new one gets a number behind its name. Tick <strong>Do this for all</strong> to answer once for all files. Nothing is replaced without your answer, unless you set that in the settings.</p>
+
+<h2 id="undo">Undo and redo</h2>
+<p><kbd>Ctrl+Z</kbd> takes back the last thing that was done to files: renaming, moving, copying, a new folder, unpacking, or putting files into the Recycle Bin. <kbd>Ctrl+Y</kbd> does it again. The last 100 steps are kept until the app is closed.</p>
+<p>Three things cannot be undone: files that were deleted for good, files that were replaced, and on a Mac, files that went to the Trash. Take those out of the Trash yourself.</p>
+
+<h2 id="delete">Deleting</h2>
+<table>
+  <thead><tr><th>Keys</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>Delete</kbd></td><td>The files go to the Recycle Bin, or the Trash on a Mac. You can take them back from there.</td></tr>
+    <tr><td><kbd>Shift+Delete</kbd></td><td>The files are deleted for good, on every drive. The app asks first.</td></tr>
+  </tbody>
+</table>
+<div class="note warn"><strong>Network drives, <a href="app-servers-and-phones.html">servers and phones</a> have no Recycle Bin.</strong> What you delete there is gone, for everybody who uses it. So the app always asks first. It also asks before it moves files away on such a drive, as long as you do not turn that off.</div>
+
+<h2 id="rename">Renaming many files</h2>
+<figure><img src="../img/app/rename.webp" alt="A list of files with their old and new names"><figcaption>All new names are shown before anything is changed.</figcaption></figure>
+<p><kbd>F2</kbd> renames one file. <kbd>Tab</kbd> then goes on to the next one. For several, select them and press <kbd>F2</kbd>:</p>
+<ul>
+  <li><strong>Find and replace</strong> a piece of all names, also with a regular expression.</li>
+  <li><strong>A new name</strong> from pieces: <code>{name}</code> is the name it has now, <code>{number}</code> counts up, <code>{date}</code> is the day it was last changed, and <code>{ext}</code> is the ending.</li>
+  <li><strong>Letters</strong>: all small, all large, or each word with a large letter.</li>
+</ul>
+<p>For example, <code>{date} pump {number}</code> makes “2026-05-12 pump 01”. A name that is taken or not allowed is marked. Either all files are renamed or none, and one <kbd>Ctrl+Z</kbd> takes it back.</p>
+<h2 id="tidy">Tidying up a folder with rules</h2>
+<figure><img src="../img/app/tidy.webp" alt="Rules for a folder that tidy it up"><figcaption>Rules for the folder Downloads.</figcaption></figure>
+<p>Right-click the empty space in a folder, such as Downloads, and choose <strong>Tidy up…</strong> Begin with a ready-made rule, such as “Downloads by kind” or “Pictures by month”, or make your own. A rule says two things:</p>
+<table>
+  <thead><tr><th>Which files</th><th>What happens with them</th></tr></thead>
+  <tbody>
+    <tr><td>By name, ending, kind, size, or how long ago they were changed or created. Folders only if you ask for them.</td><td>Move them to a folder, sort them into folders below this one, rename them, give them a colour tag, or put them into the Recycle Bin</td></tr>
+  </tbody>
+</table>
+<p>Folders can be made from pieces: <code>Documents/{year}</code> puts a file of 2026 into <code>Documents/2026</code>. There are also <code>{month}</code>, <code>{day}</code>, <code>{kind}</code>, <code>{ext}</code> and <code>{first letter}</code>. If several rules fit a file, the first one counts.</p>
+<p>A rule does nothing by itself. First you see all that would happen, and you can untick what should stay. Nothing is replaced, and one <kbd>Ctrl+Z</kbd> takes all of it back. Only on a Mac, files that went to the Trash have to be taken out there. The rules stay with the folder for the next time.</p>
+<div class="note warn">Use it for loose files. An assembly may not find parts that were moved away from it.</div><h2 id="duplicates">Finding duplicate files</h2>
+<figure><img src="../img/app/duplicates.webp" alt="Groups of files with the same content, each with one that stays"><figcaption>In each group one file stays. It cannot be ticked.</figcaption></figure>
+<p>Right-click a folder, or the empty space in one, and choose <strong>Find duplicate files…</strong> UniView compares what is in the files, not their names. The groups that take the most room come first.</p>
+<ol>
+  <li>Choose which one stays in all groups: the oldest, the newest, the one with the shortest path, or the one in a certain folder. A click on the name of a folder in the list does the last one. You can choose differently in each group.</li>
+  <li>Take the tick from copies that you want to keep as well.</li>
+  <li>Move the ticked copies to the Recycle Bin. Before this, each copy is compared once more, byte by byte, with the one that stays. If something has changed, it stays.</li>
+</ol>
+<p>On a network drive, the app asks before it begins, because many files have to be read there. Files that are only in the cloud are left out.</p>
+<div class="note warn">Two equal files can both be needed, such as a part in two projects or a file that belongs to a program. Look at the folders before you delete.</div>
+<h2 id="more">More</h2>
+<ul>
+  <li><a href="app-folders.html#basket">The basket</a> collects files from several folders.</li>
+  <li><a href="app-archives.html">Archives</a>: packing and unpacking.</li>
+  <li><a href="app-folders.html#room">What takes the room</a> on a drive.</li>
+</ul>

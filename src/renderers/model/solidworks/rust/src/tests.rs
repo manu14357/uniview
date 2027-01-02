@@ -268,6 +268,66 @@ fn meshes_the_exact_shape_of_parts_without_a_display_mesh() {
     assert_eq!(read(&compound).unwrap().meshes.len(), 1);
 }
 
+#[test]
+fn reads_files_from_before_2007() {
+    let old = |stream: &[u8]| {
+        let packed = explode::literals(stream);
+        Bytes::default().u32s(&[packed.len() as u32]).raw(&packed).0
+    };
+    let parts = [old(BOX), old(b"PS\0\0 TRANSMIT FILE (deltas)")].concat();
+    let scene = read(&compound(&[("Config-0-Partition", "Contents", &parts)])).unwrap();
+    assert_eq!((scene.nodes.len(), scene.meshes.len()), (1, 1));
+    let display = compound(&[("DisplayLists__Zip", "Contents", &explode::literals(&two_bodies()))]);
+    assert_eq!(read(&display).unwrap().meshes.len(), 2);
+    let damaged = [old(BOX), old(&BOX[..BOX.len() / 2])].map(|data| compound(&[("Config-0-Partition", "Contents", &data[..data.len() / 2])]));
+    assert!(damaged.iter().all(|file| read(file).is_err()));
+}
+
+/// The sketch of a part as drawing commands: a line, a dimension that is not
+/// known, a circle and a curve.
+fn sketch(version: u32) -> Vec<u8> {
+    let style = |b: Bytes| b.u32s(&[78, 12, 0]).u16(1).zeros(4).u32s(&[u32::MAX, 0]).text("CONTINUOUS");
+    let list = Bytes::default().zeros(40).u16(12).u32s(&[0x3c, 9, 5, 5]).zeros(if version < 7000 { 22 } else { 26 });
+    let note = list.u32s(&[48, 29, 200, 1, 1, 0, 0, 0, 0, 1, 0]).text("").u32s(&[80, 4]).f64s(&[9.0; 6]).raw(&[0]).u32s(&[36, 30]).zeros(28);
+    let line = style(note).u32s(&[80, 4]).f64s(&[0.0, 0.0, 0.0, 0.0, 0.01, 0.0]).raw(&[0]);
+    let circle = style(line.u32s(&[99, 77]).zeros(50)).u32s(&[160, 2]).f64s(&[0.01, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]).zeros(4);
+    let curve = style(circle).u32s(&[112, 5, 3]).f64s(&[0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.02, 0.01, 0.005]);
+    // Newer ones have one more number after a curve.
+    style(curve.zeros(if version < 7000 { 0 } else { 4 })).u32s(&[56, 1]).f64s(&[0.0; 3]).zeros(8).zeros(99).0
+}
+
+#[test]
+fn shows_the_sketches_of_a_part_without_bodies() {
+    for version in [6000, 11000] {
+        let name = format!("_DL_VERSION_{version}/Stamp");
+        let file = |config: &[u8]| block_file(&[("ModelStamps", &[]), (&name, &[0]), ("Contents/Config-0", config), ("Contents/DisplayLists", &sketch(version))]);
+        let scene = read(&file(&Bytes::default().class("moPart_c").0)).unwrap();
+        assert_eq!((scene.nodes.len(), &*scene.nodes[0].name, scene.notes.len()), (1, "Sketches", 1));
+        let [line, circle, curve] = &scene.meshes[0].edges.as_ref().unwrap()[..] else { panic!() };
+        assert_eq!(line, &[[0.0; 3], [0.0, 10.0, 0.0]]);
+        assert!(circle.len() > 50 && circle.iter().all(|p| (p[0].hypot(p[1]) - 10.0).abs() < 1e-9));
+        assert_eq!(curve, &[[0.0; 3], [10.0, 0.0, 0.0], [20.0, 10.0, 5.0]]);
+        assert_eq!(read(&file(&Bytes::default().class("moAssembly_c").0)).unwrap_err(), NO_PARTS);
+    }
+    // Wherever it is damaged, it ends without a panic.
+    let whole = sketch(11000);
+    for at in 0..whole.len() {
+        sketches::lines(&whole[..at], 11000);
+        let mut damaged = whole.clone();
+        damaged[at] = 0xff;
+        sketches::lines(&damaged, 11000);
+    }
+}
+
+#[test]
+fn shows_an_assembly_whose_only_part_is_suppressed() {
+    let tree = r#"<swModel id="6"><swReference swName="Bolt" swReferenceNumber="1" swModelRef="4" swSuppressed="YES"/></swModel><swConfiguration swModelRef="6"/>"#;
+    let data = Bytes::default().zeros(8).use_of("Bolt-1@Top", [0.0; 3], "C:\\w\\Bolt.SLDPRT").first_body(1, 1).square(0.0).after_face(|b| b.u16(0)).zeros(200);
+    let file = block_file(&[("ModelStamps", &[]), ("_DL_VERSION_9000/Stamp", &[0]), ("swXmlContents/COMPINSTANCETREE", tree.as_bytes()), ("Contents/DisplayLists", &data.0)]);
+    let scene = read(&file).unwrap();
+    assert_eq!((scene.meshes.len(), &*scene.nodes[1].name, scene.nodes[1].missing.as_ref()), (1, "Bolt-1", None));
+}
+
 const TREE: &str = r#"<swFile id="1" swPath="a.sldasm"/><swFile id="2" swPath="C:\w\Bolt.SLDPRT"/><swFile id="3" swPath="C:\w\Nut.SLDPRT"/>
     <swModel id="4" swFileRef="2"/><swModel id="5" swFileRef="3"/><swModel id="6" swFileRef="1">
     <swReference id="7" swName="Bolt" swReferenceNumber="1" swModelRef="4" swConfigurationName="Default" swTransform="1 0 0 0 0 1 0 0 0 0 1 0 0.001 0 0 1"/>
@@ -308,6 +368,17 @@ fn shows_the_parts_an_assembly_keeps_and_names_the_others() {
     ]);
     let names: Vec<_> = read(&file).unwrap().nodes.into_iter().map(|node| node.name).collect();
     assert_eq!(names, ["Assembly", "Bolt-1", "Bolt-2", "Nut-1"]);
+}
+
+#[test]
+fn shows_a_part_that_is_missing_in_the_list_but_not_a_suppressed_one() {
+    let part = |data: Bytes, path: &str, file: &str, x| data.use_of(path, [0.0; 3], file).first_body(1, 1).square(x).after_face(|b| b.u16(0)).after_body("Body", |b| b.u16(0)).zeros(16);
+    let data = part(Bytes::default(), "Bolt-1@Top", "C:\\w\\Bolt.SLDPRT", 0.0);
+    let data = part(part(data, "Pin-1@Top", "C:\\w\\Pin.SLDPRT", 1.0), "Nut-1@Top", "C:\\w\\Nut.SLDPRT", 2.0);
+    let tree = TREE.replace(r#"swName="Nut""#, r#"swSuppressed="YES" swName="Nut""#).replace(r#"swReferenceNumber="2""#, r#"swReferenceNumber="2" swSuppressed="YES""#);
+    let file = block_file(&[("ModelStamps", &[]), ("_DL_VERSION_12000/Stamp", &[0]), ("Contents/DisplayLists", &data.0), ("swXmlContents/COMPINSTANCETREE", tree.as_bytes())]);
+    let names: Vec<_> = read(&file).unwrap().nodes.into_iter().map(|node| node.name).collect();
+    assert_eq!(names, ["Assembly", "Bolt-1", "Pin-1"]);
 }
 
 /// An assembly of SolidWorks 2019 with this display data.
@@ -448,5 +519,5 @@ fn asks_for_the_parts_of_an_assembly_without_a_mesh() {
     let nodes: Vec<_> = scene.nodes.iter().map(|node| (&*node.name, node.missing.as_deref())).collect();
     assert_eq!(nodes, [("clamp", None), ("pin-1", Some("pin.sldprt")), ("pin-1", Some("pin.sldprt")), ("plate-1", Some("plate.sldprt"))]);
     // Without that list there is nothing to show.
-    assert_eq!(read(&compound(&[("Config-0", "Contents", &assembly([0; 3]))])).err(), Some(NO_BODY));
+    assert_eq!(read(&compound(&[("Config-0", "Contents", &assembly([0; 3]))])).err(), Some(UNKNOWN_PARTS));
 }

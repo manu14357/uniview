@@ -14,6 +14,9 @@ pub struct Place {
 /// The steps that place a prim, the last one of the list done first.
 pub fn place(stage: &Stage, prim: u32, unit: f64) -> Place {
     let mut result = Place { placement: IDENTITY, alone: false };
+    if !stage.can_move(prim) {
+        return result;
+    }
     for name in stage.value(prim, "xformOpOrder").map(|v| v.words()).unwrap_or_default() {
         if name == "!resetXformStack!" {
             result = Place { placement: IDENTITY, alone: true };

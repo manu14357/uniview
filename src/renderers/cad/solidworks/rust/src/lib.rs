@@ -5,8 +5,7 @@
 //! Nothing is computed from the models, which a drawing only refers to. This is
 //! known for files since SolidWorks 2008; of older ones the preview is shown.
 
-mod commands;
-mod curves;
+use uniview_solidworks::{commands, curves};
 mod document;
 mod fill;
 mod grey;

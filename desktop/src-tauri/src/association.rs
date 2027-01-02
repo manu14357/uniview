@@ -21,13 +21,29 @@ pub enum State {
 /// For the installer and the uninstaller, which start the app for this: `Some` when that was all to do.
 pub fn from_installer(word: Option<&str>) -> Option<bool> {
     match word {
-        Some("--register") => Some(set(true).is_ok()),
+        Some("--register") => {
+            follow();
+            Some(set(true).is_ok())
+        }
         // After an update, which can know more kinds of files.
         #[cfg(windows)]
-        Some("--register-again") => Some(matches!(state(), State::Off) || set(true).is_ok()),
-        Some("--unregister") => Some(set(false).is_ok()),
+        Some("--register-again") => {
+            follow();
+            Some(matches!(state(), State::Off) || set(true).is_ok())
+        }
+        Some("--unregister") => {
+            // All of them, also when one fails.
+            let done = [set(false), crate::win_e::set(false), crate::login::set(false)];
+            Some(done.iter().all(Result::is_ok))
+        }
         _ => None,
     }
+}
+
+/// What the user turned on goes on with the app where it is installed now.
+fn follow() {
+    crate::win_e::follow();
+    crate::login::follow();
 }
 
 #[cfg(windows)]

@@ -1,5 +1,7 @@
 import type { DragEvent } from 'react';
 import { api } from './api';
+import { isRemote } from './remote/address';
+import { dragFar } from './remote/farDrag';
 
 const WIDTH = 176;
 const PICTURE = 96;
@@ -39,6 +41,7 @@ export function dragOut(event: DragEvent<HTMLElement>, name: string, paths: stri
   event.preventDefault();
   if (isOut) return;
   isOut = true;
+  if (paths.some(isRemote)) return dragFar(paths, () => (isOut = false));
   const picture = event.currentTarget.querySelector<HTMLCanvasElement>('.tile canvas');
   api
     .dragOut(paths, pictureOf(name, picture, document.documentElement.dataset.theme === 'dark'))

@@ -36,7 +36,8 @@ const DRAWING: ReadError = ReadError("This is an Autodesk Inventor drawing. Rena
 const PRESENTATION: ReadError =
     ReadError("This is an Autodesk Inventor presentation. Only parts, assemblies and drawings can be shown.");
 const DAMAGED: ReadError = ReadError("This Inventor file is damaged: the data that it draws from cannot be read.");
-const NO_BODY: ReadError = ReadError("This Inventor file has no bodies to show. It may hold only sketches.");
+const NO_BODY: ReadError = ReadError("This Inventor part has no bodies to show, only things like sketches or settings.");
+const NO_PARTS: ReadError = ReadError("This Inventor assembly holds no parts.");
 /// The viewer knows the mark at the front and opens the file with the slower
 /// engine, which reads the exact shape.
 const NO_MESH: ReadError =
@@ -89,7 +90,7 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         }
         add_parts(&mut scene, root, &file, placed, cut, &stream, document.as_ref());
         if scene.nodes.len() == 1 && scene.mesh_count() == 0 && scene.notes.is_empty() {
-            scene.notes.push("This assembly holds no parts.".into());
+            return Err(NO_PARTS);
         }
     } else if bodies.is_empty() {
         return Err(if has_shape(&file) { NO_MESH } else { NO_BODY });

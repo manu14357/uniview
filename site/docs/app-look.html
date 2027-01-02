@@ -1,0 +1,58 @@
+<!--
+title: Looking at files
+description: Quick look, preview, comparing two files, CAD models with their parts, and the properties of files.
+group: Desktop app
+order: 50
+-->
+<p>After this page you can look into nearly every file without the program that made it, and compare two of them.</p>
+
+<h2 id="quick-look">Quick look</h2>
+<p>Select a file and press <kbd>Space</kbd>. It is shown large over the window. <kbd>Space</kbd> or <kbd>Esc</kbd> closes it, the arrow keys go to the file before and the next one, and <kbd>Enter</kbd> opens it in a tab.</p>
+<figure><img src="../img/app/quicklook.webp" alt="A 3D model in the quick look, over the list of files"><figcaption>A 3D model can be turned, measured and taken apart here too.</figcaption></figure>
+<table>
+  <thead><tr><th>File</th><th>What you see</th></tr></thead>
+  <tbody>
+    <tr><td>3D models, drawings, PDF, Office files, images, emails</td><td>The viewer with all its tools. See the <a href="../formats.html">list of formats</a>.</td></tr>
+    <tr><td>Videos and sound</td><td>A player. <kbd>K</kbd> plays and stops, <kbd>M</kbd> turns the sound off, <kbd>L</kbd> plays again and again, <kbd>F</kbd> fills the screen.</td></tr>
+    <tr><td>Source code and CNC programs</td><td>Text in colours with line numbers. <kbd>Ctrl+F</kbd> finds in it.</td></tr>
+    <tr><td>Archives and folders</td><td>What is inside. A click on a folder goes into it.</td></tr>
+    <tr><td>All others</td><td>Kind, size and dates</td></tr>
+  </tbody>
+</table>
+<p>Whether a video plays depends on its format: your system has to know it. Usual MP4 files with H.264 work.</p>
+
+<h2 id="preview">The preview beside the files</h2>
+<p><kbd>Alt+P</kbd> shows or hides a preview at the right. It follows what you select. Drag its edge to make it wider.</p>
+
+<h2 id="tabs">A file in a tab</h2>
+<p><kbd>Enter</kbd> or a double-click opens a file in a tab. <kbd>Ctrl+Page Down</kbd> goes to the next file of the folder, and <kbd>Ctrl+Page Up</kbd> to the one before. The toolbar and the keys of the viewer are explained under <a href="toolbar-and-keys.html">Toolbar, mouse and keys</a>.</p>
+
+<h2 id="compare">Comparing</h2>
+<figure><img src="../img/app/compare.webp" alt="Two versions of a text side by side with the changed lines marked"><figcaption>Two texts, line by line.</figcaption></figure>
+<p><strong>Two files:</strong> select both and press <kbd>Space</kbd>. Texts are compared line by line, and buttons go from one difference to the next. Two pictures can lie over each other, with a slider between them. Other files are shown side by side. The app also says whether both have the same content.</p>
+<p><strong>Two folders:</strong> open them in <a href="app-folders.html#panes">two panes</a> and press <kbd>Shift+F2</kbd>. You see which files are only at one side, newer at one side, different or the same, and you can copy what is missing. This goes by size and time; what is inside of folders is not compared.</p>
+
+<h2 id="parts">Assemblies and their parts</h2>
+<p>An assembly stores the full paths of the computer that saved it. UniView looks for the parts in this order, without searching through folders:</p>
+<ol>
+  <li>at the stored path, also through a network drive: <code>W:\job</code> can be <code>\\server\work\job</code>;</li>
+  <li>for the stored folders below each folder above the assembly, below the folders that an Inventor project file (<code>.ipj</code>) there names, such as the Content Center, and on the drives of the computer. So <code>W:\job\Parts\bolt.ipt</code> is found as <code>A:\Archive\job\Parts\bolt.ipt</code>;</li>
+  <li>where other parts of the same project have moved to;</li>
+  <li>beside the assembly, by the name alone.</li>
+</ol>
+<p>If parts are still missing, the button with their number shows which ones. <strong>Find them on my drives</strong> searches all drives. This happens only when you click it. The app then keeps the names and places of the CAD files it saw, on this computer, so that the next search is quick. Parts that were found by their name alone are marked “by name”, because another file can have the same name.</p>
+
+<h2 id="measure">Measuring</h2>
+<p>The ruler in the toolbar of a model shows its size and the diameters of its main holes. Click one or two edges, holes or faces for lengths, distances and angles. See <a href="measuring.html">Measuring a 3D model</a> for how exact this is.</p>
+
+<h2 id="properties">Properties</h2>
+<p><kbd>Ctrl+I</kbd> in the tab of a file shows what the file says of itself, with a search:</p>
+<ul>
+  <li>part number, material, designer and custom properties of SolidWorks, Inventor, Solid Edge and AutoCAD files;</li>
+  <li>title, author and dates of Office and PDF documents, STEP, IGES and glTF files and emails;</li>
+  <li>size, camera and date of photos.</li>
+</ul>
+<p>The properties window of your system opens with <kbd>Alt+Enter</kbd>.</p>
+
+<h2 id="send">Into another program</h2>
+<p>Drag a file from the list into a mail, a chat, a folder or your CAD program. It gets a copy. In the tab of a file, the button <strong>Send</strong> does the same. For an assembly it can also pack all its parts into one ZIP file, with their folders. This file is deleted when the app starts again. It tells you if parts are missing.</p>

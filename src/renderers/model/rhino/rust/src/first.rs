@@ -5,10 +5,11 @@
 use std::rc::Rc;
 
 use uniview_brep::{Curve, NurbsCurve, NurbsSurface, Shape, Surface};
-use uniview_model::{Node, Scene};
+use uniview_model::{Mesh, Node, Scene};
 
 use crate::archive::Reader;
 use crate::document::millimetres;
+use crate::model::points_of;
 use crate::loose::{Joins, Loose, LooseEdge, LooseFace};
 use crate::shapes::whole_knots;
 use crate::solid::mesh_bodies;
@@ -34,7 +35,7 @@ const MOST_PARTS: usize = 1 << 16;
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let mut scale = 1.0;
-    let mut solids = Vec::new();
+    let (mut solids, mut lines) = (Vec::new(), Vec::new());
     let (mut unread, mut curves, mut points, mut others) = (0, 0, 0, 0);
     for chunk in Reader::new(bytes.get(32..).unwrap_or_default(), false).chunks() {
         match chunk.code {
@@ -43,7 +44,10 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
                 Some(solid) => solids.push(solid),
                 None => unread += 1,
             },
-            CURVE => curves += 1,
+            CURVE => match data_of(chunk.body, CURVE).and_then(curve).and_then(|(curve, [from, to])| points_of(&curve, from, to, 1.0)) {
+                Some(line) => lines.push(line),
+                None => curves += 1,
+            },
             POINT => points += 1,
             MESH => others += 1,
             code if code >> 16 == OBJECTS => others += 1,
@@ -74,6 +78,11 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         scene.nodes[node as usize].meshes.push(mesh);
         scene.look();
     });
+    if !lines.is_empty() {
+        lines.iter_mut().flatten().flatten().for_each(|v| *v *= scale);
+        let mesh = scene.add_mesh(Mesh { edges: Some(lines), ..Mesh::default() });
+        scene.add_node(Node { meshes: vec![mesh], ..Node::new("Curves", Some(root)) });
+    }
     if scene.mesh_count() == 0 {
         return Err(ReadError::Empty);
     }

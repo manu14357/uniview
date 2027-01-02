@@ -1,0 +1,559 @@
+/* Rules that tidy up a folder, and what they would do. */
+
+.tidy {
+  width: 880px;
+}
+
+.tidy-inner {
+  display: flex;
+  flex-direction: column;
+  height: min(760px, calc(100vh - 34px));
+  overflow: hidden;
+}
+
+.tidy h1 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.tidy h1 svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.tidy h2 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.93em;
+  font-weight: 600;
+}
+
+.tidy-about {
+  margin: 8px 0 14px;
+  color: var(--muted);
+}
+
+.tidy-body {
+  flex: 1;
+  min-height: 0;
+  /* The ring around a field at the edge is not cut off. */
+  margin: 0 -6px;
+  padding: 0 6px 6px;
+  overflow: hidden auto;
+}
+
+.tidy-rules {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tidy-rule {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg);
+}
+
+.tidy-rule-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 12px;
+}
+
+.tidy-rule-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.tidy-rule-open:hover {
+  background: var(--hover);
+}
+
+.tidy-rule-arrow {
+  display: grid;
+  flex: none;
+  color: var(--muted);
+}
+
+.tidy-rule-open[aria-expanded='true'] .tidy-rule-arrow {
+  transform: rotate(90deg);
+}
+
+.tidy-rule-words {
+  display: grid;
+  min-width: 0;
+}
+
+.tidy-rule-words strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tidy-rule-words > span {
+  color: var(--muted);
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+
+.tidy-rule[data-off] .tidy-rule-words {
+  opacity: 0.55;
+}
+
+.tidy-count {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.88em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tidy-count[data-none] {
+  background: var(--hover);
+  color: var(--muted);
+}
+
+.tidy-rule-tools {
+  display: flex;
+  flex: none;
+}
+
+.tidy-rule-tools .tool {
+  width: 28px;
+  height: 28px;
+}
+
+.tidy-down svg {
+  transform: rotate(180deg);
+}
+
+.tidy-edit {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.tidy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 8px;
+  min-width: 0;
+}
+
+/* A field with more lines: the words stay beside its first one. */
+.tidy-row:has(> .tidy-pieces-field, > .tidy-kinds) {
+  align-items: start;
+
+  & > :is(b, span) {
+    line-height: 34px;
+  }
+
+  & > .tidy-kinds {
+    padding-top: 3px;
+  }
+
+  & > .tidy-remove {
+    margin-top: 3px;
+  }
+}
+
+.tidy-row > b {
+  min-width: 34px;
+  font-weight: 650;
+}
+
+.tidy-name {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tidy .tidy-match {
+  padding: 0 5px;
+  font-weight: 650;
+}
+
+.tidy-text {
+  flex: 1 1 150px;
+}
+
+.tidy .tidy-amount {
+  width: 88px;
+}
+
+.tidy-remove {
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+}
+
+.tidy-kinds {
+  display: flex;
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tidy-kind {
+  height: 27px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 0.93em;
+}
+
+.tidy-kind:hover {
+  background: var(--hover);
+}
+
+.tidy-kind[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tidy-kind[data-wrong],
+.tidy .button[data-wrong] {
+  border-color: var(--document);
+}
+
+.tidy-pieces-field {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tidy-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tidy-pieces button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--side);
+  color: var(--accent);
+  font-size: 0.9em;
+  font-weight: 550;
+}
+
+.tidy-pieces button:hover {
+  border-color: var(--border-strong);
+}
+
+.tidy-rename {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 9px 12px;
+  margin-top: 10px;
+  padding-left: 42px;
+}
+
+.tidy-path {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tidy .tidy-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tidy-muted {
+  color: var(--muted);
+}
+
+.tidy-example {
+  margin: 7px 0 0 42px;
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+
+.tidy-wrong {
+  color: var(--document);
+}
+
+.tidy-test > .tidy-wrong {
+  margin: 5px 0 0 42px;
+  font-size: 0.93em;
+}
+
+.tidy-problem {
+  margin: 10px 0 0;
+}
+
+.tidy-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.93em;
+}
+
+.tidy-rule > .tidy-hint {
+  margin: 0;
+  padding: 0 14px 9px 40px;
+  color: var(--drawing);
+}
+
+.tidy-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tidy-below {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.tidy-proposals {
+  display: grid;
+  margin-top: 18px;
+}
+
+.tidy-proposals > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tidy-proposal {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.tidy-proposal:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tidy-proposal:disabled {
+  opacity: 0.6;
+}
+
+.tidy-proposal strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tidy-proposal > span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- What would happen ---------- */
+
+.tidy-heads,
+.tidy-step {
+  display: grid;
+  grid-template-columns: 15px auto minmax(0, 1fr) 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.tidy-heads {
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.93em;
+  font-weight: 600;
+}
+
+.tidy-heads label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tidy-table {
+  position: relative;
+  flex: 1;
+  min-height: 90px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden auto;
+}
+
+.tidy-step:hover {
+  background: var(--hover);
+}
+
+.tidy-step input {
+  pointer-events: none;
+}
+
+.tidy-table:focus-visible .tidy-step[data-at] {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: 8px;
+}
+
+.tidy-lines {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.tidy-lines > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tidy-lines small {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+
+.tidy-lines small[data-wrong] {
+  color: var(--document);
+}
+
+.tidy-sign {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.tidy-sign[data-what='trash'] {
+  color: var(--document);
+}
+
+.tidy-step[data-off] .tidy-lines > span,
+.tidy-step[data-off] .tidy-sign,
+.tidy-step[data-off] .badge {
+  opacity: 0.5;
+}
+
+.tidy-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-right: auto;
+  color: var(--muted);
+}
+
+/* A narrow window: the dialog takes all of it, and the count goes below the words. */
+@media (width < 680px) {
+  .tidy {
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: calc(100vh - 16px);
+  }
+
+  .tidy-inner {
+    height: calc(100vh - 18px);
+    padding: 14px 14px 16px;
+  }
+
+  .tidy-rule-head {
+    flex-wrap: wrap;
+  }
+
+  .tidy-rule-open {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .tidy-count {
+    margin-left: 42px;
+  }
+
+  .tidy-rule-tools {
+    margin-left: auto;
+  }
+
+  .tidy-below {
+    margin-left: 0;
+  }
+
+  .tidy-rename {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    padding-left: 0;
+  }
+
+  .tidy-example,
+  .tidy-test > .tidy-wrong {
+    margin-left: 0;
+  }
+
+  .tidy-step {
+    gap: 7px;
+    padding: 0 8px;
+  }
+
+  .tidy .modal-buttons {
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+
+  .tidy-sum {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) {
+    & .tidy-rule-arrow {
+      transition: transform 0.14s ease-out;
+    }
+
+    & .tidy-edit,
+    & .tidy-proposals,
+    & .tidy-table {
+      animation: appear 0.16s ease-out;
+    }
+
+    & .tidy-proposal,
+    & .tidy-kind {
+      transition:
+        background-color 0.12s ease-out,
+        border-color 0.12s ease-out;
+    }
+  }
+}

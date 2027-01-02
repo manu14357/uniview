@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type DragEvent, type KeyboardEvent } from 're
 import { DownIcon, UnfoldIcon, WarningIcon } from '../around/icons';
 import { dragOut } from '../drag';
 import type { Entry } from '../entry';
+import { plainName } from '../icon/kind';
 import { CloseIcon, CopyIcon, PackIcon, SendIcon } from '../icons';
 import { useKept } from '../kept';
 import { folderOf } from '../paths';
@@ -81,8 +82,8 @@ function List({ entries, looks, onTake, onShow, onProblem }: ListProps) {
                 onClick={() => setChosen(index)}
                 onDoubleClick={() => onShow(entry)}
               >
-                <Badge name={entry.name} isFolder={entry.isFolder} />
-                <span className="basket-name">{entry.name}</span>
+                <Badge name={entry.name} isFolder={entry.isFolder} of={entry} />
+                <span className="basket-name">{plainName(entry)}</span>
                 <span className="basket-place">{folderOf(entry)}</span>
                 {isGone ? (
                   <span className="basket-gone">

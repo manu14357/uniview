@@ -2,7 +2,7 @@ import { nameOf } from '../around/places';
 import { formatLeft, formatMs, formatSize, formatSpeed, plural } from '../state/formats';
 import type { Ask, Known, NearbyState, Other, Transfer } from './api';
 
-export const isGoing = ({ state }: Transfer): boolean => state === 'waiting' || state === 'confirming' || state === 'running';
+export const isGoing = ({ state }: Transfer): boolean => state === 'waiting' || state === 'confirming' || state === 'running' || state === 'broken';
 
 /** `123456` is easier to compare as `123 456`. */
 export const spacedCode = (code: string): string => code.replace(/^(\d{3})(\d{3})$/, '$1 $2');
@@ -20,6 +20,7 @@ export function titleOf(transfer: Transfer): string {
     case 'confirming':
       return `Is it really ${name}?`;
     case 'running':
+    case 'broken':
       return `${isSending ? 'Sending' : 'Receiving'} ${all} ${way}`;
     case 'done':
       return `${isSending ? 'Sent' : 'Received'} ${plural(files, 'file')} ${way} in ${formatMs(transfer.ms)}`;
@@ -43,6 +44,9 @@ export function progressOf({ bytes, allBytes, speed }: Transfer): string {
   const left = speed > 0 ? formatLeft(((allBytes - bytes) / speed) * 1000) : '';
   return [`${formatSize(bytes)} of ${formatSize(allBytes)}`, speed > 0 && formatSpeed(speed), left && bytes < allBytes && `${left} left`].filter(Boolean).join(' · ');
 }
+
+/** `12 of 40 files are here already`, for something that came in part before. Empty when nothing did. */
+export const hereOf = ({ here, files }: Pick<Ask, 'here' | 'files'>, isSending = false): string => (here > 0 ? `${here} of ${plural(files, 'file')} ${files === 1 ? 'is' : 'are'} ${isSending ? 'there' : 'here'} already` : '');
 
 /** `3 files, 1.2 GB` */
 export const amountOf = ({ files, bytes }: Ask): string => (files > 0 ? `${plural(files, 'file')}, ${formatSize(bytes)}` : 'only empty folders');

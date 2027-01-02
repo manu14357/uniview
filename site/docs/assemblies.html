@@ -1,0 +1,95 @@
+<!--
+title: Assemblies and their parts
+description: Show 3D assemblies whose parts are in other files, from picked files, a server or a folder.
+group: Library
+order: 50
+-->
+<p>After this page, an assembly of SolidWorks, Inventor, CATIA, Creo or NX is shown with all its parts, also when each part is in a file of its own.</p>
+<pre><code data-lang="tsx">&lt;UniView
+  file={assemblyFile}
+  resolveFile={(name) =&gt; `/api/projects/42/files/${encodeURIComponent(name)}`}
+/&gt;</code></pre>
+<p>When the assembly needs a part, UniView calls <code>resolveFile</code>. You return the part as a URL, a <code>File</code>, a <code>Blob</code> or bytes, or a promise of one. Return nothing for a part that you do not have: the assembly is then shown without it.</p>
+<table>
+  <thead><tr><th>Argument</th><th>What it is</th></tr></thead>
+  <tbody>
+    <tr><td><code>fileName</code></td><td>The name without folders, such as <code>impeller.ipt</code>.</td></tr>
+    <tr><td><code>part.path</code></td><td>The path as the assembly stores it. This is often the full path on the computer that saved it, such as <code>W:\Projects\Pump\Parts\impeller.ipt</code>.</td></tr>
+  </tbody>
+</table>
+<p>It is called for up to a dozen parts at the same time. The assembly is shown with its first parts, and grows while the others are read. Files that hold all their parts, such as most STEP and JT files, need no <code>resolveFile</code>.</p>
+<p>The same function gives a <code>.gltf</code> file its <code>.bin</code> files, and an OpenUSD scene the files that it builds on. Their <code>path</code> leads from the folder of the opened file, such as <code>../materials/steel.usda</code>. Use it, and not the name alone: in OpenUSD projects many files have the same name in different folders.</p>
+
+<h2 id="picked">All files that the user picked</h2>
+<p>Let people choose the assembly together with its parts, or a whole folder:</p>
+<pre><code data-lang="tsx">import { useState } from 'react';
+import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+export function AssemblyViewer() {
+  const [files, setFiles] = useState&lt;File[]&gt;([]);
+  const assembly = files.find(({ name }) =&gt; /\.(sldasm|iam|catproduct|asm)$/i.test(name));
+  const byName = new Map(files.map((file) =&gt; [file.name.toLowerCase(), file]));
+
+  return (
+    &lt;div&gt;
+      &lt;input type="file" multiple onChange={(event) =&gt; setFiles([...(event.target.files ?? [])])} /&gt;
+      &lt;div style={{ height: 600 }}&gt;
+        &lt;UniView file={assembly} resolveFile={(name) =&gt; byName.get(name.toLowerCase())} /&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p>Compare the names in small letters, because Windows does not care about them. Creo stores versions such as <code>bolt.prt.3</code>, while the assembly asks for <code>bolt.prt</code>: give the newest one.</p>
+
+<h2 id="server">From your server, by the stored path</h2>
+<p>Projects are copied and archived, so a stored path is often out of date while the part still lies beside the assembly. Look in both places:</p>
+<pre><code data-lang="tsx">&lt;UniView
+  file={assemblyUrl}
+  resolveFile={(name, { path }) =&gt;
+    `/api/parts?assembly=${encodeURIComponent(assemblyPath)}&amp;path=${encodeURIComponent(path)}`}
+/&gt;</code></pre>
+<pre><code data-lang="ts">// app/api/parts/route.ts (Next.js): only below folders that you allow
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+
+const ROOTS = ['D:\\Projects'];
+const allowed = (file: string) =&gt; ROOTS.some((root) =&gt; resolve(file).startsWith(root + '\\'));
+
+export async function GET(request: Request) {
+  const query = new URL(request.url).searchParams;
+  const stored = query.get('path') ?? '';
+  const beside = join(dirname(query.get('assembly') ?? ''), basename(stored.replaceAll('\\', '/')));
+  for (const file of [stored, beside]) {
+    if (!allowed(file)) continue;
+    const bytes = await readFile(file).catch(() =&gt; null);
+    if (bytes) return new Response(bytes);
+  }
+  return new Response(null, { status: 404 });
+}</code></pre>
+<div class="note warn">The path comes from a file that somebody gave you. Never read it without a check like <code>allowed</code> above, and ask for a login as for all your other files.</div>
+
+<h2 id="folder">From a folder of the user</h2>
+<p>Without <code>resolveFile</code>, or if it does not have a part, the viewer offers to read the parts from a folder. A web page may read only what the user gives it, so the user chooses the folder once and the browser asks for permission. After that:</p>
+<ul>
+  <li>Each assembly in that folder, or in the folders below it, finds its parts without a question.</li>
+  <li>Chrome and Edge remember the folder for later visits. The browser may ask once more, with one click.</li>
+  <li>Only the files that the assembly names are read. They are looked for in the folder itself first, then up to three levels of folders below it. Nothing is uploaded.</li>
+</ul>
+<p>If your page opens files with <code>showOpenFilePicker</code>, or takes them from a drop, tell UniView where they are. Parts are then looked for beside the assembly first, so that one permission for a whole project or drive is enough for every assembly in it:</p>
+<pre><code data-lang="ts">import { FILE_PICKER_TYPES, setFileHandle } from 'univiewer';
+
+const [handle] = await window.showOpenFilePicker({ types: FILE_PICKER_TYPES });
+setFileHandle(handle);
+setFile(await handle.getFile());</code></pre>
+
+<h2 id="missing">Parts that are missing</h2>
+<p>They are marked “not loaded” in the list of parts. The line below the model says how many there are, with a link to load them. If no part at all was found, the viewer lists the files that the assembly needs.</p>
+
+<h2 id="parts">What people can do with an assembly</h2>
+<ul>
+  <li><strong>Parts</strong> opens the list of all parts: find one, select it, hide it or show it.</li>
+  <li>A click on a part selects it and shows it in a second panel, with its size. From there you get to the assembly that it is in, or back to its place in the model. The edge between the two panels can be dragged. Both use the same memory of the graphics card, so this works at once for an assembly of any size.</li>
+  <li>The ruler <a href="measuring.html">measures</a> in both panels.</li>
+</ul>
+<p>The <a href="app-look.html#parts">desktop app</a> may read files by their path. It finds parts without all of this.</p>

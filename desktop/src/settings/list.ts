@@ -1,3 +1,4 @@
+import type { SystemLine } from '../everywhere/useSystemLines';
 import { DEFAULTS, goodSettings, type Column, type Settings } from '../state/settings';
 
 /** All settings in words. The page, its search and the way back to the usual ones are made from this list. */
@@ -42,6 +43,7 @@ export type OwnId =
   | 'folder-views'
   | 'open-with'
   | 'usual-program'
+  | SystemLine
   | 'known-parts'
   | 'all-names'
   | 'kept-models'
@@ -164,6 +166,22 @@ export const LINES: readonly Line[] = [
   {
     section: 'files',
     kind: 'choice',
+    id: 'thenSort',
+    label: 'Then by',
+    text: 'What counts among files that are the same in the first order, such as all of one kind.',
+    words: 'sort second column order two',
+    options: [
+      { value: 'name', label: 'Name' },
+      { value: 'modified', label: 'Changed' },
+      { value: 'created', label: 'Created' },
+      { value: 'kind', label: 'Kind' },
+      { value: 'size', label: 'Size' },
+    ],
+  },
+  { section: 'files', kind: 'switch', id: 'isThenReversed', label: 'Second order reversed', text: 'Turns only the order of “Then by” around.', words: 'sort second descending backwards' },
+  {
+    section: 'files',
+    kind: 'choice',
     id: 'group',
     label: 'Groups',
     text: 'Puts files that have something in common under one heading.',
@@ -213,8 +231,11 @@ export const LINES: readonly Line[] = [
   { section: 'files', kind: 'switch', id: 'countsFolders', label: 'Sizes of folders', text: 'Counts what is in folders without being asked, on drives of this computer.', words: 'measure calculate folder size' },
   { section: 'files', kind: 'switch', id: 'hasThumbnails', label: 'Pictures of files', text: 'Shows what is in a file instead of a sign for its kind.', words: 'thumbnails previews icons' },
   { section: 'files', kind: 'switch', id: 'networkThumbnails', label: 'Pictures on network drives', text: 'Turn this off if your network is slow.', words: 'thumbnails server share slow', needs: 'hasThumbnails' },
+  { section: 'files', kind: 'switch', id: 'hasSystemIcons', label: 'Icons of the system', text: 'For programs, shortcuts and files that UniView has no sign of its own for.', words: 'real windows finder exe lnk app logo' },
   { section: 'files', kind: 'switch', id: 'opensByClick', label: 'Open with one click', text: 'Instead of a double-click.', words: 'single double mouse' },
   { section: 'files', kind: 'switch', id: 'opensInViewer', label: 'Open files in UniView', text: 'In a tab, if UniView can show them. Turned off, all files open with their usual program.', words: 'viewer default double-click program app' },
+  { section: 'files', kind: 'switch', id: 'startsPrograms', label: 'Start programs from the address', text: 'Type “code .” or “cmd” in place of a path, and it starts in the folder you are in.', words: 'command line run terminal prompt type bar' },
+  { section: 'files', kind: 'switch', id: 'asksBeforePrograms', label: 'Ask before a program starts', text: 'Shows what was typed before it starts.', words: 'command line run address', needs: 'startsPrograms' },
 
   // Tabs and panes
   {
@@ -287,13 +308,17 @@ export const LINES: readonly Line[] = [
   { section: 'speed', kind: 'own', id: 'speed-test', label: 'Speed of this computer', text: 'Uses files of its own in a temporary folder, and removes them at the end. Your files are not touched.', words: 'test benchmark measure fast slow ms milliseconds' },
 
   // System
+  { section: 'system', kind: 'own', id: 'keeps-running', label: 'Keep running in the background', text: 'After you close the last window, UniView waits, and the next window is there at once.', words: 'tray notification area menu bar stay open close quit fast start icon' },
+  { section: 'system', kind: 'own', id: 'starts-with-system', label: 'Start with the computer', text: 'UniView starts without a window when you log in.', words: 'autostart startup login boot launch windows macos' },
+  { section: 'system', kind: 'own', id: 'win-e', label: 'Win+E opens UniView', text: 'Instead of the Explorer. The usual program for folders stays as it is, and turned off, the keys do what they did before.', words: 'windows key shortcut hotkey explorer replace' },
+  { section: 'system', kind: 'own', id: 'finder', label: 'Search from everywhere', text: 'Keys that work in every program open a small window, which finds programs, files and folders.', words: 'global hotkey shortcut launcher start apps find anywhere' },
   { section: 'system', kind: 'own', id: 'open-with', label: 'Open with UniView', text: 'Offers UniView when you right-click a file in the Explorer. Your usual programs stay as they are.', words: 'association context menu right-click finder explorer' },
   { section: 'system', kind: 'own', id: 'usual-program', label: 'Usual program', text: 'Choose in the settings of Windows which kinds of files a double-click opens with UniView.', words: 'default apps association' },
   { section: 'system', kind: 'own', id: 'known-parts', label: 'Parts of assemblies', text: 'Parts are taken from the paths in the assembly. When you search your drives for missing ones, only the names and places of CAD files are kept, on this computer.', words: 'index forget clear missing cad' },
   { section: 'search', kind: 'own', id: 'all-names', label: 'Find files on this computer at once', text: 'Keeps the names of all files on the built-in disks, on this computer only, so that a search over all of them takes milliseconds. Not on network drives.', words: 'index everywhere instant names disks' },
   { section: 'system', kind: 'own', id: 'kept-models', label: 'Kept models', text: 'Large 3D models are kept on this computer, so that they open faster the next time.', words: 'cache clear 3d memory storage' },
   { section: 'system', kind: 'own', id: 'recent-files', label: 'Recent files', text: 'Only the names and places of the files are kept, not the files.', words: 'history forget clear privacy last' },
-  { section: 'system', kind: 'own', id: 'settings-file', label: 'Settings as a file', text: 'Save all settings and shortcuts, or take them from a file, such as one of another computer.', words: 'export import backup transfer load' },
+  { section: 'system', kind: 'own', id: 'settings-file', label: 'Settings as a file', text: 'Save all settings, shortcuts and the rules for tidying up folders, or take them from a file, such as one of another computer.', words: 'export import backup transfer load rules tidy' },
   { section: 'system', kind: 'own', id: 'all-usual', label: 'All settings', text: 'Puts every setting and every shortcut back to the usual.', words: 'reset defaults restore' },
 
   // About
@@ -355,7 +380,8 @@ export function accentIn(accent: string, theme: 'light' | 'dark'): string {
 
 // ── Settings as a file ─────────────────────────────────────────────────────
 
-export const settingsFile = (settings: Settings) => `${JSON.stringify({ app: 'UniView', settings }, null, 2)}\n`;
+/** `tidy`: the rules that tidy up folders, which are no settings but go along with them. */
+export const settingsFile = (settings: Settings, tidy?: readonly unknown[]) => `${JSON.stringify({ app: 'UniView', settings, ...(tidy?.length ? { tidy } : {}) }, null, 2)}\n`;
 
 /** The settings in a file, each of them good; `null` if it is another kind of file. */
 export function readSettings(text: string): Settings | null {

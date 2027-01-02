@@ -1,6 +1,6 @@
 {
   "name": "univiewer",
-  "version": "2.5.0",
+  "version": "2.5.2",
   "description": "React component that previews 3D CAD (SolidWorks, Inventor, NX, Creo, CATIA, STEP and more), DWG, DXF, PDF, Word, Excel, PowerPoint, images and email in the browser, with no server.",
   "type": "module",
   "main": "dist/uniview.cjs",
@@ -33,6 +33,7 @@
     "cad viewer",
     "3d viewer",
     "step viewer",
+    "stl viewer",
     "solidworks viewer",
     "inventor viewer",
     "catia viewer",
@@ -63,6 +64,7 @@
     "dev": "vite --config vite.demo.config.ts",
     "build": "vite build",
     "build:demo": "vite build --config vite.demo.config.ts",
+    "build:site": "node scripts/build-site.mjs",
     "build:engine": "node scripts/build-engine.mjs",
     "build:model-engines": "node scripts/build-model-engines.mjs",
     "build:document-engines": "node scripts/build-document-engines.mjs",

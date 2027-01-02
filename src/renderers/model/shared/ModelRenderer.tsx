@@ -34,6 +34,7 @@ import { modelPalette } from './palette';
 import { pathTo, selectedNodes, shownNodes } from './parts';
 import { PartsPanel } from './PartsPanel';
 import { PartView } from './PartView';
+import type { ModelFormat } from './format';
 import type { ModelInfo, ModelScene } from './protocol';
 
 /** Only for those who measure. */
@@ -77,20 +78,45 @@ class Looks {
   }
 }
 
+/** The file that is open. A large one is not kept in memory. */
+interface OwnFile {
+  name: string;
+  format: ModelFormat;
+  data?: ArrayBuffer;
+}
+
 /**
  * The scene with the parts that are in other files, as far as they are given.
  * `onLook` gets what is there while others are still to come.
  */
 async function withParts(
   scene: ModelScene,
+  file: OwnFile,
   resolveFile: ResolveFile,
   signal: AbortSignal,
   onProgress: (done: number, known: number) => void,
   onLook: (scene: ModelScene) => void,
 ): Promise<ModelScene> {
+  let asked: ReadonlySet<string> | undefined;
+  if (file.format.gather && file.data) {
+    const gather = await file.format.gather();
+    ({ scene, asked } = await gather(scene, file.name, file.data, {
+      read: async (path) => {
+        signal.throwIfAborted();
+        const source = await resolveFile(baseName(path), { path });
+        const loaded = source && (await loadSource(source, { fileName: baseName(path), signal }).catch(() => null));
+        return loaded && !loaded.large ? loaded.data : null;
+      },
+      open: async (bytes) => (await openModel(file.format, file.name, bytes, undefined, undefined, signal)).scene,
+      onProgress,
+    }));
+    signal.throwIfAborted();
+    if (scene.info.meshes.length > 0) onLook(scene);
+  }
   const assembly = new Assembly(scene);
   const read = async (file: string, path: string) => {
     signal.throwIfAborted();
+    if (asked?.has(path)) return null;
     try {
       const source = await resolveFile(file, { path });
       if (!source) return null;
@@ -165,6 +191,7 @@ export default function ModelRenderer({
   /** The model as its own file holds it, before parts from other files. */
   const baseRef = useRef<ModelScene | null>(null);
   const signalRef = useRef<AbortSignal | null>(null);
+  const ownFile = useLatest<OwnFile>({ name: baseName(fileName), format: engineFor(format, data), data: large ? undefined : data });
   const folderInput = useRef<HTMLInputElement | null>(null);
 
   /** Shows a scene, and then the same one with ever more parts. Another one, with other geometry, takes its place. */
@@ -240,6 +267,7 @@ export default function ModelRenderer({
           if (scene.info.meshes.length > 0) show(scene);
           const whole = await withParts(
             scene,
+            ownFile.current,
             resolve,
             controller.signal,
             (done, known) => {
@@ -290,7 +318,7 @@ export default function ModelRenderer({
       view?.destroy();
       viewRef.current = null;
     };
-  }, [data, large, fileName, format, callbacks, themeRef, shows, select]);
+  }, [data, large, fileName, format, callbacks, ownFile, themeRef, shows, select]);
 
   useEffect(() => {
     viewRef.current?.setPalette(modelPalette(theme));
@@ -320,7 +348,7 @@ export default function ModelRenderer({
     setInfo(null);
     partResolver(callbacks.current.resolveFile, fileName)
       .then((resolve) =>
-        resolve ? withParts(base, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`), show) : base,
+        resolve ? withParts(base, ownFile.current, resolve, signal, (done, known) => setProgress(`${done} of ${known} parts`), show) : base,
       )
       .then(
         (scene) => {

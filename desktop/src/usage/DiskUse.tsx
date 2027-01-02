@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../api';
 import { nameOf } from '../around/places';
+import { useFullPage } from '../around/useFullPage';
 import type { Entry } from '../entry';
-import { CloseIcon, FolderIcon, ForwardIcon, RefreshIcon } from '../icons';
+import { CloseIcon, CopyIcon, FolderIcon, ForwardIcon, RefreshIcon } from '../icons';
 import { GROUPS, type Group } from '../kinds';
 import { stepsOf } from '../pane/crumbs';
 import { TrashIcon } from '../pane/icons';
@@ -22,13 +23,14 @@ export interface DiskUseProps {
   /** Goes to a folder, with something in it selected. */
   onGo: (folder: string, select?: string) => void;
   onTrash: (paths: string[]) => void;
+  /** Looks for files with the same content in a folder. */
+  onDuplicates: (folder: string) => void;
   onMenu: (at: Point, entry: Entry) => void;
   onClose: () => void;
   onProblem: (cause: unknown) => void;
 }
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
-const CAN_FOCUS = 'button:not(:disabled), [tabindex]:not([tabindex="-1"])';
 const LEGEND: [group: Group, label: string][] = [...GROUPS.filter(([group]) => group !== 'text'), ['video', 'Videos and sound'], ['other', 'Text and others']];
 
 interface ListProps {
@@ -89,7 +91,7 @@ function Largest({ folder, chosen, onChoose, onInto, onUp, onMenu }: ListProps) 
               if (!isOther) onMenu({ x: event.clientX, y: event.clientY }, node);
             }}
           >
-            {isOther ? <span className="usage-no-badge" /> : <Badge name={node.name} isFolder={node.isFolder} />}
+            {isOther ? <span className="usage-no-badge" /> : <Badge name={node.name} isFolder={node.isFolder} of={node} />}
             <span className="usage-name">{labelOf(node)}</span>
             <span className="usage-size">{formatSize(node.size)}</span>
             <span className="usage-share">{formatShare(share)}</span>
@@ -122,7 +124,7 @@ function Largest({ folder, chosen, onChoose, onInto, onUp, onMenu }: ListProps) 
 }
 
 /** What takes the room on a drive or in a folder. It covers the window, but menus and questions of the window come above it. */
-export function DiskUse({ path, onGo, onTrash, onMenu, onClose }: DiskUseProps) {
+export function DiskUse({ path, onGo, onTrash, onDuplicates, onMenu, onClose }: DiskUseProps) {
   const { shown, folder, root, ms, progress, problem, isCounting, go, again, remove } = useDiskUse(path);
   const [chosenPath, setChosen] = useState<string | null>(null);
   const page = useRef<HTMLElement>(null);
@@ -182,39 +184,7 @@ export function DiskUse({ path, onGo, onTrash, onMenu, onClose }: DiskUseProps) 
     }
   });
 
-  // ── Focus and keys ───────────────────────────────────────────────────────
-  useLayoutEffect(() => {
-    const before = document.activeElement;
-    page.current?.focus({ preventScroll: true });
-    return () => {
-      if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
-    };
-  }, []);
-  const hasFolder = folder !== null;
-  useEffect(() => {
-    if (hasFolder && (document.activeElement === page.current || document.activeElement === document.body)) page.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
-  }, [hasFolder]);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      const target = event.target as Element | null;
-      // A menu or a question above it has its keys for itself.
-      if (event.defaultPrevented || document.querySelector('dialog[open], .menu-level') || (target !== document.body && !page.current?.contains(target))) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        close.current();
-      } else if (event.key === 'Tab' && !event.ctrlKey && !event.altKey) {
-        const all = [...page.current!.querySelectorAll<HTMLElement>(CAN_FOCUS)].filter((element) => element.tabIndex >= 0);
-        const at = all.indexOf(target as HTMLElement);
-        if (!all.length || (event.shiftKey ? at > 0 : at >= 0 && at < all.length - 1)) return;
-        event.preventDefault();
-        all[event.shiftKey ? all.length - 1 : 0].focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  useFullPage(page, folder !== null, onClose);
 
   const soFar = progress && `${plural(progress.files, 'file')} · ${formatSize(progress.size)}`;
   return (
@@ -260,6 +230,9 @@ export function DiskUse({ path, onGo, onTrash, onMenu, onClose }: DiskUseProps) 
             </div>
             <Largest folder={folder} chosen={chosenPath} onChoose={(node) => setChosen(node.path)} onInto={(node) => into(node.path)} onUp={up} onMenu={menu} />
             <div className="usage-buttons">
+              <button type="button" className="button" title="Files with the same content in this folder and all below it" onClick={() => onDuplicates(chosen?.isFolder ? chosen.path : shown)}>
+                <CopyIcon size={15} /> Find duplicates
+              </button>
               <button type="button" className="button" onClick={showInFiles}>
                 <FolderIcon size={15} /> Show in the files
               </button>

@@ -1,0 +1,67 @@
+<!--
+title: A picture instead of the model
+description: Show a small picture of a 3D part or assembly in lists and cards, without loading the model.
+group: Library
+order: 60
+-->
+<p>After this page you can show pictures of CAD files in lists, cards and search results, and open the model only when somebody wants it.</p>
+<pre><code data-lang="tsx">&lt;UniView file={fileOrUrl} previewImg /&gt;</code></pre>
+<p>Most CAD programs save a small picture in their files. <code>previewImg</code> shows it. The cube in the toolbar opens the 3D model; without a toolbar, the cube is on the picture.</p>
+<p>Until then neither the whole file nor an engine is loaded. The picture is found by reading a few small parts of the file, so the size of the file makes little difference: for a file on the computer of the user it takes about 5 to 10 ms. From a server it mostly takes one to four requests of together 100 to 300 KB, also for files of a gigabyte.</p>
+
+<h2 id="only-the-picture">Only the picture, for your own cards</h2>
+<pre><code data-lang="tsx">import { useEffect, useState } from 'react';
+import { readPreview } from 'univiewer';
+
+export function CadPicture({ url, name }: { url: string; name: string }) {
+  const [src, setSrc] = useState&lt;string&gt;();
+
+  useEffect(() =&gt; {
+    const controller = new AbortController();
+    let made: string | undefined;
+    readPreview(url, { signal: controller.signal })
+      .then((preview) =&gt; {
+        if (!preview || controller.signal.aborted) return;
+        made = URL.createObjectURL(preview.blob);
+        setSrc(made);
+      })
+      .catch(() =&gt; undefined); // not there, or the card is gone
+    return () =&gt; {
+      controller.abort();
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [url]);
+
+  return src ? &lt;img src={src} alt={name} /&gt; : &lt;span&gt;No picture&lt;/span&gt;;
+}</code></pre>
+<p><code>readPreview</code> gives <code>{ blob, width, height }</code>, or <code>null</code> if the file has no picture. It also works in Node.js, for example in a route of your server. It stores nothing.</p>
+
+<h2 id="which">Which files have a picture</h2>
+<table>
+  <thead><tr><th>Saved picture</th><th>Formats</th></tr></thead>
+  <tbody>
+    <tr><td>With a picture, if the program saved one</td><td>SolidWorks, Inventor, NX, Creo, CATIA V5, Solid Edge, Fusion 360, Rhino, FreeCAD, eDrawings</td></tr>
+    <tr><td>Never</td><td>STEP, IGES, JT, Parasolid, ACIS, glTF, OpenUSD, Onshape bundles, CGR</td></tr>
+  </tbody>
+</table>
+<p>NX files often have none, or an empty white one. A picture is as large as the program made it, from about 130 × 110 pixels (CATIA) to 640 × 480 (SolidWorks), and it shows the model as it was last saved.</p>
+
+<h2 id="drawn">Files without a picture</h2>
+<p>With <code>previewImg</code>, the viewer then reads the model and draws a picture of it, two files at a time. This takes as long as opening the model: well under a second for most files, and several seconds for one of some hundred megabytes. <code>readPreview</code> never draws.</p>
+<p>It does so for files up to 1 GB. All of such a file has to be read, so set a lower limit for people on a slow or paid connection:</p>
+<pre><code data-lang="tsx">&lt;UniView file={fileOrUrl} previewImg previewLimit={25e6} /&gt;</code></pre>
+<p>With <code>0</code> nothing is drawn. Some larger files can be drawn too:</p>
+<ul>
+  <li>a model that the viewer has <a href="speed.html#second-time">kept</a> from the last time;</li>
+  <li>a JT file, which mostly has a coarse version of its shapes: 3 to 10 MB of a file of 60 to 250 MB, and never more than the limit;</li>
+  <li>an assembly whose parts are in other files, if <code>resolveFile</code> or a folder that the user allowed before gives all the parts that can be seen, up to 100 files and together not above the limit.</li>
+</ul>
+<p>If there is no picture and none can be drawn, the viewer says so and still offers the model.</p>
+
+<h2 id="server">What your server should do</h2>
+<ul>
+  <li><strong>Answer <code>Range</code> requests.</strong> Then only the needed parts are downloaded. Otherwise the download stops as soon as the picture is there, and in the viewer after 25 MB.</li>
+  <li><strong>Answer quickly.</strong> With several small requests, the wait for each answer counts most.</li>
+  <li><strong>Have the name in the URL</strong>, or give it as <code>fileName</code> to the viewer. This saves a request.</li>
+</ul>
+<p>In Node.js nobody can look at the picture, so there <code>readPreview</code> also returns the empty white ones. Drawings and documents are not changed by <code>previewImg</code>; they open as always.</p>

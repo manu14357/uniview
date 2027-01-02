@@ -55,6 +55,22 @@ pub struct Solids<'a> {
     read: Vec<Solid<'a>>,
 }
 
+/// The shapes one after another, as Parasolid data.
+impl<'a> Iterator for Solids<'a> {
+    type Item = Cow<'a, [u8]>;
+
+    fn next(&mut self) -> Option<Cow<'a, [u8]>> {
+        loop {
+            let start = self.marks.next()?;
+            let end = self.marks.as_slice().first().copied().filter(|end| *end > start).unwrap_or(self.objects.len());
+            if let Some(data) = unpack(&self.objects[start..end], self.left) {
+                self.left -= data.len();
+                return Some(data);
+            }
+        }
+    }
+}
+
 struct Solid<'a> {
     data: Cow<'a, [u8]>,
     /// Per kind the index of a record and where it goes on after that. Some are
@@ -72,12 +88,8 @@ impl<'a> Solids<'a> {
 
     fn get(&mut self, place: usize) -> Option<&Solid<'a>> {
         while self.read.len() <= place {
-            let start = self.marks.next()?;
-            let end = self.marks.as_slice().first().copied().filter(|end| *end > start).unwrap_or(self.objects.len());
-            if let Some(data) = unpack(&self.objects[start..end], self.left) {
-                self.left -= data.len();
-                self.read.push(Solid::new(data));
-            }
+            let data = self.next()?;
+            self.read.push(Solid::new(data));
         }
         self.read.get(place)
     }

@@ -4,12 +4,14 @@ mod binary;
 mod bytes;
 mod curves;
 mod error;
+mod ground;
 mod layer;
 mod material;
 mod matrix;
 mod mesh;
 mod package;
 mod place;
+mod points;
 mod polygon;
 mod pressed;
 mod shapes;
@@ -28,18 +30,21 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let unpacked = package::unpack(bytes)?;
     let package = package::Package::open(bytes, &unpacked)?;
     let build = |lenient| tree::build(stage::Stage::open(&package, lenient));
-    let (mut scene, trouble) = build(false).or_else(|error| {
-        let (mut scene, trouble) = build(true).map_err(|_| error)?;
-        scene.notes.push("The file shows nothing by itself: its variants, or what it adds to other files, are shown.".into());
-        Ok::<_, ReadError>((scene, trouble))
-    })?;
-    let list = |files: &[String]| files.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
-    if !trouble.missing_layers.is_empty() {
-        scene.notes.push(format!("The file builds on others that are not part of it: {}.", list(&trouble.missing_layers)));
-    }
+    let strict = build(false);
+    let mut scene = match strict {
+        Ok(built) if !built.nothing => built.scene,
+        // Rather what it adds to other files, or a variant, than nothing.
+        strict => match build(true) {
+            Ok(mut built) if !built.nothing => {
+                built.scene.notes.push("The file shows nothing by itself: its variants, or what it adds to other files, are shown.".into());
+                built.scene
+            }
+            _ => strict?.scene,
+        },
+    };
     let broken = package.broken();
     if !broken.is_empty() {
-        scene.notes.push(format!("Some files in the package cannot be read: {}.", list(&broken)));
+        scene.notes.push(format!("Some files in the package cannot be read: {}.", broken.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
     }
     Ok(scene)
 }

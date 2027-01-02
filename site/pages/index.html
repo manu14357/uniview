@@ -1,0 +1,107 @@
+<!--
+title: UniView: open CAD files without CAD software
+description: UniView shows 3D CAD models, drawings, PDF and Office files as they are. A free file manager for Windows and macOS, and an open-source React component. Nothing is uploaded.
+-->
+<section class="hero wrap">
+  <h1>Open CAD files without CAD software.</h1>
+  <p class="lead">UniView shows 3D models, drawings, PDF, Office files, photos and mail as they are. It reads them on your computer and never uploads them. Free and open source.</p>
+  <div class="ways">
+    <a class="way" href="desktop.html">
+      <strong>Desktop app</strong>
+      A fast file manager for Windows and macOS that shows what is in your files.
+      <span class="go">{{icon arrow}}</span>
+    </a>
+    <a class="way" href="library.html">
+      <strong>React library</strong>
+      The same viewer for your own web app: one component, and no server to run.
+      <span class="go">{{icon arrow}}</span>
+    </a>
+  </div>
+  <figure class="shot"><img src="img/app/folder.webp" alt="The UniView app with a folder of CAD files: each model is shown as a picture, next to drawings and documents" loading="eager" fetchpriority="high" /></figure>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>Find any file while you type its name.</h2>
+    <p>The app keeps the names of all files on your built-in disks, on your computer only. So a search over all of them is done before the next letter.</p>
+  </div>
+  <figure class="shot"><img src="img/app/find.webp" alt="The search over the whole computer: a list of files that fit the typed words, with their folders" /></figure>
+  <dl class="times">
+    <div><dt>for most searches over 3.46 million file names</dt><dd>3–11 ms</dd></div>
+    <div><dt>to open a folder with 10,000 files</dt><dd>21–33 ms</dd></div>
+    <div><dt>to copy 1,000 small files. Robocopy with 8 threads takes 2.1 s</dt><dd>0.7–0.9 s</dd></div>
+  </dl>
+  <p class="fine">Measured on a laptop with Windows 11, a built-in SSD and an antivirus program running.</p>
+</section>
+
+<section class="part wrap beside">
+  <div>
+    <h2>Turn a model, measure it, and go on.</h2>
+    <p class="muted">Press Space on a file to see it large. SolidWorks, Inventor, NX, CATIA, Creo and STEP models open without the programs that made them.</p>
+    <ul class="plain">
+      <li><strong>Measure</strong> edges, holes and faces with two clicks.</li>
+      <li><strong>Assemblies find their parts</strong>, also after the project has moved.</li>
+      <li><strong>Read the properties</strong>: part number, material, designer.</li>
+    </ul>
+  </div>
+  <figure class="shot"><img src="img/app/quicklook.webp" alt="A 3D model in the quick look, large over the folder it is in" /></figure>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>And all that a file manager should do.</h2>
+    <p>Copy, move, rename and delete with undo. UniView changes your files only when you tell it to.</p>
+  </div>
+  <ul class="notes">
+    <li><strong>Tabs and two panes</strong>Work in two folders side by side, and compare them.</li>
+    <li><strong>Rename many files</strong>See all new names before anything changes.</li>
+    <li><strong>Free some room</strong>Find duplicate files, and see what takes the space.</li>
+    <li><strong>Archives like folders</strong>Look into ZIP, 7z and TAR files, and unpack only what you need.</li>
+    <li><strong>Send to a computer nearby</strong>Over your own network, encrypted, with no server.</li>
+    <li><strong>Phones and servers</strong>Open a phone on the USB cable, or an FTP server, like a folder.</li>
+  </ul>
+  <p class="actions"><a class="more" href="desktop.html">Everything the app can do {{icon arrow}}</a></p>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>The same viewer in your React app.</h2>
+    <p>Show the files that customers and colleagues send, inside your own portal or tool. No CAD licence, no plugin, no conversion server.</p>
+  </div>
+  <div class="beside">
+    <div>
+<pre><code data-lang="tsx">import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+&lt;div style={{ height: 600 }}&gt;
+  &lt;UniView file={fileOrUrl} /&gt;
+&lt;/div&gt;</code></pre>
+      <p class="muted">A usual PDF, Word, Excel or PowerPoint file shows its first page in under 20 ms once its engine is loaded.</p>
+      <p><a class="more" href="library.html">About the library {{icon arrow}}</a></p>
+    </div>
+    <figure class="shot"><img src="img/library/assembly.webp" alt="The viewer in a web page: a JT assembly of 86 parts with its parts tree" /></figure>
+  </div>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>It opens {{formats-count}} file types.</h2>
+    <p>From native CAD files to saved mail. Each one is read by UniView itself, in the app and in the library.</p>
+  </div>
+  <ul class="endings-wall" aria-label="Some of the endings">
+    <li class="is-cad">.sldprt</li><li class="is-cad">.sldasm</li><li class="is-cad">.ipt</li><li class="is-cad">.iam</li><li class="is-cad">.prt</li><li class="is-cad">.catpart</li><li class="is-cad">.step</li><li class="is-cad">.jt</li><li class="is-cad">.x_t</li><li class="is-cad">.f3d</li><li class="is-cad">.3dm</li><li class="is-cad">.iges</li><li class="is-cad">.dwg</li><li class="is-cad">.dxf</li><li class="is-cad">.slddrw</li><li class="is-cad">.idw</li><li>.pdf</li><li>.docx</li><li>.xlsx</li><li>.pptx</li><li>.csv</li><li>.eml</li><li>.msg</li><li>.tiff</li><li>.svg</li><li>.png</li><li>.json</li><li>.md</li>
+  </ul>
+  <p class="actions"><a class="more" href="formats.html">All formats {{icon arrow}}</a></p>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>Your files stay with you.</h2>
+    <p>No account, no cloud, no tracking.</p>
+  </div>
+  <ul class="notes">
+    <li><strong>Read where they are</strong>The app and the library read files on the device. Nothing is sent anywhere unless you send it.</li>
+    <li><strong>Looking changes nothing</strong>The viewer only reads. To edit a file, open it with its own program.</li>
+    <li><strong>Open source</strong>Everything is under the MIT License, and you can <a href="https://github.com/manu14357/uniview">read all of it</a>.</li>
+  </ul>
+</section>

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { endingAt, problemOfName } from '../state/names';
 import type { Entry } from '../entry';
+import { plainName, unseenEnding } from '../icon/kind';
 
 /** What a name that is being changed needs. */
 export interface Naming {
@@ -15,15 +16,17 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 /** Changes the name of an entry where it stands. */
 export function NameField({ entry, naming }: { entry: Entry; naming: Naming }) {
-  const [name, setName] = useState(entry.name);
+  const ending = unseenEnding(entry);
+  const [typed, setTyped] = useState(() => plainName(entry));
+  const name = typed + ending;
   const [taken] = useState(naming.taken);
   const field = useRef<HTMLInputElement>(null);
   /** It loses the focus once more when it leaves the page. */
   const isDone = useRef(false);
-  const problem = problemOfName(name, taken, entry.name);
+  const problem = typed.trim() ? problemOfName(name, taken, entry.name) : problemOfName(typed, taken);
   useLayoutEffect(() => {
     field.current?.focus({ preventScroll: true });
-    field.current?.setSelectionRange(0, endingAt(entry.name, entry.isFolder));
+    field.current?.setSelectionRange(0, ending ? typed.length : endingAt(entry.name, entry.isFolder));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only when it begins
 
   const end = (isKept: boolean, goesOn = false) => {
@@ -45,12 +48,12 @@ export function NameField({ entry, naming }: { entry: Entry; naming: Naming }) {
     <span className="pane-name-field" onPointerDown={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop} onAuxClick={stop} onContextMenu={stop}>
       <input
         ref={field}
-        value={name}
-        aria-label={`New name for ${entry.name}`}
+        value={typed}
+        aria-label={`New name for ${plainName(entry)}`}
         aria-invalid={problem !== '' || undefined}
         spellCheck={false}
         autoComplete="off"
-        onChange={(event) => setName(event.target.value)}
+        onChange={(event) => setTyped(event.target.value)}
         onKeyDown={onKeyDown}
         // Another window in front is no reason to end.
         onBlur={() => document.hasFocus() && end(true)}

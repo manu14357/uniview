@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}}</title>
+    <meta name="description" content="{{description}}" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#ffffff" />
+    {{robots}}
+    <link rel="canonical" href="{{address}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="UniView" />
+    <meta property="og:title" content="{{title}}" />
+    <meta property="og:description" content="{{description}}" />
+    <meta property="og:url" content="{{address}}" />
+    <meta property="og:image" content="{{site}}img/social.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="{{base}}assets/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="{{base}}assets/site.css" />
+    <script>document.documentElement.classList.add('js');</script>
+    <script src="{{base}}assets/site.js" defer></script>
+  </head>
+  <body class="{{kind}}">
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="{{base}}index.html">{{icon logo}}UniView</a>
+        <nav aria-label="Main">
+          <a href="{{base}}desktop.html"{{is-desktop}}><span class="long">Desktop app</span><span class="short">App</span></a>
+          <a href="{{base}}library.html"{{is-library}}><span class="long">React library</span><span class="short">Library</span></a>
+          <a href="{{base}}formats.html"{{is-formats}}>Formats</a>
+          <a href="{{base}}docs/index.html"{{is-docs}}>Docs</a>
+        </nav>
+        <a class="github" href="https://github.com/manu14357/uniview" aria-label="UniView on GitHub">{{icon github}}</a>
+        <a class="button small" href="{{base}}download.html"{{is-download}}>Download</a>
+      </div>
+    </header>
+    {{content}}
+    <footer class="bottom">
+      <div class="wrap">
+        <p class="brand">{{icon logo}}UniView</p>
+        <nav aria-label="All pages">
+          <ul>
+            <li><a href="{{base}}desktop.html">Desktop app</a></li>
+            <li><a href="{{base}}library.html">React library</a></li>
+            <li><a href="{{base}}formats.html">Formats</a></li>
+            <li><a href="{{base}}download.html">Download</a></li>
+          </ul>
+          <ul>
+            <li><a href="{{base}}docs/index.html">Documentation</a></li>
+            <li><a href="{{base}}demo/index.html">Live demo</a></li>
+            <li><a href="https://www.npmjs.com/package/univiewer">npm</a></li>
+          </ul>
+          <ul>
+            <li><a href="https://github.com/manu14357/uniview">Source on GitHub</a></li>
+            <li><a href="https://github.com/manu14357/uniview/releases">Releases</a></li>
+            <li><a href="https://github.com/manu14357/uniview/issues">Report a problem</a></li>
+          </ul>
+        </nav>
+        <p class="legal">Free and open source, under the MIT License. Product names and logos are trademarks of their owners; UniView is not affiliated with them. Logos from <a href="https://simpleicons.org/">Simple Icons</a> (CC0).</p>
+      </div>
+    </footer>
+  </body>
+</html>

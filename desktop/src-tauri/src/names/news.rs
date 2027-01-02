@@ -37,6 +37,8 @@ impl Heard {
 #[derive(Default)]
 pub struct News {
     heard: Mutex<Heard>,
+    /// What was given to the one who looks it up, until that is done.
+    at_work: Mutex<Vec<PathBuf>>,
     bell: Condvar,
 }
 
@@ -59,7 +61,23 @@ impl News {
         if !heard.is_empty() {
             heard = self.bell.wait_timeout_while(heard, GATHER, |heard| !heard.is_called).unwrap().0;
         }
+        *self.at_work.lock().unwrap() = heard.paths.iter().cloned().collect();
         std::mem::take(&mut *heard)
+    }
+
+    /// All that `wait` gave last is in the table now.
+    pub fn done(&self) {
+        self.at_work.lock().unwrap().clear();
+    }
+
+    /// Where something changed that the table does not have yet. None when it is not known where.
+    pub fn pending(&self) -> Option<Vec<PathBuf>> {
+        let heard = self.heard.lock().unwrap();
+        if heard.is_lost || heard.is_deaf || heard.is_again {
+            return None;
+        }
+        let at_work = self.at_work.lock().unwrap();
+        Some(heard.paths.iter().chain(at_work.iter()).cloned().collect())
     }
 
     /// Lets this time pass, unless it is called. All that is heard stays for `wait`.
@@ -105,6 +123,10 @@ mod tests {
         news.tell(|heard| heard.is_called = true);
         let heard = news.wait(Duration::from_secs(10));
         assert!(heard.paths.len() == 2 && heard.is_called && !heard.is_lost);
+        // Until it is looked up, others know of it.
+        assert_eq!(news.pending().unwrap().len(), 2);
+        news.done();
+        assert!(news.pending().unwrap().is_empty());
         assert!(news.wait(Duration::ZERO).is_empty());
     }
 
@@ -112,6 +134,7 @@ mod tests {
     fn too_many_changes_count_as_lost() {
         let news = News::default();
         news.tell(|heard| heard.paths.extend((0..=MANY).map(|i| PathBuf::from(i.to_string()))));
+        assert!(news.pending().is_none());
         let heard = news.wait(Duration::ZERO);
         assert!(heard.paths.is_empty() && heard.is_lost);
     }

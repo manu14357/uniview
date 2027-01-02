@@ -7,7 +7,7 @@ import { formatMs } from '../state/formats';
 import { nearbyApi, type Ask, type NearbyState, type Transfer } from './api';
 import { ComputerIcon, NearbyIcon, TrustedIcon } from './icons';
 import { useNearby } from './useNearby';
-import { amountOf, confirmedOf, headingOf, isGoing, isNameUnsure, progressOf, shareOf, shareOfAll, spacedCode, titleOf } from './words';
+import { amountOf, confirmedOf, headingOf, hereOf, isGoing, isNameUnsure, progressOf, shareOf, shareOfAll, spacedCode, titleOf } from './words';
 import './nearby.css';
 
 type Tell = (cause: unknown) => void;
@@ -122,7 +122,9 @@ function Compare({ transfer: { id, name, code, isOtherKey }, onProblem }: { tran
 }
 
 function Card({ transfer, onShow, onProblem }: { transfer: Transfer; onShow: (path: string) => void; onProblem: Tell }) {
-  const { id, state, code, name, problem, made, ms } = transfer;
+  const { id, state, code, name, problem, made, ms, isSending } = transfer;
+  const isBroken = state === 'broken';
+  const here = hereOf({ here: transfer.here, files: transfer.allFiles }, isSending);
   const percent = Math.round(shareOf(transfer) * 100);
   return (
     <li className="nearby-card" data-state={state}>
@@ -160,7 +162,7 @@ function Card({ transfer, onShow, onProblem }: { transfer: Transfer; onShow: (pa
         </>
       )}
       {state === 'confirming' && <Compare transfer={transfer} onProblem={onProblem} />}
-      {state === 'running' && (
+      {(state === 'running' || isBroken) && (
         <>
           <div className="nearby-bar" role="progressbar" aria-label={titleOf(transfer)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
             <span style={{ width: `${shareOf(transfer) * 100}%` }} />
@@ -169,7 +171,21 @@ function Card({ transfer, onShow, onProblem }: { transfer: Transfer; onShow: (pa
             <span>{progressOf(transfer)}</span>
             <span>{formatMs(ms)}</span>
           </div>
+          {here && <p>{here}. Only the rest is {isSending ? 'sent' : 'received'}.</p>}
         </>
+      )}
+      {isBroken && (
+        <div className="nearby-break">
+          <p role="status">
+            <strong>The connection broke. Trying again…</strong>
+            <span>{isSending ? 'It goes on where it stopped as soon as both are in the network again.' : `It goes on where it stopped as soon as ${name} is in the network again.`}</span>
+          </p>
+          {isSending && (
+            <button type="button" className="button" onClick={() => void nearbyApi.tryAgain(id).catch(onProblem)}>
+              Try again now
+            </button>
+          )}
+        </div>
       )}
       {problem && state !== 'refused' && <p>{problem}</p>}
     </li>
@@ -285,6 +301,7 @@ function Question({ ask, onProblem }: { ask: Ask; onProblem: Tell }) {
         {isReady && (
           <>
             <p className="nearby-amount">{amountOf(ask)}</p>
+            {hereOf(ask) && <p>{hereOf(ask)}. Only the rest is received.</p>}
             <ul className="nearby-names">
               {ask.names.map((name, at) => (
                 <li key={`${at} ${name}`} title={name}>

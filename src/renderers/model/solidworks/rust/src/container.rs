@@ -1,6 +1,7 @@
 //! The two containers of SolidWorks: compound files, and since about 2015 one
 //! of its own. That is laid out like a ZIP file, but with other signatures and
-//! with the two halves of every byte of a name swapped.
+//! with the two halves of every byte of a name swapped. Streams are packed: in
+//! compound files those with `__ZLB` after their name, before about 2007 `__Zip`.
 
 use std::borrow::Cow;
 
@@ -8,6 +9,7 @@ use zune_inflate::{DeflateDecoder, DeflateOptions};
 
 use crate::bytes::{u16_at, u32_at};
 use crate::compound::Compound;
+use crate::explode::explode;
 
 /// Offsets in the newer container start after its header.
 const HEADER: usize = 8;
@@ -104,7 +106,12 @@ impl<'a> Container<'a> {
         match &self.streams {
             Streams::Compound(file) => {
                 let packed = file.entry_in(folder, &format!("{name}__ZLB"));
-                let Some(entry) = packed else { return file.stream(file.entry_in(folder, name)?).map(Packed::Not) };
+                let Some(entry) = packed else {
+                    if let Some(entry) = file.entry_in(folder, &format!("{name}__Zip")) {
+                        return explode(&file.stream(entry)?).map(|data| Packed::Not(data.into()));
+                    }
+                    return file.stream(file.entry_in(folder, name)?).map(Packed::Not);
+                };
                 Some(Packed::Frames(match file.stream(entry)? {
                     Cow::Borrowed(data) => data.strip_prefix(&PACKED)?.into(),
                     Cow::Owned(mut data) if data.starts_with(&PACKED) => {

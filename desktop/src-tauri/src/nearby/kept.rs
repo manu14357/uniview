@@ -93,6 +93,16 @@ pub fn keys(folder: &Path) -> Result<Keys, String> {
     Ok(keys)
 }
 
+/// A key from its hexadecimal digits.
+pub fn key_of(digits: &str) -> Option<Key> {
+    let mut key = Key::default();
+    let is_good = digits.len() == 2 * key.len() && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+    for (at, byte) in key.iter_mut().enumerate().filter(|_| is_good) {
+        *byte = u8::from_str_radix(&digits[2 * at..2 * at + 2], 16).ok()?;
+    }
+    is_good.then_some(key)
+}
+
 /// As the system calls this computer.
 pub fn computer_name() -> String {
     let name = system_name().unwrap_or_default();
@@ -159,6 +169,13 @@ mod tests {
         fs::write(folder.path().join(KEY), "broken").unwrap();
         assert_ne!(keys(folder.path()).unwrap().public, first.public);
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn reads_a_key() {
+        let key = keys(tempfile::tempdir().unwrap().path()).unwrap().public;
+        assert_eq!(key_of(&super::super::bytes::hex(&key)), Some(key));
+        assert!(key_of("00ff").is_none() && key_of(&"ü".repeat(32)).is_none() && key_of(&"g".repeat(64)).is_none());
     }
 
     #[test]

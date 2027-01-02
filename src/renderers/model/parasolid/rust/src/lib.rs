@@ -3,6 +3,7 @@
 
 mod blend;
 mod bodies;
+pub mod bundle;
 mod crossing;
 mod curves;
 mod facets;
@@ -25,7 +26,9 @@ use uniview_model::{Mesh, Node, Placement, Scene};
 use wasm_bindgen::prelude::*;
 
 use bodies::Bodies;
+use bundle::Bundle;
 use curves::METRE;
+use facets::Facets;
 use layout::Name;
 use looks::Looks;
 use nodes::{kind, Fault, Nodes};
@@ -51,9 +54,12 @@ pub struct Model {
     pub faces: Vec<Vec<(u32, u32)>>,
 }
 
-/// Reads a Parasolid file or a Parasolid part stored in the file of another
-/// program.
+/// Reads a Parasolid file, a Parasolid part stored in the file of another
+/// program, or a [`bundle`].
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
+    if let Some(bundle) = Bundle::read(bytes) {
+        return bundle.draw();
+    }
     let mut scene = Scene::default();
     scene.pack_early();
     add_to(bytes, &mut scene, None)?;
@@ -66,16 +72,89 @@ pub fn read_model(bytes: &[u8]) -> Result<Model, ReadError> {
     Ok(Model { scene, faces })
 }
 
+/// A file that is read but not drawn yet, for when only some of its bodies are
+/// wanted.
+struct Exact(Nodes);
+
+impl Exact {
+    fn read(bytes: &[u8]) -> Result<Self, ReadError> {
+        open_nodes(bytes).map(Self)
+    }
+
+    /// The nodes of the bodies with faces.
+    fn bodies(&self) -> Vec<u32> {
+        let mut bodies: Vec<u32> = bodies::faces(&self.0).map(|(body, _)| body).collect();
+        bodies.sort_unstable();
+        bodies.dedup();
+        bodies
+    }
+
+    /// The whole numbers in the attributes of a kind, by the number of the node
+    /// that has them.
+    fn numbers(&self, kind: &str) -> HashMap<u32, u32> {
+        looks::numbers(&self.0, kind)
+    }
+
+    /// Draws the bodies of these nodes, which are in order, and calls `add`
+    /// with the node and the mesh of each and how many faces it lacks. `paint`
+    /// gives the colour of a face of a body by the number that the program
+    /// which wrote the file gave it.
+    fn draw(&self, chosen: &[u32], paint: impl Fn(u32, u32) -> Option<[u8; 4]>, mut add: impl FnMut(u32, Mesh, usize)) {
+        let color = |(body, face): (u32, nodes::Node)| Some((face.index, paint(body, face.link(Name::Number))?));
+        let colors = bodies::faces(&self.0).filter_map(color).collect();
+        let mut found = Bodies::read(&self.0, &Looks { colors, ..Looks::default() }, Some(chosen));
+        let sizes = sizes(&found);
+        let model = sizes.iter().copied().fold(0.0, f64::max);
+        let mut mesher = Mesher::new(&found.shape);
+        for (i, body) in found.bodies.iter().enumerate() {
+            let made = mesher.body(i as u32, limits(model, sizes[i]));
+            let lacks = made.refused.len() + found.lost.iter().filter(|lost| *lost == body).count();
+            add(*body, mesh(made, std::mem::take(&mut found.facets[i])), lacks);
+        }
+    }
+}
+
+fn open_nodes(bytes: &[u8]) -> Result<Nodes, ReadError> {
+    Nodes::read(bytes).map_err(|fault| match fault {
+        Fault::NotParasolid => ReadError("This is not a Parasolid file that can be read."),
+        Fault::Damaged => ReadError("This Parasolid file is damaged."),
+    })
+}
+
+fn sizes(found: &Bodies) -> Vec<f64> {
+    (0..found.bodies.len() as u32).map(|body| found.shape.extent(body).size()).collect()
+}
+
+/// A body as the viewer takes it, with its faces that are only triangles.
+fn mesh(made: uniview_brep::Mesh, facets: Facets) -> Mesh {
+    let mut mesh = Mesh {
+        positions: made.positions,
+        normals: made.normals,
+        colors: made.colors,
+        triangles: made.triangles,
+        edges: Some(made.edges),
+    };
+    if !facets.positions.is_empty() {
+        let start = mesh.positions.len() as u32;
+        let count = facets.positions.len() as u32;
+        mesh.triangles.extend((start..start + count).step_by(3).map(|at| [at, at + 1, at + 2]));
+        mesh.positions.extend(facets.positions);
+        mesh.normals.extend(facets.normals);
+        mesh.colors.resize(mesh.positions.len(), [0; 4]);
+    }
+    if mesh.colors.iter().all(|color| *color == [0; 4]) {
+        mesh.colors = Vec::new();
+    }
+    mesh
+}
+
 /// Adds what a file shows to a scene, below `parent`. Without one it gets a
 /// root of its own. Gives the faces as in [`Model`].
 pub fn add_to(bytes: &[u8], scene: &mut Scene, parent: Option<u32>) -> Result<Vec<Vec<(u32, u32)>>, ReadError> {
-    let nodes = Nodes::read(bytes).map_err(|fault| match fault {
-        Fault::NotParasolid => ReadError("This is not a Parasolid file that can be read."),
-        Fault::Damaged => ReadError("This Parasolid file is damaged."),
-    })?;
+    let nodes = open_nodes(bytes)?;
     let looks = Looks::read(&nodes);
-    let mut found = Bodies::read(&nodes, &looks);
-    let sizes: Vec<f64> = (0..found.bodies.len() as u32).map(|body| found.shape.extent(body).size()).collect();
+    let mut found = Bodies::read(&nodes, &looks, None);
+    let sizes = sizes(&found);
     let model = sizes.iter().copied().fold(0.0, f64::max);
     let mut mesher = Mesher::new(&found.shape);
     let root = parent.unwrap_or_else(|| {
@@ -92,27 +171,8 @@ pub fn add_to(bytes: &[u8], scene: &mut Scene, parent: Option<u32>) -> Result<Ve
     for i in order {
         let made = mesher.body(i as u32, limits(model, sizes[i]));
         refused += made.refused.len();
-        let mut mesh = Mesh {
-            positions: made.positions,
-            normals: made.normals,
-            colors: made.colors,
-            triangles: made.triangles,
-            edges: Some(made.edges),
-        };
         faces.push(made.faces.iter().map(|(face, end)| (found.faces[*face as usize], *end)).collect());
-        let facets = std::mem::take(&mut found.facets[i]);
-        if !facets.positions.is_empty() {
-            let start = mesh.positions.len() as u32;
-            let count = facets.positions.len() as u32;
-            mesh.triangles.extend((start..start + count).step_by(3).map(|at| [at, at + 1, at + 2]));
-            mesh.positions.extend(facets.positions);
-            mesh.normals.extend(facets.normals);
-            mesh.colors.resize(mesh.positions.len(), [0; 4]);
-        }
-        if mesh.colors.iter().all(|color| *color == [0; 4]) {
-            mesh.colors = Vec::new();
-        }
-        scene.add_mesh(mesh);
+        scene.add_mesh(mesh(made, std::mem::take(&mut found.facets[i])));
         // Of a single body there is nothing more to come.
         if !is_single {
             scene.look();

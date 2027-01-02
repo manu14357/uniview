@@ -1,4 +1,5 @@
 import type { Entry } from '../entry';
+import { encodePiece, isRemote, parentOf as remoteParentOf } from '../remote/address';
 import type { Listing } from '../types';
 
 // As src-tauri/src/item.rs packs them.
@@ -8,6 +9,7 @@ const LINK = 4;
 const READ_ONLY = 8;
 const CUT = 1;
 const ARCHIVE = 2;
+const MORE = 4;
 /** The numbers begin here. */
 const HEAD = 16;
 
@@ -20,6 +22,7 @@ const rootOf = (path: string) => (/^(?:\\\\\?\\)?[a-z]:[\\/]?/i.exec(path) ?? /^
 const lastCut = (path: string, separator: string) => (separator === '/' ? path.lastIndexOf('/') : Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')));
 
 function parentOf(path: string): string | null {
+  if (isRemote(path)) return remoteParentOf(path);
   const separator = separatorOf(path);
   const root = rootOf(path);
   const below = path.slice(root.length).replace(separator === '/' ? /\/+$/ : /[\\/]+$/, '');
@@ -49,6 +52,7 @@ export function unpack(bytes: ArrayBuffer, started: number): Listing {
 
   const separator = separatorOf(path);
   const start = path.endsWith(separator) ? path : path + separator;
+  const isFar = isRemote(path);
   // Only a search gives names with folders in them.
   const hasFolders = lastCut(allNames, separator) >= 0;
   const entries = new Array<Entry>(count);
@@ -57,7 +61,7 @@ export function unpack(bytes: ArrayBuffer, started: number): Listing {
     const flag = flags[i];
     const entry: Entry = {
       name: hasFolders ? name.slice(lastCut(name, separator) + 1) : name,
-      path: start + name,
+      path: start + (isFar ? name.split('/').map(encodePiece).join('/') : name),
       isFolder: (flag & FOLDER) !== 0,
       size: sizes[i],
       modified: modified[i],
@@ -68,7 +72,9 @@ export function unpack(bytes: ArrayBuffer, started: number): Listing {
     if (flag & READ_ONLY) entry.isReadOnly = true;
     entries[i] = entry;
   }
-  return { path, parent: parentOf(path), entries, isCut: (what & CUT) !== 0, isArchive: (what & ARCHIVE) !== 0, readMs, totalMs: performance.now() - started };
+  const listing: Listing = { path, parent: parentOf(path), entries, isCut: (what & CUT) !== 0, isArchive: (what & ARCHIVE) !== 0, readMs, totalMs: performance.now() - started };
+  if (what & MORE) listing.isPartial = true;
+  return listing;
 }
 
 const isSame = (a: Entry, b: Entry) =>

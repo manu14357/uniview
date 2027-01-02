@@ -1,0 +1,93 @@
+<!--
+title: Speed and large files
+description: Load engines before they are needed, keep large models, and know how large a file can be.
+group: Library
+order: 130
+-->
+<p>After this page the first file opens about as fast as the next ones, and you know what happens with very large files.</p>
+
+<h2 id="preload">Load an engine before it is needed</h2>
+<p>The first file of a format also waits for its engine. UniView loads it at the same time as the file. If you know what people will open, load it earlier, for example when the page is idle or when the pointer is on a file in a list:</p>
+<pre><code data-lang="tsx">import { useEffect } from 'react';
+import { preloadModel, preloadPdf, preloadWord } from 'univiewer';
+
+export function usePreparedViewer() {
+  useEffect(() =&gt; {
+    void preloadPdf(); // the PDF viewer and its engine
+    void preloadWord(); // Word, with the fonts that documents use most
+    void preloadModel('sldprt'); // the 3D viewer and the SolidWorks engine
+  }, []);
+}</code></pre>
+<table>
+  <thead><tr><th>Function</th><th>What it loads</th></tr></thead>
+  <tbody>
+    <tr><td><code>preloadPdf()</code>, <code>preloadWord()</code>, <code>preloadSheet()</code>, <code>preloadSlides()</code>, <code>preloadEmail()</code></td><td>The viewer and the engine of this format</td></tr>
+    <tr><td><code>preloadImage()</code></td><td>The viewer for images; <code>preloadImage('tiff')</code> with the TIFF engine</td></tr>
+    <tr><td><code>preloadCad()</code></td><td>The viewer for drawings with the engine for DWG and DXF; <code>'slddrw'</code> and <code>'idw'</code> for the others</td></tr>
+    <tr><td><code>preloadModel()</code></td><td>The 3D viewer; with an ending such as <code>'step'</code> also the engine for it</td></tr>
+  </tbody>
+</table>
+<p>Each of them also warms its engine up in a worker. They return promises, can be called more than once, and do nothing on a server. Load only what your users open: each engine is a download of its own. The <a href="bundlers.html#sizes">sizes</a> are on the next page.</p>
+
+<h2 id="measured">How fast it is</h2>
+<p>From choosing a file until its first page is drawn:</p>
+<table>
+  <thead><tr><th>Format</th><th>First file</th><th>Next files</th></tr></thead>
+  <tbody>
+    <tr><td>PDF</td><td>17 ms</td><td>14 ms</td></tr>
+    <tr><td>Word (.docx)</td><td>15 ms</td><td>9 ms</td></tr>
+    <tr><td>Word 97 to 2003 (.doc)</td><td>16 ms</td><td>9 ms</td></tr>
+    <tr><td>Excel (.xlsx)</td><td>16 ms</td><td>10 ms</td></tr>
+    <tr><td>PowerPoint (.pptx)</td><td>14 ms</td><td>9 ms</td></tr>
+    <tr><td>PowerPoint 97 to 2003 (.ppt)</td><td>14 ms</td><td>8 ms</td></tr>
+  </tbody>
+</table>
+<p>These are medians for the documents of the demo, on a laptop in Chromium, with the engine loaded before and the file on the computer. Pages full of pictures and large scans take longer.</p>
+<p>A usual CAD part opens in about 20 to 40 ms once its engine is ready. In the demo: Inventor 17 ms, glTF 19 ms, NX 21 ms, CATIA 24 ms and SolidWorks 30 ms.</p>
+
+<h2 id="large-models">Large 3D models</h2>
+<p>A large model grows on the screen: its first parts can be turned and measured while the rest is read. A STEP file of 160 MB shows its first parts after about 1.1 seconds and is complete after 1.7. A SolidWorks assembly of 260 MB with 10,000 components takes about 0.4 and 4 seconds.</p>
+<ul>
+  <li>A file with one single solid, and everything that is read within about a tenth of a second, appears in one go.</li>
+  <li>Files of exact solids, such as STEP, Fusion and Parasolid, show their largest parts first.</li>
+  <li>A model from a URL begins to appear once its file is downloaded.</li>
+</ul>
+<p>Models of more than a million triangles get simple versions of their parts after they are shown. While such a model moves, small parts are drawn with them, which looks the same to about a pixel. On a slow graphics card they get simpler still. Only if a picture then takes more than 100 ms are the smallest parts left out. At rest everything is drawn in full, a little with each picture, so that the next movement does not have to wait for it: with the assembly above, a turn starts after about 20 ms.</p>
+
+<h2 id="second-time">Large models open faster the second time</h2>
+<p>UniView keeps 3D models that took a while to open in the browser of the user (in IndexedDB). The same file then opens without being read or downloaded again. In our tests a STEP file of 435 MB took 3 seconds, and then 0.3. You do not have to set up anything; it also works for the parts of an assembly.</p>
+<table>
+  <thead><tr><th>Source</th><th>How it is recognised</th></tr></thead>
+  <tbody>
+    <tr><td>A file that the user picks</td><td>By its name, size and date</td></tr>
+    <tr><td>A URL</td><td>By the header <code>ETag</code> or <code>Last-Modified</code> of the answer. Another site has to <a href="opening-files.html#other-sites">expose <code>ETag</code></a>. Without these headers nothing is kept.</td></tr>
+    <tr><td>Bytes and a <code>Blob</code></td><td>Not kept</td></tr>
+  </tbody>
+</table>
+<p>At most 2 GB are kept. Models that were not opened for the longest time go first. An answer with <code>Cache-Control: no-store</code> is never kept: use it for models that may not stay on the computer. You can also change or empty the store:</p>
+<pre><code data-lang="ts">import { clearModelCache, setModelCacheLimit } from 'univiewer';
+
+setModelCacheLimit(500_000_000); // in bytes; 0 keeps nothing and removes what is there
+await clearModelCache(); // for example when the user signs out</code></pre>
+
+<h2 id="very-large">Very large files</h2>
+<p>UniView has no limit of its own. The browser has one:</p>
+<table>
+  <thead><tr><th>Files</th><th>Largest file</th><th>In our tests</th></tr></thead>
+  <tbody>
+    <tr><td>STEP</td><td>What fits into 4 GB once it is packed. We expect about 5 GB.</td><td>2.2 GB: first parts after 11 s, complete after 17 s</td></tr>
+    <tr><td>Text, logs, JSON, XML</td><td>The memory of the computer</td><td>2.2 GB: 11 s</td></tr>
+    <tr><td>CSV and TSV</td><td>2.1 GB as a table with up to 100 million rows; larger ones are shown as text</td><td>2 GB: 5 s</td></tr>
+    <tr><td>SolidWorks, NX, JT, Inventor, Solid Edge, Fusion, USDZ, GLB</td><td>2.1 GB of what is shown, whatever the rest of the file has</td><td>JT of 3 GB, of which 1.2 GB are shown: 6 s</td></tr>
+    <tr><td>Word, Excel, PowerPoint</td><td>The same: films and sounds in the document do not count</td><td></td></tr>
+    <tr><td>TIFF and BigTIFF</td><td>Any size: only what is on the screen is read</td><td>500 MB with small versions in it: 0.1 s</td></tr>
+    <tr><td>All others, such as PDF, DWG and CATIA</td><td>2.1 GB</td><td></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>SolidWorks files since 2015, GLB, and JT up to version 9 end at 4.3 GB. What is shown has to fit into the 4 GB of an engine once it is unpacked.</li>
+  <li>From 64 MB on, the viewer first reads what is in a file and where, and then only what it shows. It leaves out saved pictures, textures, the exact shapes in a JT file, and the history of a part. In our files this was 10% of a USDZ with textures and 40% of a Solid Edge file and of a JT assembly with exact shapes, but nearly all of most large SolidWorks, NX and Fusion files.</li>
+  <li>Downloads get shorter in the same way if the server answers <code>Range</code> requests. Another site also has to expose the header <code>Accept-Ranges</code>.</li>
+  <li>A huge TIFF without small versions of itself is read once as a whole. This can take several seconds.</li>
+  <li>For a file that is too large, the viewer says so. It can still be downloaded.</li>
+</ul>

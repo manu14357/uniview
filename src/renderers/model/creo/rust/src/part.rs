@@ -4,6 +4,7 @@ use uniview_model::Mesh;
 
 use crate::colors::Colors;
 use crate::container::Container;
+use crate::display;
 use crate::index::Index;
 use crate::mesh::{fill, Corner, Surface};
 use crate::outline::{Fineness, Line};
@@ -16,7 +17,8 @@ pub struct Part {
     pub surfaces: Mesh,
     /// Faces that could not be read.
     pub missing: usize,
-    /// The whole shape is stored in a way that only the program itself reads.
+    /// The exact shape is stored in a way that only the program itself reads,
+    /// and what is here are the triangles it had on the screen.
     pub is_scrambled: bool,
     /// Faces that reach out of the space the file states for them.
     pub doubtful: usize,
@@ -27,10 +29,14 @@ pub struct Part {
 const CHORD: f64 = 1.0 / 2000.0;
 const ANGLE: f64 = 0.3;
 
+/// Without a face the section has about 500 bytes, and with one over 1000.
+const EMPTY: usize = 700;
+
 pub fn read(file: &Container, colors: &Colors) -> Option<Part> {
     let data = file.section("VisibGeom")?;
     if !data.starts_with(b"\xe0\0Sld_VisGeom\0") {
-        return Some(Part { is_scrambled: true, ..Part::default() });
+        let (solid, missing) = display::read(file, colors.of_part());
+        return Some(Part { solid, missing, is_scrambled: data.len() > EMPTY, ..Part::default() });
     }
     let Tables { mut faces, edges, unread } = table::read(&data);
     // Some faces, often those of holes, are kept elsewhere.

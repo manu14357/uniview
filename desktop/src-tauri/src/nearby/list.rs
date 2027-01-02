@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use super::bytes::Bytes;
 use super::end::{End, Reason};
 use super::names;
-use super::secure::{Ears, Mouth, BYTES};
+use super::secure::{Ears, Mouth, Secret, BYTES, GOES_ON};
 
 /// Files and folders.
 pub const MOST_ITEMS: usize = 200_000;
@@ -87,12 +87,17 @@ impl Found {
             return Err(End::own("These are more than 200,000 files and folders. Send them in parts, or pack them into an archive first.", Reason::List));
         }
         let size = if about.is_dir() { 0 } else { about.len() };
-        let modified = about.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_millis() as u64);
+        let modified = time_of(about);
         self.bytes = self.bytes.checked_add(size).ok_or(End::Nonsense)?;
         self.items.push(Item { path, kind: kind_of(about), size, modified });
         self.places.push(place);
         Ok(())
     }
+}
+
+/// When something was last changed, in milliseconds since 1970, or 0.
+pub fn time_of(about: &fs::Metadata) -> u64 {
+    about.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_millis() as u64)
 }
 
 #[cfg(unix)]
@@ -176,24 +181,38 @@ pub fn introduce(mouth: &mut Mouth, name: &str, is_known: bool) -> Result<(), En
     mouth.say(BYTES, &[&[u8::from(is_known), name.len() as u8], name.as_bytes()].concat())
 }
 
-pub fn meet(ears: &mut Ears) -> Result<(String, bool), End> {
+/// The first word of one that wants to go on after a break. Said only to the computer with the right key.
+pub fn come_back(mouth: &mut Mouth, secret: &Secret) -> Result<(), End> {
+    mouth.say(BYTES, &[&[2, secret.len() as u8], secret.as_slice()].concat())
+}
+
+/// What somebody says first.
+#[derive(Debug, PartialEq)]
+pub enum First {
+    New { name: String, is_known: bool },
+    GoesOn(Secret),
+}
+
+pub fn meet(ears: &mut Ears, version: u8) -> Result<First, End> {
     let mut head = [0; 2];
     ears.take(&mut head)?;
-    let [is_known, length] = head;
-    if is_known > 1 || usize::from(length) > LONGEST_NAME {
+    let [kind, length] = head;
+    if usize::from(length) > LONGEST_NAME {
         return Err(End::Nonsense);
     }
-    let mut name = vec![0; usize::from(length)];
-    ears.take(&mut name)?;
-    let name = String::from_utf8(name).map_err(|_| End::Nonsense)?;
-    if ears.is_empty() {
-        Ok((name, is_known == 1))
-    } else {
-        Err(End::Nonsense)
+    let mut what = vec![0; usize::from(length)];
+    ears.take(&mut what)?;
+    if !ears.is_empty() {
+        return Err(End::Nonsense);
+    }
+    match kind {
+        0 | 1 => Ok(First::New { name: String::from_utf8(what).map_err(|_| End::Nonsense)?, is_known: kind == 1 }),
+        2 if version >= GOES_ON => what.try_into().map(First::GoesOn).map_err(|_| End::Nonsense),
+        _ => Err(End::Nonsense),
     }
 }
 
-fn pack(items: &[Item]) -> Vec<u8> {
+pub fn pack(items: &[Item]) -> Vec<u8> {
     let mut body = Vec::with_capacity(items.len() * 48);
     for Item { path, kind, size, modified } in items {
         body.push(match kind {
@@ -237,36 +256,47 @@ fn unpack(body: &[u8], count: usize) -> Option<(Vec<Item>, u64)> {
     (rest.0.is_empty() && !items.is_empty()).then_some((items, bytes))
 }
 
-pub fn send(mouth: &mut Mouth, items: &[Item]) -> Result<(), End> {
-    let list = pack(items);
+/// How many items a list says it has, and how many bytes come after that. `None` when it is too much.
+fn head_of(head: [u8; 8]) -> Option<(usize, usize)> {
+    let mut numbers = Bytes(&head);
+    let (count, length) = (u32::from_le_bytes(numbers.array()?) as usize, u32::from_le_bytes(numbers.array()?) as usize);
+    (count <= MOST_ITEMS && length <= MOST_BYTES).then_some((count, length))
+}
+
+/// A list that was kept on this computer, from the front of something.
+pub fn kept(rest: &mut Bytes) -> Option<Offer> {
+    let (count, length) = head_of(rest.array()?)?;
+    let (items, bytes) = unpack(rest.take(length)?, count)?;
+    Some(Offer { items, bytes })
+}
+
+/// With the secret of this transfer, if the other end can go on after a break.
+pub fn send(mouth: &mut Mouth, items: &[Item], secret: Option<&Secret>) -> Result<(), End> {
+    let mut list = pack(items);
     if list.len() > MOST_BYTES {
         return Err(End::own("The names of these files are too long to send all at once. Send them in parts.", Reason::List));
+    }
+    if let Some(secret) = secret {
+        list.extend_from_slice(secret);
     }
     mouth.say(BYTES, &list)
 }
 
-pub fn receive(ears: &mut Ears) -> Result<Offer, End> {
+pub fn receive(ears: &mut Ears, version: u8) -> Result<(Offer, Option<Secret>), End> {
     let mut head = [0; 8];
     ears.take(&mut head)?;
-    let mut numbers = Bytes(&head);
-    let mut number = || numbers.array().map_or(0, u32::from_le_bytes) as usize;
-    let (count, length) = (number(), number());
-    if count > MOST_ITEMS || length > MOST_BYTES {
-        return Err(End::Nonsense);
-    }
-    // It grows with what comes, and not with what is promised.
-    let mut body = Vec::new();
-    while body.len() < length {
-        let at = body.len();
-        body.resize((at + (1 << 18)).min(length), 0);
-        ears.take(&mut body[at..])?;
-    }
+    let (count, length) = head_of(head).ok_or(End::Nonsense)?;
+    let body = ears.take_long(length, &|| true)?;
     let (items, bytes) = unpack(&body, count).ok_or(End::Nonsense)?;
+    let mut secret = None;
+    if version >= GOES_ON {
+        ears.take(secret.insert([0; 32]))?;
+    }
     // Nothing more is said before the answer.
     if !ears.is_empty() {
         return Err(End::Nonsense);
     }
-    Ok(Offer { items, bytes })
+    Ok((Offer { items, bytes }, secret))
 }
 
 /// The paths of the items below the folder for received files. `None` if one of them would lead out of it.
@@ -295,6 +325,11 @@ mod tests {
     fn a_list_comes_out_as_it_went_in() {
         let items = [item("Gärten", Kind::Folder, 0), item("Gärten/a.stp", Kind::File, 5_000_000_000), item("run", Kind::Program, 7)];
         assert_eq!(unpacked(&pack(&items)), Some((items.to_vec(), 5_000_000_007)));
+        let longer = [pack(&items), vec![1, 2, 3]].concat();
+        let mut rest = Bytes(&longer);
+        assert_eq!(kept(&mut rest).unwrap().items, items);
+        assert_eq!(rest.0, [1, 2, 3]);
+        assert!((0..longer.len() - 3).all(|end| kept(&mut Bytes(&longer[..end])).is_none()));
     }
 
     #[test]

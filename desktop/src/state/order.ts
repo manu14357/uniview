@@ -26,8 +26,30 @@ function placesOf(values: string[]): Map<string, number> {
   return new Map([...new Set(values)].sort(collator.compare).map((value, place) => [value, place]));
 }
 
+type Order = Pick<ViewState, 'sort' | 'isReversed'>;
+const SORTS: readonly SortKey[] = ['name', 'modified', 'created', 'kind', 'size'];
+
+/** The second column that a folder is sorted by, if that is a good one and changes anything. Views come from the store, whatever is in it. */
+export function thenOf({ sort, then }: Pick<ViewState, 'sort' | 'then'>): Order | null {
+  if (typeof then !== 'object' || then === null || !SORTS.includes(then.sort) || then.sort === sort) return null;
+  const isReversed = then.isReversed === true;
+  return then.sort === 'name' && !isReversed ? null : { sort: then.sort, isReversed };
+}
+
+/** The view sorted by one column, or turned around when it is that already. */
+export const sortedBy = (view: ViewState, sort: SortKey): Partial<ViewState> => (sort === view.sort ? { isReversed: !view.isReversed } : { sort, isReversed: false, then: undefined });
+
+/** The view with a second column, or with that one turned around. */
+export function sortedThenBy(view: ViewState, sort: SortKey): Partial<ViewState> {
+  if (sort === view.sort) return { isReversed: !view.isReversed };
+  const now = thenOf(view);
+  return { then: { sort, isReversed: now?.sort === sort ? !now.isReversed : false } };
+}
+
+const MINUTE = 60_000;
+
 /** One number for each entry, the smallest first. */
-function keysFor(entries: Entry[], { sort, isReversed }: ViewState, sizes?: Sizes): Float64Array {
+function keysFor(entries: Entry[], { sort, isReversed }: Order, sizes?: Sizes): Float64Array {
   // The newest and the largest are looked for most.
   const turn = (sort === 'kind') === isReversed ? -1 : 1;
   const keys = new Float64Array(entries.length);
@@ -47,10 +69,28 @@ function keysFor(entries: Entry[], { sort, isReversed }: ViewState, sizes?: Size
 
 /** They come in the order of their names, which stays where the keys are the same. */
 function sorted(entries: Entry[], view: ViewState, sizes?: Sizes): Entry[] {
+  const then = thenOf(view);
+  if (then) return sortedByTwo(entries, view, then, sizes);
   if (view.sort === 'name') return view.isReversed ? [...entries].reverse() : entries;
   const keys = keysFor(entries, view, sizes);
   // `Infinity - Infinity` is no number, and then the place decides too.
   return Array.from(Uint32Array.from(entries.keys()).sort((a, b) => keys[a] - keys[b] || a - b), (i) => entries[i]);
+}
+
+/** The same number for names that only differ in large letters and accents. They stand side by side. */
+function keysOfNames(entries: Entry[], isReversed: boolean): Float64Array {
+  let place = 0;
+  return Float64Array.from(entries, ({ name }, i) => {
+    if (i && name !== entries[i - 1].name && collator.compare(name, entries[i - 1].name)) place++;
+    return isReversed ? -place : place;
+  });
+}
+
+function sortedByTwo(entries: Entry[], first: Order, second: Order, sizes?: Sizes): Entry[] {
+  const [a, b] = [first, second].map((order) => (order.sort === 'name' ? keysOfNames(entries, order.isReversed) : keysFor(entries, order, sizes)));
+  // Times are the same when they look the same: hardly two files were changed in the same thousandth of a second.
+  if (first.sort === 'modified' || first.sort === 'created') a.forEach((key, i) => (a[i] = (key < 0 ? -1 : 1) * Math.floor(Math.abs(key) / MINUTE)));
+  return Array.from(Uint32Array.from(entries.keys()).sort((i, j) => a[i] - a[j] || b[i] - b[j] || i - j), (i) => entries[i]);
 }
 
 interface Heading {

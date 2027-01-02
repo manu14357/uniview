@@ -1,0 +1,135 @@
+<!--
+title: univiewer: a React component for CAD files and documents
+description: Show SolidWorks, Inventor, STEP, DWG, PDF, Word, Excel, PowerPoint, images and mail in your React app with one component. No server, no other packages, files stay in the browser.
+active: library
+-->
+<section class="hero wrap">
+  <h1>The same viewer, inside your app.</h1>
+  <p class="lead">One React component that opens 3D CAD, drawings, PDF, Office files, images and mail. It reads them in the browser: there is no server to run, and no file leaves the page.</p>
+  <div class="actions">
+    <span class="install"><code>npm install univiewer</code></span>
+    <a class="button" href="docs/index.html">Read the docs</a>
+    <a class="button quiet" href="demo/index.html">Open the demo</a>
+  </div>
+  <figure class="shot"><img src="img/library/assembly.webp" alt="The demo of the library: a JT assembly of 86 parts, with its parts tree at the right" loading="eager" fetchpriority="high" /></figure>
+</section>
+
+<section class="part wrap">
+  <div class="beside">
+    <div>
+      <h2>One component to learn.</h2>
+      <ol class="steps-list">
+        <li><strong>Give it a file</strong>A <code>File</code>, a <code>Blob</code>, bytes or a URL. The format is found by the name and the first bytes.</li>
+        <li><strong>Give its parent a height</strong>The viewer fills it. Import the stylesheet once.</li>
+        <li><strong>That is all</strong>The engines come in the package, which installs no other one. React 18 or later.</li>
+      </ol>
+    </div>
+    <div>
+<pre><code data-lang="tsx">import { useState } from 'react';
+import { UniView, ACCEPTED_EXTENSIONS } from 'univiewer';
+import 'univiewer/style.css';
+
+export function Viewer() {
+  const [file, setFile] = useState&lt;File | null&gt;(null);
+  return (
+    &lt;&gt;
+      &lt;input
+        type="file"
+        accept={ACCEPTED_EXTENSIONS.join(',')}
+        onChange={(event) =&gt; setFile(event.target.files?.[0] ?? null)}
+      /&gt;
+      &lt;div style={{ height: 600 }}&gt;
+        &lt;UniView file={file} /&gt;
+      &lt;/div&gt;
+    &lt;/&gt;
+  );
+}</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>Documents as they were made.</h2>
+    <p>With their fonts, charts, tables and number formats, not as plain text. Each picture opens its file in the demo.</p>
+  </div>
+  <div class="gallery">
+    <a href="demo/index.html?file=sales-report.xlsx"><figure class="shot"><img src="img/excel.webp" alt="An Excel sheet with a coloured table, sparklines, a column chart and a ring chart" /><figcaption><strong>Excel</strong>Charts, sparklines, conditional formats and frozen rows.</figcaption></figure></a>
+    <a href="demo/index.html?file=project-review.pptx"><figure class="shot"><img src="img/powerpoint.webp" alt="A slide with a column and line chart and a ring chart" /><figcaption><strong>PowerPoint</strong>Charts, SmartArt, gradients and shadows.</figcaption></figure></a>
+    <a href="demo/index.html?file=product-brief.pdf"><figure class="shot"><img src="img/pdf.webp" alt="The first page of a PDF with a blue title and a table" /><figcaption><strong>PDF</strong>Sharp at any zoom, also with thousands of pages.</figcaption></figure></a>
+    <a href="demo/index.html?file=kickoff-notes.docx"><figure class="shot"><img src="img/word.webp" alt="A Word document with headings, a list and a table" /><figcaption><strong>Word</strong>Real pages with headers, footers and footnotes.</figcaption></figure></a>
+    <a href="demo/index.html?file=floor-plan.dwg"><figure class="shot"><img src="img/dwg.webp" alt="A floor plan with dimensions" /><figcaption><strong>DWG and DXF</strong>Layers, layouts, linetypes, and export to PDF, SVG or PNG.</figcaption></figure></a>
+    <a href="demo/index.html?file=site-report.eml"><figure class="shot"><img src="img/email.webp" alt="A mail with a picture, a table and an attachment" /><figcaption><strong>Email</strong>With pictures, and attachments that open in the viewer.</figcaption></figure></a>
+  </div>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>3D models that can be used, not only seen.</h2>
+    <p>21 families of CAD formats, drawn with WebGL2. A large model grows on the screen while it is still being read.</p>
+  </div>
+  <figure class="shot"><img src="img/library/measure.webp" alt="A machined part in the viewer with its length, width and height and the diameters of its holes" /></figure>
+  <ul class="notes">
+    <li><strong>Measure</strong>The size of the model and its holes at once. Then distances and angles between edges, holes and faces.</li>
+    <li><strong>Parts tree</strong>Find, select and hide parts, and open one in a second panel beside the model.</li>
+    <li><strong>Assemblies in many files</strong><code>resolveFile</code> gives the viewer each part, from a folder or from your server.</li>
+    <li><strong>A picture first</strong><code>previewImg</code> shows the picture saved in the file, and the model opens with a click.</li>
+    <li><strong>Views and edges</strong>A view cube, standard views, arrow keys, edges on or off.</li>
+    <li><strong>Faster the second time</strong>Large models stay in the browser's storage, 2 GB at most, and you can change or clear that.</li>
+  </ul>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>It fits into what you have.</h2>
+    <p>Typed props and callbacks, and no second package to keep up to date.</p>
+  </div>
+  <ul class="notes">
+    <li><strong>Next.js, Vite, webpack 5, Rollup, esbuild</strong>They bundle the engines with no configuration. Only Vite's development server needs one setting.</li>
+    <li><strong>Know what happens</strong><code>onLoad</code>, <code>onError</code>, <code>onPageChange</code> and <code>onZoomChange</code>, with codes for errors.</li>
+    <li><strong>Light, dark or as the system</strong>One prop. The toolbar, the download button and the ruler can be left out.</li>
+    <li><strong>Files with a password</strong>PDF, Word, Excel and PowerPoint files open once it is typed in.</li>
+    <li><strong>Drag and drop in your app</strong>Take a file by its name from the viewer or from your own lists, and drop it where it belongs.</li>
+    <li><strong>Safe with foreign files</strong>Web pages and mails are in a closed frame. Scripts and remote content stay blocked.</li>
+    <li><strong>Pictures for your lists</strong><code>readPreview</code> gives you the saved picture of a CAD file, in the browser and in Node.js.</li>
+    <li><strong>Engines from your own server</strong>Or from a CDN, with one line for each family.</li>
+    <li><strong>All current browsers</strong>Chrome, Edge, Firefox from 114 and Safari from 16.4. 3D models and drawings need WebGL2.</li>
+  </ul>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>Loads what it needs, when it needs it.</h2>
+    <p>Each format has an engine of its own, written in Rust, that works beside the page. It is downloaded when the first such file is opened, or earlier if you ask for it.</p>
+  </div>
+  <div class="two-tables">
+    <div>
+      <h3>Until the first page is drawn</h3>
+      <div class="table"><table>
+        <thead><tr><th scope="col">Format</th><th scope="col">First file</th><th scope="col">Next files</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">PDF</th><td>17 ms</td><td>14 ms</td></tr>
+          <tr><th scope="row">Word</th><td>15 ms</td><td>9 ms</td></tr>
+          <tr><th scope="row">Excel</th><td>16 ms</td><td>10 ms</td></tr>
+          <tr><th scope="row">PowerPoint</th><td>14 ms</td><td>9 ms</td></tr>
+          <tr><th scope="row">CAD parts</th><td colspan="2">20–40 ms until all of it is there</td></tr>
+        </tbody>
+      </table></div>
+      <p class="fine">Medians for the documents of the demo, on a laptop in Chromium, with the engine loaded and the file on the device. Pages full of pictures and large scans take longer.</p>
+    </div>
+    <div>
+      <h3>What is downloaded, compressed</h3>
+      <div class="table"><table>
+        <thead><tr><th scope="col">Engine</th><th scope="col">Size</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Each 3D format</th><td>0.06–0.3 MB</td></tr>
+          <tr><th scope="row">DWG and DXF</th><td>2.4 MB</td></tr>
+          <tr><th scope="row">PDF</th><td>2.0 MB</td></tr>
+          <tr><th scope="row">Word, Excel</th><td>0.9 MB each</td></tr>
+          <tr><th scope="row">PowerPoint</th><td>0.6 MB</td></tr>
+        </tbody>
+      </table></div>
+      <p class="fine">SolidWorks drawings 0.3 MB, TIFF 0.2 MB, email 0.1 MB. Only the engines of the files that people open are loaded.</p>
+    </div>
+  </div>
+</section>

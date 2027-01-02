@@ -1,0 +1,59 @@
+<!--
+title: Contributing
+description: Build UniView yourself, run its tests, and find your way in the source.
+group: Help
+order: 30
+-->
+<p>After this page you have UniView running from its source, and you know where to change something. The whole guide is <a href="https://github.com/manu14357/uniview/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> in the repository.</p>
+<pre><code data-lang="bash">git clone https://github.com/manu14357/uniview.git
+cd uniview
+npm install
+npm run dev</code></pre>
+<p>The demo then runs at <code>http://localhost:3000</code>. You need Node.js 20.19 or later. You do not need Rust: the engines are in the repository, ready to use.</p>
+
+<p>This demo can do one thing more than the published one: an assembly that you open there finds its parts on your computer, by the paths that it stores. The development server reads them (<code>scripts/vite-local-files.ts</code>). It answers only this page on this computer, and only for CAD files.</p>
+
+<h2 id="commands">Commands</h2>
+<table>
+  <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>npm run check</code></td><td>Types, lint and unit tests. Run it before each pull request.</td></tr>
+    <tr><td><code>npm run test:e2e</code></td><td>Opens every sample of the demo in Chromium, Firefox and WebKit</td></tr>
+    <tr><td><code>npm run build</code></td><td>The library, into <code>dist/</code></td></tr>
+    <tr><td><code>npm run build:demo</code></td><td>The demo, into <code>docs/demo/</code></td></tr>
+    <tr><td><code>npm run build:site</code></td><td>This website, from <code>site/</code> into <code>docs/</code></td></tr>
+  </tbody>
+</table>
+
+<h2 id="source">Where things are</h2>
+<table>
+  <thead><tr><th>Folder</th><th>What is in it</th></tr></thead>
+  <tbody>
+    <tr><td><code>src/core/</code></td><td>The component, finding the format, loading, types</td></tr>
+    <tr><td><code>src/renderers/</code></td><td>One viewer for each family of formats, with its engine in Rust</td></tr>
+    <tr><td><code>src/renderers/model/</code></td><td>One folder for each 3D format</td></tr>
+    <tr><td><code>src/preview/</code></td><td>Finds the picture that is saved in a 3D file</td></tr>
+    <tr><td><code>cad-engine/</code></td><td>The bridge to <a href="https://github.com/manu14357/caddyrust">caddyrust</a>, which reads DWG and DXF</td></tr>
+    <tr><td><code>desktop/</code></td><td>The app: the window in <code>src/</code>, the work with files in <code>src-tauri/src/</code></td></tr>
+    <tr><td><code>demo/</code>, <code>site/</code></td><td>The demo and this website</td></tr>
+    <tr><td><code>tests/</code></td><td>Unit tests (Vitest) and tests in browsers (Playwright)</td></tr>
+  </tbody>
+</table>
+
+<h2 id="engines">Changing an engine</h2>
+<p>For this you need Rust with the target <code>wasm32-unknown-unknown</code>, and <code>wasm-bindgen-cli</code> 0.2.121. Build the engine, and commit the built files together with the source:</p>
+<pre><code data-lang="bash">node scripts/build-document-engines.mjs word pdf   # some of the document engines
+node scripts/build-model-engines.mjs step nx       # some of the 3D engines
+node scripts/build-model-engines.mjs slddrw idw    # SolidWorks and Inventor drawings
+npm run build:engine                               # DWG and DXF</code></pre>
+
+<h2 id="app">Building the desktop app</h2>
+<pre><code data-lang="bash">cd desktop
+npm install
+npm run dev     # the app, with changes to the page at once
+npm run build   # the installer</code></pre>
+<p>It needs Rust and what <a href="https://tauri.app/start/prerequisites/">Tauri needs</a>. More is in <a href="https://github.com/manu14357/uniview/blob/main/desktop/README.md">desktop/README.md</a>.</p>
+
+<h2 id="other">Without writing code</h2>
+<p>A file that does not open, or is shown wrongly, is a good <a href="https://github.com/manu14357/uniview/issues">issue</a>. Say which program and version saved it. Add a file only if everybody may see it, because issues are public.</p>
+<p>This documentation is in <code>site/docs/</code>, one small file for each page. Corrections are welcome.</p>

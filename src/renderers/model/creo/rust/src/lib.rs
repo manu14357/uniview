@@ -2,12 +2,14 @@
 //! viewer.
 //!
 //! Read are the exact surface under every face and its edges as rows of points.
-//! From these the triangles are made here. An
-//! assembly names the files of its parts.
+//! From these the triangles are made here. An old version scrambles them, and
+//! then the triangles it had on the screen are shown. An assembly names the
+//! files of its parts.
 
 mod assembly;
 mod colors;
 mod container;
+mod display;
 mod index;
 mod mesh;
 mod outline;
@@ -57,9 +59,6 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let root = scene.add_node(Node::new(file.model_name().unwrap_or_else(|| kind.into()), None));
 
     let part = part::read(&file, &Colors::read(&file)).unwrap_or_default();
-    if part.is_scrambled {
-        return Err(SCRAMBLED);
-    }
     let has_solid = !part.solid.triangles.is_empty();
     if has_solid {
         add_mesh(&mut scene, root, part.solid, unit);
@@ -77,7 +76,11 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         add_components(&mut scene, &mut missing, &file, root, unit);
     }
     if scene.mesh_count() == 0 && scene.nodes.len() == 1 {
-        return Err(if part.missing + missing > 0 { UNREADABLE } else { NO_SHAPE });
+        return Err(match part {
+            part::Part { is_scrambled: true, .. } => SCRAMBLED,
+            _ if part.missing + missing > 0 => UNREADABLE,
+            _ => NO_SHAPE,
+        });
     }
     scene.notes.extend(count(part.missing, "face", "could not be read and is not shown.", "could not be read and are not shown."));
     scene.notes.extend(count(part.doubtful, "face", "may have a wrong shape.", "may have a wrong shape."));

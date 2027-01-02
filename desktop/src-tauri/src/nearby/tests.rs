@@ -15,11 +15,13 @@ use super::engine::{Ask, Engine, Reach};
 use super::find::{Announcement, Word};
 use super::secure::{self, YES};
 use super::{kept, list};
+use super::list::First;
 use super::transfer::{Shown, TransferState};
 
-struct Computer {
-    engine: Arc<Engine>,
+pub struct Computer {
+    pub engine: Arc<Engine>,
     folder: TempDir,
+    reach: Reach,
 }
 
 impl Drop for Computer {
@@ -29,25 +31,37 @@ impl Drop for Computer {
 }
 
 impl Computer {
-    fn new(name: &str) -> Computer {
-        let folder = tempfile::tempdir().unwrap();
-        let engine = Engine::new(folder.path().join("settings"), folder.path().join("received"), Reach::SELF, |_| ());
-        engine.set(true, name).unwrap();
-        Computer { engine, folder }
+    pub fn new(name: &str) -> Computer {
+        Computer::with(name, Reach::SELF)
     }
 
-    fn at(&self, path: &str) -> PathBuf {
+    pub fn with(name: &str, reach: Reach) -> Computer {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = Engine::new(folder.path().join("settings"), folder.path().join("received"), reach, |_| ());
+        engine.set(true, name).unwrap();
+        Computer { engine, folder, reach }
+    }
+
+    /// As if the app was closed and opened again.
+    pub fn starts_again(&mut self) {
+        self.engine.close();
+        wait_for(|| self.engine.state().transfers.iter().all(|shown| !is_going(shown)).then_some(()));
+        self.engine = Engine::new(self.at("settings"), self.at("received"), self.reach, |_| ());
+        self.engine.resume();
+    }
+
+    pub fn at(&self, path: &str) -> PathBuf {
         self.folder.path().join(path)
     }
 
-    fn write(&self, path: &str, content: impl AsRef<[u8]>) -> PathBuf {
+    pub fn write(&self, path: &str, content: impl AsRef<[u8]>) -> PathBuf {
         let path = self.at(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, content).unwrap();
         path
     }
 
-    fn says(&self, word: Word, port: u16) -> Announcement {
+    pub fn says(&self, word: Word, port: u16) -> Announcement {
         let keys = kept::keys(&self.at("settings")).unwrap();
         let name = self.engine.state().name;
         let mut id = [0; 8];
@@ -56,11 +70,11 @@ impl Computer {
     }
 
     /// Hears of the other one, and sends it something. At the first contact it says that the codes are the same.
-    fn sends(&self, to: &Computer, paths: &[PathBuf]) -> u64 {
+    pub fn sends(&self, to: &Computer, paths: &[PathBuf]) -> u64 {
         self.sends_by(to.engine.port().unwrap(), to, paths)
     }
 
-    fn sends_by(&self, port: u16, to: &Computer, paths: &[PathBuf]) -> u64 {
+    pub fn sends_by(&self, port: u16, to: &Computer, paths: &[PathBuf]) -> u64 {
         let id = self.calls(port, to, paths);
         if !self.engine.state().others[0].is_known {
             self.is_asked_for_code(id);
@@ -69,36 +83,50 @@ impl Computer {
         id
     }
 
-    fn is_asked_for_code(&self, id: u64) -> Shown {
+    pub fn is_asked_for_code(&self, id: u64) -> Shown {
         wait_for(|| self.shown(id).filter(|shown| shown.state == TransferState::Confirming))
     }
 
-    fn calls(&self, port: u16, to: &Computer, paths: &[PathBuf]) -> u64 {
+    pub fn calls(&self, port: u16, to: &Computer, paths: &[PathBuf]) -> u64 {
         self.engine.meets(to.says(Word::Here, port), IpAddr::V4(Ipv4Addr::LOCALHOST));
         let other = self.engine.state().others[0].id.clone();
         self.engine.send(&other, paths.to_vec()).unwrap()
     }
 
     /// The whole question, with what is to come.
-    fn asked(&self) -> Ask {
+    pub fn asked(&self) -> Ask {
         wait_for(|| self.engine.state().asks.into_iter().find(|ask| ask.is_ready))
     }
 
     /// The short one before it, with the code.
-    fn is_shown_the_code(&self) -> Ask {
+    pub fn is_shown_the_code(&self) -> Ask {
         wait_for(|| self.engine.state().asks.into_iter().find(|ask| !ask.is_ready))
     }
 
-    fn shown(&self, id: u64) -> Option<Shown> {
+    pub fn shown(&self, id: u64) -> Option<Shown> {
         self.engine.state().transfers.into_iter().find(|transfer| transfer.id == id)
     }
 
-    /// How it has ended.
-    fn ended(&self, id: u64) -> Shown {
-        wait_for(|| self.shown(id).filter(|shown| !matches!(shown.state, TransferState::Waiting | TransferState::Confirming | TransferState::Running)))
+    /// How it has ended. A slow computer may take its time, as long as something happens.
+    pub fn ended(&self, id: u64) -> Shown {
+        let (start, mut last) = (Instant::now(), None);
+        let mut since = start;
+        loop {
+            let shown = self.shown(id);
+            let now = shown.as_ref().map(|shown| (shown.state, shown.files, shown.bytes, shown.here));
+            if let Some(shown) = shown.filter(|shown| !is_going(shown)) {
+                return shown;
+            }
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+            assert!(since.elapsed() < Duration::from_secs(30), "nothing happens any more: {last:?}");
+            assert!(start.elapsed() < Duration::from_secs(240), "it took too long: {last:?}");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
-    fn received(&self) -> Vec<String> {
+    pub fn received(&self) -> Vec<String> {
         let folder = self.at("received");
         let mut all = Vec::new();
         tree(&folder, &folder, &mut all);
@@ -107,7 +135,12 @@ impl Computer {
     }
 }
 
-fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> T {
+pub fn is_going(shown: &Shown) -> bool {
+    use TransferState::*;
+    matches!(shown.state, Waiting | Confirming | Running | Broken)
+}
+
+pub fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> T {
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(found) = look() {
@@ -119,7 +152,7 @@ fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> T {
 }
 
 /// All that is in a folder: folders with `/` at the end, files with their content or its length.
-fn tree(top: &Path, folder: &Path, all: &mut Vec<String>) {
+pub fn tree(top: &Path, folder: &Path, all: &mut Vec<String>) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
         let name = path.strip_prefix(top).unwrap().to_string_lossy().replace('\\', "/");
@@ -127,14 +160,15 @@ fn tree(top: &Path, folder: &Path, all: &mut Vec<String>) {
             all.push(format!("{name}/"));
             tree(top, &path, all);
         } else {
-            let content = fs::read(&path).unwrap();
+            // What is not complete can go in this moment.
+            let content = fs::read(&path).unwrap_or_default();
             let text = if content.len() < 20 { String::from_utf8_lossy(&content).into_owned() } else { content.len().to_string() };
             all.push(format!("{name}={text}"));
         }
     }
 }
 
-fn noise(length: usize) -> Vec<u8> {
+pub fn noise(length: usize) -> Vec<u8> {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
     let mut out = Vec::with_capacity(length + 8);
     while out.len() < length {
@@ -355,8 +389,15 @@ fn bytes_that_were_changed_are_not_kept() {
 }
 
 #[test]
-fn a_broken_connection_is_told_and_leaves_nothing() {
-    let (anna, ben) = (Computer::new("Anna"), Computer::new("Ben"));
+fn a_broken_connection_to_an_old_version_is_told_and_leaves_nothing() {
+    for (one, other) in [(1, 2), (2, 1)] {
+        breaks_with_an_old_one(one, other);
+    }
+}
+
+fn breaks_with_an_old_one(one: u8, other: u8) {
+    let speaks = |version: u8| Reach { version, ..Reach::SELF };
+    let (anna, ben) = (Computer::with("Anna", speaks(one)), Computer::with("Ben", speaks(other)));
     let path = anna.write("a.bin", noise(3 << 20));
     let port = between(ben.engine.port().unwrap(), 1_500_000, false);
     let id = anna.sends_by(port, &ben, &[path]);
@@ -462,8 +503,8 @@ fn an_impostor_with_a_known_name_gets_nothing() {
     let keys = kept::keys(&eve.at("settings")).unwrap();
     let impostor = thread::spawn(move || {
         let soon = Instant::now() + Duration::from_secs(20);
-        let mut link = secure::answer(door.accept().unwrap().0, &keys, soon).unwrap();
-        let heard = list::meet(&mut link.ears).unwrap();
+        let mut link = secure::answer(door.accept().unwrap().0, &keys, secure::VERSION, soon).unwrap();
+        let heard = list::meet(&mut link.ears, link.version).unwrap();
         link.mouth.say(YES, &[]).unwrap();
         let mut more = Vec::new();
         while let Ok((kind, what)) = link.ears.hear() {
@@ -475,7 +516,7 @@ fn an_impostor_with_a_known_name_gets_nothing() {
     let id = anna.calls(port, &eve, std::slice::from_ref(&secret));
     assert_eq!(anna.ended(id).state, TransferState::Failed);
     let (heard, more) = impostor.join().unwrap();
-    assert_eq!(heard, ("Anna".to_string(), false));
+    assert_eq!(heard, First::New { name: "Anna".to_string(), is_known: false });
     assert!(more.iter().all(|(kind, _)| *kind != secure::BYTES), "{more:?}");
 
     // One that is patient is told apart by its key, and gets nothing either.

@@ -2,7 +2,7 @@
 
 use uniview_model::Node;
 
-use crate::{read, NOTHING, NOT_CATIA, NO_BODY, NO_MESH};
+use crate::{read, NOTHING, NOT_CATIA, NO_BODY, NO_COMPONENTS, NO_MESH};
 
 const BLUE: [u8; 4] = [10, 20, 200, 255];
 
@@ -247,15 +247,276 @@ fn warm_up_file_is_current() {
 
 #[test]
 fn survives_damage() {
-    let whole = part(group(2, &[group(3, &[square_and_strip()])]));
-    for end in 0..whole.len() {
-        drop(read(&whole[..end]));
-    }
-    for at in 0..whole.len() {
-        for value in [0, 1, 0x7f, 0xff] {
-            let mut damaged = whole.clone();
-            damaged[at] = value;
-            drop(read(&damaged));
+    let old = [old_start(0, &[old_body(0, &halved_normals())]), named_file(), archive_file(), container(&[("SceneGraph", old_start(5, &[old_body(2, &packed_normals())]))])];
+    let sketch = part(group(2, &[group(3, &[sketch_line(4.0), curve()])]));
+    for whole in old.into_iter().chain([part(group(2, &[group(3, &[square_and_strip()])])), sketch, inline_assembly()]) {
+        for end in 0..whole.len() {
+            drop(read(&whole[..end]));
+        }
+        for at in 0..whole.len() {
+            for value in [0, 1, 0x7f, 0xff] {
+                let mut damaged = whole.clone();
+                damaged[at] = value;
+                drop(read(&damaged));
+            }
         }
     }
+}
+
+const STYLE: [u8; 8] = [0x20, 4, 4, 0xff, BLUE[3], BLUE[2], BLUE[1], BLUE[0]];
+
+/// Older files write the number in front of the looks in full.
+fn old_head(id: usize) -> Vec<u8> {
+    [&[0, 0, 0, 0, 0x20, 4, 4, 0xfd, 0xff, 0, 0, 0, 1, 0][..], &floats(&[1.0, 0.0, 0.0, 0.0, 0.0]), &long(id)].concat()
+}
+
+/// A display file of an old release, with a group of the kind that has no
+/// numbers in front of its elements inside the usual one.
+fn old_start(version: usize, bodies: &[Vec<u8>]) -> Vec<u8> {
+    let inside = [&[0x66][..], &old_head(0), &[0xff, 0xff, 0, 0, 0xff], &long(bodies.len()), &bodies.concat()].concat();
+    let start = if version == 0 { [&[1][..], &[0; 100]].concat() } else { vec![1, 0, 0, 0, 0] };
+    [&start[..], &[0x62], &old_head(0), &[0xff, 0xff, 0, 0, 0, 0xff], &long(1), &[0], &inside].concat()
+}
+
+/// A flat triangle, and a strip with normals of its own. `normals` are those
+/// of the four points.
+fn old_body(version: u8, normals: &[u8]) -> Vec<u8> {
+    let counts = if version >= 2 { [&[2][..], &[0; 13]].concat() } else { [&long(2)[..], &[0; 10]].concat() };
+    let face = |kind: u8, form: &[u8]| [&[kind][..], &long(7), &(form.len() as u16).to_le_bytes(), form, &[0; 40], &[0]].concat();
+    let edge = [&[0x52][..], &long(8), &[2, 0, b'3', b'6', 2, 1], &floats(&[0.0, 0.0, 0.0, 5.0, 0.0, 0.0])].concat();
+    let edges = if version >= 2 { [&[0, 1, 0, 1][..], &edge, &[1], &edge].concat() } else { vec![0, 0] };
+    let content = [
+        &[0xff, 0xff, version, 0, 12][..],
+        &counts,
+        &[0],
+        // The second point has a new x, y and z, the third a new y and z, and
+        // the last only a new z.
+        &[0b10_11_00_00],
+        &long(9),
+        &floats(&[0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 5.0, 0.0, 5.0]),
+        &[0, 12],
+        normals,
+        &face(0x51, b""),
+        &[3, 1, 0, 0, 1, 4, 0, 0, 0, 0, 1, 0x80, 0, 2, 1, 0],
+        &STYLE,
+        &face(0x50, b"33"),
+        &[0, 0, 1, 0, 1, 0, 4, 0, 1, 2, 3, 0],
+        &STYLE,
+        &STYLE,
+        // One coarser mesh.
+        &[0, 1],
+        &floats(&[1.5]),
+        &STYLE,
+        &face(0x50, b""),
+        &[0, 1, 0, 0, 1, 0, 0, 1, 2, 0],
+        &edges,
+    ]
+    .concat();
+    let content = [old_head(0), content].concat();
+    let length = -i32::try_from(content.len() + 6).unwrap();
+    [&[0x67, 0xff][..], &length.to_le_bytes(), &content].concat()
+}
+
+/// All normals point along z.
+fn packed_normals() -> Vec<u8> {
+    vec![0, 0xaa, 0xaa]
+}
+
+/// The same, with the last one turned round.
+fn halved_normals() -> Vec<u8> {
+    [&[0; 16][..], &[0b1000]].concat()
+}
+
+fn check_old(file: &[u8], last_normal: f32) -> Vec<Vec<[f64; 3]>> {
+    let scene = read(file).unwrap();
+    assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+    let mesh = &scene.meshes[0];
+    assert_eq!(mesh.positions[..3], [[0.0, 0.0, 0.0], [5.0, 5.0, 0.0], [5.0, 0.0, 0.0]]);
+    assert_eq!(mesh.positions[6], [5.0, 5.0, 5.0]);
+    assert_eq!(mesh.triangles, [[0, 1, 2], [3, 4, 5], [5, 4, 6]]);
+    assert_eq!((mesh.normals[0][2], mesh.normals[6][2]), (-1.0, last_normal));
+    assert_eq!(mesh.colors, [BLUE; 7]);
+    mesh.edges.clone().unwrap_or_default()
+}
+
+#[test]
+fn opens_display_files_of_old_releases() {
+    // Without a container, and with normals in the first form.
+    assert!(check_old(&old_start(0, &[old_body(0, &halved_normals())]), -1.0).is_empty());
+    let named = container(&[("SceneGraph", old_start(5, &[old_body(0, &packed_normals())]))]);
+    assert!(check_old(&named, 1.0).is_empty());
+    // Later ones have edges, of which the smooth ones are not shown.
+    let named = container(&[("SceneGraph", old_start(5, &[old_body(2, &packed_normals())]))]);
+    assert_eq!(check_old(&named, 1.0), [[[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]]]);
+    // A part can have such a stream under any name.
+    let part = container(&[("Cont_1", old_start(0, &[old_body(2, &packed_normals())]))]);
+    assert_eq!(check_old(&part, 1.0).len(), 1);
+
+    let empty = old_start(0, &[]);
+    assert_eq!(read(&empty).unwrap_err(), NO_BODY);
+}
+
+/// One triangle, as the first releases write it.
+fn named_file() -> Vec<u8> {
+    let face = [&[0x50][..], &[0; 44], &[0; 8], &long(1), &[0; 9], &[0, 0, 0, 3, 0, 6, 0], &STYLE].concat();
+    let shape = [&long(9)[..], &long(1), &[0; 8], &floats(&[0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 5.0, 5.0, 0.0]), &[0], &long(9), &[0, 0, 0, 0, 0xff, 0x7f].repeat(3), &face].concat();
+    [&[1][..], &[0; 100], b"\x0b\0\0\0CAT3DBagRep", &[0; 9], b"\x0e\0\0\0CATSurfacicRep", &[0; 45], &shape].concat()
+}
+
+#[test]
+fn opens_display_files_with_names_of_classes() {
+    let scene = read(&named_file()).unwrap();
+    let mesh = &scene.meshes[0];
+    assert_eq!(mesh.positions, [[0.0, 0.0, 0.0], [5.0, 0.0, 0.0], [5.0, 5.0, 0.0]]);
+    assert_eq!((mesh.triangles.as_slice(), mesh.colors[0], mesh.normals[2]), (&[[0, 1, 2]][..], BLUE, [0.0, 0.0, 1.0]));
+}
+
+/// The objects of the archive, each with its class and a number of its own.
+fn archive_file() -> Vec<u8> {
+    let class = |name: &str, kind: u8, number: u8| [&[0, 0x34, name.len() as u8][..], name.as_bytes(), &[kind, number, 0, 0, 0, 9]].concat();
+    let number = |value: u32| [&[0x22][..], &value.to_be_bytes()].concat();
+    let list = |kind: u8, values: &[u32]| [&[kind, values.len() as u8 * 4][..], &values.iter().flat_map(|value| value.to_be_bytes()).collect::<Vec<_>>()].concat();
+    let reals = |values: &[f32]| list(0x39, &values.iter().map(|value| value.to_bits()).collect::<Vec<_>>());
+    let counts = |triangles, strips, fans| [number(0), number(0), number(triangles), number(strips), number(fans), vec![0x34, 1, 0]].concat();
+    let style = [0x36, 8, 0xff, 1, 1, 0x30, BLUE[0], BLUE[1], BLUE[2], BLUE[3]];
+    let mut identity = [0.0; 16];
+    [0, 5, 10, 15].iter().for_each(|i| identity[*i] = 1.0);
+    [
+        b"U\0\0\0\x11DASSAULT-SYSTEMES\0\0\0\x05CATIA".to_vec(),
+        class("CATDescribeCgr", 0x80, 1),
+        number(1_000_200),
+        vec![0x9f],
+        class("CAT3DBagRep", 0x80, 2),
+        // A name of eight letters is written without its length.
+        b"\0 CAT3DRep\xc0\x03\0\0\0\x09\x25\0\0\0\0".to_vec(),
+        class("__NULL_POINTER", 0xe0, 4),
+        vec![0x9f],
+        number(1),
+        class("CATSurfacicRep", 0xe0, 5),
+        // A flat triangle, whose common part is an object in it.
+        class("CAT3DPlanarFaceGP", 0xe0, 6),
+        class("CAT3DFaceGP", 0xc0, 7),
+        counts(1, 0, 0),
+        reals(&[0.0, 0.0, -1.0]),
+        list(0x36, &[0, 6, 3]),
+        vec![0x9f, 0x9f],
+        style.to_vec(),
+        // A strip and a fan; the list of one length is a number.
+        vec![0xe0, 7, 0, 0, 0, 9],
+        counts(0, 1, 1),
+        number(4),
+        list(0x36, &[0, 3, 6, 9]),
+        number(3),
+        list(0x36, &[0, 3, 9]),
+        vec![0x9f],
+        style.to_vec(),
+        // An edge mentions the faces next to it.
+        class("CAT3DEdgeGP", 0xe0, 8),
+        vec![0xe0, 7, 0, 0, 0, 9, 0x9f, 0xe0, 4, 0, 0, 0, 0],
+        number(2),
+        list(0x36, &[3, 9]),
+        vec![0x9f],
+        reals(&[0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 5.0, 5.0, 0.0, 5.0, 5.0, 5.0]),
+        reals(&[0.0, 0.0, 1.0].repeat(4)),
+        vec![0x9f],
+        class("CAT4x4Matrix", 0xe0, 9),
+        reals(&identity),
+        vec![0x9f, 0x9f],
+    ]
+    .concat()
+}
+
+#[test]
+fn opens_display_files_in_the_archive() {
+    let scene = read(&archive_file()).unwrap();
+    let mesh = &scene.meshes[0];
+    assert!(scene.notes.is_empty());
+    assert_eq!(mesh.triangles, [[0, 1, 2], [3, 4, 5], [5, 4, 6], [3, 4, 6]]);
+    assert_eq!((mesh.positions[1], mesh.normals[0], mesh.normals[3]), ([5.0, 5.0, 0.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0]));
+    assert_eq!(mesh.colors, [BLUE; 7]);
+    assert_eq!(mesh.edges.as_ref().unwrap(), &[[[5.0, 0.0, 0.0], [5.0, 5.0, 5.0]]]);
+}
+
+fn element(kind: u8, content: &[u8]) -> Vec<u8> {
+    let content = [&head(0)[..], content].concat();
+    [&[kind, 0xff][..], &long(content.len() + 4), &content].concat()
+}
+
+fn line(to: f32) -> Vec<u8> {
+    [&[0; 6][..], &[2, 1], &floats(&[0.0, 0.0, 0.0, to, 0.0, 0.0])].concat()
+}
+
+fn sketch_line(to: f32) -> Vec<u8> {
+    element(0x64, &[&[0xff, 3, 1, 0, 1, 0x52][..], &line(to), &STYLE].concat())
+}
+
+fn curve() -> Vec<u8> {
+    element(0x78, &[&[0xff, 0xff, 2, 0][..], &[0; 12], &[1], &line(9.0), &STYLE].concat())
+}
+
+#[test]
+fn shows_sketches_if_there_is_no_body() {
+    let plane = element(0x64, &[0xff, 0xff, 2, 0, 1, 0x56, 0, 0, 0, 0]);
+    assert_eq!(read(&part(group(2, &[plane.clone()]))).unwrap_err(), NO_BODY);
+    let scene = read(&part(group(2, &[group(4, &[plane, sketch_line(4.0), sketch_line(6.0)]), curve()]))).unwrap();
+    // The lines of a sketch are one thing.
+    assert_eq!(scene.meshes.iter().map(|mesh| mesh.edges.as_ref().unwrap().len()).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(scene.meshes[0].edges.as_ref().unwrap()[1], [[0.0, 0.0, 0.0], [6.0, 0.0, 0.0]]);
+
+    let scene = read(&part(group(2, &[sketch_line(4.0), square_and_strip()]))).unwrap();
+    assert_eq!((scene.meshes.len(), scene.meshes[0].triangles.len()), (1, 4));
+}
+
+/// The list of files that an assembly has, without what identifies them.
+fn file_list(files: &[&str]) -> Vec<u8> {
+    let entry = |path: &&str| {
+        let ending = path.rsplit('.').next().unwrap();
+        [&[1, 0x6f][..], b"\x04File", &[ending.len() as u8], ending.as_bytes(), &(path.len() as u16).to_le_bytes(), path.as_bytes()].concat()
+    };
+    let steps = |entry: Vec<u8>| entry.iter().flat_map(|byte| [0x3b, 1, *byte]).chain([0x9f]).collect::<Vec<_>>();
+    files.iter().map(entry).flat_map(steps).collect()
+}
+
+/// An assembly of V5 R16: a product with a component that is turned, and one
+/// whose file is not there.
+fn inline_assembly() -> Vec<u8> {
+    let text = |text: &str| [&[text.len() as u8 + 1][..], text.as_bytes()].concat();
+    let object = |name: &[u8], id: usize, attributes: &[u8]| {
+        [&[0][..], name, &[0xda, 0x89, 0x80, 1, 2, 3, 4, 0, 4, 0, 0x82, 0xea], &long(id), &[0x81, 0xfd, 0x84], attributes, &[0xfe]].concat()
+    };
+    let attribute = |name: &[u8], kind: [u8; 2], value: &[u8]| [name, &[0x81, 0xe8], &kind, &[1], value, &[0xfe]].concat();
+    let turned = [&[0x8d, 0x81, 0xe8, 0xe7, 0xe8, 0xe9, 0xe8, 0xe8, 0xe8, 0xe8, 0xe7, 0xe6][..], &12.5f64.to_le_bytes(), &[0xe8, 0xe9]].concat();
+    let data = [
+        b"OSMB\x9a\x82".to_vec(),
+        text("NOTHING"),
+        text("V5R16"),
+        vec![0xfe, 0xd1, 0xfd],
+        object(&text("Cart"), 2, &[attribute(&text("_PartNumber"), [0, 0x12], &[0x36]), attribute(&text("_Component"), [0xe4, 0x1a], &[0xfe])].concat()),
+        object(&text("Wheel"), 3, &attribute(&text("_InstanceName"), [0, 0x12], &text("Left.1"))),
+        object(&text("3DIC"), 4, &attribute(&text("_Position"), [0x34, 7], &turned)),
+        // The name of the attribute is the one from before.
+        object(&text("Axle"), 5, &attribute(&[0x34 + 6], [0, 0x12], &text("Axle.1"))),
+        vec![0x77],
+    ]
+    .concat();
+    container(&[("Data", data), ("CATDocumentProperty", file_list(&[r"C:\Cart.CATProduct", r"C:\WHEEL.cgr"]))])
+}
+
+#[test]
+fn opens_an_assembly_of_an_old_release() {
+    let scene = read(&inline_assembly()).unwrap();
+    assert_eq!(names(&scene.nodes), [("Cart", None), ("Left.1", Some(0)), ("Axle.1", Some(0))]);
+    assert_eq!(scene.nodes[1].missing.as_deref(), Some("WHEEL.cgr"));
+    assert_eq!(scene.nodes[1].placement, [[0.0, -1.0, 0.0, 12.5], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0]]);
+    assert_eq!((scene.nodes[2].missing.as_deref(), scene.notes.len()), (None, 1));
+}
+
+#[test]
+fn an_assembly_can_have_only_a_shape_of_its_own() {
+    let product = Object { id: 2, class: 0x34, name: 0x35, values: vec![0], links: &[], relations: vec![0xfe] };
+    let data = graph(&["ASMPRODUCT", "Stock"], &[product], &[0x81]);
+    let assembly = |files: &[&str]| read(&container(&[("Data", data.clone()), ("CATDocumentProperty", file_list(files))]));
+    assert_eq!(assembly(&["Stock.CATProduct"]).unwrap_err(), NO_COMPONENTS);
+    let scene = assembly(&["Stock.CATProduct", r"D:\Work\Stock.cgr"]).unwrap();
+    assert_eq!((scene.nodes[0].name.as_str(), scene.nodes[0].missing.as_deref()), ("Stock", Some("Stock.cgr")));
 }

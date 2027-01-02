@@ -5,12 +5,16 @@
 //! number that fits to that of the other. Both numbers and the handshake make the code that the two screens show.
 //! Someone between them has two handshakes, and so the two screens show two codes.
 //!
+//! In the handshake each end also says which version it speaks. 2.5.1 says nothing there and does not look at it either,
+//! so that is version 1. It is sealed like the keys: nobody between them can make it another one.
+//!
 //! After that each message is: its kind (1 byte), how long the sealed part is (2 bytes), the sealed part. The kind can be
 //! seen, but it cannot be changed. The messages have a running number, which is part of the seal: none can be left
 //! out, repeated or put elsewhere.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,6 +31,10 @@ const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 /// Another version of what follows gets another one: then the handshake fails, and not something after it.
 const PROLOGUE: &[u8] = b"UniView Nearby 1";
 
+/// What this UniView speaks, and the first version that can go on after a break.
+pub const VERSION: u8 = 2;
+pub const GOES_ON: u8 = 2;
+
 /// The longest sealed part, and what of it is the seal.
 const LONGEST: usize = 65_535;
 const SEAL: usize = 16;
@@ -40,6 +48,8 @@ pub const WHOLE: usize = HEAD + LONGEST;
 pub const SILENCE: Duration = Duration::from_secs(60);
 /// So long one write may take.
 const STUCK: Duration = Duration::from_secs(30);
+/// How often whoever waits for the other end looks whether this one has hung up.
+const LOOK: Duration = Duration::from_millis(200);
 
 // The kinds of messages.
 /// A piece of the files or of their list.
@@ -54,8 +64,12 @@ pub const NO: u8 = 5;
 pub const DONE: u8 = 6;
 
 pub type Key = [u8; 32];
+/// Known only to the two ends of one transfer.
+pub type Secret = [u8; 32];
 /// Messages have running numbers, so several of them can be sealed or opened at the same time.
 pub type Lock = Arc<StatelessTransportState>;
+/// True when a connection is over for this end. On Windows closing it does not wake a thread that waits for the other end.
+pub type HungUp = Arc<AtomicBool>;
 
 /// What a computer is known by. The secret half never leaves it.
 pub struct Keys {
@@ -74,6 +88,12 @@ impl Keys {
     pub fn secret(&self) -> &Key {
         &self.secret
     }
+}
+
+/// Takes as long whether the first byte is another one or the last.
+pub fn is_same(one: &Secret, other: &Secret) -> bool {
+    let difference = one.iter().zip(other).fold(0, |all, (one, other)| all | (one ^ other));
+    std::hint::black_box(difference) == 0
 }
 
 // ── Checksums ──────────────────────────────────────────────────────────────
@@ -109,19 +129,24 @@ impl Sum {
 
     /// All blocks but the last one have to be whole pieces long.
     pub fn add(&mut self, block: &[u8]) {
-        if block.len() <= LEAF {
-            if !block.is_empty() {
-                self.0.input(&checksum(&[block]));
-            }
-            return;
-        }
-        let sums: Vec<[u8; 32]> = block.par_chunks(LEAF).map(|leaf| checksum(&[leaf])).collect();
-        sums.iter().for_each(|sum| self.0.input(sum));
+        self.add_leaves(&leaves_of(block));
+    }
+
+    /// The same, with what `leaves_of` gave for the block: so it can go into two checksums.
+    pub fn add_leaves(&mut self, leaves: &[[u8; 32]]) {
+        leaves.iter().for_each(|leaf| self.0.input(leaf));
     }
 
     pub fn end(self) -> [u8; 32] {
         end_of_hash(self.0)
     }
+}
+
+pub fn leaves_of(block: &[u8]) -> Vec<[u8; 32]> {
+    if block.len() <= LEAF {
+        return block.chunks(LEAF).map(|leaf| checksum(&[leaf])).collect();
+    }
+    block.par_chunks(LEAF).map(|leaf| checksum(&[leaf])).collect()
 }
 
 pub fn sum_of(content: &[u8]) -> [u8; 32] {
@@ -209,28 +234,42 @@ pub fn end_by(kind: u8, what: &[u8]) -> End {
     }
 }
 
-fn read_fully(mut stream: &TcpStream, out: &mut [u8], until: Option<Instant>) -> Result<(), End> {
-    let mut filled = 0;
-    while filled < out.len() {
-        let mut wait = SILENCE;
-        if let Some(until) = until {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(End::Late);
-            }
-            wait = wait.min(left).max(Duration::from_millis(1));
+/// Waits for what the other end says next, and gives how much of it was read.
+pub fn read_some(mut stream: &TcpStream, out: &mut [u8], until: Option<Instant>, hung_up: &AtomicBool) -> Result<usize, End> {
+    let silence = Instant::now() + SILENCE;
+    let until = until.map_or(silence, |until| until.min(silence));
+    loop {
+        if hung_up.load(Ordering::Relaxed) {
+            return Err(End::Closed);
         }
-        match stream.set_read_timeout(Some(wait)) {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(End::Late);
+        }
+        match stream.set_read_timeout(Some(left.clamp(Duration::from_millis(1), LOOK))) {
             // So says macOS once both ends have said their last word. What came before can still be read, and nothing waits.
             Err(error) if error.kind() == ErrorKind::InvalidInput => {}
             set => set.map_err(broken)?,
         }
-        match stream.read(&mut out[filled..]) {
+        // Only looked at while it waits: on Windows something can be lost when the time for reading is over.
+        let count = match stream.peek(&mut [0]) {
             Ok(0) => return Err(End::Closed),
-            Ok(count) => filled += count,
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Ok(_) => stream.read(out),
+            Err(error) => Err(error),
+        };
+        match count {
+            Ok(0) => return Err(End::Closed),
+            Ok(count) => return Ok(count),
+            Err(error) if matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
             Err(error) => return Err(broken(error)),
         }
+    }
+}
+
+fn read_fully(stream: &TcpStream, out: &mut [u8], until: Option<Instant>, hung_up: &AtomicBool) -> Result<(), End> {
+    let mut filled = 0;
+    while filled < out.len() {
+        filled += read_some(stream, &mut out[filled..], until, hung_up)?;
     }
     Ok(())
 }
@@ -242,6 +281,7 @@ pub struct Ears {
     /// The number of the next message.
     pub next: u64,
     until: Option<Instant>,
+    hung_up: HungUp,
     heard: Vec<u8>,
     at: usize,
 }
@@ -255,9 +295,9 @@ impl Ears {
     /// The next message.
     pub fn hear(&mut self) -> Result<(u8, Vec<u8>), End> {
         let mut head = [0; HEAD];
-        read_fully(&self.stream, &mut head, self.until)?;
+        read_fully(&self.stream, &mut head, self.until, &self.hung_up)?;
         let mut sealed = vec![0; length_of(&head)];
-        read_fully(&self.stream, &mut sealed, self.until)?;
+        read_fully(&self.stream, &mut sealed, self.until, &self.hung_up)?;
         let mut what = vec![0; sealed.len()];
         let count = self.lock.read_message_with_additional_data(self.next, &[head[0]], &sealed, &mut what).map_err(|_| End::Nonsense)?;
         self.next += 1;
@@ -267,13 +307,19 @@ impl Ears {
 
     /// Fills `out` from the messages with bytes.
     pub fn take(&mut self, out: &mut [u8]) -> Result<(), End> {
+        self.take_while(out, &|| true)
+    }
+
+    /// The same, for something that the other end needs time for. It says `TICK` meanwhile, and then this can end too.
+    pub fn take_while(&mut self, out: &mut [u8], goes_on: &dyn Fn() -> bool) -> Result<(), End> {
         let mut filled = 0;
         while filled < out.len() {
             if self.at == self.heard.len() {
                 let (kind, what) = self.hear()?;
                 match kind {
                     BYTES => (self.heard, self.at) = (what, 0),
-                    TICK => {}
+                    TICK if goes_on() => {}
+                    TICK => return Err(End::Cancelled),
                     _ => return Err(end_by(kind, &what)),
                 }
                 continue;
@@ -284,6 +330,17 @@ impl Ears {
             self.at += count;
         }
         Ok(())
+    }
+
+    /// So many bytes. The memory for them grows with what comes, and not with what is promised.
+    pub fn take_long(&mut self, length: usize, goes_on: &dyn Fn() -> bool) -> Result<Vec<u8>, End> {
+        let mut out = Vec::new();
+        while out.len() < length {
+            let at = out.len();
+            out.resize((at + (1 << 18)).min(length), 0);
+            self.take_while(&mut out[at..], goes_on)?;
+        }
+        Ok(out)
     }
 
     /// Nothing is left of the last message.
@@ -320,32 +377,35 @@ impl Mouth {
 /// A connection that is ready.
 pub struct Link {
     pub stream: TcpStream,
+    pub hung_up: HungUp,
     pub ears: Ears,
     pub mouth: Mouth,
     /// Of the other computer.
     pub key: Key,
     /// Six digits, the same on both ends.
     pub code: String,
+    /// What both ends speak.
+    pub version: u8,
 }
 
 /// Begins a connection that this computer made.
-pub fn call(stream: TcpStream, own: &Keys, until: Instant) -> Result<Link, End> {
-    begin(stream, own, true, until)
+pub fn call(stream: TcpStream, own: &Keys, version: u8, until: Instant) -> Result<Link, End> {
+    begin(stream, own, version, true, until)
 }
 
 /// Begins one that another computer made.
-pub fn answer(stream: TcpStream, own: &Keys, until: Instant) -> Result<Link, End> {
-    begin(stream, own, false, until)
+pub fn answer(stream: TcpStream, own: &Keys, version: u8, until: Instant) -> Result<Link, End> {
+    begin(stream, own, version, false, until)
 }
 
-fn begin(stream: TcpStream, own: &Keys, is_first: bool, until: Instant) -> Result<Link, End> {
-    let (mut link, handshake) = shake_hands(stream, own, is_first, until)?;
+fn begin(stream: TcpStream, own: &Keys, version: u8, is_first: bool, until: Instant) -> Result<Link, End> {
+    let (mut link, handshake) = shake_hands(stream, own, version, is_first, until)?;
     link.code = agree(&mut link.ears, &mut link.mouth, &handshake, is_first)?;
     Ok(link)
 }
 
 /// Gives the connection without its code, and the checksum of the handshake, which is the same on both ends and nowhere else.
-fn shake_hands(stream: TcpStream, own: &Keys, is_first: bool, until: Instant) -> Result<(Link, Vec<u8>), End> {
+fn shake_hands(stream: TcpStream, own: &Keys, version: u8, is_first: bool, until: Instant) -> Result<(Link, Vec<u8>), End> {
     let wrong = |_: snow::Error| End::Nonsense;
     stream.set_nodelay(true).map_err(broken)?;
     stream.set_write_timeout(Some(STUCK)).map_err(broken)?;
@@ -354,27 +414,41 @@ fn shake_hands(stream: TcpStream, own: &Keys, is_first: bool, until: Instant) ->
     let built = if is_first { builder.build_initiator() } else { builder.build_responder() };
     let mut hands = built.map_err(wrong)?;
     // None of the three messages is longer.
-    let (mut message, mut nothing) = ([0u8; 256], [0u8; 256]);
+    let (mut message, mut said) = ([0u8; 256], [0u8; 256]);
+    // The first version said nothing of itself.
+    let own_word: &[u8] = if version > 1 { &[version] } else { &[] };
+    let (mut theirs, mut is_sealed) = (1, false);
+    let hung_up = HungUp::default();
     while !hands.is_handshake_finished() {
         if hands.is_my_turn() {
-            let length = hands.write_message(&[], &mut message).map_err(wrong)?;
+            // The first message of the three is not sealed yet.
+            let word = if is_sealed { own_word } else { &[] };
+            let length = hands.write_message(word, &mut message).map_err(wrong)?;
             let mut out = (length as u16).to_le_bytes().to_vec();
             out.extend_from_slice(&message[..length]);
             (&stream).write_all(&out).map_err(broken)?;
         } else {
             let mut length = [0; 2];
-            read_fully(&stream, &mut length, Some(until))?;
+            read_fully(&stream, &mut length, Some(until), &hung_up)?;
             let part = message.get_mut(..usize::from(u16::from_le_bytes(length))).ok_or(End::Nonsense)?;
-            read_fully(&stream, part, Some(until))?;
-            hands.read_message(part, &mut nothing).map_err(wrong)?;
+            read_fully(&stream, part, Some(until), &hung_up)?;
+            let length = hands.read_message(part, &mut said).map_err(wrong)?;
+            if let Some(word) = said[..length].first().filter(|_| is_sealed) {
+                theirs = *word;
+            }
         }
+        is_sealed = true;
     }
     let handshake = hands.get_handshake_hash().to_vec();
     let key: Key = hands.get_remote_static().and_then(|key| key.try_into().ok()).ok_or(End::Nonsense)?;
     let lock: Lock = Arc::new(hands.into_stateless_transport_mode().map_err(wrong)?);
-    let ears = Ears { stream: stream.try_clone().map_err(broken)?, lock: lock.clone(), next: 0, until: Some(until), heard: Vec::new(), at: 0 };
-    let mouth = Mouth { stream: stream.try_clone().map_err(broken)?, lock, next: 0 };
-    Ok((Link { stream, ears, mouth, key, code: String::new() }, handshake))
+    let own_stream = || stream.try_clone().map_err(broken);
+    let ears =
+        Ears { stream: own_stream()?, lock: lock.clone(), next: 0, until: Some(until), hung_up: hung_up.clone(), heard: Vec::new(), at: 0 };
+    let mouth = Mouth { stream: own_stream()?, lock, next: 0 };
+    // On Windows each of them has its own times.
+    mouth.stream.set_write_timeout(Some(STUCK)).map_err(broken)?;
+    Ok((Link { stream, hung_up, ears, mouth, key, code: String::new(), version: theirs.clamp(1, version) }, handshake))
 }
 
 /// Draws the two numbers, and gives the code.
@@ -468,8 +542,8 @@ pub mod tests {
     fn linked(a: &Keys, b: &Keys) -> (Link, Link) {
         let (first, second) = two_ends();
         thread::scope(|scope| {
-            let called = scope.spawn(|| call(first, a, soon()).unwrap());
-            let answered = answer(second, b, soon()).unwrap();
+            let called = scope.spawn(|| call(first, a, VERSION, soon()).unwrap());
+            let answered = answer(second, b, VERSION, soon()).unwrap();
             (called.join().unwrap(), answered)
         })
     }
@@ -490,6 +564,30 @@ pub mod tests {
         assert_eq!(second.ears.take(&mut [0]), Err(End::Withdrawn));
         second.mouth.say(PROBLEM, &[Reason::Room.byte()]).unwrap();
         assert_eq!(first.ears.take(&mut [0]), Err(End::Told(Reason::Room)));
+    }
+
+    #[test]
+    fn both_speak_what_the_older_one_speaks() {
+        let (a, b) = (keys(), keys());
+        for (one, other, both) in [(1, 1, 1), (1, 2, 1), (2, 1, 1), (2, 2, 2), (2, 9, 2)] {
+            let (first, second) = two_ends();
+            thread::scope(|scope| {
+                let called = scope.spawn(|| call(first, &a, one, soon()).unwrap());
+                let answered = answer(second, &b, other, soon()).unwrap();
+                assert_eq!((called.join().unwrap().version, answered.version), (both, both), "{one} and {other}");
+            });
+        }
+    }
+
+    #[test]
+    fn compares_secrets() {
+        let one: Secret = random().unwrap();
+        assert!(is_same(&one, &one.clone()));
+        for at in [0, 15, 31] {
+            let mut other = one;
+            other[at] ^= 1;
+            assert!(!is_same(&one, &other));
+        }
     }
 
     /// The one between them has to shake hands twice, and the codes show it. Once in a million they are the same by chance.
@@ -513,13 +611,13 @@ pub mod tests {
         let (first, second) = two_ends();
         thread::scope(|scope| {
             let liar = scope.spawn(|| {
-                let (mut link, handshake) = shake_hands(first, &a, true, soon()).unwrap();
+                let (mut link, handshake) = shake_hands(first, &a, VERSION, true, soon()).unwrap();
                 link.mouth.say(BYTES, &promise(&handshake, &[1; 32])).unwrap();
                 link.ears.take(&mut [0; 32]).unwrap();
                 link.mouth.say(BYTES, &[2; 32]).unwrap();
                 link
             });
-            assert_eq!(answer(second, &b, soon()).err(), Some(End::Nonsense));
+            assert_eq!(answer(second, &b, VERSION, soon()).err(), Some(End::Nonsense));
             liar.join().unwrap();
         });
     }
@@ -559,12 +657,12 @@ pub mod tests {
         let own = keys();
         let (mut first, second) = two_ends();
         first.write_all(&[255; 600]).unwrap();
-        assert_eq!(answer(second, &own, soon()).err(), Some(End::Nonsense));
+        assert_eq!(answer(second, &own, VERSION, soon()).err(), Some(End::Nonsense));
         let (_first, second) = two_ends();
-        assert_eq!(answer(second, &own, Instant::now() + Duration::from_millis(80)).err(), Some(End::Late));
+        assert_eq!(answer(second, &own, VERSION, Instant::now() + Duration::from_millis(80)).err(), Some(End::Late));
         let (first, second) = two_ends();
         drop(first);
-        assert_eq!(answer(second, &own, soon()).err(), Some(End::Closed));
+        assert_eq!(answer(second, &own, VERSION, soon()).err(), Some(End::Closed));
     }
 
     #[test]
@@ -575,9 +673,28 @@ pub mod tests {
         first.write_all(&[1]).unwrap();
         assert_eq!(wait(&second, soon(), || true), Ok(true));
         let mut one = [0];
-        read_fully(&second, &mut one, None).unwrap();
+        read_fully(&second, &mut one, None, &AtomicBool::new(false)).unwrap();
         drop(first);
         assert_eq!(wait(&second, soon(), || true), Err(End::Closed));
+    }
+
+    #[test]
+    fn nobody_waits_on_after_hanging_up() {
+        let (mut first, second) = two_ends();
+        let hung_up = AtomicBool::new(false);
+        first.write_all(b"abc").unwrap();
+        let mut out = [0; 2];
+        assert_eq!(read_some(&second, &mut out, None, &hung_up), Ok(2));
+        assert_eq!((read_some(&second, &mut out, None, &hung_up), out), (Ok(1), *b"cb"));
+        let began = Instant::now();
+        assert_eq!(read_some(&second, &mut out, Some(began + Duration::from_millis(50)), &hung_up), Err(End::Late));
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| read_some(&second, &mut [0; 9], None, &hung_up));
+            thread::sleep(Duration::from_millis(50));
+            hung_up.store(true, Ordering::Relaxed);
+            assert_eq!(waiting.join().unwrap(), Err(End::Closed));
+        });
+        assert!(began.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

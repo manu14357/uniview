@@ -180,16 +180,25 @@ fn reads_lines_as_edges() {
 }
 
 #[test]
-fn reads_triangles_without_indices_and_skips_points() {
+fn reads_triangles_without_indices() {
     let mut file = File::new();
     let position = file.numbers(&floats(&SQUARE[..9]), FLOAT, "VEC3", 3);
     file.primitive(json!({ "attributes": { "POSITION": position } }));
-    file.primitive(json!({ "attributes": { "POSITION": position }, "mode": 0 }));
+    assert_eq!(corners(&file.read()), square_at(0, 0, 0)[..1]);
+}
+
+#[test]
+fn points_are_small_solids() {
+    let mut file = File::new();
+    let position = file.numbers(&floats(&SQUARE), FLOAT, "VEC3", 4);
+    let color = file.numbers(&floats(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]), FLOAT, "VEC3", 4);
+    let indices = file.numbers(&shorts(&[1, 2]), USHORT, "SCALAR", 2);
+    file.primitive(json!({ "attributes": { "POSITION": position, "COLOR_0": color }, "indices": indices, "mode": 0 }));
     let scene = file.read();
-    assert_eq!(corners(&scene), square_at(0, 0, 0)[..1]);
-    assert_eq!(scene.notes, ["Points are not shown."]);
-    file.json["meshes"][0]["primitives"].as_array_mut().unwrap().remove(0);
-    assert_eq!(file.error(), "This glTF file holds only points, which are not shown.");
+    let mesh = &scene.meshes[0];
+    assert_eq!((mesh.triangles.len(), mesh.colors[0], mesh.colors[6]), (16, [0, 255, 0, 255], [0, 0, 255, 255]));
+    assert!(mesh.positions.iter().all(|p| p[0] > 900.0 && p[0] < 1100.0), "the point that is not used is not drawn");
+    assert!(mesh.edges.as_ref().is_some_and(Vec::is_empty) && scene.notes.is_empty());
 }
 
 #[test]

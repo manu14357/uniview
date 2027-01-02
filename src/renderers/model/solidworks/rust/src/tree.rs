@@ -35,6 +35,8 @@ pub struct Tree {
     /// What the assembly is called.
     pub name: String,
     pub components: Vec<Component>,
+    /// The paths of those that are not loaded.
+    pub suppressed: Vec<String>,
 }
 
 struct Use<'a> {
@@ -44,6 +46,7 @@ struct Use<'a> {
     model: &'a str,
     placement: Placement,
     is_visible: bool,
+    is_suppressed: bool,
 }
 
 #[derive(Default)]
@@ -70,7 +73,7 @@ pub fn read(text: &[u8]) -> Option<Tree> {
                 let file = tag.get("swFileRef").unwrap_or_default();
                 models.insert(open, Model { file, uses: Vec::new() });
             }
-            "swReference" if tag.get("swSuppressed") != Some("YES") => {
+            "swReference" => {
                 let get = |key| tag.get(key).unwrap_or_default();
                 models.get_mut(open)?.uses.push(Use {
                     name: decode(get("swName")),
@@ -79,6 +82,7 @@ pub fn read(text: &[u8]) -> Option<Tree> {
                     model: get("swModelRef"),
                     placement: placement(get("swTransform")),
                     is_visible: get("swHidden") != "YES",
+                    is_suppressed: get("swSuppressed") == "YES",
                 });
             }
             "swConfiguration" => {
@@ -92,15 +96,16 @@ pub fn read(text: &[u8]) -> Option<Tree> {
         }
     }
     let (model, name) = current.or(first)?;
-    let mut components = Vec::new();
-    add(&mut components, &models, &files, model, None, 0);
-    Some(Tree { name: decode(name.unwrap_or_default()).into_owned(), components })
+    let mut tree = Tree { name: decode(name.unwrap_or_default()).into_owned(), components: Vec::new(), suppressed: Vec::new() };
+    add(&mut tree, &models, &files, model, None, 0);
+    Some(tree)
 }
 
-fn add(to: &mut Vec<Component>, models: &HashMap<&str, Model>, files: &HashMap<&str, Cow<str>>, model: &str, parent: Option<usize>, depth: usize) {
+fn add(tree: &mut Tree, models: &HashMap<&str, Model>, files: &HashMap<&str, Cow<str>>, model: &str, parent: Option<usize>, depth: usize) {
     let Some(model) = models.get(model).filter(|_| depth < DEEPEST) else { return };
     for one in &model.uses {
-        if to.len() >= MOST_COMPONENTS {
+        let to = &mut tree.components;
+        if to.len() + tree.suppressed.len() >= MOST_COMPONENTS {
             return;
         }
         let name = format!("{}-{}", one.name, one.number);
@@ -108,6 +113,10 @@ fn add(to: &mut Vec<Component>, models: &HashMap<&str, Model>, files: &HashMap<&
             Some(parent) => format!("{}/{name}", to[parent].path),
             None => name.clone(),
         };
+        if one.is_suppressed {
+            tree.suppressed.push(path);
+            continue;
+        }
         let file = models.get(one.model).and_then(|model| files.get(model.file)).map(Cow::to_string).unwrap_or_default();
         let index = to.len();
         to.push(Component {
@@ -120,8 +129,8 @@ fn add(to: &mut Vec<Component>, models: &HashMap<&str, Model>, files: &HashMap<&
             is_visible: one.is_visible,
             is_group: false,
         });
-        add(to, models, files, one.model, Some(index), depth + 1);
-        to[index].is_group = to.len() > index + 1;
+        add(tree, models, files, one.model, Some(index), depth + 1);
+        tree.components[index].is_group = tree.components.len() > index + 1;
     }
 }
 
@@ -243,7 +252,8 @@ mod tests {
 
     #[test]
     fn lists_the_components_of_the_saved_configuration() {
-        let components = read(TREE.as_bytes()).unwrap().components;
+        let Tree { components, suppressed, .. } = read(TREE.as_bytes()).unwrap();
+        assert_eq!(suppressed, ["gone-1"]);
         assert_eq!(components.iter().map(|c| &*c.path).collect::<Vec<_>>(), ["sub-1", "sub-1/bolt-2"]);
         let [sub, bolt] = &components[..] else { panic!() };
         assert_eq!((sub.is_group, sub.is_visible, sub.placement, &*sub.file), (true, true, IDENTITY, "C:\\w\\Sub & >.SLDASM"));

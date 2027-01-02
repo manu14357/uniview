@@ -1,8 +1,11 @@
 import { createRoot } from 'react-dom/client';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import '../../src/styles.css';
 import { preloadCad, preloadModel, preloadPdf, preloadSheet, preloadSlides, preloadWord } from '../../src';
 import { api, setAddress } from './api';
 import { App } from './App';
+import { Finder, FINDER } from './everywhere/Finder';
+import { waitForLook, whenLookedAt } from './everywhere/look';
 import { Guard } from './Guard';
 import './app.css';
 import './motion.css';
@@ -18,11 +21,10 @@ async function prepare() {
 
 const start = await api.start();
 setAddress(start.address);
-createRoot(document.getElementById('root')!).render(
-  <Guard name="UniView">
-    <App start={start} />
-  </Guard>,
-);
+await waitForLook(start.isHidden);
+const isFinder = getCurrentWindow().label === FINDER;
+createRoot(document.getElementById('root')!).render(<Guard name="UniView">{isFinder ? <Finder start={start} /> : <App start={start} />}</Guard>);
 // The window comes with the page in it. A hidden window gives no frames to wait for.
 setTimeout(() => void api.showWindow(), 30);
-setTimeout(() => void prepare().catch(() => undefined), 1500);
+// The small window shows no files, and a window that waits for later keeps little in memory.
+if (!isFinder) void whenLookedAt().then(() => setTimeout(() => void prepare().catch(() => undefined), 1500));

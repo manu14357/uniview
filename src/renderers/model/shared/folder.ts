@@ -32,11 +32,56 @@ function keep<T>(found: Map<string, Found<T>>, name: string, item: T, depth: num
   if (!old || depth < old.depth || (depth === old.depth && version > old.version)) found.set(key, { item, version, depth });
 }
 
-/** Files the user picked, such as a whole folder from `<input webkitdirectory>`. */
-export function pickedFiles(files: Iterable<File>): PartFolder {
+/** The folders of a path from the last to the first, as far as they can be told. */
+const foldersOf = (path: string) =>
+  path
+    .toLowerCase()
+    .split(/[\\/]+/)
+    .filter((step) => step && step !== '.' && step !== '..')
+    .reverse()
+    .slice(1);
+
+/** How many folders, counted from the file, two paths have in common. */
+function common(a: readonly string[], b: readonly string[]): number {
+  const end = a.findIndex((step, i) => step !== b[i]);
+  return end < 0 ? a.length : end;
+}
+
+/**
+ * Files the user picked, such as a whole folder from `<input webkitdirectory>`.
+ * Of several with one name it is the one in the folders that the assembly
+ * names, and else the one nearest to the top.
+ */
+export function pickedFiles(files: Iterable<File>, pathOf = (file: File) => file.webkitRelativePath || file.name): PartFolder {
   const found = new Map<string, Found<File>>();
-  for (const file of files) keep(found, file.name, file, (file.webkitRelativePath || file.name).split('/').length);
-  const resolve: ResolveFile = (name) => found.get(partKey(name).key)?.item ?? null;
+  const byFolder = new Map<string, Map<string, Found<File>>>();
+  for (const file of files) {
+    const path = pathOf(file);
+    const depth = path.split('/').length;
+    keep(found, file.name, file, depth);
+    const { key } = partKey(file.name);
+    const folders = byFolder.get(key) ?? new Map<string, Found<File>>();
+    byFolder.set(key, folders);
+    const inside = new Map<string, Found<File>>();
+    const folder = foldersOf(path).join('/');
+    const old = folders.get(folder);
+    if (old) inside.set(key, old);
+    keep(inside, file.name, file, depth);
+    folders.set(folder, inside.get(key)!);
+  }
+  const resolve: ResolveFile = (name, part) => {
+    const { key } = partKey(name);
+    const folders = byFolder.get(key);
+    if (!folders || folders.size < 2) return found.get(key)?.item ?? null;
+    const wanted = foldersOf(part?.path ?? '');
+    let best = found.get(key)!;
+    let most = 0;
+    for (const [folder, file] of folders) {
+      const same = common(wanted, folder.split('/'));
+      if (same > most || (same === most && same > 0 && file.depth < best.depth)) [best, most] = [file, same];
+    }
+    return best.item;
+  };
   return () => Promise.resolve(resolve);
 }
 
@@ -46,6 +91,7 @@ interface DirectoryHandle {
   name: string;
   values(): AsyncIterable<DirectoryHandle | FileHandle>;
   getDirectoryHandle(name: string): Promise<DirectoryHandle>;
+  getFileHandle?(name: string): Promise<FileHandle>;
   resolve?(entry: FileHandle): Promise<string[] | null>;
   isSameEntry(other: DirectoryHandle): Promise<boolean>;
   queryPermission?(options: { mode: 'read' }): Promise<Permission>;
@@ -196,7 +242,20 @@ export function setFileHandle(handle: FileHandle) {
   places.set(handle.name.toLowerCase(), handle);
 }
 
-/** The folder of the opened file, if it is inside a granted folder. */
+/** The file at a path below a granted folder, if there is one. */
+async function fileBelow(folder: DirectoryHandle, steps: string[]): Promise<File | null> {
+  try {
+    for (const name of steps.slice(0, -1)) folder = await folder.getDirectoryHandle(name);
+    return (await (await folder.getFileHandle?.(steps.at(-1)!))?.getFile()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The folder of the opened file, if it is inside a granted folder. A file
+ * named by its way from there is the one at the end of that way.
+ */
 async function folderOf(fileName: string): Promise<PartFolder | undefined> {
   const file = places.get(baseName(fileName).toLowerCase());
   if (!file) return undefined;
@@ -205,7 +264,19 @@ async function folderOf(fileName: string): Promise<PartFolder | undefined> {
     if (!handle || !path) continue;
     let folder = handle;
     for (const name of path.slice(0, -1)) folder = await folder.getDirectoryHandle(name);
-    return grantedFolder(folder);
+    return async () => {
+      const search = await grantedFolder(folder)();
+      return async (name, part) => {
+        const steps = part.path.split(/[\\/]+/);
+        if (steps.length < 2 || steps[0] === '' || steps[0].endsWith(':')) return search(name, part);
+        const way = path.slice(0, -1);
+        for (const step of steps) {
+          if (step === '..') way.pop();
+          else if (step !== '.') way.push(step);
+        }
+        return (await fileBelow(handle, way)) ?? search(name, part);
+      };
+    };
   }
   return undefined;
 }

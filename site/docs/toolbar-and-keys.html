@@ -1,0 +1,85 @@
+<!--
+title: Toolbar, mouse and keys
+description: What the buttons of the viewer do, and all keys and mouse actions for each kind of file.
+group: Library
+order: 90
+-->
+<p>After this page you can use the viewer quickly, and you can tell your users how. The keys work once the viewer was clicked or reached with <kbd>Tab</kbd>.</p>
+
+<h2 id="toolbar">The toolbar</h2>
+<p>At the left are the name of the file, its format, and how long it took to open. For a 3D model the time runs until all of it is there. The other buttons depend on the file:</p>
+<table>
+  <thead><tr><th>Files</th><th>Buttons</th></tr></thead>
+  <tbody>
+    <tr><td>PDF, Word, PowerPoint</td><td>Pages, zoom, fit to the width or the page, rotate</td></tr>
+    <tr><td>Spreadsheets</td><td>Sheets, zoom</td></tr>
+    <tr><td>3D models</td><td>Zoom, fit, parts, the selected part on its own, measure, edges, standard views</td></tr>
+    <tr><td>Drawings</td><td>Zoom, fit, layers, export as PDF, SVG or PNG</td></tr>
+    <tr><td>Images</td><td>Zoom, fit or actual size, rotate, and pages in a TIFF</td></tr>
+    <tr><td>Text</td><td>Zoom, find, wrap long lines; for JSON and web pages also the source</td></tr>
+  </tbody>
+</table>
+<p>Download and full screen are always at the right. In a narrow place the toolbar takes two lines. You can hide it with <code>toolbar={false}</code>; the keys and the mouse still work.</p>
+
+<h2 id="everywhere">In all files</h2>
+<table>
+  <thead><tr><th>Keys</th><th>What they do</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>+</kbd> <kbd>-</kbd></td><td>Zoom in and out</td></tr>
+    <tr><td><kbd>0</kbd></td><td>Fit to the view</td></tr>
+    <tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>The page before, the next page</td></tr>
+  </tbody>
+</table>
+
+<h2 id="models">3D models</h2>
+<table>
+  <thead><tr><th>Mouse or keys</th><th>What they do</th></tr></thead>
+  <tbody>
+    <tr><td>Drag, or one finger</td><td>Turn around the point under the pointer</td></tr>
+    <tr><td>Drag with the right or middle button, <kbd>Shift</kbd> and drag, or two fingers</td><td>Move</td></tr>
+    <tr><td>Wheel, or two fingers apart</td><td>Zoom at the pointer</td></tr>
+    <tr><td>Double-click</td><td>Show the whole model</td></tr>
+    <tr><td>Click</td><td>Select a part, and show it in a panel of its own</td></tr>
+    <tr><td>Cube in the corner</td><td>Click a side, an edge or a corner to look from there, or drag it to turn</td></tr>
+    <tr><td>Arrow keys</td><td>Turn; with <kbd>Shift</kbd>, move</td></tr>
+    <tr><td><kbd>F</kbd></td><td>Go to the selected part</td></tr>
+    <tr><td><kbd>Home</kbd></td><td>Back to the first view</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Close the part; while you measure, clear and then end it</td></tr>
+  </tbody>
+</table>
+
+<h2 id="drawings">Drawings</h2>
+<table>
+  <thead><tr><th>Mouse</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Drag</td><td>Move</td></tr>
+    <tr><td>Wheel, or two fingers</td><td>Zoom at the pointer</td></tr>
+    <tr><td>Double-click</td><td>Show the whole drawing</td></tr>
+  </tbody>
+</table>
+
+<h2 id="documents">Documents, images and text</h2>
+<table>
+  <thead><tr><th>File</th><th>Mouse or keys</th><th>What they do</th></tr></thead>
+  <tbody>
+    <tr><td>PDF, Word, PowerPoint</td><td><kbd>Ctrl</kbd> and wheel</td><td>Zoom at the pointer</td></tr>
+    <tr><td></td><td>Drag over text, <kbd>Ctrl+C</kbd></td><td>Select and copy</td></tr>
+    <tr><td>Images</td><td>Wheel; drag or arrow keys</td><td>Zoom; move over the picture when it is enlarged</td></tr>
+    <tr><td></td><td>Double-click</td><td>Enlarge, or fit again</td></tr>
+    <tr><td>Text</td><td><kbd>Ctrl+F</kbd></td><td>Find; <kbd>Enter</kbd> goes to the next place, <kbd>Shift+Enter</kbd> to the one before</td></tr>
+  </tbody>
+</table>
+
+<h2 id="spreadsheets">Spreadsheets</h2>
+<table>
+  <thead><tr><th>Keys</th><th>What they do</th></tr></thead>
+  <tbody>
+    <tr><td>Arrow keys, <kbd>Tab</kbd>, <kbd>Enter</kbd></td><td>Go from cell to cell</td></tr>
+    <tr><td><kbd>Ctrl</kbd> and arrow keys</td><td>To the end of the filled cells</td></tr>
+    <tr><td><kbd>Shift</kbd> and arrow keys</td><td>Select more cells</td></tr>
+    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>First and last cell of the row; with <kbd>Ctrl</kbd>, of the sheet</td></tr>
+    <tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>One screen up or down</td></tr>
+    <tr><td><kbd>Ctrl+A</kbd>, <kbd>Ctrl+C</kbd></td><td>Select all, copy</td></tr>
+  </tbody>
+</table>
+<p>On a Mac, use <kbd>⌘</kbd> in place of <kbd>Ctrl</kbd>.</p>

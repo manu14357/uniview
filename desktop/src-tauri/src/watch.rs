@@ -12,7 +12,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{archive, drives};
+use crate::{archive, drives, remote};
 
 /// Changes often come together, and are told together.
 const GATHER: Duration = Duration::from_millis(250);
@@ -90,8 +90,8 @@ impl Watch {
         let (news, heard) = mpsc::channel();
         let (own, sender) = (path.clone(), news.clone());
         std::thread::spawn(move || {
-            // An archive does not change while it is looked at.
-            if archive::split(&own).is_some() {
+            // An archive does not change while it is looked at, and servers and phones do not tell.
+            if remote::is_remote(&own) || archive::split(&own).is_some() {
                 return;
             }
             // A watched folder on a USB stick would keep Windows from letting go of the stick.

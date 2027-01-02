@@ -1,5 +1,5 @@
 //! IGES files (`.igs`, `.iges`) for the 3D viewer: trimmed and bounded
-//! surfaces, solids (MSBO), subfigures, colours and names.
+//! surfaces, solids (MSBO), curves, subfigures, colours and names.
 
 mod file;
 mod geometry;
@@ -36,8 +36,16 @@ impl std::error::Error for ReadError {}
 /// Subfigures inside subfigures no deeper than this.
 const DEEPEST: usize = 16;
 
-/// Entity types that are curves, for the note on what is not shown.
-const CURVES: [u16; 9] = [100, 102, 104, 106, 110, 112, 126, 130, 142];
+/// Curves that are drawn when they stand alone. Copious data (106) can also be
+/// points or lines of a drawing.
+fn is_curve(iges: &Iges, entity: u32) -> bool {
+    let entry = &iges.entries[entity as usize];
+    match entry.kind {
+        100 | 102 | 104 | 110 | 112 | 126 | 142 => true,
+        106 => matches!(entry.form, 11..=13 | 63),
+        _ => false,
+    }
+}
 
 /// Surfaces that stand alone and have an end, or are trimmed.
 fn is_face(iges: &Iges, entity: u32) -> bool {
@@ -51,7 +59,7 @@ fn is_face(iges: &Iges, entity: u32) -> bool {
 
 pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let iges = Iges::read(bytes).map_err(|fault| match fault {
-        Fault::NotIges => ReadError("This is not an IGES file, or it is damaged."),
+        Fault::NotIges => ReadError("This is not an IGES file, or it is damaged. Other kinds of files can have the ending .igs too."),
         Fault::Binary => ReadError("This IGES file is in the binary form, which cannot be read here; the usual text form can."),
         Fault::Compressed => ReadError("This IGES file is in the compressed form, which cannot be read here; the usual text form can."),
     })?;
@@ -59,13 +67,6 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
     let used = used(&iges);
     let roots: Vec<u32> = (0..iges.entries.len() as u32).filter(|e| !iges.entries[*e as usize].dependent && !used[*e as usize]).collect();
     let top = groups.add(&iges, &roots, true, 0);
-    let mut curves = 0;
-    for &entity in &roots {
-        let entry = &iges.entries[entity as usize];
-        if CURVES.contains(&entry.kind) && entry.usage != 1 && entry.usage != 5 && !(entry.kind == 106 && entry.form > 13 && entry.form != 63) {
-            curves += 1;
-        }
-    }
     let built = Builder::build(&iges, &groups.slots);
     let geometry = Geometry::new(&iges);
     let shape = &built.shape;
@@ -76,21 +77,24 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         bag.clone().for_each(|body| whole.join(&shape.extent(body as u32)));
         sizes[bag.clone()].fill(whole.size());
     }
-    let model = sizes.iter().copied().fold(0.0, f64::max);
+    // Curves far outside a model must not make it coarser.
+    let only_curves = built.faces == built.lost;
+    let of_curves: Vec<bool> = groups.slots.iter().map(|slot| matches!(slot, Slot::Curves(_))).collect();
+    let model = sizes.iter().zip(&of_curves).filter(|(_, is_curves)| only_curves || !**is_curves).map(|(size, _)| *size).fold(0.0, f64::max);
     let mut mesher = Mesher::new(shape);
     let mut scene = Scene { version: version(&iges), ..Scene::default() };
     let root = scene.add_node(Node::new("Model", None));
     let mut numbers = 0..;
     let holds = |body: &u32| !shape.faces_of(*body).is_empty() || !shape.wires_of(*body).is_empty();
     let meshes: Vec<Option<u32>> = (0..sizes.len() as u32).map(|body| Some(body).filter(holds).and_then(|_| numbers.next())).collect();
-    let tree = Tree { iges: &iges, geometry: &geometry, groups: &groups, meshes: &meshes, unit };
+    let tree = Tree { iges: &iges, geometry: &geometry, groups: &groups, meshes: &meshes, unit, only_curves };
     tree.add(&top, root, &mut scene, 0);
     let order: Vec<usize> = largest_first(&sizes).into_iter().filter(|body| meshes[*body].is_some()).collect();
     scene.reorder_meshes(&order.iter().filter_map(|body| Some(meshes[*body]? as usize)).collect::<Vec<_>>());
     scene.pack_early();
     let mut refused = built.lost;
     for body in order {
-        let mut made = mesher.body(body as u32, limits(model, sizes[body]));
+        let mut made = mesher.body(body as u32, limits(model.max(sizes[body]), sizes[body]));
         if !built.shells[body].is_empty() {
             made.turn_shells(&built.shells[body]);
         }
@@ -117,21 +121,24 @@ pub fn read(bytes: &[u8]) -> Result<Scene, ReadError> {
         }
         scene.notes.push(note + ".");
     }
-    if curves > 0 {
-        let what = if curves == 1 { "1 curve".to_owned() } else { format!("{curves} curves") };
-        scene.notes.push(format!("The file also holds {what} without surfaces, which are not shown."));
+    if built.curves > 0 && !only_curves {
+        let what = if built.curves == 1 { "1 curve".to_owned() } else { format!("{} curves", built.curves) };
+        let (is, it) = if built.curves == 1 { ("is", "It") } else { ("are", "They") };
+        scene.notes.push(format!("The file also holds {what} without surfaces, which {is} hidden. {it} can be shown in the parts list."));
     }
     if iges.damaged > 0 {
         scene.notes.push("Some entities of the file are damaged, so parts of the model may be missing.".to_owned());
     }
-    if built.faces == 0 && curves == 0 {
-        return Err(ReadError("This IGES file holds no surfaces or solids to show."));
+    if built.faces == 0 && built.curves == 0 {
+        return Err(ReadError("This IGES file holds no surfaces, solids or curves to show."));
     }
+    let shown: Vec<bool> = (0..scene.mesh_count() as u32).map(|mesh| scene.shows(mesh)).collect();
+    scene.show_hidden_model(|mesh| shown[mesh as usize]);
     Ok(scene)
 }
 
-/// Surfaces and curves that faces use, which some files mark as standing on
-/// their own all the same.
+/// What faces, curves and subfigures are made of, which some files mark as
+/// standing on its own all the same.
 fn used(iges: &Iges) -> Vec<bool> {
     let mut used = vec![false; iges.entries.len()];
     for (entity, entry) in iges.entries.iter().enumerate() {
@@ -140,7 +147,9 @@ fn used(iges: &Iges) -> Vec<bool> {
             142 => &[1, 2, 3],
             143 => &[1],
             141 => &[2],
-            144 | 510 => &[0],
+            144 | 510 | 122 => &[0],
+            118 | 120 => &[0, 1],
+            102 | 408 => &[],
             _ => continue,
         };
         for &i in fields {
@@ -149,11 +158,21 @@ fn used(iges: &Iges) -> Vec<bool> {
                 *flag = true;
             }
         }
-        if entry.kind == 144 {
-            for i in 3..4 + count(p, 2) {
-                if let Some(flag) = used.get_mut(iges.pointer(token(p, i)) as usize) {
-                    *flag = true;
-                }
+        let mut p = p;
+        let more = match entry.kind {
+            144 => 3..4 + count(p, 2),
+            102 => 1..1 + count(p, 0),
+            408 => {
+                // The parts of a subfigure are where its instances are.
+                let definition = iges.pointer(token(p, 0));
+                p = if iges.kind(definition) == 308 { iges.params(definition) } else { &[] };
+                3..3 + count(p, 2)
+            }
+            _ => 0..0,
+        };
+        for i in more {
+            if let Some(flag) = used.get_mut(iges.pointer(token(p, i)) as usize) {
+                *flag = true;
             }
         }
     }
@@ -176,6 +195,8 @@ const FACES_AT_ONCE: usize = 300;
 struct Group {
     /// Slots with a name for the part, and whether it is shown.
     bodies: Vec<(Range<usize>, String, bool)>,
+    /// The same for loose curves, which are shown if there is nothing else.
+    curves: Vec<(Range<usize>, String, bool)>,
     instances: Vec<u32>,
 }
 
@@ -193,6 +214,7 @@ impl Groups {
     fn add(&mut self, iges: &Iges, entities: &[u32], top: bool, depth: usize) -> Group {
         let mut group = Group::default();
         let (mut shown, mut hidden) = (Vec::new(), Vec::new());
+        let (mut shown_curves, mut hidden_curves) = (Vec::new(), Vec::new());
         let (mut solids, mut shells) = (0, 0);
         for &entity in entities {
             let Some(entry) = iges.entries.get(entity as usize) else { continue };
@@ -217,6 +239,9 @@ impl Groups {
                 _ if is_face(iges, entity) => {
                     if visible { shown.push(entity) } else { hidden.push(entity) }
                 }
+                _ if is_curve(iges, entity) => {
+                    if visible { shown_curves.push(entity) } else { hidden_curves.push(entity) }
+                }
                 _ => {}
             }
         }
@@ -230,6 +255,14 @@ impl Groups {
             self.slots.extend(faces.chunks(FACES_AT_ONCE).map(|faces| Slot::Surfaces(faces.to_vec())));
             group.bodies.push((start..self.slots.len(), name.to_owned(), visible));
             self.bags.push(start..self.slots.len());
+        }
+        for (curves, visible) in [(shown_curves, true), (hidden_curves, false)] {
+            if curves.is_empty() {
+                continue;
+            }
+            let name = if visible || !top { "Curves" } else { "Hidden curves" };
+            group.curves.push((self.slots.len()..self.slots.len() + 1, name.to_owned(), visible));
+            self.slots.push(Slot::Curves(curves));
         }
         // The definitions the instances use, each once.
         for &instance in &group.instances {
@@ -259,14 +292,17 @@ struct Tree<'a> {
     /// The mesh to come for each slot that has faces.
     meshes: &'a [Option<u32>],
     unit: f64,
+    /// There are no surfaces, and so the curves are shown.
+    only_curves: bool,
 }
 
 impl Tree<'_> {
     fn add(&self, group: &Group, parent: u32, scene: &mut Scene, depth: usize) {
-        for (slots, name, visible) in &group.bodies {
+        let curves = group.curves.iter().map(|(slots, name, visible)| (slots, name, *visible && self.only_curves));
+        for (slots, name, visible) in group.bodies.iter().map(|(slots, name, visible)| (slots, name, *visible)).chain(curves) {
             let meshes: Vec<u32> = self.meshes[slots.clone()].iter().copied().flatten().collect();
             if !meshes.is_empty() {
-                scene.add_node(Node { visible: *visible, meshes, ..Node::new(name.clone(), Some(parent)) });
+                scene.add_node(Node { visible, meshes, ..Node::new(name.clone(), Some(parent)) });
             }
         }
         if depth >= DEEPEST {

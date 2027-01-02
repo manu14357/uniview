@@ -7,6 +7,9 @@ pub struct Parts<'a> {
     pub json: &'a [u8],
     /// The binary chunk of a GLB file.
     pub binary: Option<&'a [u8]>,
+    /// The files that the document names, in its order. The viewer adds them
+    /// behind the chunks of the file itself, see `gather.ts`.
+    pub others: Vec<&'a [u8]>,
 }
 
 const GLB_HEADER: usize = 12;
@@ -20,28 +23,29 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 pub fn split(bytes: &[u8]) -> Result<Parts<'_>, ReadError> {
     if !bytes.starts_with(b"glTF") {
         let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-        return Ok(Parts { json, binary: None });
+        return Ok(Parts { json, binary: None, others: Vec::new() });
     }
     let incomplete = || ReadError("This GLB file is incomplete: it ends before its data does.".into());
     let version = word(bytes, 4).ok_or_else(incomplete)?;
     if version != 2 {
         return Err(wrong_version(&version.to_string()));
     }
-    let mut json = None;
+    let (mut json, mut binary, mut others) = (None, None, Vec::new());
     let mut at = GLB_HEADER;
     while let (Some(length), Some(kind)) = (word(bytes, at), bytes.get(at + 4..at + CHUNK_HEADER)) {
         let start = at + CHUNK_HEADER;
         let end = start.checked_add(length as usize).ok_or_else(incomplete)?;
         let chunk = bytes.get(start..end);
-        match (kind, json) {
-            (b"JSON", None) => json = Some(chunk.ok_or_else(incomplete)?),
-            (b"BIN\0", Some(json)) => return Ok(Parts { json, binary: Some(chunk.ok_or_else(incomplete)?) }),
+        match kind {
+            b"JSON" if json.is_none() => json = Some(chunk.ok_or_else(incomplete)?),
+            b"BIN\0" if json.is_some() && binary.is_none() => binary = Some(chunk.ok_or_else(incomplete)?),
+            b"FILE" => others.push(chunk.ok_or_else(incomplete)?),
             _ => {}
         }
         // Chunks are aligned; some writers leave the padding out of the length.
         at = end.next_multiple_of(4);
     }
-    Ok(Parts { json: json.ok_or_else(incomplete)?, binary: None })
+    Ok(Parts { json: json.ok_or_else(incomplete)?, binary, others })
 }
 
 fn wrong_version(version: &str) -> ReadError {

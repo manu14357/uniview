@@ -1,4 +1,5 @@
 import { useRef, type MouseEvent, type PointerEvent, type SyntheticEvent } from 'react';
+import { sortedBy, sortedThenBy, thenOf } from '../state/order';
 import type { Column, Settings } from '../state/settings';
 import type { ChangeSettings } from '../props';
 import type { Action, SortKey, ViewState } from '../types';
@@ -42,7 +43,7 @@ function follow(event: PointerEvent<HTMLElement>, onMove: (by: number) => void, 
   element.addEventListener('pointercancel', end);
 }
 
-/** The headings of the columns: a click sorts, their edges change the widths, and they can be pulled to another place. */
+/** The headings of the columns: a click sorts, with Shift as the second one, their edges change the widths, and they can be pulled to another place. */
 export function Heads({ settings, onSettings, view, onView, fit, showMenu }: HeadsProps) {
   const { columns, columnWidths } = settings;
   const row = useRef<HTMLDivElement>(null);
@@ -50,10 +51,12 @@ export function Heads({ settings, onSettings, view, onView, fit, showMenu }: Hea
   /** The pull ends with a click, which does not sort. */
   const wasPulled = useRef(false);
 
-  const sortBy = (sort: SortKey) => {
+  const then = thenOf(view);
+  const sortBy = (sort: SortKey, isSecond: boolean) => {
     if (wasPulled.current) wasPulled.current = false;
-    else onView(sort === view.sort ? { isReversed: !view.isReversed } : { sort, isReversed: false });
+    else onView(isSecond ? sortedThenBy(view, sort) : sortedBy(view, sort));
   };
+  const wayOf = (column: SortKey, isReversed: boolean) => (isDescending(column, isReversed) ? 'descending' : 'ascending');
   const setWidths = (change: Partial<Settings['columnWidths']>) => onSettings({ columnWidths: { ...columnWidths, ...change } });
 
   /** While an edge is pulled only the style of the page changes, and no row is drawn again. */
@@ -140,10 +143,11 @@ export function Heads({ settings, onSettings, view, onView, fit, showMenu }: Hea
         <span key={column} className="pane-head" data-column={column}>
           <button
             type="button"
-            aria-sort={view.sort === column ? (isDescending(column, view.isReversed) ? 'descending' : 'ascending') : undefined}
-            title={`Sort by ${LABELS[column].toLowerCase()}`}
+            aria-sort={view.sort === column ? wayOf(column, view.isReversed) : undefined}
+            data-second={then?.sort === column ? wayOf(column, then.isReversed) : undefined}
+            title={then?.sort === column ? `Second in the order, ${wayOf(column, then.isReversed)}. A click with Shift turns it around.` : `Sort by ${LABELS[column].toLowerCase()}. With Shift it is the second in the order.`}
             onPointerDown={column === 'name' ? () => (wasPulled.current = false) : (event) => pull(event, column)}
-            onClick={() => sortBy(column)}
+            onClick={(event) => sortBy(column, event.shiftKey)}
           >
             {LABELS[column]}
           </button>

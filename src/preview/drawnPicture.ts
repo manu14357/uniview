@@ -1,6 +1,6 @@
 import { loadSource } from '../core/loadSource';
 import type { FileSource, ResolveFile, SupportedFormat } from '../core/types';
-import { engineFor } from '../renderers/model/formats';
+import { engineFor, MODEL_FORMATS } from '../renderers/model/formats';
 import { mergeParts, readParts } from '../renderers/model/shared/assembly';
 import { partResolver } from '../renderers/model/shared/folder';
 import { openModel } from '../renderers/model/shared/modelClient';
@@ -112,9 +112,30 @@ const PARTS_AT_ONCE = 4;
 const MOST_PARTS = 100;
 
 /** Adds the parts that are in other files, or gives `null` if one of them is not there or they are too much. */
-async function withParts(scene: ModelScene, name: string, resolveFile: ResolveFile | undefined, left: Allowance, signal: AbortSignal) {
+async function withParts(
+  scene: ModelScene,
+  file: FileSource,
+  { name, format }: ModelFile,
+  resolveFile: ResolveFile | undefined,
+  left: Allowance,
+  signal: AbortSignal,
+) {
   const resolve = await partResolver(resolveFile, name);
   if (!resolve) return null;
+  const own = MODEL_FORMATS.find(({ extensions, gather }) => gather && format in extensions);
+  if (own?.gather) {
+    const [gather, { data, large }] = await Promise.all([own.gather(), loadSource(file, { fileName: name, signal })]);
+    if (large) return null;
+    const read = async (path: string) => {
+      const source = --left.files >= 0 ? await resolve(path.slice(path.lastIndexOf('/') + 1), { path }) : null;
+      const loaded = source && (await loadSource(source, { fileName: path, signal }));
+      if (!loaded || loaded.large || (left.bytes -= loaded.data.byteLength) < 0) return null;
+      return loaded.data;
+    };
+    const open = async (bytes: ArrayBuffer) => onlyShown((await openModel(own, name, bytes, undefined, undefined, signal)).scene);
+    ({ scene } = await gather(scene, name, data, { read: (path) => read(path).catch(() => null), open }));
+    signal.throwIfAborted();
+  }
   let isWhole = true;
   const readPart = async (file: string, path: string) => {
     const source = await resolve(file, { path });
@@ -160,7 +181,7 @@ export function drawPicture(
     const own = await read(file, model, { fileName, explicit, left, signal });
     if (!own) return null;
     const scene = onlyShown(own);
-    const whole = isMissing(scene) ? await withParts(scene, model.name, resolveFile, left, signal) : scene;
+    const whole = isMissing(scene) ? await withParts(scene, file, model, resolveFile, left, signal) : scene;
     signal.throwIfAborted();
     return whole && draw(whole, theme);
   });

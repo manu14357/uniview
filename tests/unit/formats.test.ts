@@ -96,6 +96,28 @@ describe('formatFromBytes', () => {
 });
 
 describe('detectFormat', () => {
+  it('knows files of triangles', () => {
+    expect(['a.STL', 'a.obj', 'a.3mf'].map(formatFromName)).toEqual(['stl', 'obj', '3mf']);
+    expect(['model/stl', 'model/obj', 'model/3mf'].map(formatFromMime)).toEqual(['stl', 'obj', '3mf']);
+    expect(formatFromBytes(bytes('solid cube\r\n  facet normal 0 0 1\r\n'))).toBe('stl');
+    expect(formatFromBytes(bytes('solid ground below the facet'))).toBeNull();
+    // A 3MF file is an archive like those of Office.
+    expect(detectFormat({ name: 'a.3mf', data: bytes('PK\u0003\u0004') })).toBe('3mf');
+  });
+
+  it('knows the display models of NX, a table with JT documents', () => {
+    const table = (words: number[], size = 64) => {
+      const data = new ArrayBuffer(size);
+      words.forEach((word, i) => new DataView(data).setUint32(4 * i, word, true));
+      return data;
+    };
+    // Version, count and zero; then for each body its number and where it starts.
+    expect(detectFormat({ name: 'download', data: table([8, 2, 0, 501, 28, 502, 40]) })).toBe('jt');
+    expect(detectFormat({ name: 'download', data: table([9, 1, 0, 501, 0, 28, 0]) })).toBe('jt');
+    expect(detectFormat({ name: 'download', data: table([8, 2, 0, 501, 20, 502, 40]) })).toBeNull();
+    expect(detectFormat({ name: 'download', data: table([0, 0, 0]) })).toBeNull();
+  });
+
   const data = bytes('<?xml version="1.0"?><a/>');
 
   it('prefers the explicit format, then the extension, then MIME, then bytes', () => {

@@ -21,7 +21,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 
-use crate::archive;
+use crate::{archive, remote};
 
 /// The same one each time if it is free: the viewer knows a model that it has
 /// kept by its address.
@@ -121,10 +121,11 @@ async fn unpacked(path: &Path) -> std::io::Result<Option<PathBuf>> {
 }
 
 async fn file(path: &Path, range: Option<&str>, known: Option<&str>, is_head: bool) -> std::io::Result<Response> {
-    if !path.is_absolute() {
+    let is_remote = remote::is_remote(path);
+    if !path.is_absolute() && !is_remote {
         return Err(std::io::ErrorKind::NotFound.into());
     }
-    let unpacked = if archive::may_be_inside(path) { unpacked(path).await? } else { None };
+    let unpacked = if is_remote || archive::may_be_inside(path) { unpacked(path).await? } else { None };
     let mut file = File::open(unpacked.as_deref().unwrap_or(path)).await?;
     let about = file.metadata().await?;
     if !about.is_file() {

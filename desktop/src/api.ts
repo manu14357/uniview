@@ -44,6 +44,9 @@ export interface PropertyGroup {
   items: { name: string; value: { text: string } | { time: number } }[];
 }
 
+/** What a typed address stands for: `name` is the word that was typed for a program. */
+export type FoundAddress = { kind: 'place'; entry: Entry } | { kind: 'program'; name: string };
+
 /** Whether the system offers UniView for the files it shows. On macOS it does so by itself. */
 export type Association = 'on' | 'off' | 'bySystem';
 
@@ -53,6 +56,8 @@ export interface Start {
   /** What another window handed over. */
   tab: string | null;
   isMain: boolean;
+  /** Made for later: `whenLookedAt` of everywhere/look.ts tells when that is. */
+  isHidden: boolean;
   separator: string;
   isMac: boolean;
   version: string;
@@ -74,6 +79,8 @@ export const api = {
     const started = performance.now();
     return unpack(await invoke<ArrayBuffer>('search_folder', { id, path, query, showsHidden, most }), started);
   },
+  /** All that a search found in the end. The event `search-more` with `{ id }` tells when that is more or something else than its answer. `started`: when it was asked for. */
+  moreFound: async (id: number, started: number): Promise<Listing> => unpack(await invoke<ArrayBuffer>('more_found', { id }), started),
   stopSearch: (id: number) => invoke<void>('stop_search', { id }),
   /** Counts what is in folders, and tells by the event `folder-size` with a `FolderSize` how far it is. */
   measureFolders: (id: number, paths: string[]) => invoke<FolderSize[]>('measure_folders', { id, paths }),
@@ -99,6 +106,14 @@ export const api = {
   /** Puts files on the clipboard, for this app and all others. */
   copyFiles: (paths: string[], isCut: boolean) => invoke<void>('copy_files', { paths, isCut }),
   copiedFiles: () => invoke<{ paths: string[]; isCut: boolean } | null>('copied_files'),
+  /** What is on the clipboard: cheap, and nothing is read. */
+  clipboardKind: () => invoke<'files' | 'picture' | 'text' | null>('clipboard_kind'),
+  /** Makes a file from the picture or the text on the clipboard, and gives its path. */
+  pasteAsFile: (folder: string) => invoke<string>('paste_as_file', { folder }),
+  /** What is meant by a typed address. Starts nothing. */
+  lookUp: (folder: string, text: string, withPrograms: boolean) => invoke<FoundAddress>('look_up', { folder, text, withPrograms }),
+  /** Starts the typed program in a folder. Gives what the user should know, if there is something. */
+  runIn: (folder: string, text: string) => invoke<string | null>('run_in', { folder, text }),
   openTerminal: (folder: string) => invoke<void>('open_terminal', { folder }),
   /** The window of the system with the properties of a file. */
   systemProperties: (path: string) => invoke<void>('system_properties', { path }),

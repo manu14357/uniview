@@ -1,0 +1,96 @@
+<!--
+title: Getting started
+description: Install univiewer and show the first file in a React app, in Next.js too.
+group: Library
+order: 10
+-->
+<p>After this page, your React app shows a file: a CAD model, a drawing, a PDF, an Office document, a picture or an email. It takes one package and one component.</p>
+
+<h2 id="install">Install</h2>
+<pre><code data-lang="bash">npm install univiewer</code></pre>
+<p>The package brings its own engines, ready to use. It installs no other package, and you need no build tools for it. Your app brings React 18 or later.</p>
+
+<h2 id="smallest-example">The smallest example</h2>
+<pre><code data-lang="tsx">import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+export function Drawing() {
+  return (
+    &lt;div style={{ height: 600 }}&gt;
+      &lt;UniView file="/plans/level-2.dwg" /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p>Three things are needed:</p>
+<ul>
+  <li><strong>The styles.</strong> Import <code>univiewer/style.css</code> once, anywhere in your app. Without it the viewer has no layout.</li>
+  <li><strong>A parent with a height.</strong> The viewer fills its parent. A parent without a height gives a viewer that you cannot see.</li>
+  <li><strong>A file.</strong> This can be a URL, a <code>File</code> that somebody picked, or bytes. See <a href="opening-files.html">Opening files</a>.</li>
+</ul>
+<p>UniView finds out the format by itself and loads only the code for it. Until there is a file, it shows “No file selected”.</p>
+<div class="note">Do you use Vite? Then its development server needs <a href="bundlers.html#vite">one setting</a>. The finished build needs none.</div>
+
+<h2 id="pick-a-file">A file that the user picks</h2>
+<pre><code data-lang="tsx">import { useState } from 'react';
+import { UniView, ACCEPTED_EXTENSIONS } from 'univiewer';
+import 'univiewer/style.css';
+
+export function FileViewer() {
+  const [file, setFile] = useState&lt;File | null&gt;(null);
+
+  return (
+    &lt;div&gt;
+      &lt;input
+        type="file"
+        accept={ACCEPTED_EXTENSIONS.join(',')}
+        onChange={(event) =&gt; setFile(event.target.files?.[0] ?? null)}
+      /&gt;
+      &lt;div style={{ height: 600 }}&gt;
+        &lt;UniView file={file} /&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p>The file is read in the browser. Nothing is uploaded.</p>
+
+<h2 id="next-js">In Next.js</h2>
+<p>UniView works in the App Router without any configuration. Import the styles in your root layout, <code>app/layout.tsx</code>:</p>
+<pre><code data-lang="tsx">import 'univiewer/style.css';</code></pre>
+<p>A page can then show a file from the <code>public</code> folder, or from a route of yours:</p>
+<pre><code data-lang="tsx">// app/drawing/page.tsx
+import { UniView } from 'univiewer';
+
+export default function DrawingPage() {
+  return (
+    &lt;div style={{ height: '80vh' }}&gt;
+      &lt;UniView file="/floor-plan.dwg" /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p>UniView is a client component: the server sends its frame, and the browser reads the file. To give it functions such as <code>onLoad</code>, or a file that the user picks, use it in a file of your own that starts with <code>'use client'</code>. The same is true for the other exports of the package, such as <code>ACCEPTED_EXTENSIONS</code>.</p>
+<pre><code data-lang="tsx">// app/viewer/page.tsx
+'use client';
+
+import { useState } from 'react';
+import { UniView } from 'univiewer';
+
+export default function ViewerPage() {
+  const [file, setFile] = useState&lt;File | null&gt;(null);
+  return (
+    &lt;main&gt;
+      &lt;input type="file" accept=".dwg,.dxf" onChange={(event) =&gt; setFile(event.target.files?.[0] ?? null)} /&gt;
+      &lt;div style={{ height: '80vh' }}&gt;
+        &lt;UniView file={file} onError={(error) =&gt; console.error(error.code, error.message)} /&gt;
+      &lt;/div&gt;
+    &lt;/main&gt;
+  );
+}</code></pre>
+<p>In the Pages Router, import the styles in <code>pages/_app.tsx</code> instead. The rest is the same.</p>
+
+<h2 id="next">Where to go next</h2>
+<ul>
+  <li><a href="opening-files.html">Opening files</a>: URLs, login tokens, bytes and other sites.</li>
+  <li><a href="props.html">Props</a>: everything that you can set.</li>
+  <li><a href="assemblies.html">Assemblies and their parts</a>: models that are made of many files.</li>
+  <li><a href="../demo/">The demo</a>: try it with your own files.</li>
+</ul>

@@ -150,7 +150,9 @@ void main() {
   float key = max(dot(n, normalize(vec3(-0.35, 0.55, 0.76))), 0.0);
   float fill = max(dot(n, normalize(vec3(0.7, -0.2, 0.68))), 0.0);
   float shine = pow(max(dot(n, normalize(vec3(-0.18, 0.28, 0.94))), 0.0), 48.0);
-  vec3 lit = vColor.rgb * (0.34 + 0.56 * key + 0.2 * fill) + vec3(0.1 * shine);
+  // Something pure black would have no shape: no light changes it, and its lines are as dark.
+  vec3 seen = vColor.rgb + max(0.0, 0.2 - max(vColor.r, max(vColor.g, vColor.b)));
+  vec3 lit = seen * (0.34 + 0.56 * key + 0.2 * fill) + vec3(0.1 * shine);
   outColor = vec4(lit, solid ? 1.0 : vColor.a);
 }`;
 
@@ -1042,9 +1044,9 @@ export class ModelView {
     canvas.style.height = `${canvas.height / dpr}px`;
   }
 
-  /** The size of the view in pixels of the screen. */
+  /** The size of the view in pixels of the screen. One that is only seen in part is drawn too: it would stay black. */
   private pixels(): [number, number] {
-    return [Math.max(1, Math.round(this.cssWidth * this.dpr)), Math.max(1, Math.round(this.cssHeight * this.dpr))];
+    return [Math.max(1, Math.ceil(this.cssWidth * this.dpr)), Math.max(1, Math.ceil(this.cssHeight * this.dpr))];
   }
 
   /** Where another view of this size can draw on the canvas of this one, from the top left: beside what is seen of it. */

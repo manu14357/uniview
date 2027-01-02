@@ -314,7 +314,7 @@ fn read_texts(data: &[u8]) -> Option<Vec<&str>> {
     Some(texts)
 }
 
-fn whole_number(reader: &mut Reader) -> Option<u32> {
+pub fn whole_number(reader: &mut Reader) -> Option<u32> {
     match reader.byte()? {
         0x80 => reader.u32(),
         short @ 0x81..=0xd0 => Some(u32::from(short) - 0x80),

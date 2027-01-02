@@ -1,0 +1,47 @@
+<!--
+title: Drawings
+description: DWG, DXF, SolidWorks and Inventor drawings, with layers, layouts, export and CAD fonts.
+group: Library
+order: 100
+-->
+<p>After this page you know which drawings open, what is shown of them, and how to give UniView your own AutoCAD fonts.</p>
+<pre><code data-lang="tsx">&lt;UniView file="/plans/floor-plan.dwg" /&gt;</code></pre>
+<figure><img src="../img/dwg.webp" alt="A floor plan from a DWG file in the viewer" width="1120" height="744" loading="lazy"><figcaption>A DWG drawing with its layouts as tabs.</figcaption></figure>
+
+<h2 id="which">Which drawings open</h2>
+<table>
+  <thead><tr><th>Program</th><th>Files</th><th>Versions</th></tr></thead>
+  <tbody>
+    <tr><td>AutoCAD</td><td><code>.dwg</code> <code>.dxf</code> <code>.dwt</code> <code>.dws</code></td><td>AutoCAD 2000 to 2018 and later</td></tr>
+    <tr><td>SolidWorks</td><td><code>.slddrw</code></td><td>SolidWorks 2008 and later; of older files the saved picture</td></tr>
+    <tr><td>Inventor</td><td><code>.idw</code></td><td>Inventor 2010 and later; of older files the saved picture</td></tr>
+  </tbody>
+</table>
+<p>You can switch layers on and off, go from model space to the paper layouts and sheets, and export what you see as vector PDF, as SVG or as PNG. Hidden layers are left out of the export. The status bar shows the coordinates of the pointer.</p>
+<p>A drawing is one file for the viewer. Other drawings and pictures that a DWG only links to are not loaded.</p>
+
+<h2 id="slddrw">SolidWorks drawings</h2>
+<p>The drawing is shown as it was last saved, with all its sheets. The parts and assemblies are not needed. You see the views with their dimensions and notes, sketches, bend lines, explode lines and logos. Shaded views are shown shaded, with a light of the viewer’s own.</p>
+<ul>
+  <li>Excel tables in a sheet are drawn from their cells, if they are kept as <code>.xlsx</code> (Excel 2007 and later), but without charts, pictures, table styles and conditional formats.</li>
+  <li>Other embedded objects are not shown.</li>
+  <li>If the file was saved without its views or notes, only its saved picture is shown.</li>
+</ul>
+<p>The status bar says what of a sheet could not be read, if there is anything.</p>
+
+<h2 id="idw">Inventor drawings</h2>
+<p>They too are shown as they were last saved, with sheets, views, dimensions, notes, hatches, logos and the shading of views. The models are not needed. We tested with files of Inventor 2010 to 2027, but had none of 2011, 2013, 2015 and 2026. The status bar says how many objects could not be read, if there are any. Presentations (<code>.ipn</code>) are not shown.</p>
+
+<h2 id="fonts">Your own AutoCAD fonts</h2>
+<p>DWG and DXF files name SHX fonts, but do not contain them. For <code>txt</code>, <code>monotxt</code>, <code>romans</code>, <code>romand</code>, <code>romant</code> and <code>simplex</code>, UniView has letters of its own that are close to the originals in shape and width. All others get a general stroke font. If you have the <code>.shx</code> files, name them before the first drawing is opened:</p>
+<pre><code data-lang="ts">import { setCadFonts } from 'univiewer';
+
+setCadFonts({
+  'romant.shx': '/fonts/romant.shx', // a URL, loaded when a drawing asks for it
+  'isocp.shx': isocpFile, // or a Blob, File or ArrayBuffer
+});</code></pre>
+<p>If a font cannot be loaded, the built-in letters are used and the console says why. <code>setCadFonts(null)</code> goes back to them. Big fonts, which are SHX files for Asian scripts, are not supported.</p>
+<div class="note">The fonts of AutoCAD belong to Autodesk. Check that you may put them on your server.</div>
+
+<h2 id="scripts">Japanese, Chinese and Korean text</h2>
+<p>It is drawn with the fonts of the computer, such as MS Gothic, Yu Gothic, Hiragino Sans or Noto Sans CJK. An exported SVG keeps this text as text. In an exported PDF it is an image over the vector drawing, because the built-in fonts of PDF do not have these signs.</p>

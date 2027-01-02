@@ -1,0 +1,69 @@
+<!--
+title: Bundlers and hosting
+description: Vite, webpack and Next.js, the size of the engines, a CDN of your own, and a Content Security Policy.
+group: Library
+order: 140
+-->
+<p>After this page the engines of UniView are found in development and in your finished app, also with a strict security policy or from your own CDN.</p>
+<p>The package brings workers and engines as files next to its code. They are found with <code>new URL(…, import.meta.url)</code>. Vite, webpack 5, Rollup, esbuild and Next.js understand this, so a build needs no configuration. Only one setting is needed, for the development server of Vite.</p>
+
+<h2 id="vite">Vite</h2>
+<p>While you develop, Vite bundles packages again and leaves the files next to them behind. The viewer then says that an engine failed to start. Tell Vite to leave the package as it is:</p>
+<pre><code data-lang="ts">// vite.config.ts
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['univiewer'],
+    include: ['react-dom', 'react/jsx-runtime'],
+  },
+});</code></pre>
+<p><code>vite build</code> does not need it.</p>
+
+<h2 id="webpack">webpack, Rollup, esbuild, Next.js</h2>
+<p>Nothing to set up. For Next.js, see also <a href="getting-started.html#next-js">Getting started</a>.</p>
+
+<h2 id="sizes">How much is downloaded</h2>
+<p>Each viewer and each engine is a file of its own. It is downloaded when its format is opened for the first time, or <a href="speed.html#preload">earlier if you ask for it</a>.</p>
+<table>
+  <thead><tr><th>Engine</th><th>Size</th><th>Compressed</th></tr></thead>
+  <tbody>
+    <tr><td>Each 3D format</td><td>0.2 to 0.8 MB</td><td>0.06 to 0.3 MB</td></tr>
+    <tr><td>DWG and DXF</td><td>7.5 MB</td><td>2.4 MB</td></tr>
+    <tr><td>SolidWorks drawings</td><td>0.9 MB</td><td>0.3 MB</td></tr>
+    <tr><td>Inventor drawings</td><td>0.3 MB</td><td>0.1 MB</td></tr>
+    <tr><td>PDF</td><td>4.9 MB</td><td>2.0 MB</td></tr>
+    <tr><td>Word and RTF</td><td>2.2 MB</td><td>0.9 MB</td></tr>
+    <tr><td>Excel and CSV</td><td>2.4 MB</td><td>0.9 MB</td></tr>
+    <tr><td>PowerPoint</td><td>1.6 MB</td><td>0.6 MB</td></tr>
+    <tr><td>TIFF</td><td>0.5 MB</td><td>0.2 MB</td></tr>
+    <tr><td>Email</td><td>0.3 MB</td><td>0.1 MB</td></tr>
+  </tbody>
+</table>
+<p>Let your server send <code>.wasm</code> files compressed (gzip or Brotli), with the type <code>application/wasm</code> and with a long cache time.</p>
+
+<h2 id="own-host">Host the engines yourself</h2>
+<p>To serve the engines from a CDN or another folder, copy the <code>.wasm</code> files of <code>node_modules/univiewer/dist</code> there. Then tell UniView where they are, before the first file is opened:</p>
+<pre><code data-lang="ts">import { setCadEngineUrl, setDocumentEngineBase, setModelEngineBase } from 'univiewer';
+
+const base = 'https://cdn.example.com/uniview/engines/';
+setDocumentEngineBase(base); // pdf_bg.wasm, word_bg.wasm, sheet_bg.wasm, slides_bg.wasm, email_bg.wasm, tiff_bg.wasm
+setModelEngineBase(base); // step_bg.wasm, nx_bg.wasm, …
+setCadEngineUrl(`${base}cad_engine_bg.wasm`); // DWG and DXF; slddrw_bg.wasm and idw_bg.wasm are looked for next to it</code></pre>
+<p><code>null</code> in the first two goes back to the files of the package. The engines have to be of the same version as the package: copy them again after each update. A CDN on another site has to allow your site to read them (<code>Access-Control-Allow-Origin</code>).</p>
+
+<h2 id="csp">Content Security Policy</h2>
+<p>A policy has to allow WebAssembly, workers, and pictures that are made in the page. This one is enough when everything comes from your own site:</p>
+<pre><code data-lang="text">Content-Security-Policy:
+  default-src 'self';
+  script-src 'self' 'wasm-unsafe-eval';
+  worker-src 'self' blob:;
+  style-src 'self' 'unsafe-inline';
+  img-src 'self' blob: data:;
+  font-src 'self' data: blob:;
+  connect-src 'self' blob: data:;
+  frame-src 'self' blob: data:</code></pre>
+<p>Write it in one line. Add the sites that your files and engines come from to <code>connect-src</code>. Emails and web pages are shown in a frame that takes over your policy: <code>'unsafe-inline'</code> in <code>style-src</code> is for their styles, and pictures from the web stay blocked as long as <code>img-src</code> does not allow them. No <code>'unsafe-eval'</code> is needed.</p>
+
+<h2 id="server-rendering">Server rendering</h2>
+<p>The component can be rendered on a server. It then gives only its frame, and the file is read in the browser. Functions such as <code>preloadPdf</code> do nothing there.</p>

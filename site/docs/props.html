@@ -1,0 +1,69 @@
+<!--
+title: Props
+description: All props of the UniView component with their types and defaults.
+group: Library
+order: 30
+-->
+<p>On this page you find everything that can be set on <code>&lt;UniView&gt;</code>. Only <code>file</code> is needed.</p>
+<pre><code data-lang="tsx">&lt;UniView
+  file={file}
+  theme="auto"
+  allowDownload={false}
+  initialPage={3}
+  onLoad={(info) =&gt; console.log(info.fileName, info.pageCount)}
+  onError={(error) =&gt; console.error(error.code, error.message)}
+/&gt;</code></pre>
+
+<h2 id="file">The file</h2>
+<table>
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>file</code></td><td><code>File | Blob | ArrayBuffer | Uint8Array | string | null | undefined</code></td><td></td><td>The file, its bytes, or a URL. See <a href="opening-files.html">Opening files</a>.</td></tr>
+    <tr><td><code>fileName</code></td><td><code>string</code></td><td></td><td>The name, for finding the format and for downloads. It comes before the name that <code>file</code> has.</td></tr>
+    <tr><td><code>format</code></td><td><code>SupportedFormat</code></td><td>found by itself</td><td>Opens the file as this format, such as <code>'step'</code>.</td></tr>
+    <tr><td><code>resolveFile</code></td><td><code>(fileName: string, part: { path: string }) =&gt; FileSource | null | undefined | Promise&lt;…&gt;</code></td><td></td><td>3D assemblies: gives a part that is in a file of its own. See <a href="assemblies.html">Assemblies</a>.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="look">The look</h2>
+<table>
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>theme</code></td><td><code>'light' | 'dark' | 'auto'</code></td><td><code>'light'</code></td><td>The colours. <code>'auto'</code> follows the system. See <a href="styling.html">Styling</a>.</td></tr>
+    <tr><td><code>toolbar</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Shows the toolbar.</td></tr>
+    <tr><td><code>className</code>, <code>style</code></td><td><code>string</code>, <code>CSSProperties</code></td><td></td><td>Go to the outermost element of the viewer.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="allowed">What people can do</h2>
+<table>
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>allowDownload</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Shows the button that downloads the file. The browser has the file anyway, so <code>false</code> protects nothing.</td></tr>
+    <tr><td><code>allowMeasure</code></td><td><code>boolean</code></td><td><code>true</code></td><td>3D models: shows the ruler. See <a href="measuring.html">Measuring</a>.</td></tr>
+    <tr><td><code>allowDrag</code></td><td><code>boolean</code></td><td><code>false</code></td><td>The file can be dragged by its name in the toolbar. See <a href="dragging.html">Dragging files</a>.</td></tr>
+    <tr><td><code>allowReport</code></td><td><code>boolean</code></td><td><code>true</code></td><td>When a file cannot be shown, offers a link to report it. It opens a new issue on the GitHub page of UniView, without the name or the content of the file.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="start">What is shown first</h2>
+<table>
+  <thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>initialPage</code></td><td><code>number</code></td><td><code>1</code></td><td>The first page to show in PDF, Word, PowerPoint and TIFF files. In a spreadsheet it is the sheet, in a mailbox the message. It counts from 1, and only when the file is opened.</td></tr>
+    <tr><td><code>previewImg</code></td><td><code>boolean</code></td><td><code>false</code></td><td>3D models: shows a picture first. The model opens with a click. See <a href="pictures.html">A picture instead of the model</a>.</td></tr>
+    <tr><td><code>previewLimit</code></td><td><code>number</code></td><td>1 GB</td><td>With <code>previewImg</code>: how many bytes may be read to draw a picture for a file that holds none. <code>0</code> draws none.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="events">What your app hears</h2>
+<table>
+  <thead><tr><th>Prop</th><th>Type</th><th>When it is called</th></tr></thead>
+  <tbody>
+    <tr><td><code>onLoad</code></td><td><code>(info: DocumentInfo) =&gt; void</code></td><td>The file is on the screen. See <a href="document-info.html">what it tells</a>.</td></tr>
+    <tr><td><code>onError</code></td><td><code>(error: ViewerError) =&gt; void</code></td><td>The file could not be loaded or shown. The viewer explains it to the user itself.</td></tr>
+    <tr><td><code>onPageChange</code></td><td><code>(page: number) =&gt; void</code></td><td>Another page, slide, sheet or message is shown, and once at the start. It counts from 1. CAD layouts do not call it.</td></tr>
+    <tr><td><code>onZoomChange</code></td><td><code>(zoom: number) =&gt; void</code></td><td>The zoom changed, and once at the start. 1 is 100 %. For drawings and 3D models, 1 is the size that fits into the view.</td></tr>
+  </tbody>
+</table>
+<p>You can write these functions directly in the JSX. A new function on each render does not open the file again.</p>

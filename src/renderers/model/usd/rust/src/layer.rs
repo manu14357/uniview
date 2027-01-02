@@ -53,6 +53,7 @@ pub enum Field {
     Connections,
     Interpolation,
     BindingStrength,
+    Weight,
     SubLayers,
     DefaultPrim,
     MetersPerUnit,
@@ -81,6 +82,7 @@ impl Field {
             b"connectionPaths" => Self::Connections,
             b"interpolation" => Self::Interpolation,
             b"bindMaterialAs" => Self::BindingStrength,
+            b"weight" => Self::Weight,
             b"subLayers" => Self::SubLayers,
             b"defaultPrim" => Self::DefaultPrim,
             b"metersPerUnit" => Self::MetersPerUnit,
@@ -195,6 +197,7 @@ pub struct Numbers {
 pub trait Real: Copy + Default {
     fn from_f32(value: f32) -> Self;
     fn from_f64(value: f64) -> Self;
+    fn to_f64(self) -> f64;
 }
 
 impl Real for f32 {
@@ -204,6 +207,9 @@ impl Real for f32 {
     fn from_f64(value: f64) -> Self {
         value as Self
     }
+    fn to_f64(self) -> f64 {
+        Self::into(self)
+    }
 }
 
 impl Real for f64 {
@@ -212,6 +218,9 @@ impl Real for f64 {
     }
     fn from_f64(value: f64) -> Self {
         value
+    }
+    fn to_f64(self) -> f64 {
+        self
     }
 }
 
@@ -396,7 +405,8 @@ impl<'a> Layer<'a> {
     }
 
     /// The value at a time: that of the last sample before it, or the first.
-    pub fn sample(&self, samples: Raw, time: f64) -> Option<Raw> {
+    /// Behind it, for a time between two, the next one and its share.
+    pub fn sample(&self, samples: Raw, time: f64) -> Option<(Raw, Option<(Raw, f64)>)> {
         match &self.binary {
             Some(binary) => binary.sample(samples, time),
             None => text::sample(&self.names, samples, time),

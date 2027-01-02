@@ -41,8 +41,12 @@ pub fn read(segment: &[u8], generation: Generation) -> Result<Shape> {
     if generation == Generation::V8 {
         return indexed(&mut data, kind);
     }
-    let reader = Packed { generation, data: &mut data };
-    if kind == Form::Lines { reader.lines() } else { reader.mesh() }
+    let read = |mut data: Reader, has_checksum| {
+        let reader = Packed { generation, data: &mut data, has_checksum };
+        if kind == Form::Lines { reader.lines() } else { reader.mesh() }
+    };
+    // Files of JT 9.0 have no checksum in front of their shapes, and nothing tells it but that they cannot be read with one.
+    read(data.clone(), true).or_else(|fault| if generation == Generation::V9 { read(data, false).map_err(|_| fault) } else { Err(fault) })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,6 +94,7 @@ impl Bindings {
 struct Packed<'r, 'a> {
     generation: Generation,
     data: &'r mut Reader<'a>,
+    has_checksum: bool,
 }
 
 impl Packed<'_, '_> {
@@ -117,7 +122,9 @@ impl Packed<'_, '_> {
             self.data.take(ELEMENT_HEADER)?;
         }
         self.version()?;
-        self.data.u32()?;
+        if self.has_checksum {
+            self.data.u32()?;
+        }
         self.version()?;
         Ok(())
     }

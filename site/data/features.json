@@ -1,0 +1,134 @@
+[
+  {
+    "group": "Looking at files",
+    "items": [
+      { "name": "Files show what is in them", "text": "Models, drawings, documents, photos and videos are pictures in the folder, not only signs for their kind.", "words": "thumbnails previews icons" },
+      { "name": "Real icons", "text": "Programs and shortcuts show their own icons.", "words": "exe lnk" },
+      { "name": "Five views", "text": "Details, list, pictures, columns and a wall of photos.", "words": "layout icons tiles miller grid" },
+      { "name": "Pictures in four sizes", "text": "From small to huge, larger and smaller with two keys.", "keys": "Ctrl+=", "words": "zoom thumbnails larger smaller" },
+      { "name": "Quick look", "text": "The selected file large over the window, and the arrow keys go to the next one.", "keys": "Space", "words": "preview peek" },
+      { "name": "Preview beside the files", "text": "What is in the selected file, and its properties, without opening it.", "keys": "Alt+P", "words": "pane panel" },
+      { "name": "Files in tabs", "text": "Open a file in a tab of its own, with everything the viewer can do, and go on to the next file of the folder.", "words": "viewer open" },
+      { "name": "Properties from inside the file", "text": "Part number, material, designer, authors and dates: of CAD files, Office and PDF documents, mails and photos.", "keys": "Ctrl+I", "words": "metadata exif details information" },
+      { "name": "Videos and sound", "text": "With a player: speed, volume, again and again, and the whole screen.", "words": "mp4 mp3 music film media" },
+      { "name": "Source code and CNC programs", "text": "As coloured text, with a search in it and lines that wrap if you like.", "words": "gcode syntax programming text" },
+      { "name": "Compare two texts", "text": "Line by line, with a jump to the next difference.", "words": "diff" },
+      { "name": "Compare two pictures", "text": "Side by side, or over each other with a slider.", "words": "diff image" },
+      { "name": "Archives open like folders", "text": "Look at what is in a ZIP, 7z or TAR file before you unpack it.", "words": "zip 7z tar gz tgz" }
+    ]
+  },
+  {
+    "group": "Finding",
+    "items": [
+      { "name": "Find any file on this computer", "text": "Searches the names of all files on the built-in disks while you type. The names stay on your computer.", "keys": "Ctrl+Shift+F", "words": "everywhere index instant global" },
+      { "name": "Search from everywhere", "text": "Keys that work in every program open a small window, which finds programs, files and folders.", "words": "global hotkey everywhere launcher" },
+      { "name": "Search in a folder", "text": "And in all folders below it. On the built-in disks the answer comes from the kept names, at once.", "keys": "Ctrl+F", "words": "subfolders instant index" },
+      { "name": "Search with conditions", "text": "ext:stp, size:>10mb, date:week, kind:folder and tag:red can be typed, or chosen from a menu.", "words": "filter wildcard size date extension" },
+      { "name": "Show only one kind", "text": "One click shows only the models, drawings, documents, tables or images of a folder.", "words": "filter chips" },
+      { "name": "Find duplicate files", "text": "Files with the same content, whatever their names, with the room they take.", "words": "double same copies clean" },
+      { "name": "What takes the room", "text": "A map of a folder or drive, with its largest files. Look into a folder with a click.", "words": "disk usage space treemap size" },
+      { "name": "Sizes of folders", "text": "Counted when you ask, or always on the drives of this computer.", "words": "measure calculate" },
+      { "name": "All commands in one list", "text": "Type a few letters of what you want to do, or of a place to go to.", "keys": "Ctrl+Shift+P", "words": "palette command" },
+      { "name": "Type an address", "text": "With suggestions while you type. Each folder in the path is also a button.", "keys": "Ctrl+L", "words": "path breadcrumb location" },
+      { "name": "Recent files and pinned folders", "text": "On Home and in the sidebar, next to drives and places.", "words": "history favourites quick access home" },
+      { "name": "Back and forward", "text": "With a list of where you have been, by a right-click.", "keys": "Alt+Left", "words": "history navigation" }
+    ]
+  },
+  {
+    "group": "Organising",
+    "items": [
+      { "name": "Tabs", "text": "Pin them, move them to another window, duplicate them, and open a closed one again.", "keys": "Ctrl+T", "words": "window" },
+      { "name": "Saved groups of tabs", "text": "Keep the tabs of a project under a name, and open them all together.", "words": "workspace session" },
+      { "name": "Two panes", "text": "Side by side or one above the other, in every tab.", "keys": "Ctrl+Shift+D", "words": "split dual commander" },
+      { "name": "Compare two folders", "text": "See what is only in one of them, or newer there, and copy it over.", "keys": "Shift+F2", "words": "sync difference panes" },
+      { "name": "Colour tags", "text": "For files and folders. They stay when something is renamed or moved in the app, and can be searched.", "words": "label mark" },
+      { "name": "Basket", "text": "Collect files from several folders, then copy, move, pack or send them together.", "keys": "Ctrl+Shift+B", "words": "collect tray shelf" },
+      { "name": "Rename many files at once", "text": "Find and replace, or a pattern with numbers and dates. The new names are shown before anything changes.", "words": "batch bulk pattern regular expression" },
+      { "name": "Rules that tidy a folder", "text": "By name, ending, kind, size or age, files are moved, renamed or tagged. You see it all before it happens, and can undo it.", "words": "automatic sort clean downloads organise" },
+      { "name": "Sort by two columns", "text": "By kind and then by date, for example.", "words": "order second" },
+      { "name": "Groups", "text": "By kind, date, size or first letter, each under its heading.", "words": "headings" },
+      { "name": "A view for each folder", "text": "A folder opens the way you last looked at it.", "words": "remember layout" },
+      { "name": "Columns you choose", "text": "Which ones there are, and how wide. A double-click makes one fit.", "words": "details width" },
+      { "name": "Hidden files", "text": "Show or hide them with a shortcut.", "keys": "Ctrl+H", "words": "invisible dot" }
+    ]
+  },
+  {
+    "group": "Copying and deleting",
+    "items": [
+      { "name": "Copy and move with a pause", "text": "A panel shows how far it is, how fast, and how long it will take. Pause or cancel at any time.", "words": "progress speed" },
+      { "name": "Nothing half done", "text": "A copy that fails or is cancelled leaves no half file. A move deletes the source only after the copy is complete.", "words": "safe broken" },
+      { "name": "Asks when a name is taken", "text": "Replace, skip or keep both, for one file or for all.", "words": "conflict overwrite" },
+      { "name": "Checks each copy", "text": "On request, every copy is read again and compared with the original.", "words": "verify checksum" },
+      { "name": "Undo and redo", "text": "For renaming, moving, copying and more.", "keys": "Ctrl+Z", "words": "back mistake" },
+      { "name": "Recycle Bin first", "text": "Deleted files can be taken back. Shift+Delete deletes for good, and asks before.", "keys": "Delete", "words": "trash remove" },
+      { "name": "Care on network drives", "text": "They have no Recycle Bin, so UniView asks before it deletes there.", "words": "server share" },
+      { "name": "Paste a picture or text as a file", "text": "What you copied in another program becomes a file in the folder.", "keys": "Ctrl+V", "words": "clipboard screenshot" },
+      { "name": "Pack and unpack", "text": "Make a ZIP or TAR.GZ file. Unpack ZIP, 7z, TAR, TAR.GZ and TGZ, or only some files of them.", "words": "compress extract archive" },
+      { "name": "Duplicate", "text": "A copy beside the original, with one shortcut.", "keys": "Ctrl+D", "words": "clone" },
+      { "name": "From pane to pane", "text": "Copy or move what is selected to the other pane.", "keys": "Shift+F5", "words": "commander" },
+      { "name": "Selecting", "text": "With a frame, by keys, the others, or all of the same kind.", "keys": "Ctrl+Shift+A", "words": "invert select all" }
+    ]
+  },
+  {
+    "group": "Sharing",
+    "items": [
+      { "name": "Nearby", "text": "Sends files and folders straight to another computer on your network that runs UniView. No server, no account.", "words": "airdrop lan transfer send wifi" },
+      { "name": "Encrypted from end to end", "text": "You compare a six-digit number the first time. After that, UniView knows the computer by its key.", "words": "security noise key" },
+      { "name": "Goes on after a break", "text": "When the connection is lost, Nearby continues where it stopped.", "words": "resume interrupted nearby" },
+      { "name": "You accept each file", "text": "Or always from a computer that you trust. Received files never overwrite yours.", "words": "nearby receive" },
+      { "name": "Drag files anywhere", "text": "Into a chat, a mail or your CAD program.", "words": "drop attach" },
+      { "name": "Send an assembly with its parts", "text": "In one ZIP file, made for you.", "words": "pack and go zip cad" },
+      { "name": "The system's own share window", "text": "Send a file with the programs that Windows or macOS offer there.", "words": "share sheet" },
+      { "name": "Copy the path or the name", "text": "Of one file or of many.", "keys": "Ctrl+Shift+C", "words": "clipboard address" }
+    ]
+  },
+  {
+    "group": "CAD",
+    "items": [
+      { "name": "3D models without CAD software", "text": "SolidWorks, Inventor, NX, CATIA, Creo, Solid Edge, STEP, JT and more: turn, zoom and look from standard views.", "words": "viewer sldprt step" },
+      { "name": "Assemblies find their parts", "text": "By the paths stored in the assembly, also when the project has moved to another folder or drive.", "words": "references missing ipj" },
+      { "name": "Search for missing parts", "text": "On all drives, when you click the button. Parts found only by their name are marked.", "words": "assembly lost" },
+      { "name": "Parts tree", "text": "Find, select and hide parts, and look at one on its own beside the model.", "words": "structure browser" },
+      { "name": "Measure", "text": "Edges, holes and faces, and the distance or angle between two of them. The size of the model is shown at once.", "words": "ruler dimension diameter" },
+      { "name": "Drawings", "text": "DWG, DXF, SolidWorks and Inventor drawings with layers, layouts and sheets.", "words": "2d plan dwg" },
+      { "name": "Export drawings", "text": "To vector PDF, SVG or PNG.", "words": "save print convert" },
+      { "name": "Custom properties", "text": "Of SolidWorks, Inventor, Solid Edge and AutoCAD files: part number, revision, material.", "words": "iproperties metadata" },
+      { "name": "Numbered versions of Creo", "text": "bolt.prt.3 is known for what it is.", "words": "ptc proe" },
+      { "name": "Large models open faster the second time", "text": "They are kept on your computer, and you can clear them.", "words": "cache" }
+    ]
+  },
+  {
+    "group": "Windows and Mac",
+    "items": [
+      { "name": "Opens with Win+E", "text": "Instead of the Explorer, if you turn it on. Turned off, the keys do what they did before.", "only": "Windows", "words": "default file manager replace explorer" },
+      { "name": "Stays in the background", "text": "If you want it: UniView waits after the last window is closed, or starts with the computer, and the next window is there at once.", "words": "tray start autostart" },
+      { "name": "Programs from the address line", "text": "Type cmd or code . and it starts in the folder you are in.", "words": "run command terminal prompt" },
+      { "name": "Terminal here", "text": "Opens in the folder you are in.", "keys": "Ctrl+Shift+`", "words": "powershell console shell" },
+      { "name": "Phones by USB", "text": "Look at the photos and files of a connected phone, and copy them.", "only": "Windows", "words": "android iphone mtp camera" },
+      { "name": "FTP servers", "text": "Open a server like a folder, also encrypted with FTPS. SFTP is not there yet.", "words": "ftp ftps remote" },
+      { "name": "Network drives", "text": "Shares and their pictures, which you can turn off where the network is slow.", "words": "server smb nas" },
+      { "name": "The menu of Windows", "text": "With the commands that other programs put there.", "only": "Windows", "keys": "Alt+Shift+F10", "words": "context right click shell" },
+      { "name": "Open with UniView", "text": "In the Explorer and the Finder, by a right-click. Your usual programs stay as they are.", "words": "default association" },
+      { "name": "Open with any program", "text": "The usual one of a file, or another that you choose.", "words": "external" },
+      { "name": "Folders where Windows has them", "text": "Desktop, Documents and Pictures are found also when they were moved, for example by OneDrive.", "only": "Windows", "words": "known folders" },
+      { "name": "Keys as on a Mac", "text": "Command in place of Ctrl, and the keys that are usual in the Finder.", "only": "macOS", "words": "shortcuts cmd" }
+    ]
+  },
+  {
+    "group": "Making it yours",
+    "items": [
+      { "name": "Settings with a search", "text": "For the look, views, tabs, search, copying and the system.", "keys": "Ctrl+,", "words": "options preferences" },
+      { "name": "Your own shortcuts", "text": "Every command can have its own keys.", "words": "keyboard hotkeys" },
+      { "name": "Light, dark or as the system", "text": "With nine colours for buttons and links.", "words": "theme accent night" },
+      { "name": "Space and size of text", "text": "Compact, normal or roomy lines, and text from 80 to 140 %.", "words": "density font zoom" },
+      { "name": "Show only what you use", "text": "The sidebar, command bar, status bar, preview and basket can each be turned off.", "words": "toolbar hide" },
+      { "name": "How it starts", "text": "With Home, the tabs of the last time, or a folder.", "words": "session restore startup" },
+      { "name": "One click or two", "text": "To open a file or folder.", "words": "single double click mouse" },
+      { "name": "Dates and sizes as you read them", "text": "In words, short, long or with the year first. In the unit that fits, in KB or in bytes.", "words": "format" },
+      { "name": "Fits a small window", "text": "From a third of the screen to a large monitor.", "words": "responsive narrow" },
+      { "name": "Settings as a file", "text": "Save them, and use them on another computer.", "words": "export import backup" },
+      { "name": "Times in milliseconds", "text": "How long it took to read a folder or to search, and a test of your computer's speed.", "words": "benchmark performance" },
+      { "name": "Updates itself", "text": "When it starts, it asks GitHub for a newer version, and sends nothing about you or your files.", "words": "version upgrade" }
+    ]
+  }
+]

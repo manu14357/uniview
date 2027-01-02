@@ -225,6 +225,33 @@ button.nearby-other:hover {
   flex: none;
 }
 
+.nearby-card[data-state='broken'] .nearby-bar span {
+  background: var(--muted);
+}
+
+.nearby-break {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 8px;
+  padding-right: 6px;
+}
+
+.nearby-break p {
+  display: grid;
+  min-width: 0;
+}
+
+.nearby-break strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.nearby-break .button {
+  flex: none;
+}
+
 .nearby .nearby-question {
   color: var(--text);
   font-weight: 600;

@@ -1,0 +1,97 @@
+<!--
+title: Opening files
+description: Give UniView a URL, a picked or dropped file, or bytes, with a login token or from another site.
+group: Library
+order: 20
+-->
+<p>After this page you can open a file from everywhere your app has it: on a server, on the computer of the user, or in memory.</p>
+<pre><code data-lang="tsx">&lt;UniView file="https://example.com/plans/level-2.dwg" /&gt;</code></pre>
+<p>The prop <code>file</code> takes a URL, a <code>File</code>, a <code>Blob</code>, an <code>ArrayBuffer</code> or a <code>Uint8Array</code>. With <code>null</code> or <code>undefined</code> the viewer waits and shows “No file selected”.</p>
+
+<h2 id="url">A file at a URL</h2>
+<p>The browser downloads the file with <code>fetch</code>. If the address does not end in the name of the file, as with many API routes, pass the name:</p>
+<pre><code data-lang="tsx">&lt;UniView file="/api/files/42" fileName="report.xlsx" /&gt;</code></pre>
+<p>The name helps to find the format, and a download gets this name. Without <code>fileName</code>, UniView takes the name from the header <code>Content-Disposition</code> of the answer, and then from the address.</p>
+
+<h2 id="other-sites">Files on another site</h2>
+<p>A browser lets a page read files of another site only if that site allows it. Its server has to send this header (CORS):</p>
+<pre><code data-lang="text">Access-Control-Allow-Origin: https://your-app.example.com</code></pre>
+<p>A page can read only a few headers of another site. Let the server name these too, if you want all that UniView can do with them:</p>
+<pre><code data-lang="text">Access-Control-Expose-Headers: ETag, Accept-Ranges, Content-Disposition</code></pre>
+<table>
+  <thead><tr><th>Header</th><th>What it is used for</th></tr></thead>
+  <tbody>
+    <tr><td><code>ETag</code></td><td>A large 3D model that was opened before is not downloaded again; see <a href="speed.html#second-time">Speed</a>.</td></tr>
+    <tr><td><code>Accept-Ranges</code></td><td>Of a large file, only the parts that are needed are downloaded.</td></tr>
+    <tr><td><code>Content-Disposition</code></td><td>The name of the file.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="headers">With a login token or other headers</h2>
+<p>A request for a URL has the cookies of your own site. If your server wants a header, make the request yourself and give UniView the bytes:</p>
+<pre><code data-lang="tsx">import { useEffect, useState } from 'react';
+import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+export function PrivateReport({ token }: { token: string }) {
+  const [bytes, setBytes] = useState&lt;ArrayBuffer | null&gt;(null);
+
+  useEffect(() =&gt; {
+    fetch('/api/reports/7', { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) =&gt; response.arrayBuffer())
+      .then(setBytes);
+  }, [token]);
+
+  return (
+    &lt;div style={{ height: 600 }}&gt;
+      &lt;UniView file={bytes} fileName="report.pdf" /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p>Bytes have no name, so give one with <code>fileName</code>.</p>
+<div class="note warn">Keep the bytes in state or in a ref, as above. UniView opens the file again whenever <code>file</code> is a new object, so <code>file={new Uint8Array(data)}</code> inside the JSX would open it on every render.</div>
+
+<h2 id="dropped">Files that are dropped</h2>
+<pre><code data-lang="tsx">import { useState } from 'react';
+import { UniView } from 'univiewer';
+import 'univiewer/style.css';
+
+export function DropViewer() {
+  const [file, setFile] = useState&lt;File | null&gt;(null);
+  return (
+    &lt;div
+      style={{ height: 600 }}
+      onDragOver={(event) =&gt; event.preventDefault()}
+      onDrop={(event) =&gt; {
+        event.preventDefault();
+        setFile(event.dataTransfer.files[0] ?? null);
+      }}
+    &gt;
+      &lt;UniView file={file} /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+<p>To drag a file out of the viewer or from your own lists, see <a href="dragging.html">Dragging files</a>.</p>
+
+<h2 id="only-good-files">Offer only files that open</h2>
+<p>Two lists have every ending that UniView opens. The file window then shows these files and leaves the others out.</p>
+<pre><code data-lang="tsx">import { ACCEPTED_EXTENSIONS, FILE_PICKER_TYPES } from 'univiewer';
+
+export const picker = &lt;input type="file" accept={ACCEPTED_EXTENSIONS.join(',')} /&gt;;
+
+// or, in Chrome and Edge
+export async function pick() {
+  const [handle] = await window.showOpenFilePicker({ types: FILE_PICKER_TYPES });
+  return handle.getFile();
+}</code></pre>
+<p>Chrome takes no ending with an underscore in the second list, so Parasolid files (<code>.x_t</code>, <code>.x_b</code>) are found there under “All files”. TypeScript does not know <code>showOpenFilePicker</code> by itself: install <code>@types/wicg-file-system-access</code> for it.</p>
+
+<h2 id="format">How the format is found</h2>
+<ol>
+  <li>First bytes that leave no doubt, such as those of a PDF or a JPEG, decide. A photo with the name <code>scan.pdf</code> is shown as a photo. CAD files keep the format that their name says.</li>
+  <li>Otherwise the ending of the name counts, then the MIME type, and then the content.</li>
+</ol>
+<p>Programs share some endings. Creo and NX both use <code>.prt</code>, and Creo and Solid Edge both use <code>.asm</code>; UniView tells them apart by their content. The numbered versions of Creo, such as <code>bolt.prt.3</code>, open too.</p>
+<p>If you know better, <code>format</code> ends all guessing:</p>
+<pre><code data-lang="tsx">&lt;UniView file={bytes} format="step" /&gt;</code></pre>
+<p>All formats are in the <a href="../formats.html">list of formats</a>. What happens when a file cannot be shown is under <a href="document-info.html#errors">Errors</a>.</p>

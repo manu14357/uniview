@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import JSZip from 'jszip';
 import { sampleDeck, warmUpDeck } from './sample-deck.mjs';
-import { gearsGlb } from './sample-gears.mjs';
+import { gearStl, gearsGlb } from './sample-gears.mjs';
 import { productBrief } from './sample-pdf.mjs';
 import { salesReport } from './sample-sheet.mjs';
 
@@ -344,6 +344,7 @@ import 'univiewer/style.css';
 
 console.log(`Writing samples to ${out}`);
 write('gears.glb', gearsGlb());
+write('gear.stl', gearStl());
 await spreadsheet();
 write('product-brief.pdf', await productBrief());
 await docx();

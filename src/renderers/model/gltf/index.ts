@@ -4,6 +4,7 @@ export const gltf: ModelFormat = {
   engine: 'gltf',
   extensions: { glb: ['glb'], gltf: ['gltf'] },
   mime: { 'model/gltf-binary': 'glb', 'model/gltf+json': 'gltf' },
+  gather: () => import('./gather').then(({ gather }) => gather),
   detect: (head, ascii) => {
     if (ascii.startsWith('glTF')) return 'glb';
     if (!/^(ï»¿)?\s*\{/.test(ascii)) return null;

@@ -21,6 +21,8 @@ pub enum TransferState {
     /// The user here is asked whether both screens show the same code. Nothing of the files has gone out yet.
     Confirming,
     Running,
+    /// The connection is gone, and it goes on by itself when there is a new one.
+    Broken,
     Done,
     Failed,
     Cancelled,
@@ -43,8 +45,11 @@ pub struct Shown {
     pub all_files: u64,
     pub bytes: u64,
     pub all_bytes: u64,
+    /// So many of the files were there before this began, from a time when the same was sent and did not come to its end.
+    pub here: u64,
     /// In bytes a second.
     pub speed: f64,
+    /// Without the time when there was no connection.
     pub ms: f64,
     /// Also of one that is done, when something was left out.
     pub problem: String,
@@ -58,8 +63,11 @@ struct About {
     is_other_key: bool,
     all_files: u64,
     all_bytes: u64,
+    /// Since when it runs now, and how long it ran before that.
     began: Option<Instant>,
     took: Duration,
+    /// Files and bytes that were there before it began.
+    before: Option<(u64, u64)>,
     problem: String,
     made: Vec<String>,
     /// When the speed was last measured, and how many bytes were done then.
@@ -74,6 +82,10 @@ pub struct Transfer {
     is_cancelled: AtomicBool,
     /// Both screens show the same code, says the user here.
     is_confirmed: AtomicBool,
+    /// The app is being closed: it stops, and can go on another time.
+    is_left: AtomicBool,
+    /// The user does not want to wait for the next try.
+    is_urgent: AtomicBool,
     files: AtomicU64,
     bytes: AtomicU64,
     about: Mutex<About>,
@@ -94,6 +106,7 @@ impl Transfer {
             all_bytes: 0,
             began: None,
             took: Duration::ZERO,
+            before: None,
             problem: String::new(),
             made: Vec::new(),
             measured: None,
@@ -105,6 +118,8 @@ impl Transfer {
             is_sending,
             is_cancelled: AtomicBool::new(false),
             is_confirmed: AtomicBool::new(false),
+            is_left: AtomicBool::new(false),
+            is_urgent: AtomicBool::new(false),
             files: AtomicU64::new(0),
             bytes: AtomicU64::new(0),
             about: Mutex::new(about),
@@ -159,15 +174,63 @@ impl Transfer {
         self.is_confirmed.load(Ordering::Relaxed)
     }
 
-    /// The files begin to move.
+    /// The files begin to move, or go on.
     pub fn begins(&self) {
         let mut about = held(&self.about);
-        if about.state == TransferState::Waiting {
+        if matches!(about.state, TransferState::Waiting | TransferState::Broken) {
             about.state = TransferState::Running;
             about.began = Some(Instant::now());
         }
         drop(about);
         self.ring();
+    }
+
+    /// The connection is gone. What has ended stays so.
+    pub fn breaks(&self) {
+        let mut about = held(&self.about);
+        if matches!(about.state, TransferState::Waiting | TransferState::Running) {
+            about.stops();
+            about.state = TransferState::Broken;
+        }
+        drop(about);
+        self.ring();
+    }
+
+    /// So much is really there, as the one who receives it says.
+    pub fn stands(&self, files: u64, bytes: u64) {
+        let mut about = held(&self.about);
+        about.before.get_or_insert((files, bytes));
+        about.measured = None;
+        self.files.store(files, Ordering::Relaxed);
+        self.bytes.store(bytes, Ordering::Relaxed);
+        drop(about);
+        self.ring();
+    }
+
+    /// Ends the pause before the next try. False if it is not waiting for one.
+    pub fn hurry(&self) -> bool {
+        let is_broken = held(&self.about).state == TransferState::Broken;
+        self.is_urgent.fetch_or(is_broken, Ordering::Relaxed);
+        is_broken
+    }
+
+    /// True once after each time.
+    pub fn is_urgent(&self) -> bool {
+        self.is_urgent.swap(false, Ordering::Relaxed)
+    }
+
+    /// The app is being closed. What has not begun yet is cancelled.
+    pub fn leave(&self) {
+        let has_begun = matches!(held(&self.about).state, TransferState::Running | TransferState::Broken);
+        if has_begun {
+            self.is_left.store(true, Ordering::Relaxed);
+        } else {
+            self.cancel();
+        }
+    }
+
+    pub fn is_left(&self) -> bool {
+        self.is_left.load(Ordering::Relaxed)
     }
 
     pub fn moved(&self, files: u64, bytes: u64) {
@@ -189,7 +252,7 @@ impl Transfer {
     }
 
     pub fn is_ended(&self) -> bool {
-        !matches!(held(&self.about).state, TransferState::Waiting | TransferState::Confirming | TransferState::Running)
+        !matches!(held(&self.about).state, TransferState::Waiting | TransferState::Confirming | TransferState::Running | TransferState::Broken)
     }
 
     /// With what was made, and a word about what was left out; or with what ended it before its time.
@@ -211,12 +274,12 @@ impl Transfer {
 
     fn end(&self, state: TransferState, problem: String, made: Vec<String>) {
         let mut about = held(&self.about);
-        about.took = about.began.map_or(Duration::ZERO, |began| began.elapsed());
+        about.stops();
         about.state = state;
         about.problem = problem;
         about.made = made;
         let seconds = about.took.as_secs_f64();
-        about.speed = if seconds > 0.0 { self.bytes.load(Ordering::Relaxed) as f64 / seconds } else { 0.0 };
+        about.speed = if seconds > 0.0 { self.bytes.load(Ordering::Relaxed).saturating_sub(about.before.map_or(0, |(_, bytes)| bytes)) as f64 / seconds } else { 0.0 };
         drop(about);
         self.ring();
     }
@@ -228,7 +291,7 @@ impl Transfer {
         if is_running {
             about.measure(bytes);
         }
-        let took = about.began.filter(|_| is_running).map_or(about.took, |began| began.elapsed());
+        let took = about.took + about.began.map_or(Duration::ZERO, |began| began.elapsed());
         Shown {
             id: self.id,
             name: self.name.clone(),
@@ -240,6 +303,7 @@ impl Transfer {
             all_files: about.all_files,
             bytes,
             all_bytes: about.all_bytes,
+            here: about.before.map_or(0, |(files, _)| files),
             speed: about.speed,
             ms: took.as_secs_f64() * 1000.0,
             problem: about.problem.clone(),
@@ -249,6 +313,12 @@ impl Transfer {
 }
 
 impl About {
+    /// The clock stands still.
+    fn stops(&mut self) {
+        self.took += self.began.take().map_or(Duration::ZERO, |began| began.elapsed());
+        (self.measured, self.speed) = (None, 0.0);
+    }
+
     fn measure(&mut self, bytes: u64) {
         let now = Instant::now();
         let Some((at, before)) = self.measured else {
@@ -291,6 +361,46 @@ pub mod tests {
         assert!(shown.state == TransferState::Failed && shown.problem.contains("Anna") && transfer.is_ended());
         let text = serde_json::to_string(&shown).unwrap();
         assert!(text.contains(r#""isSending":true,"state":"failed","code":"012345","isOtherKey":false,"files":1,"allFiles":3"#), "{text}");
+    }
+
+    #[test]
+    fn a_break_takes_no_time() {
+        let transfer = transfer();
+        transfer.expects(3, 300);
+        transfer.begins();
+        transfer.stands(1, 100);
+        transfer.moved(1, 150);
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(!transfer.hurry() && !transfer.is_urgent());
+        transfer.breaks();
+        let before = transfer.shown();
+        assert!(before.state == TransferState::Broken && before.ms >= 30.0 && before.speed == 0.0 && !transfer.is_ended());
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(transfer.shown().ms, before.ms);
+        assert!(transfer.hurry() && transfer.is_urgent() && !transfer.is_urgent());
+        transfer.begins();
+        // Less is there than what went out.
+        transfer.stands(1, 200);
+        let shown = transfer.shown();
+        assert_eq!((shown.state, shown.files, shown.bytes, shown.here), (TransferState::Running, 1, 200, 1));
+        transfer.moved(1, 100);
+        transfer.finish(Ok((Vec::new(), String::new())));
+        let shown = transfer.shown();
+        assert!(shown.ms < before.ms + 500.0, "{}", shown.ms);
+        // What was there before did not take any of the time.
+        assert!((shown.speed - 200.0 / shown.ms * 1000.0).abs() < 1.0, "{}", shown.speed);
+        transfer.breaks();
+        assert_eq!(transfer.shown().state, TransferState::Done);
+    }
+
+    #[test]
+    fn a_closed_app_leaves_only_what_has_begun() {
+        let (one, other) = (transfer(), transfer());
+        one.leave();
+        assert!(one.is_cancelled() && !one.is_left());
+        other.begins();
+        other.leave();
+        assert!(!other.is_cancelled() && other.is_left() && !other.is_ended());
     }
 
     #[test]

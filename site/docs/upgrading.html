@@ -1,0 +1,26 @@
+<!--
+title: Upgrading
+description: What to change in your code when you come from an older version of univiewer.
+group: Library
+order: 160
+-->
+<p>After this page your app runs with the newest version.</p>
+<pre><code data-lang="bash">npm install univiewer@latest</code></pre>
+<p>What is new in each version is in the <a href="https://github.com/manu14357/uniview/releases">releases on GitHub</a>. If you <a href="bundlers.html#own-host">host the engines yourself</a>, copy them again after each update.</p>
+
+<h2 id="from-2">From 2.0 or later</h2>
+<p>There is nothing to change. Since 2.2, UniView uses its own engines for PDF, Word, Excel, email and TIFF, and for the PDF export, so the packages that it used before are no longer installed. If you have a <code>switch</code> over <code>formatFamily</code>, add <code>'slides'</code>: it came with PowerPoint files. RTF is shown as a document instead of as text.</p>
+<p>New in 2.2:</p>
+<ul>
+  <li>PPTX, PPT and their variants, DOC, DOCM, DOTX, MBOX, AVIF and ICO;</li>
+  <li><code>FILE_PICKER_TYPES</code>, <code>setDocumentEngineBase</code>, <code>preloadPdf</code>, <code>preloadWord</code>, <code>preloadSheet</code>, <code>preloadSlides</code>, <code>preloadEmail</code> and <code>preloadImage</code>.</li>
+</ul>
+
+<h2 id="from-1">From 1.x</h2>
+<p>2.0 was written anew, and has a smaller interface.</p>
+<ol>
+  <li>Import the styles: <code>import 'univiewer/style.css'</code>. Tailwind is no longer needed.</li>
+  <li>Remove what is gone: the hooks <code>useViewer</code>, <code>useZoom</code>, <code>usePan</code>, <code>useFileLoader</code> and <code>useAnnotations</code>, the Zustand stores, <code>PluginSystem</code>, annotations, and the props <code>layout</code>, <code>sidebar</code>, <code>annotations</code> and <code>initialZoom</code>.</li>
+  <li><code>ViewerError.originalError</code> is now <code>cause</code>. <code>CADLayer</code> has <code>name</code>, <code>color</code> and <code>visible</code>.</li>
+</ol>
+<p>Drawings are no longer shown with Three.js and libredwg, but with caddyrust and a viewer on WebGL2. This is much faster and brought layouts, linetypes and export. XLSB, ODS, TSV, GIF, EML, MSG, HTML and more kinds of text came in 2.0 as well.</p>

@@ -1,0 +1,181 @@
+/* Servers and phones. The colours are those of app.css. */
+
+.remote-dialog {
+  width: 540px;
+}
+
+.remote-about {
+  margin: 6px 0 16px;
+  color: var(--muted);
+}
+
+.remote-field {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-top: 9px;
+}
+
+.remote-field > div {
+  display: grid;
+  gap: 4px;
+}
+
+.remote-field small {
+  color: var(--muted);
+}
+
+.modal .remote-field :is(input, select) {
+  width: 100%;
+}
+
+.modal .remote-field .remote-port {
+  width: 90px;
+}
+
+.modal input[type='password'] {
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.modal .remote-field input:disabled {
+  opacity: 0.55;
+}
+
+.remote-tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.remote-dialog form > .remote-tick {
+  margin-left: 124px;
+}
+
+.modal .remote-tick input {
+  margin-top: 3px;
+}
+
+.remote-warning {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--document) 45%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--document) 7%, var(--surface));
+}
+
+.remote-warning > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--document);
+}
+
+.remote-warning > div {
+  min-width: 0;
+}
+
+.remote-warning p {
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+
+.remote-warning .button {
+  margin-top: 10px;
+}
+
+.remote-fingerprint {
+  display: grid;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--side);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.remote-result {
+  min-height: 22px;
+  margin-top: 12px;
+}
+
+.remote-result > p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+
+.remote-bad {
+  color: var(--document);
+  overflow-wrap: anywhere;
+}
+
+.remote-good svg {
+  color: var(--accent);
+}
+
+.modal-buttons .remote-test {
+  margin-right: auto;
+}
+
+.sidebar .sidebar-head-more {
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-head-more .tool {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebar .remote-none {
+  color: var(--muted);
+}
+
+.remote-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  max-width: 260px;
+  padding: 5px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (width <= 560px) {
+  .remote-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .remote-dialog form > .remote-tick {
+    margin-left: 0;
+  }
+
+  .modal-buttons {
+    flex-wrap: wrap;
+  }
+}

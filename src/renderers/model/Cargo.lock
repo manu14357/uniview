@@ -696,6 +696,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "uniview-mesh"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "uniview-model",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "uniview-model"
 version = "0.1.0"
 dependencies = [
@@ -710,6 +719,7 @@ dependencies = [
  "miniz_oxide",
  "uniview-jt",
  "uniview-model",
+ "uniview-parasolid",
  "wasm-bindgen",
 ]
 

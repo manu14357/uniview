@@ -2,6 +2,7 @@
 const ENGINE_URLS: Record<string, () => URL> = {
   step: () => new URL('./step/engine/step_bg.wasm', import.meta.url),
   gltf: () => new URL('./gltf/engine/gltf_bg.wasm', import.meta.url),
+  mesh: () => new URL('./mesh/engine/mesh_bg.wasm', import.meta.url),
   jt: () => new URL('./jt/engine/jt_bg.wasm', import.meta.url),
   iges: () => new URL('./iges/engine/iges_bg.wasm', import.meta.url),
   solidworks: () => new URL('./solidworks/engine/solidworks_bg.wasm', import.meta.url),

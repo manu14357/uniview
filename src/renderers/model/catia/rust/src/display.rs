@@ -1,5 +1,7 @@
 //! The display mesh of one body: points, faces and edge lines.
 
+use std::borrow::Cow;
+
 use uniview_model::Mesh;
 
 use crate::bytes::Reader;
@@ -10,7 +12,11 @@ const FACES: u8 = 0x0a;
 /// not show such lines either.
 const SMOOTH_EDGES: u8 = 2;
 /// Bytes of the colour and line style behind a set or a face.
-const STYLE: usize = 8;
+pub const STYLE: usize = 8;
+/// In the fourth byte of a style; without it the colour there means nothing.
+const HAS_COLOR: u8 = 2;
+/// What CATIA gives to new parts.
+const USUAL_COLOR: [u8; 4] = [210, 210, 255, 255];
 
 /// Reads what follows the bounding sphere of a body.
 pub fn read(data: &[u8], at: usize) -> Option<Mesh> {
@@ -62,10 +68,10 @@ pub fn read(data: &[u8], at: usize) -> Option<Mesh> {
 
 /// What the faces and lines of a body refer to.
 #[derive(Default)]
-struct Table {
-    points: Vec<[f32; 3]>,
+pub struct Table {
+    pub points: Vec<[f32; 3]>,
     /// Those of curved faces; their points come first.
-    normals: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
 }
 
 impl Table {
@@ -78,8 +84,8 @@ impl Table {
         }
         let table = Self {
             points: match reader.byte()? {
-                0 => packed_points(reader, points)?,
-                1 => reader.list(points, 12)?.chunks_exact(12).map_while(|point| Reader::new(point, 0).point()).collect(),
+                0 => packed_points(reader, points, false)?,
+                1 => plain_points(reader, points)?,
                 _ => return None,
             },
             normals: if normals > 0 { packed_normals(reader, normals)? } else { Vec::new() },
@@ -92,7 +98,7 @@ impl Table {
     }
 
     /// Bytes that the number of a point takes.
-    fn index_size(&self) -> usize {
+    pub fn index_size(&self) -> usize {
         match self.points.len() {
             0..=0xff => 1,
             0x100..=0xffff => 2,
@@ -130,11 +136,15 @@ impl Table {
     }
 }
 
+pub fn plain_points(reader: &mut Reader, count: usize) -> Option<Vec<[f32; 3]>> {
+    Some(reader.list(count, 12)?.chunks_exact(12).map_while(|point| Reader::new(point, 0).point()).collect())
+}
+
 /// Two bits per point say which of its coordinates are new; the others are
 /// those of the point before.
-fn packed_points(reader: &mut Reader, count: usize) -> Option<Vec<[f32; 3]>> {
+pub fn packed_points(reader: &mut Reader, count: usize, is_older: bool) -> Option<Vec<[f32; 3]>> {
     let codes = reader.take(count.div_ceil(4))?;
-    let length = reader.count()?;
+    let length = if is_older { reader.u32()? as usize } else { reader.count()? };
     let values = reader.list(length, 4)?;
     let mut values = values.chunks_exact(4).map(|value| f32::from_le_bytes([value[0], value[1], value[2], value[3]]));
     let mut point = [0.0; 3];
@@ -156,7 +166,7 @@ fn packed_points(reader: &mut Reader, count: usize) -> Option<Vec<[f32; 3]>> {
 
 /// Two parts of a normal are stored, and four bits that say which the third is.
 /// Normals along an axis are in those bits alone.
-fn packed_normals(reader: &mut Reader, count: usize) -> Option<Vec<[f32; 3]>> {
+pub fn packed_normals(reader: &mut Reader, count: usize) -> Option<Vec<[f32; 3]>> {
     let length = reader.count()?;
     let mut values = reader.list(length, 2)?.chunks_exact(2).map(|value| f32::from(i16::from_le_bytes([value[0], value[1]])) / 32767.0);
     let codes = reader.take(count.div_ceil(2))?;
@@ -185,19 +195,21 @@ fn packed_normals(reader: &mut Reader, count: usize) -> Option<Vec<[f32; 3]>> {
 
 /// A face as the file has it. Its points make single triangles first, then
 /// strips and then fans.
-struct Face<'a> {
+pub struct Face<'a> {
     /// The normal of a flat face.
-    normal: Option<[f32; 3]>,
-    triangles: usize,
-    strips: usize,
+    pub normal: Option<[f32; 3]>,
+    pub triangles: usize,
+    pub strips: usize,
     /// Of the strips and fans.
-    lengths: Vec<usize>,
-    points: &'a [u8],
+    pub lengths: Vec<usize>,
+    /// The numbers of the points, each in so many bytes.
+    pub points: Cow<'a, [u8]>,
+    pub size: usize,
 }
 
 const NO_VERTEX: u32 = u32::MAX;
 
-struct Builder<'a> {
+pub struct Builder<'a> {
     table: &'a Table,
     mesh: Mesh,
     /// The vertex of every point that curved faces share.
@@ -209,13 +221,13 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    fn new(table: &'a Table) -> Self {
+    pub fn new(table: &'a Table) -> Self {
         Self { table, mesh: Mesh::default(), shared: Vec::new(), own: Vec::new(), faces: 0, lacks_normals: false }
     }
 
     /// `styles` has one for each face, or one for all.
-    fn add_faces(&mut self, faces: &[Face], styles: &[u8]) -> Option<()> {
-        let points = faces.iter().map(|face| face.points.len()).sum::<usize>() / self.table.index_size();
+    pub fn add_faces(&mut self, faces: &[Face], styles: &[u8]) -> Option<()> {
+        let points = faces.iter().map(|face| face.points.len() / face.size).sum::<usize>();
         self.shared.resize(self.table.points.len(), NO_VERTEX);
         self.own.resize(self.table.points.len(), (0, NO_VERTEX));
         // Most points are in several triangles.
@@ -225,15 +237,15 @@ impl<'a> Builder<'a> {
         self.mesh.colors.reserve(vertices);
         self.mesh.triangles.reserve(points);
         for (face, style) in faces.iter().zip(styles.chunks_exact(STYLE).cycle()) {
-            self.add_face(face, [style[7], style[6], style[5], style[4]])?;
+            let color = [style[7], style[6], style[5], style[4]];
+            self.add_face(face, if style[3] & HAS_COLOR == 0 { USUAL_COLOR } else { color })?;
         }
         Some(())
     }
 
     fn add_face(&mut self, face: &Face, color: [u8; 4]) -> Option<()> {
         self.faces += 1;
-        let size = self.table.index_size();
-        let mut points = face.points.chunks_exact(size).map(number);
+        let mut points = face.points.chunks_exact(face.size).map(number);
         let mut next = |builder: &mut Self| builder.vertex(points.next()?, face.normal, color);
         for _ in 0..face.triangles {
             let triangle = [next(self)?, next(self)?, next(self)?];
@@ -289,7 +301,7 @@ impl<'a> Builder<'a> {
         Some(vertex)
     }
 
-    fn finish(mut self) -> Mesh {
+    pub fn finish(mut self) -> Mesh {
         if self.lacks_normals {
             self.mesh.normals.clear();
         }
@@ -316,11 +328,11 @@ impl<'a> Builder<'a> {
         };
         // Old releases write the lengths like the numbers of points.
         let lengths = lengths(&|reader| reader.count()).or_else(|| lengths(&|reader| reader.take(index_size).map(number)))?;
-        Some(Face { normal, triangles, strips, lengths, points: reader.list(points, index_size)? })
+        Some(Face { normal, triangles, strips, lengths, points: reader.list(points, index_size)?.into(), size: index_size })
     }
 }
 
 /// Numbers of points have their high byte first.
-fn number(bytes: &[u8]) -> usize {
+pub fn number(bytes: &[u8]) -> usize {
     bytes.iter().fold(0, |number, byte| number << 8 | usize::from(*byte))
 }

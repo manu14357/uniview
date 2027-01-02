@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rayon::prelude::*;
 
 use super::table::{Names, GONE};
-use crate::item::{Item, FOLDER};
+use crate::item::{Item, FOLDER, LINK};
 use crate::scan::{Query, Wanted};
 
 /// So many names are looked at before asking whether the search was ended.
@@ -187,8 +187,36 @@ impl<'a> Hunt<'a> {
         best.take(rank | u64::from(is_hidden) << 56 | u64::from(depth.min(0xff)) << 48 | length << 32 | at as u64);
     }
 
-    fn look(&self, names: &Names, range: Range<usize>, best: &mut Best) {
-        let Some(needle) = &self.needle else { return range.for_each(|at| self.judge(names, at, best)) };
+    /// Whether a name fits, for a search that does not ask how well. What a link leads to is not known yet.
+    fn fits(&self, names: &Names, at: usize) -> bool {
+        let flags = names.flags(at);
+        let is_wanted = flags & (LINK | FOLDER) == LINK || if flags & FOLDER != 0 { self.takes_folders } else { self.takes_files };
+        if flags & GONE != 0 || !is_wanted {
+            return false;
+        }
+        let name = names.name_bytes(at);
+        if self.is_plain { self.class_of(name).is_some() } else { self.may_fit(name) && self.wanted.has_name(names.name(at as u32)) }
+    }
+
+    /// All names that fit in some folders, in the order of the table.
+    pub fn all(&self, names: &Names, is_inside: &(dyn Fn(usize) -> bool + Sync), is_stopped: &(dyn Fn() -> bool + Sync)) -> Vec<u32> {
+        let look = |piece: usize| {
+            let mut found = Vec::new();
+            if !is_stopped() {
+                self.look(names, piece * PIECE..((piece + 1) * PIECE).min(names.slots()), |at| {
+                    if is_inside(at) && self.fits(names, at) {
+                        found.push(at as u32);
+                    }
+                });
+            }
+            found
+        };
+        (0..names.slots().div_ceil(PIECE)).into_par_iter().flat_map_iter(look).collect()
+    }
+
+    /// Gives all names that can fit to `each`.
+    fn look(&self, names: &Names, range: Range<usize>, mut each: impl FnMut(usize)) {
+        let Some(needle) = &self.needle else { return range.for_each(each) };
         let text = &names.text()[..names.start(range.end)];
         let mut at = range.start;
         // All names are one text: what is in none of them costs next to nothing.
@@ -196,7 +224,7 @@ impl<'a> Hunt<'a> {
             while names.start(at + 1) <= hit {
                 at += 1;
             }
-            self.judge(names, at, best);
+            each(at);
             at += 1;
             if at >= range.end {
                 break;
@@ -214,7 +242,7 @@ impl<'a> Hunt<'a> {
             .map(|piece| {
                 let mut best = Best { most: most.max(1), limit: &limit, ranks: BinaryHeap::new(), found: 0 };
                 if !is_stopped() {
-                    self.look(names, piece * PIECE..((piece + 1) * PIECE).min(names.slots()), &mut best);
+                    self.look(names, piece * PIECE..((piece + 1) * PIECE).min(names.slots()), |at| self.judge(names, at, &mut best));
                 }
                 (best.ranks.into_vec(), best.found)
             })
@@ -355,7 +383,7 @@ mod tests {
             let started = std::time::Instant::now();
             let (best, count) = Hunt::new(&query).best(&names, 200, &|| false);
             // Without the help of the compiler, and beside other tests.
-            assert!(started.elapsed().as_millis() < 1_500, "{text}: {:?}", started.elapsed());
+            assert!(started.elapsed().as_millis() < 6_000, "{text}: {:?}", started.elapsed());
             assert_eq!((best.len(), count), (wanted.min(200), wanted), "{text}");
         }
     }

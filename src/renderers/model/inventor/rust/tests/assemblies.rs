@@ -81,8 +81,8 @@ fn shows_cut_parts_instead_of_their_files() {
 }
 
 #[test]
-fn opens_an_assembly_without_parts() {
-    let scene = assembly(25, Segment::new("AmGraphicsSegment", 25), &[], &[]);
-    assert_eq!((scene.nodes.len(), scene.meshes.len()), (1, 0));
-    assert_eq!(scene.notes, ["This assembly holds no parts."]);
+fn says_that_an_assembly_holds_no_parts() {
+    let empty = Segment::new("AmGraphicsSegment", 25).streams(["Ma", "Ba"], false);
+    let error = uniview_inventor::read(&file(&[empty], document("Top.iam", "Main", &FILES, &[]))).unwrap_err();
+    assert_eq!(error.to_string(), "This Inventor assembly holds no parts.");
 }

@@ -4,13 +4,13 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use super::bin::{Bin, Binned};
+use super::bin::{Bin, Binned, BIN};
 use super::files::{self, Found};
 use super::plan::Plan;
 use super::rename::rename_all;
@@ -20,6 +20,8 @@ use super::held;
 
 /// So many steps are kept.
 const MOST: usize = 100;
+/// What is in a pasted file is only kept up to this size, to make it again.
+const MOST_FILLED: usize = 16 << 20;
 
 /// What is done, in this order. Nothing that is there is replaced.
 #[derive(Debug, Default)]
@@ -38,8 +40,26 @@ pub struct Step {
     pub back: Vec<Binned>,
     /// These were replaced and cannot come back.
     pub lost: Vec<PathBuf>,
+    /// These stay in the bin, which cannot give them back.
+    pub kept: Vec<PathBuf>,
+    /// These tags are given or taken. The page keeps them, and is told.
+    pub tags: Vec<Tagging>,
     /// How to do it once more where the bin cannot give anything back.
     pub again: Option<Again>,
+}
+
+/// A tag that a file gets or loses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tagging {
+    pub path: PathBuf,
+    pub tag: String,
+    pub is_on: bool,
+}
+
+impl Tagging {
+    fn turned(&self) -> Tagging {
+        Tagging { is_on: !self.is_on, ..self.clone() }
+    }
 }
 
 /// Work that made something new.
@@ -48,6 +68,19 @@ pub enum Again {
     Job(Plan),
     Folder(PathBuf),
     File(PathBuf),
+    /// A file with something in it.
+    Filled(PathBuf, Arc<Vec<u8>>),
+}
+
+/// Makes a file with something in it, or none at all.
+fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let written = file.write_all(contents);
+    if written.is_err() {
+        drop(file);
+        let _ = fs::remove_file(path);
+    }
+    written
 }
 
 impl Again {
@@ -56,18 +89,21 @@ impl Again {
             Again::Job(plan) => return Ok(plan.run(host, bin)),
             Again::Folder(path) => fs::create_dir(path).map(|()| path),
             Again::File(path) => fs::OpenOptions::new().write(true).create_new(true).open(path).map(|_| path),
+            Again::Filled(path, contents) => write_new(path, contents).map(|()| path),
         };
         let path = path.map_err(|error| {
-            let (Again::Folder(path) | Again::File(path)) = self else { return error.to_string() };
+            let (Again::Folder(path) | Again::File(path) | Again::Filled(path, _)) = self else { return error.to_string() };
             files::in_words(&error, if error.kind() == ErrorKind::AlreadyExists { path.as_path() } else { files::folder_of(path) })
         })?;
-        Ok((vec![path.clone()], Step::of_new(path.clone(), self.clone(), bin)))
+        // Where the bin gives files back, what is in them need not be kept.
+        let is_kept = !matches!(self, Again::Filled(_, contents) if bin.can_restore() || contents.len() > MOST_FILLED);
+        Ok((vec![path.clone()], Step::of_new(path.clone(), is_kept.then(|| self.clone()), bin)))
     }
 }
 
 impl Step {
     pub fn is_empty(&self) -> bool {
-        self.away.is_empty() && self.pairs.is_empty() && self.back.is_empty()
+        self.away.is_empty() && self.pairs.is_empty() && self.back.is_empty() && self.tags.is_empty()
     }
 
     /// Makes a new folder or file, and gives how to undo that.
@@ -75,8 +111,8 @@ impl Step {
         again.run(host, bin).map(|(_, step)| step)
     }
 
-    fn of_new(path: PathBuf, again: Again, bin: &dyn Bin) -> Step {
-        Step::after(Log { made: vec![path], ..Log::default() }, Some(again), bin)
+    fn of_new(path: PathBuf, again: Option<Again>, bin: &dyn Bin) -> Step {
+        Step::after(Log { made: vec![path], ..Log::default() }, again, bin)
     }
 
     pub fn of_rename(pairs: Vec<(PathBuf, PathBuf)>) -> Step {
@@ -105,13 +141,32 @@ impl Step {
 
     /// The folder that it is about.
     fn place(&self) -> &Path {
-        let first = self.pairs.first().map(|(_, to)| to).or(self.away.first()).or(self.back.first().map(|item| &item.path));
+        let first = self.pairs.first().map(|(_, to)| to).or(self.away.first()).or(self.back.first().map(|item| &item.path)).or(self.tags.first().map(|one| &one.path));
         first.map_or(Path::new(""), |path| files::folder_of(path))
     }
 }
 
 fn turned(pairs: Vec<(PathBuf, PathBuf)>) -> Vec<(PathBuf, PathBuf)> {
     pairs.into_iter().map(|(from, to)| (to, from)).collect()
+}
+
+/// Those at a path that another one goes to have to be gone before, since many are moved at the same time.
+fn rounds(pairs: Vec<(PathBuf, PathBuf)>) -> Vec<Vec<(PathBuf, PathBuf)>> {
+    let mut rounds = Vec::new();
+    let mut rest = pairs;
+    while !rest.is_empty() {
+        let leaving: HashSet<String> = rest.iter().map(|(from, _)| files::key(from)).collect();
+        let waits = |(from, to): &(PathBuf, PathBuf)| files::key(from) != files::key(to) && leaving.contains(&files::key(to));
+        let (waiting, ready): (Vec<_>, Vec<_>) = rest.into_iter().partition(waits);
+        // In a circle nobody can begin, and what is in the way is told.
+        if ready.is_empty() {
+            rounds.push(waiting);
+            break;
+        }
+        rounds.push(ready);
+        rest = waiting;
+    }
+    rounds
 }
 
 /// Why nothing was done.
@@ -220,16 +275,17 @@ impl Step {
             }
         }
         if !self.pairs.is_empty() {
-            // Nothing is there, as was looked at before. If something comes in between, it stays.
-            let transfer = Transfer::new(host, bin, true, Conflict::Skip);
             let mut is_whole = true;
-            for done in transfer.run(std::mem::take(&mut self.pairs)) {
-                is_whole &= done.is_whole;
-                outcome.select.extend(done.at);
-                outcome.problems.extend(done.log.problems);
-                other.pairs.extend(turned(done.log.moved));
-                other.make.extend(done.log.removed_folders);
-                other.clear.extend(done.log.made_folders);
+            for pairs in rounds(std::mem::take(&mut self.pairs)) {
+                // Nothing is there, as was looked at before. If something comes in between, it stays.
+                for done in Transfer::new(host, bin, true, Conflict::Skip).run(pairs) {
+                    is_whole &= done.is_whole;
+                    outcome.select.extend(done.at);
+                    outcome.problems.extend(done.log.problems);
+                    other.pairs.extend(turned(done.log.moved));
+                    other.make.extend(done.log.removed_folders);
+                    other.clear.extend(done.log.made_folders);
+                }
             }
             if !is_whole && outcome.problems.is_empty() {
                 outcome.problems.push("Some files were not moved.".into());
@@ -251,6 +307,13 @@ impl Step {
                 }
                 Err(reason) => outcome.problems.push(reason),
             }
+        }
+        other.tags = self.tags.iter().map(Tagging::turned).collect();
+        if let Some(first) = self.kept.first() {
+            outcome.problems.push(match self.kept.len() {
+                1 => format!("“{}” is in the {BIN}. Take it out there.", files::name_of(first)),
+                count => format!("{count} files, such as “{}”, are in the {BIN}. Take them out there.", files::name_of(first)),
+            });
         }
         if let Some(first) = self.lost.first() {
             let name = files::name_of(first);
@@ -293,6 +356,7 @@ pub struct Past {
     turning: Mutex<()>,
     /// What the page has not been told of.
     moves: Mutex<Vec<(PathBuf, PathBuf)>>,
+    tags: Mutex<Vec<Tagging>>,
 }
 
 impl Past {
@@ -313,11 +377,17 @@ impl Past {
     /// The way back says what went where.
     fn keep_moves(&self, back: &Step) {
         held(&self.moves).extend(back.pairs.iter().map(|(to, from)| (from.clone(), to.clone())));
+        held(&self.tags).extend(back.tags.iter().map(Tagging::turned));
     }
 
     /// What got another name or place since this was asked last, from the first path to the second.
     pub fn take_moves(&self) -> Vec<(PathBuf, PathBuf)> {
         std::mem::take(&mut held(&self.moves))
+    }
+
+    /// The tags that were given or taken since this was asked last.
+    pub fn take_tags(&self) -> Vec<Tagging> {
+        std::mem::take(&mut held(&self.tags))
     }
 
     pub fn history(&self) -> History {
@@ -332,7 +402,7 @@ impl Past {
         match next.map(|entry| &entry.deed) {
             Some(Deed::Turn(step)) => step.place().to_path_buf(),
             Some(Deed::Again(Again::Job(plan))) => plan.place().to_path_buf(),
-            Some(Deed::Again(Again::Folder(path) | Again::File(path))) => files::folder_of(path).to_path_buf(),
+            Some(Deed::Again(Again::Folder(path) | Again::File(path) | Again::Filled(path, _))) => files::folder_of(path).to_path_buf(),
             None => PathBuf::new(),
         }
     }

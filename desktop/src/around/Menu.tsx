@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { pickActions } from '../actions';
 import { CheckIcon, ForwardIcon } from '../icons';
 import type { MenuProps } from '../props';
 import type { Action, Point } from '../types';
@@ -43,7 +44,11 @@ interface LevelProps {
 function Level({ actions, anchor, label, startsInside, onChoose, onBack, isFirst, onEnter }: LevelProps) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
-  const [open, setOpen] = useState<{ at: number; anchor: DOMRect; byKeys: boolean } | null>(null);
+  /** The row whose submenu is open, by its id: the rows before it may become others. */
+  const [opened, setOpened] = useState<{ id: string; anchor: DOMRect; byKeys: boolean } | null>(null);
+  const openedAt = opened ? actions.findIndex(({ id }) => id === opened.id) : -1;
+  const open = opened && openedAt >= 0 ? { at: openedAt, anchor: opened.anchor, byKeys: opened.byKeys } : null;
+  const setOpen = (next: { at: number; anchor: DOMRect; byKeys: boolean } | null) => setOpened(next && { id: actions[next.at].id, anchor: next.anchor, byKeys: next.byKeys });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const typed = useRef({ text: '', time: 0 });
   /** The row below the pointer, which is only meant again once it was left. */
@@ -191,6 +196,24 @@ function Level({ actions, anchor, label, startsInside, onChoose, onBack, isFirst
       )}
     </>
   );
+}
+
+/** The rows that a menu opened with, as they are now. One that is gone stays in its place, turned off. */
+export const steady = (first: readonly Action[], all: readonly Action[]): Action[] => first.map((was) => all.find(({ id }) => id === was.id) ?? { ...was, isOff: true });
+
+interface SteadyMenuProps {
+  at: MenuProps['at'];
+  /** All commands as they are right now. */
+  all: readonly Action[];
+  /** Those that the menu is for. */
+  ids: readonly string[];
+  onClose: () => void;
+}
+
+/** A menu of commands. They may turn on and off while it is open, but no row comes or goes: a click must not meet another one than it was meant for. */
+export function SteadyMenu({ at, all, ids, onClose }: SteadyMenuProps) {
+  const [first] = useState(() => pickActions(all, ids));
+  return <Menu at={at} actions={steady(first, all)} onClose={onClose} />;
 }
 
 /** All that can be done with something, at the pointer. */

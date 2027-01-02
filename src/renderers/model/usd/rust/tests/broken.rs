@@ -129,7 +129,10 @@ fn says_what_is_wrong() {
     assert!(error(b"solid cube").contains("not a USD file"));
     assert!(error(b"").contains("not a USD file"));
     assert_eq!(error(b"#usda 1.0\ndef Cube \"A\"\n{\n  double = = 3\n}\n"), "This USD file is damaged: line 4 cannot be read.");
-    assert!(error(&text("def Points \"P\" { point3f[] points = [(0, 0, 0)] }")).contains("only points"));
+    assert!(error(&text("def Volume \"V\" {}")).contains("only volumes"));
+    assert!(error(&text("def Material \"M\" {}")).contains("only materials"));
+    assert!(error(&text("def SkelAnimation \"A\" {}")).contains("only an animation"));
+    assert!(error(&text("over \"A\" { int x = 1 }")).contains("only adds to a model in other files"));
     assert!(error(&text("def Xform \"P\" {}")).contains("no 3D shape"));
     assert!(error(&zip(&[("a.png", b"123")])).contains("no USD scene"));
 }

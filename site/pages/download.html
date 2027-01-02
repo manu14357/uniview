@@ -1,0 +1,60 @@
+<!--
+title: Download UniView for Windows and macOS
+description: Free installers of the UniView app for Windows 10 and 11 and for macOS 12 or later, the npm package, what to do at the first start, and checksums.
+active: download
+-->
+<section class="hero wrap">
+  <h1>Download UniView.</h1>
+  <p class="lead">Free, with no account, and without advertisements. The app keeps itself up to date.</p>
+  <div class="downloads">
+    <div class="download">
+      <h2>{{icon windows}}Windows</h2>
+      <p>Windows 10 and 11, 64-bit. Needs no administrator.</p>
+      <a class="button" href="https://github.com/manu14357/uniview/releases/latest/download/UniView-Windows-Setup.exe">Download for Windows</a>
+    </div>
+    <div class="download">
+      <h2>{{icon apple}}macOS</h2>
+      <p>macOS 12 or later. One app for Apple and Intel chips.</p>
+      <a class="button" href="https://github.com/manu14357/uniview/releases/latest/download/UniView-macOS.dmg">Download for macOS</a>
+    </div>
+  </div>
+  <div class="for-developers">
+    <p><strong>For developers</strong>The viewer as a React component, from npm.</p>
+    <span class="install"><code>npm install univiewer</code></span>
+    <a class="more" href="library.html">About the library {{icon arrow}}</a>
+  </div>
+</section>
+
+<section class="part wrap">
+  <div class="head">
+    <h2>The first start.</h2>
+    <p>The app is not signed with a certificate yet, so Windows and macOS warn you once. This is what to do.</p>
+  </div>
+  <div class="two-tables">
+    <div>
+      <h3>On Windows</h3>
+      <ol class="steps-list">
+        <li><strong>Open the installer</strong>Windows may say that it protected your PC.</li>
+        <li><strong>Choose “More info”</strong>It is a link in the text of that window.</li>
+        <li><strong>Choose “Run anyway”</strong>Then the installation begins.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>On a Mac</h3>
+      <ol class="steps-list">
+        <li><strong>Open the disk image, and move UniView to Applications</strong>Then open it once. macOS will refuse.</li>
+        <li><strong>Open System Settings, Privacy &amp; Security</strong>UniView is named there, further down.</li>
+        <li><strong>Choose “Open Anyway”</strong>From then on it opens as any other app.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="part wrap">
+  <h2 class="hidden">After the download</h2>
+  <ul class="notes">
+    <li><strong>Check your download</strong>Each release has a list of <a href="https://github.com/manu14357/uniview/releases/latest/download/SHA256SUMS.txt">SHA-256 checksums</a>. On Windows, <code>certutil -hashfile UniView-Windows-Setup.exe SHA256</code> shows that of your file, on a Mac <code>shasum -a 256 UniView-macOS.dmg</code>.</li>
+    <li><strong>Updates</strong>When it starts, the app asks GitHub for a newer version, and installs it before you go on. It only takes updates signed with UniView's own key. Without a connection it starts as it is.</li>
+    <li><strong>Other versions</strong>All of them are with the <a href="https://github.com/manu14357/uniview/releases">releases on GitHub</a>, with what has changed. You can also <a href="https://github.com/manu14357/uniview/tree/main/desktop">build the app yourself</a>.</li>
+  </ul>
+</section>

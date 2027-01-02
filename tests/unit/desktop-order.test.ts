@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../desktop/src/entry';
-import { arrange } from '../../desktop/src/state/order';
+import { arrange, sortedBy, sortedThenBy, thenOf } from '../../desktop/src/state/order';
 import { DEFAULTS, type Settings } from '../../desktop/src/state/settings';
 import type { FolderSize, ViewState } from '../../desktop/src/types';
 
@@ -46,6 +46,47 @@ describe('the order of a folder', () => {
     expect(names({ sort: 'kind' })).toEqual(['Bolts', 'Zoo', 'Part 9.ipt', 'part 10.ipt', 'a.pdf', 'notes.xyz']);
     expect(names({ sort: 'kind', isReversed: true })).toEqual(['Bolts', 'Zoo', 'notes.xyz', 'a.pdf', 'Part 9.ipt', 'part 10.ipt']);
   });
+  it('sorts by a second column where the first one is the same', () => {
+    const then = (sort: ViewState['sort'], isReversed = false) => ({ then: { sort, isReversed } });
+    const files = (view: Partial<ViewState>) => names(view).slice(2);
+    expect(files({ sort: 'kind', ...then('size') })).toEqual(['part 10.ipt', 'Part 9.ipt', 'a.pdf', 'notes.xyz']);
+    expect(files({ sort: 'kind', ...then('size', true) })).toEqual(['Part 9.ipt', 'part 10.ipt', 'a.pdf', 'notes.xyz']);
+    expect(files({ sort: 'kind', isReversed: true, ...then('size') })).toEqual(['notes.xyz', 'a.pdf', 'part 10.ipt', 'Part 9.ipt']);
+    expect(files({ sort: 'kind', ...then('name', true) })).toEqual(['part 10.ipt', 'Part 9.ipt', 'a.pdf', 'notes.xyz']);
+    expect(files({ sort: 'size', ...then('modified') })).toEqual(['a.pdf', 'part 10.ipt', 'Part 9.ipt', 'notes.xyz']);
+    // What is not known is the same for all, and comes last.
+    expect(files({ sort: 'created', ...then('size', true) })).toEqual(['Part 9.ipt', 'a.pdf', 'notes.xyz', 'part 10.ipt']);
+  });
+  it('takes times of the same minute for the same, and equal names of several folders', () => {
+    const at = (name: string, modified: number, size: number, folder = '') => entry(name, { path: `C:\\${folder}\\${name}`, modified, size });
+    const order = (entries: Entry[], view: Partial<ViewState>) => arrange(entries, { ...VIEW, ...view }, DEFAULTS)[0].entries.map(({ path }) => path.slice(3));
+    const times = [at('a', 600_001, 1), at('b', 600_900, 5), at('c', 660_000, 2)];
+    expect(order(times, { sort: 'modified' })).toEqual(['\\c', '\\b', '\\a']);
+    expect(order(times, { sort: 'modified', then: { sort: 'size', isReversed: true } })).toEqual(['\\c', '\\a', '\\b']);
+    const found = [at('Part.stp', 1, 1, 'x'), at('part.stp', 1, 9, 'y'), at('part.stp', 1, 5, 'z'), at('zoo.stp', 1, 7)];
+    expect(order(found, { then: { sort: 'size', isReversed: false } })).toEqual(['y\\part.stp', 'z\\part.stp', 'x\\Part.stp', '\\zoo.stp']);
+  });
+  it('takes only a good second column', () => {
+    const of = (then: unknown, sort: ViewState['sort'] = 'kind') => thenOf({ sort, then: then as ViewState['then'] });
+    expect(of({ sort: 'size', isReversed: true })).toEqual({ sort: 'size', isReversed: true });
+    expect([of(undefined), of(null), of('size'), of({}), of({ sort: 'colour' }), of({ sort: 'kind' }), of({ sort: 'name' })]).toEqual(Array(7).fill(null));
+    expect(of({ sort: 'name', isReversed: true })).toEqual({ sort: 'name', isReversed: true });
+    expect(names({ sort: 'kind', then: { sort: 'colour' } as never })).toEqual(names({ sort: 'kind' }));
+  });
+  it('follows the clicks on the headings', () => {
+    const now = (view: Partial<ViewState>) => ({ ...VIEW, ...view });
+    let view = now(sortedBy(VIEW, 'kind'));
+    expect([view.sort, thenOf(view)]).toEqual(['kind', null]);
+    view = now({ ...view, ...sortedThenBy(view, 'size') });
+    expect(thenOf(view)).toEqual({ sort: 'size', isReversed: false });
+    view = now({ ...view, ...sortedThenBy(view, 'size') });
+    expect(thenOf(view)).toEqual({ sort: 'size', isReversed: true });
+    // The first one turns around, and the second one stays.
+    view = now({ ...view, ...sortedBy(view, 'kind') });
+    expect([view.isReversed, thenOf(view)?.sort]).toEqual([true, 'size']);
+    view = now({ ...view, ...sortedBy(view, 'modified') });
+    expect([view.sort, view.isReversed, thenOf(view)]).toEqual(['modified', false, null]);
+  });
   it('sorts folders by what was counted to the end', () => {
     expect(names({ sort: 'size' }, {}, new Map([measured('Bolts', 3), measured('Zoo', 7)])).slice(0, 2)).toEqual(['Zoo', 'Bolts']);
     expect(names({ sort: 'size' }, {}, new Map([measured('Bolts', 3), measured('Zoo', 7, false)])).slice(0, 2)).toEqual(['Bolts', 'Zoo']);
@@ -67,6 +108,9 @@ describe('the order of a folder', () => {
     expect(performance.now() - started).toBeLessThan(500);
     expect(entries).toHaveLength(100_000);
     expect(entries.every(({ modified }, i) => i === 0 || entries[i - 1].modified >= modified)).toBe(true);
+    const again = performance.now();
+    expect(arrange(many, { ...VIEW, sort: 'kind', then: { sort: 'modified', isReversed: false } }, DEFAULTS)[0].entries).toEqual(entries);
+    expect(performance.now() - again).toBeLessThan(1000);
   });
 });
 

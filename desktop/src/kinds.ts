@@ -51,6 +51,9 @@ const KINDS = new Map<string, Kind>([
     fcstd: ['FreeCAD model'],
     'onshape-bundle': ['Onshape bundle'],
     'glb gltf': ['glTF model', 'gltf'],
+    stl: ['STL model'],
+    obj: ['OBJ model'],
+    '3mf': ['3MF model'],
     'usd usda usdc usdz': ['OpenUSD model'],
   }),
   ...kinds('drawing', {
@@ -90,7 +93,7 @@ const KINDS = new Map<string, Kind>([
   }),
   ...kinds('video', { 'mp4 m4v webm mov mkv ogv': ['Video'] }),
   ...kinds('sound', { 'mp3 wav flac m4a aac ogg oga opus': ['Sound'] }),
-  ...kinds('other', { 'zip 7z tar tgz rar': ['Archive'], 'lnk url': ['Shortcut'] }),
+  ...kinds('other', { 'zip 7z tar tgz rar': ['Archive'], 'lnk url appref-ms': ['Shortcut'] }),
 ]);
 
 const ACCEPTED = new Set(ACCEPTED_EXTENSIONS);

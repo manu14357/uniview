@@ -1,0 +1,79 @@
+<!--
+title: Document info, errors and other exports
+description: What onLoad and onError tell, and the functions and lists that the package exports.
+group: Library
+order: 40
+-->
+<p>After this page you know what UniView tells your app about a file, which errors there are, and which functions you can use without the component.</p>
+<pre><code data-lang="tsx">import { useState } from 'react';
+import { UniView, type DocumentInfo } from 'univiewer';
+
+export function WithFacts({ url }: { url: string }) {
+  const [info, setInfo] = useState&lt;DocumentInfo | null&gt;(null);
+  return (
+    &lt;&gt;
+      &lt;p&gt;{info ? `${info.fileName}, ${info.pageCount} pages` : 'Opening…'}&lt;/p&gt;
+      &lt;div style={{ height: 600 }}&gt;
+        &lt;UniView file={url} onLoad={setInfo} /&gt;
+      &lt;/div&gt;
+    &lt;/&gt;
+  );
+}</code></pre>
+
+<h2 id="document-info">DocumentInfo</h2>
+<table>
+  <thead><tr><th>Field</th><th>Type</th><th>What it is</th></tr></thead>
+  <tbody>
+    <tr><td><code>format</code></td><td><code>SupportedFormat</code></td><td>Such as <code>'pdf'</code> or <code>'sldprt'</code>.</td></tr>
+    <tr><td><code>fileName</code></td><td><code>string</code></td><td>The name of the file.</td></tr>
+    <tr><td><code>fileSize</code></td><td><code>number</code></td><td>In bytes.</td></tr>
+    <tr><td><code>pageCount</code></td><td><code>number</code></td><td>Pages, slides, sheets, CAD layouts or messages. A long Word file may still be laid out; then it is the number known so far.</td></tr>
+    <tr><td><code>title</code>, <code>author</code></td><td><code>string</code>, optional</td><td>As the document says. For an email, the subject and the sender.</td></tr>
+    <tr><td><code>pages</code></td><td><code>string[]</code>, optional</td><td>The names of sheets or CAD layouts.</td></tr>
+    <tr><td><code>layers</code></td><td><code>CADLayer[]</code>, optional</td><td>Drawings: <code>{ name, color, visible }</code> of each layer.</td></tr>
+    <tr><td><code>version</code></td><td><code>string</code>, optional</td><td>CAD: the version of the format, such as <code>'AC1032'</code>.</td></tr>
+    <tr><td><code>preview</code></td><td><code>'picture' | 'drawn' | 'none'</code>, optional</td><td>With <code>previewImg</code>: where the picture is from. When the user opens the model, <code>onLoad</code> is called again, without this field.</td></tr>
+    <tr><td><code>loadTimeMs</code></td><td><code>number</code>, optional</td><td>Milliseconds from the start until the file was on the screen.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="errors">Errors</h2>
+<p><code>onError</code> gets a <code>ViewerError</code> with a <code>code</code>, a <code>message</code> in plain English, and if known the <code>format</code> and the <code>cause</code>. You do not have to show it: the viewer tells the user what happened and what can be done.</p>
+<table>
+  <thead><tr><th>Code</th><th>What happened</th></tr></thead>
+  <tbody>
+    <tr><td><code>FETCH_FAILED</code></td><td>The file could not be downloaded: a wrong address, no access, no connection, or a server on another site that does not allow your page to read it.</td></tr>
+    <tr><td><code>UNKNOWN_FORMAT</code></td><td>Neither the name nor the content says what kind of file it is.</td></tr>
+    <tr><td><code>UNSUPPORTED_FORMAT</code></td><td>The kind is known but not shown, such as HEIC photos.</td></tr>
+    <tr><td><code>PARSE_FAILED</code></td><td>The file is empty, damaged, or too large for a browser.</td></tr>
+    <tr><td><code>RENDER_FAILED</code></td><td>The viewer could not be loaded, or it failed while drawing.</td></tr>
+    <tr><td><code>WEBGL_UNAVAILABLE</code></td><td>3D graphics are switched off in the browser. Models and drawings need them.</td></tr>
+  </tbody>
+</table>
+<p>A file with a password is no error: the viewer asks for it.</p>
+
+<h2 id="exports">Other exports</h2>
+<table>
+  <thead><tr><th>Export</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>detectFormat({ name, mime?, data, explicit? })</code></td><td>The format that UniView would take, or <code>null</code>. <code>data</code> is an <code>ArrayBuffer</code>.</td></tr>
+    <tr><td><code>isSupportedFormat(value)</code></td><td>Whether a text is a <code>SupportedFormat</code>.</td></tr>
+    <tr><td><code>formatFamily(format)</code></td><td><code>'model'</code> (3D), <code>'cad'</code> (drawings), <code>'pdf'</code>, <code>'word'</code>, <code>'slides'</code>, <code>'spreadsheet'</code>, <code>'image'</code>, <code>'email'</code>, <code>'html'</code> or <code>'text'</code>.</td></tr>
+    <tr><td><code>ACCEPTED_EXTENSIONS</code>, <code>FILE_PICKER_TYPES</code></td><td>All endings, for a file field and for the file window. See <a href="opening-files.html#only-good-files">Opening files</a>.</td></tr>
+    <tr><td><code>readPreview(file, { signal? })</code></td><td>The picture saved in a 3D file. See <a href="pictures.html">Pictures</a>.</td></tr>
+    <tr><td><code>setDraggedFile</code>, <code>hasDraggedFile</code>, <code>getDraggedFile</code></td><td>Drag files from your own lists. See <a href="dragging.html">Dragging files</a>.</td></tr>
+    <tr><td><code>setFileHandle(handle)</code></td><td>Says where an opened file is, so that an assembly finds its parts. See <a href="assemblies.html#folder">Assemblies</a>.</td></tr>
+    <tr><td><code>preloadModel(extension?)</code>, <code>preloadCad(format?)</code>, <code>preloadPdf()</code>, <code>preloadWord()</code>, <code>preloadSheet()</code>, <code>preloadSlides()</code>, <code>preloadEmail()</code>, <code>preloadImage(format?)</code></td><td>Load a viewer and its engine before they are needed. See <a href="speed.html#preload">Speed</a>.</td></tr>
+    <tr><td><code>setModelCacheLimit(bytes)</code>, <code>clearModelCache()</code></td><td>The 3D models that are kept in the browser. See <a href="speed.html#second-time">Speed</a>.</td></tr>
+    <tr><td><code>setCadFonts(fonts)</code></td><td>Your own AutoCAD fonts. See <a href="drawings.html#fonts">Drawings</a>.</td></tr>
+    <tr><td><code>setModelEngineBase(url)</code>, <code>setDocumentEngineBase(url)</code>, <code>setCadEngineUrl(url)</code></td><td>Load the engines from your own place. See <a href="bundlers.html#own-host">Bundlers and hosting</a>.</td></tr>
+  </tbody>
+</table>
+<p>The types are exported too: <code>UniViewProps</code>, <code>DocumentInfo</code>, <code>ViewerError</code>, <code>ViewerErrorCode</code>, <code>SupportedFormat</code>, <code>FormatFamily</code>, <code>FileSource</code>, <code>ResolveFile</code>, <code>ThemeMode</code>, <code>CADLayer</code>, <code>CadExportFormat</code>, <code>CadFontSource</code>, <code>DraggedFile</code> and <code>FilePreview</code>.</p>
+
+<h3 id="detect">Find out the format yourself</h3>
+<pre><code data-lang="ts">import { detectFormat, formatFamily } from 'univiewer';
+
+const data = await file.arrayBuffer();
+const format = detectFormat({ name: file.name, mime: file.type, data });
+if (format &amp;&amp; formatFamily(format) === 'model') console.log('a 3D model');</code></pre>

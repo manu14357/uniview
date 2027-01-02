@@ -9,6 +9,7 @@ use crate::bytes::{Fault, Result};
 use crate::file::Document;
 use crate::graph::{Attribute, Graph, Kind, Material};
 use crate::shape::{self, Shape};
+use crate::{Options, METRE, UNNAMED_BODY};
 
 pub const MAX_DEPTH: u32 = 200;
 /// Visits to nodes of the graph. One that is used many times counts each time.
@@ -114,16 +115,21 @@ struct Builder<'a> {
     has_solid: bool,
 }
 
-/// `unit` is for files that do not state one. With the scene come the faces of
-/// the triangles, per mesh, or nothing if `with_faces` is not set. With `early` set, the
-/// scene is shown while it grows.
-pub fn build(document: &Document, graph: &Graph, unit: f64, with_faces: bool, early: bool) -> Result<(Scene, Vec<Vec<u32>>)> {
+/// The names NX gives to the files of its bodies, which are none.
+fn is_from_nx(file: &str) -> bool {
+    matches!(file, "embedded in PRT file" | "Proxy.jt")
+}
+
+/// With the scene come the faces of the triangles, per mesh, or nothing if
+/// they are not asked for.
+pub fn build(document: &Document, graph: &Graph, options: Options) -> Result<(Scene, Vec<Vec<u32>>)> {
+    let unit = if is_from_nx(&graph.nodes[graph.root as usize].file) { METRE } else { options.unit };
     let mut builder = Builder {
         document,
         graph,
         unit: first_unit(graph).unwrap_or(unit),
         scene: Scene::default(),
-        faces: with_faces.then(Vec::new),
+        faces: options.with_faces.then(Vec::new),
         styles: Vec::new(),
         style_index: HashMap::new(),
         parts: HashMap::new(),
@@ -131,7 +137,7 @@ pub fn build(document: &Document, graph: &Graph, unit: f64, with_faces: bool, ea
         lost: Lost::default(),
         has_solid: false,
     };
-    if early {
+    if options.early {
         builder.scene.pack_early();
     }
     let root = Context { parent: None, placement: IDENTITY, name: None, file: None, hidden: false, style: Style::default(), depth: 0 };
@@ -243,6 +249,7 @@ impl Builder<'_> {
         let file = &self.graph.nodes[context.file.take().unwrap_or(index) as usize].file;
         let file = file.rsplit(['/', '\\']).next().unwrap_or_default();
         let name = name.unwrap_or_else(|| match file.strip_suffix(".jt").or(file.strip_suffix(".JT")).unwrap_or(file) {
+            _ if is_from_nx(file) => UNNAMED_BODY.to_owned(),
             "" => format!("Part {}", self.scene.nodes.len() + 1),
             stem => stem.to_owned(),
         });

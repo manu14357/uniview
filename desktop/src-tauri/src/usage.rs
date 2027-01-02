@@ -65,6 +65,7 @@ struct Progress<'a> {
 /// Counts all that is in a folder, and tells of what is in it for `depth` levels. Each call has a number of its own.
 #[tauri::command]
 pub async fn disk_usage(app: AppHandle, id: u64, path: PathBuf, depth: usize) -> Result<Node, String> {
+    crate::remote::refuse(&path)?;
     let is_stopped = app.state::<Running>().0.begin(id);
     let (teller, own) = (app.clone(), is_stopped.clone());
     let count = move || {

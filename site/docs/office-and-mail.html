@@ -1,0 +1,57 @@
+<!--
+title: Documents, spreadsheets and email
+description: What is shown of PDF, Word, Excel, PowerPoint and email files, and what is not.
+group: Library
+order: 110
+-->
+<p>After this page you know what to expect from documents. UniView is a reader: it shows files, and never changes them.</p>
+<pre><code data-lang="tsx">&lt;UniView file="/reports/project-review.pptx" initialPage={3} /&gt;</code></pre>
+
+<h2 id="all">In all documents</h2>
+<ul>
+  <li>Fonts, tables, charts and colours are drawn as the file describes them. A font that is neither in the file nor on the computer is replaced by a similar one, so lines can break in other places.</li>
+  <li>In PDF, Word and PowerPoint files, text can be selected and copied, and links work.</li>
+  <li>A file with a password opens once the password is typed in. This works for PDF, Word, Excel and PowerPoint.</li>
+  <li>Long documents stay smooth, because only the pages and cells on the screen are drawn.</li>
+</ul>
+<p>There is no search inside PDF, Word, Excel and PowerPoint files yet. Text files have one.</p>
+
+<h2 id="pdf">PDF</h2>
+<p>Pages are sharp at any zoom, also in documents of thousands of pages. Notes and filled form fields are drawn as the file has them. Forms cannot be filled in.</p>
+
+<h2 id="word">Word</h2>
+<table>
+  <thead><tr><th>Files</th><th>What is shown</th></tr></thead>
+  <tbody>
+    <tr><td><code>.docx</code> <code>.docm</code> <code>.dotx</code> <code>.dotm</code></td><td>Pages with headings, lists, tables, columns, headers, footers, footnotes, pictures, shapes, charts and equations</td></tr>
+    <tr><td><code>.doc</code> <code>.dot</code></td><td>The same for files of Word 97 to 2003. Of Word 6 and 95 only the text is shown.</td></tr>
+    <tr><td><code>.rtf</code></td><td>As pages, or as plain text that can be searched</td></tr>
+  </tbody>
+</table>
+<p>Tracked changes are shown as if they were accepted. Comments at the side are not shown, and macros never run.</p>
+
+<h2 id="excel">Spreadsheets</h2>
+<table>
+  <thead><tr><th>Files</th><th>What is shown</th></tr></thead>
+  <tbody>
+    <tr><td><code>.xlsx</code> <code>.xlsm</code> <code>.xlsb</code> <code>.xls</code></td><td>Cells with number formats, tables, conditional formats, charts, sparklines, pictures, frozen rows, links, and notes when the pointer is on a cell</td></tr>
+    <tr><td><code>.ods</code></td><td>OpenDocument spreadsheets of LibreOffice and others</td></tr>
+    <tr><td><code>.csv</code> <code>.tsv</code></td><td>A table with up to 100 million rows</td></tr>
+  </tbody>
+</table>
+<p>UniView shows the results that are saved in the file. It does not calculate formulas.</p>
+
+<h2 id="powerpoint">PowerPoint</h2>
+<p><code>.pptx</code>, <code>.ppsx</code>, <code>.pptm</code>, <code>.potx</code>, <code>.ppt</code> and <code>.pps</code> are shown slide by slide, with charts, SmartArt, shadows and pictures. Animations, films, sounds and the notes of the speaker are not shown.</p>
+
+<h2 id="email">Email</h2>
+<p><code>.eml</code>, <code>.msg</code>, <code>.emlx</code>, <code>.mht</code>, whole mailboxes (<code>.mbox</code>) and the <code>winmail.dat</code> of Outlook. You see who wrote to whom, the pictures in the text, and the attachments. An attachment opens in the viewer with a click.</p>
+<ul>
+  <li>Scripts never run.</li>
+  <li>Pictures from the web are blocked, because they tell the sender that somebody reads the mail. The reader can load them with a click.</li>
+  <li>An encrypted message cannot be opened. The viewer says so.</li>
+</ul>
+
+<h2 id="other">Web pages, text and images</h2>
+<p>Web pages (<code>.html</code>) are shown in a frame in which scripts are blocked, and content from the web too until the reader allows it. Text, logs, JSON, XML and YAML are shown with numbered lines; JSON is put in order. Markdown is shown as text. HEIC photos are not shown.</p>
+<p>All endings are in the <a href="../formats.html">list of formats</a>. For CAD, see <a href="drawings.html">Drawings</a> and <a href="assemblies.html">Assemblies</a>.</p>
