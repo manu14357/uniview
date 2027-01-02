@@ -24,9 +24,9 @@
 12 30000 d p p surface:p curve:p point:p p p p f f p next:p p u owner:p body_type:u u shell:p p p p p p region:p edge:p vertex:p d p p p p d
 12 30100 d p p surface:p curve:p point:p p p p f f p next:p p u owner:p body_type:u u shell:p p p p p p region:p edge:p vertex:p d p p p p d p
 13 11004 d p body:p next:p face:p edge:p vertex:p region:p p
-14 7007 d p f next:p p loop:p shell:p surface:p sense:c p p p p p
-14 11000 d p f next:p p loop:p shell:p surface:p sense:c
-14 11004 d p f next:p p loop:p shell:p surface:p sense:c p p p p p
+14 7007 number:d p f next:p p loop:p shell:p surface:p sense:c p p p p p
+14 11000 number:d p f next:p p loop:p shell:p surface:p sense:c
+14 11004 number:d p f next:p p loop:p shell:p surface:p sense:c p p p p p
 15 11004 d p halfedge:p face:p next:p
 16 11004 d p f halfedge:p p next:p curve:p p p owner:p
 17 7007 loop:p forward:p backward:p vertex:p other:p edge:p curve:p p sense:c

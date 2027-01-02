@@ -34,18 +34,25 @@ struct Made {
     stock: Stock,
 }
 
+/// Every face with the node of its body.
+pub fn faces(nodes: &Nodes) -> impl Iterator<Item = (u32, Node<'_>)> {
+    nodes.of(kind::FACE).filter_map(|face| Some((body_of(face)?, face)))
+}
+
 impl Bodies {
-    pub fn read(nodes: &Nodes, looks: &Looks) -> Self {
+    /// Reads all bodies, or only those of these nodes, which are in order.
+    pub fn read(nodes: &Nodes, looks: &Looks, only: Option<&[u32]>) -> Self {
         let mut made =
             Made { vertices: vec![NONE; nodes.end()], edges: vec![NONE; nodes.end()], surfaces: vec![None; nodes.end()], stock: Stock::default() };
         let mut all = Self { shape: Shape::default(), bodies: Vec::new(), faces: Vec::new(), lost: Vec::new(), facets: Vec::new() };
-        let mut faces: Vec<(u32, Node)> = nodes.of(kind::FACE).filter_map(|face| Some((body_of(face)?, face))).collect();
+        let mut faces: Vec<(u32, Node)> = faces(nodes).collect();
         faces.sort_by_key(|(body, _)| *body);
         let mut wires: Vec<(u32, Node)> = nodes.of(kind::EDGE).filter_map(|edge| Some((body_of_wire(edge)?, edge))).collect();
         wires.sort_by_key(|(body, _)| *body);
         let mut bodies: Vec<u32> = faces.iter().chain(&wires).map(|(body, _)| *body).collect();
         bodies.sort_unstable();
         bodies.dedup();
+        bodies.retain(|body| only.is_none_or(|only| only.binary_search(body).is_ok()));
         let part = |list: &[(u32, Node)], body: u32| list.partition_point(|(of, _)| *of < body)..list.partition_point(|(of, _)| *of <= body);
         for body in bodies {
             all.shape.body();

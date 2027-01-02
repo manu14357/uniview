@@ -26,7 +26,7 @@ macro_rules! fields {
 }
 
 fields! {
-    Owner "owner" BodyType "body_type" Region "region" Shell "shell" Body "body" Face "face" Edge "edge" Vertex "vertex"
+    Number "number" Owner "owner" BodyType "body_type" Region "region" Shell "shell" Body "body" Face "face" Edge "edge" Vertex "vertex"
     Next "next" Loop "loop" Surface "surface" Sense "sense" Halfedge "halfedge" Forward "forward" Backward "backward" Other "other" Curve "curve"
     Point "point" Type "type" Part "part" Transform "transform" Assembly "assembly"
     Rotation "rotation_matrix" Translation "translation_vector" Scale "scale"

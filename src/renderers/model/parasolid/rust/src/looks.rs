@@ -63,10 +63,25 @@ fn share(value: f64) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
+/// The first number in each attribute of a kind, by the node that has it.
+pub fn numbers(nodes: &Nodes, kind: &str) -> HashMap<u32, u32> {
+    let is_wanted = |definition: &Node| identifier(definition).is_some_and(|name| name == kind);
+    let wanted: Vec<u32> = nodes.of(kind::DEFINITION).filter(is_wanted).map(|definition| definition.index).collect();
+    let attributes = nodes.of(kind::ATTRIBUTE).filter(|attribute| wanted.contains(&attribute.link(Name::Definition)));
+    let number = |attribute: Node| {
+        let value = nodes.get(*attribute.list(Name::Fields).first()? as u32).filter(|value| value.kind() == kind::INTEGERS)?;
+        Some((attribute.link(Name::Owner), *value.list(Name::Values).first()? as u32))
+    };
+    attributes.filter_map(number).collect()
+}
+
+fn identifier(definition: &Node) -> Option<String> {
+    Some(definition.follow(Name::Identifier)?.list(Name::Text).iter().map(|c| char::from(*c as u8)).collect())
+}
+
 /// What an attribute of this definition says, if the viewer shows that.
 fn class(definition: Node) -> Option<Class> {
-    let letters: String = definition.follow(Name::Identifier)?.list(Name::Text).iter().map(|c| char::from(*c as u8)).collect();
-    Some(match letters.as_str() {
+    Some(match identifier(&definition)?.as_str() {
         "SDL/TYSA_COLOUR" | "SDL/TYSA_COLOUR_2" => Class::Color,
         "SDL/TYSA_TRANSLUCENCY" | "SDL/TYSA_TRANSLUCENCY_2" => Class::Opacity,
         "SDL/TYSA_NAME" | "SDL/TYSA_UNAME" => Class::Name,
