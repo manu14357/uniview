@@ -28,7 +28,7 @@ import { GroupCards, GroupList } from './groups/GroupList';
 import { GroupsDialog } from './groups/GroupsDialog';
 import { useGroups } from './groups/useGroups';
 import { Guard } from './Guard';
-import { followed, hasShortcut } from './icon/follow';
+import { followed, hasToBeFollowed } from './icon/follow';
 import { CloseIcon } from './icons';
 import { useKept } from './kept';
 import { canShow, collator, isArchive } from './kinds';
@@ -293,13 +293,13 @@ export function App({ start }: { start: Start }) {
     },
     [go, openFile, openElsewhere, settings.opensInViewer],
   );
-  /** A shortcut to a folder or to a file that UniView shows leads there, and is not started. */
+  /** A shortcut to a folder or to a file that UniView shows leads there, and is not started. What is opened beside is looked into, also a program of a Mac. */
   const open = useCallback(
     (entries: Entry[], siblings?: Entry[], where?: 'tab' | 'pane') => {
-      if (hasShortcut(entries)) void followed(entries, settings.opensInViewer).then((found) => openFound(found, [], where));
+      if (hasToBeFollowed(entries, isMac && !where)) void followed(entries, settings.opensInViewer, isMac && !where).then((found) => openFound(found, [], where));
       else openFound(entries, siblings, where);
     },
-    [openFound, settings.opensInViewer],
+    [isMac, openFound, settings.opensInViewer],
   );
   /** Files from outside of this window: each gets a tab, and a single one knows the others in its folder. */
   const settingsRef = useRef(settings);
@@ -348,7 +348,7 @@ export function App({ start }: { start: Start }) {
   );
   const openAll = useCallback(
     (entries: Entry[]) => {
-      if (hasShortcut(entries)) void followed(entries, true).then(openAllFound);
+      if (hasToBeFollowed(entries, false)) void followed(entries, true, false).then(openAllFound);
       else openAllFound(entries);
     },
     [openAllFound],
@@ -1083,8 +1083,7 @@ export function App({ start }: { start: Start }) {
           <FindEverywhere
             onOpen={(entry) => {
               setFront(null);
-              if (entry.isFolder) go(entry.path);
-              else if (canShow(entry.name)) openAll([entry]);
+              if (!entry.isFolder && canShow(entry.name)) openAll([entry]);
               // It was chosen by its name: a program starts, and all else opens with its usual one.
               else open([entry]);
             }}
