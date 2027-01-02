@@ -65,3 +65,20 @@ fn shows_own_bodies_next_to_the_parts() {
     let scene = read(&compound(&streams, 512, false));
     assert_eq!((scene.nodes[0].meshes.len(), scene.nodes.len()), (1, 1));
 }
+
+#[test]
+fn reads_assemblies_without_a_stream_of_references() {
+    let names = ["Top.prt", "Bolt.prt", "Frame.prt", "Nut.prt"];
+    for is_packed in [false, true] {
+        // Without numbers, parts are told by where they were made.
+        for numbers in [[Some(40), Some(41)], [None, None]] {
+            let place = |k: usize, matrix| early_placed(is_packed, numbers[k], ["pc1.1000.0", "pc1.2000.0"][k], matrix);
+            let uses = [place(0, TURNED), place(1, SHIFTED), place(0, SHIFTED)].concat();
+            let streams = vec![("UG_PART/UG_PART", [early_names(is_packed, &names), vec![0; 9], uses].concat())];
+            let scene = read(&compound(&streams, 512, false));
+            let nodes: Vec<_> = scene.nodes.iter().map(|node| (node.name.as_str(), node.missing.as_deref())).collect();
+            assert_eq!(nodes, [("Top", None), ("Bolt", Some("Bolt.prt")), ("Frame", Some("Frame.prt")), ("Bolt", Some("Bolt.prt"))]);
+            assert_eq!(scene.nodes[1].placement, [[0.0, -1.0, 0.0, 10.0], [1.0, 0.0, 0.0, 20.0], [0.0, 0.0, 1.0, 30.0]]);
+        }
+    }
+}

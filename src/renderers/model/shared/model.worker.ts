@@ -155,11 +155,17 @@ async function read(message: WorkerRequest): Promise<ModelScene> {
     } catch (error) {
       const text = textOf(error);
       if (!text.startsWith(NEEDS_EXACT)) throw error;
-      if (!message.exact) throw new Error(text.slice(NEEDS_EXACT.length).trim());
+      const reason = new Error(text.slice(NEEDS_EXACT.length).trim());
+      if (!message.exact) throw reason;
+      const whole = await bytesOf(message.bytes!);
+      const bytes = engine.exactPart ? engine.exactPart(whole) : whole;
       engine = await load(message.exact.engine, message.exact.wasmUrl);
-      const bytes = await bytesOf(message.bytes!);
       setLooks(engine, message);
-      model = engine.open(bytes);
+      try {
+        model = engine.open(bytes);
+      } catch (error) {
+        throw error instanceof WebAssembly.RuntimeError ? error : reason;
+      }
     }
   }
   return sceneOf(model);

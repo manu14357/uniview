@@ -17,7 +17,7 @@ pub type Extent = [f64; 6];
 pub type Color = [u8; 4];
 
 pub struct Body {
-    number: u32,
+    pub number: u32,
     /// Its size as it can be read from the bytes; one of these is right. None
     /// when NX has not computed the size.
     pub extents: Vec<Extent>,
@@ -51,6 +51,9 @@ impl Body {
 /// `list` is the stream with the bodies and `colors` the one with the colours.
 pub fn read(list: &[u8], colors: &[u8]) -> Vec<Body> {
     let mut rows = packed_rows(list);
+    if rows.is_empty() {
+        rows = early_packed_rows(list);
+    }
     if rows.is_empty() {
         rows = plain_rows(list);
     }
@@ -119,6 +122,34 @@ fn packed_rows(list: &[u8]) -> Vec<Row> {
         let body = packed_index(&mut data)??;
         let number = packed_index(&mut data)??;
         let kind = if is_body { Kind::Body(extents(&list[..at])) } else { Kind::Face(Listed { number, is_flat: data.get(2) == Some(&PLANE) }) };
+        Some(Row { flags, color, body, kind })
+    };
+    find_all(list, START).filter_map(read).collect()
+}
+
+/// The same rows as some parts of NX 4 and 5 have them, which are packed but
+/// still in the order of the older ones.
+fn early_packed_rows(list: &[u8]) -> Vec<Row> {
+    const START: &[u8] = &[4, 1, 0x47];
+    const PLANE: u8 = 22;
+    let read = |at: usize| {
+        let first = at.checked_sub(1)?;
+        let is_body = match list[first] {
+            1 => true,
+            3 => false,
+            _ => return None,
+        };
+        let mut data = &list[at + START.len()..];
+        let color = packed_index(&mut data)?.unwrap_or(u32::MAX);
+        let _layer = packed_index(&mut data)?;
+        let flags = packed_index(&mut data)?.unwrap_or(0);
+        let body = packed_index(&mut data)??;
+        let number = packed_index(&mut data)??;
+        let kind = match data {
+            [0x93, 0x8e, ..] if is_body => Kind::Body(extents(&list[..first])),
+            [0x93, 0x8c, surface, ..] if !is_body => Kind::Face(Listed { number, is_flat: *surface == PLANE }),
+            _ => return None,
+        };
         Some(Row { flags, color, body, kind })
     };
     find_all(list, START).filter_map(read).collect()

@@ -2,11 +2,10 @@
 
 use std::collections::HashMap;
 
-use uniview_jt::read_with_faces;
+use uniview_jt::{documents, entries, read_with_faces};
 use uniview_model::{Mesh, DEFAULT_COLOR};
 
 use crate::bodies::{Body, Color, Extent};
-use crate::bytes::{u32_at, u64_at};
 use crate::container::Container;
 use crate::corners::{self, Solids};
 
@@ -223,10 +222,7 @@ fn distance(a: &Extent, b: &Extent) -> (f64, bool) {
 fn shapes(stream: &[u8]) -> (Vec<Shape>, usize) {
     let mut shapes = Vec::new();
     let mut damaged = 0;
-    let starts = documents(stream).unwrap_or_default();
-    for (i, start) in starts.iter().enumerate() {
-        let end = starts.get(i + 1).copied().filter(|end| end > start).unwrap_or(stream.len());
-        let Some(document) = stream.get(*start..end).filter(|d| !d.is_empty()) else { continue };
+    for (_, document) in documents(stream, &entries(stream).unwrap_or_default()) {
         let (meshes, faces) = match read_with_faces(document, METRE) {
             Ok((scene, faces)) => {
                 damaged += usize::from(!scene.notes.is_empty());
@@ -253,28 +249,4 @@ fn shapes(stream: &[u8]) -> (Vec<Shape>, usize) {
         }
     }
     (shapes, damaged)
-}
-
-/// Where the documents start. Each has the number of its body in front.
-fn documents(stream: &[u8]) -> Option<Vec<usize>> {
-    let version = u32_at(stream, 0)?;
-    let count = u32_at(stream, 4)? as usize;
-    let (first, size) = match version {
-        0..=7 => (8, 8),
-        8 => (12, 8),
-        _ => (12, 16),
-    };
-    if count > stream.len() / size {
-        return None;
-    }
-    (0..count)
-        .map(|i| {
-            let at = first + i * size + size / 2;
-            if size == 8 {
-                u32_at(stream, at).map(|v| v as usize)
-            } else {
-                usize::try_from(u64_at(stream, at)?).ok()
-            }
-        })
-        .collect()
 }

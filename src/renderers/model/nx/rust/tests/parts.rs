@@ -134,11 +134,12 @@ fn takes_the_finest_mesh_of_each_body() {
 #[test]
 fn tells_why_there_is_nothing_to_show() {
     let empty: Streams = vec![("UG_PART/UG_PART", vec![1; 5000])];
-    assert!(error(&compound(&empty, 512, false)).starts_with("This NX part has no display mesh to show."));
-    assert_eq!(error(&newer(&empty)), "This NX file has no bodies to show, only things like sketches, a drawing or settings.");
+    for file in [compound(&empty, 512, false), newer(&empty)] {
+        assert_eq!(error(&file), "This NX file has no bodies to show, only things like curves, sketches, a drawing or settings.");
+    }
     let mut listed = empty.clone();
     listed[0].1.extend(body(Style::Packed, 1, None, EXTENT, false));
-    assert!(error(&newer(&listed)).starts_with("This NX part has no display mesh to show."));
+    assert!(error(&newer(&listed)).starts_with("NEEDS_EXACT:The shape in this NX part could not be read."));
 
     let not_nx = "This file is not a Siemens NX part, or it is damaged.";
     assert_eq!(error(b""), not_nx);
@@ -153,4 +154,52 @@ fn says_when_a_body_is_damaged() {
     let scene = read(&compound(&streams, 512, false));
     assert_eq!(scene.meshes.len(), 1);
     assert_eq!(scene.notes, ["1 body could not be read and is not shown."]);
+}
+
+const UNTURNED: [f64; 16] = [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+/// Two bodies of four faces each, the second hidden, with exact shapes.
+fn exact_bodies(rows: [Vec<u8>; 2], is_packed: bool) -> Streams {
+    let objects = [palette(Style::Packed), rows.concat()].concat();
+    // The first is a body that is used up, and has the same faces.
+    let files = [exact(3, [1, 2, 3, 4]), exact(7, [1, 2, 3, 4]), b"PS\0\0\0?: TRANSMIT FILE (deltas)".to_vec(), exact(8, [5, 6, 7, 8])];
+    vec![("UG_PART/UG_PART", [objects, shapes(&files, is_packed)].concat())]
+}
+
+#[test]
+fn draws_the_exact_shapes_without_meshes() {
+    let colors_of = |k: u32| [Some(70), None, Some(90), Some(70)][k as usize];
+    let plain = |number: u32, is_hidden: bool| {
+        let faces = (0..4).flat_map(|k| face(Style::Plain, number, k + 1 + 4 * (number - 7), colors_of(k)));
+        [body(Style::Plain, number, Some(60), EXTENT, is_hidden), faces.collect()].concat()
+    };
+    let early = |number: u32, is_hidden: bool| {
+        let faces = (0..4).flat_map(|k| early_row(false, [number, k + 1 + 4 * (number - 7)], colors_of(k), false));
+        [early_row(true, [number, 1], Some(60), is_hidden), faces.collect()].concat()
+    };
+    for (rows, is_packed) in [([plain(7, false), plain(8, true)], false), ([early(7, false), early(8, true)], true)] {
+        let scene = read_exact(&compound(&exact_bodies(rows, is_packed), 512, false));
+        assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+        let shown: Vec<_> = scene.nodes.iter().map(|node| (node.name.as_str(), node.visible, node.meshes.len())).collect();
+        assert_eq!(shown, [("Part", true, 0), ("Body 1", true, 1), ("Body 2", false, 1)]);
+        let triangles = jt::triangles(&scene, 0);
+        assert!(triangles.len() == 4 && jt::is_closed(&triangles));
+        assert!((jt::volume(&triangles) - 24e9).abs() < 1.0);
+        let expected = FACES.into_iter().zip([70, 60, 90, 70].map(color));
+        assert_eq!(colors(&scene.meshes[0]), expected.collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn draws_the_exact_shape_when_the_mesh_is_damaged() {
+    let rows = [body(Style::Packed, 7, None, EXTENT, false), (1..=4).flat_map(|k| face(Style::Packed, 7, k, None)).collect()];
+    let mut streams = exact_bodies(rows, true);
+    streams.push(("UG_PART/JT", meshes(9, &[vec![b' '; 200]])));
+    let scene = read_exact(&compound(&streams, 512, false));
+    assert_eq!((scene.mesh_count(), scene.notes.len()), (1, 0));
+    // Its uses of other files come along.
+    streams[0].1.splice(..0, [early_names(false, &["Top.prt", "Bolt.prt"]), early_placed(false, None, "pc1", UNTURNED)].concat());
+    let scene = read_exact(&compound(&streams, 512, false));
+    let names: Vec<_> = scene.nodes.iter().map(|node| (node.name.as_str(), node.missing.as_deref())).collect();
+    assert_eq!(names, [("Top", None), ("Bolt", Some("Bolt.prt"))]);
 }

@@ -64,6 +64,21 @@ export class PackedModel {
 if (Symbol.dispose) PackedModel.prototype[Symbol.dispose] = PackedModel.prototype.free;
 
 /**
+ * The exact shapes of a part without a display mesh, for the reader of
+ * Parasolid files. Empty if this is no NX file.
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
+ */
+export function exactPart(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.exactPart(ptr0, len0);
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+/**
  * From now on `callback` gets what there is of a scene now and then, each time
  * only what is new. Without one, scenes are only shown whole.
  * @param {Function | null} [callback]

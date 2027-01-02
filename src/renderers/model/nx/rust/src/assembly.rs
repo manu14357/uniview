@@ -2,7 +2,7 @@
 
 use uniview_model::Placement;
 
-use crate::bytes::{f64_at, find_all, packed_float, u16_at, u32_at};
+use crate::bytes::{f64_at, find_all, packed_float, packed_index, u16_at, u32_at};
 
 const INCH: f64 = 25.4;
 /// How far a rotation may be off: NX rounds some of its placements.
@@ -44,6 +44,34 @@ impl References {
         }
         Some(Self { own_name: strings.into_iter().next()?, parts })
     }
+
+    /// The same from the object data of files up to NX 5, which have no stream
+    /// for it. `2RMWheel.prt O` is a file that this one is made of.
+    pub fn from_objects(data: &[u8]) -> Option<Self> {
+        const MARK: &[u8] = b"2RM";
+        let name = |at: usize| {
+            let long = at.checked_sub(4).and_then(|at| u32_at(data, at)).map(|length| length as usize);
+            let short = at.checked_sub(1).map(|at| usize::from(data[at]).saturating_sub(1));
+            [long, short].into_iter().flatten().find_map(|length| {
+                let text = data.get(at..at.checked_add(length)?)?.strip_suffix(b" O")?.strip_prefix(MARK)?;
+                (!text.is_empty() && !text.iter().any(u8::is_ascii_control)).then(|| decode(text))
+            })
+        };
+        let mut names: Vec<String> = Vec::new();
+        for name in find_all(data, MARK).filter_map(name) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        // The first is the file itself.
+        let own_name = (!names.is_empty()).then(|| names.remove(0))?;
+        Some(Self { own_name, parts: names })
+    }
+}
+
+/// Old versions wrote names in the code page of the computer.
+fn decode(text: &[u8]) -> String {
+    std::str::from_utf8(text).map_or_else(|_| text.iter().map(|b| char::from(*b)).collect(), str::to_owned)
 }
 
 fn strings(stream: &[u8], table: usize) -> Option<Vec<String>> {
@@ -54,8 +82,7 @@ fn strings(stream: &[u8], table: usize) -> Option<Vec<String>> {
             let end = at + 2 + usize::from(u16_at(stream, at)?);
             let text = stream.get(at + 2..end)?;
             at = end;
-            // Old versions wrote names in the code page of the computer.
-            Some(std::str::from_utf8(text).map_or_else(|_| text.iter().map(|b| char::from(*b)).collect(), str::to_owned))
+            Some(decode(text))
         })
         .collect()
 }
@@ -99,6 +126,83 @@ pub fn uses(data: &[u8]) -> Vec<Use> {
     uses
 }
 
+/// The uses in the object data of a file without `ExternalReferences`.
+pub fn early_uses(data: &[u8]) -> Vec<Use> {
+    // The numbers 3 and 68 in the two ways these versions have written them.
+    let plain = find_all(data, &[0x44, 0]).filter_map(|at| {
+        let is_start = at.checked_sub(4).is_some_and(|start| data[start..at] == [3, 0, 0, 0]);
+        is_start.then(|| early_plain_use(&data[at + 2..])).flatten()
+    });
+    let mut found: Vec<Early> = plain.collect();
+    if found.is_empty() {
+        let packed = find_all(data, &[0x45]).filter(|at| data[..*at].ends_with(&[1, 4, 1]));
+        found = packed.filter_map(|at| early_packed_use(&data[at + 1..])).collect();
+    }
+    let unit = if found.is_empty() { 1.0 } else { unit(data) };
+    let mut parts = Vec::new();
+    let uses = found.into_iter().map(|Early { mut placement, part }| {
+        placement.iter_mut().for_each(|row| row[3] *= unit);
+        let place = parts.iter().position(|other| *other == part).unwrap_or(parts.len());
+        if place == parts.len() {
+            parts.push(part);
+        }
+        Use { part: place as u32, placement }
+    });
+    uses.collect()
+}
+
+/// A use, and what is the same for every use of a part: its number, which is
+/// not always there, and where and when the part was made.
+struct Early<'a> {
+    placement: Placement,
+    part: (Option<u32>, &'a [u8]),
+}
+
+fn early_plain_use(data: &[u8]) -> Option<Early<'_>> {
+    const TEXT: u8 = 3;
+    let placement = plain_placement(data)?;
+    // Before NX 5 there is nothing first, and the number of the next use in
+    // place of that of the part.
+    let part = (u32_at(data, 128)? != u32::MAX).then(|| u32_at(data, 132)).flatten();
+    let mut at = 144;
+    // The name of the use and then the origin of the part, both with a 0 at
+    // the end.
+    let mut text = || {
+        (data.get(at) == Some(&TEXT)).then_some(())?;
+        let start = at + 5;
+        at = start.checked_add(u32_at(data, at + 1)? as usize)?;
+        data.get(start..at)?.strip_suffix(&[0])
+    };
+    text()?;
+    let origin = text()?;
+    Some(Early { placement, part: (part, if part.is_none() { origin } else { &[] }) })
+}
+
+fn early_packed_use(mut data: &[u8]) -> Option<Early<'_>> {
+    const NOTHING: u8 = 0xff;
+    const TEXT: u8 = 3;
+    let placement = packed_placement(&mut data)?;
+    let mut number = || {
+        if data.first() == Some(&NOTHING) {
+            data = &data[1..];
+            return Some(None);
+        }
+        packed_index(&mut data)
+    };
+    let [first, second, _, _] = [number()?, number()?, number()?, number()?];
+    let part = first.and(second);
+    let mut text = || {
+        data = data.strip_prefix(&[TEXT])?;
+        let length = packed_index(&mut data)?? as usize;
+        let (text, rest) = data.split_at_checked(length)?;
+        data = rest;
+        text.strip_suffix(&[0])
+    };
+    text()?;
+    let origin = text()?;
+    Some(Early { placement, part: (part, if part.is_none() { origin } else { &[] }) })
+}
+
 /// The file of every use, as far as it is known.
 pub fn files<'a>(uses: &[Use], references: &'a References) -> Vec<Option<&'a str>> {
     let mut parts: Vec<u32> = uses.iter().map(|u| u.part).collect();
@@ -110,19 +214,27 @@ pub fn files<'a>(uses: &[Use], references: &'a References) -> Vec<Option<&'a str
 
 /// Up to NX 9: 16 numbers as they are, two of 32 bits, and the part.
 fn plain_use(data: &[u8]) -> Option<Use> {
+    Some(Use { placement: plain_placement(data)?, part: u32_at(data, 132)? })
+}
+
+fn plain_placement(data: &[u8]) -> Option<Placement> {
     let mut matrix = [0.0; 16];
     for (i, value) in matrix.iter_mut().enumerate() {
         *value = f64_at(data, 8 * i)?;
     }
-    Some(Use { placement: placement(&matrix)?, part: u32_at(data, 132)? })
+    placement(&matrix)
+}
+
+fn packed_placement(data: &mut &[u8]) -> Option<Placement> {
+    let mut matrix = [0.0; 16];
+    for value in &mut matrix {
+        *value = packed_float(data)?;
+    }
+    placement(&matrix)
 }
 
 fn packed_use(mut data: &[u8]) -> Option<Use> {
-    let mut matrix = [0.0; 16];
-    for value in &mut matrix {
-        *value = packed_float(&mut data)?;
-    }
-    let placement = placement(&matrix)?;
+    let placement = packed_placement(&mut data)?;
     // A number that only counts the uses.
     let length = match data.first()? {
         0..=0x7f => 1,
