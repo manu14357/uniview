@@ -45,6 +45,10 @@ pub enum End {
     Busy,
     Closed,
     Late,
+    /// It broke, and did not come back in time.
+    GaveUp,
+    /// It broke and came back, but the other one has nothing any more that could go on.
+    Forgotten,
     /// What came was changed on its way, or is not from UniView.
     Nonsense,
     /// The other one has not the key that it was found with.
@@ -63,6 +67,11 @@ pub fn broken(error: io::Error) -> End {
 }
 
 impl End {
+    /// The connection is gone, and nobody wanted that.
+    pub fn is_break(&self) -> bool {
+        matches!(self, End::Closed | End::Late)
+    }
+
     pub fn own(words: impl Into<String>, tell: Reason) -> End {
         End::Own { words: words.into(), tell }
     }
@@ -93,6 +102,9 @@ impl End {
             End::Busy => format!("“{name}” does not take anything right now. Try again in a minute."),
             End::Closed if is_sending => format!("The connection to “{name}” broke. Look at the network of both computers and try again."),
             End::Closed => format!("The connection to “{name}” broke. What had arrived was removed again."),
+            End::GaveUp if is_sending => format!("The connection to “{name}” broke and did not come back. If you send the same again within a day, what is there already does not go again."),
+            End::GaveUp => format!("The connection to “{name}” broke and did not come back. What has arrived is kept for a day: if the same is sent again, it goes on from there."),
+            End::Forgotten => format!("The connection to “{name}” broke, and it cannot go on from there. Send the files again."),
             End::Late => format!("“{name}” did not answer in time."),
             End::Nonsense => format!("What came from “{name}” was damaged or changed on its way, so UniView stopped."),
             End::NotIt => format!("Another computer answered in place of “{name}”. Nothing was sent."),

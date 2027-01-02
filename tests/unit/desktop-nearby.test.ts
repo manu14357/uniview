@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NearbyState, Transfer } from '../../desktop/src/nearby/api';
 import { NearbyAsk, NearbyPanel, NearbyStatus } from '../../desktop/src/nearby/NearbyPanel';
-import { amountOf, confirmedOf, headingOf, isNameUnsure, progressOf, shareOf, shareOfAll, spacedCode, titleOf } from '../../desktop/src/nearby/words';
+import { amountOf, confirmedOf, headingOf, hereOf, isNameUnsure, progressOf, shareOf, shareOfAll, spacedCode, titleOf } from '../../desktop/src/nearby/words';
 
 /** What the page asks the app for, and what it hears from it. Its own packages are not installed for these tests. */
 const app = vi.hoisted(() => ({
@@ -15,6 +15,7 @@ const app = vi.hoisted(() => ({
   answer: vi.fn(),
   confirm: vi.fn(),
   cancel: vi.fn(),
+  tryAgain: vi.fn(),
   forgetTrusted: vi.fn(),
   forgetTransfer: vi.fn(),
 }));
@@ -41,8 +42,8 @@ vi.mock('../../desktop/src/state/useHeard', async () => {
 
 const OFF: NearbyState = { isOn: false, name: 'My PC', folder: 'C:\\Downloads\\UniView', trusted: [], known: [], others: [], asks: [], transfers: [], problem: '' };
 const ON: NearbyState = { ...OFF, isOn: true, others: [{ id: 'aa', name: 'Ben', isTrusted: false, isKnown: false }] };
-const transfer = (more: Partial<Transfer> = {}): Transfer => ({ id: 1, name: 'Ben', isSending: true, state: 'running', code: '012345', isOtherKey: false, files: 1, allFiles: 3, bytes: 2e9, allBytes: 8e9, speed: 100e6, ms: 20_000, problem: '', made: [], ...more });
-const ask = { id: 7, name: 'Ben', code: '012345', isReady: true, files: 12, bytes: 1.2e9, names: ['a', 'b', 'c', 'd', 'e'] };
+const transfer = (more: Partial<Transfer> = {}): Transfer => ({ id: 1, name: 'Ben', isSending: true, state: 'running', code: '012345', isOtherKey: false, files: 1, allFiles: 3, bytes: 2e9, allBytes: 8e9, here: 0, speed: 100e6, ms: 20_000, problem: '', made: [], ...more });
+const ask = { id: 7, name: 'Ben', code: '012345', isReady: true, files: 12, bytes: 1.2e9, here: 0, names: ['a', 'b', 'c', 'd', 'e'] };
 
 const tell = (next: NearbyState) => act(async () => heard.forEach((listener) => listener(next)));
 const show = (element: Parameters<typeof render>[0]) => act(async () => void render(element));
@@ -76,6 +77,11 @@ describe('the words of Nearby', () => {
     expect(progressOf(transfer({ bytes: 0, speed: 0 }))).toBe('0 B of 8.0 GB');
     expect([shareOf(transfer()), shareOf(transfer({ allBytes: 0, bytes: 0 })), shareOf(transfer({ allBytes: 0, allFiles: 0 }))]).toEqual([0.25, 1 / 3, 0]);
     expect([shareOfAll([]), shareOfAll([transfer({ state: 'done' })]), shareOfAll([transfer(), transfer({ bytes: 6e9 })])]).toEqual([null, null, 0.5]);
+  });
+  it('say what is there already', () => {
+    expect([hereOf({ here: 12, files: 40 }), hereOf({ here: 1, files: 1 }, true), hereOf({ here: 0, files: 40 })]).toEqual(['12 of 40 files are here already', '1 of 1 file is there already', '']);
+    expect(titleOf(transfer({ state: 'broken' }))).toBe('Sending 3 files to Ben');
+    expect(shareOfAll([transfer({ state: 'broken' })])).toBe(0.25);
   });
   it('warn of names that are there twice', () => {
     const [ben] = ON.others;
@@ -125,6 +131,24 @@ describe('the panel', () => {
     expect(calls.onShow).toHaveBeenCalledWith('C:\\got\\a');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Put away/ })));
     expect(app.forgetTransfer.mock.calls).toEqual([[1]]);
+  });
+
+  it('goes on after a break, and at once when the user wants it', async () => {
+    await show(createElement(NearbyPanel, { paths: [], ...does() }));
+    await tell({ ...ON, transfers: [transfer({ state: 'broken', speed: 0, here: 1 })] });
+    expect(screen.getByText('The connection broke. Trying again…')).toBeTruthy();
+    expect(screen.getByText(/^1 of 3 files are there already/)).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again now' })));
+    expect(app.tryAgain.mock.calls).toEqual([[1]]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Cancel/ })));
+    expect(app.cancel.mock.calls).toEqual([[1]]);
+    // The one who sends makes the connection, so there is nothing to click on the other side.
+    await tell({ ...ON, transfers: [transfer({ state: 'broken', isSending: false })] });
+    expect(screen.getByText(/as soon as Ben is in the network again/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again now' })).toBeNull();
+    await tell({ ...ON, transfers: [transfer()] });
+    expect(screen.queryByText(/The connection broke/)).toBeNull();
   });
 
   it('asks at the first contact whether the number is the same', async () => {
@@ -187,6 +211,12 @@ describe('a request', () => {
     expect(screen.getByText('Accept')).toBeTruthy();
     expect(screen.getByText('12 files, 1.2 GB')).toBeTruthy();
     expect(document.activeElement?.textContent).toBe('Refuse');
+  });
+
+  it('says what is here already', async () => {
+    await show(createElement(NearbyAsk, { onProblem: vi.fn() }));
+    await tell({ ...ON, asks: [{ ...ask, here: 5 }] });
+    expect(screen.getByText('5 of 12 files are here already. Only the rest is received.')).toBeTruthy();
   });
 
   it('is accepted once, and trusts only with the tick', async () => {

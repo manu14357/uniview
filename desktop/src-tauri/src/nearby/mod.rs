@@ -6,13 +6,18 @@
 //! - `secure`: the encrypted connection, and the code that both screens show
 //! - `list`, `names`: what is sent, and where it may go here
 //! - `put`, `take`: the files, out and in
+//! - `again`, `journal`: how it goes on after a break, also when the app was closed
 //! - `transfer`, `end`: how far it is, and why it ended
 //! - `engine`: all of it together, without the window; `kept`: what stays when the app is closed
 
+mod again;
+#[cfg(test)]
+mod breaks;
 mod bytes;
 mod end;
 mod engine;
 mod find;
+mod journal;
 mod kept;
 mod list;
 mod names;
@@ -76,12 +81,14 @@ pub async fn nearby_set(app: AppHandle, is_on: bool, name: String) -> Result<Sta
 
 #[tauri::command]
 pub async fn nearby_folder(app: AppHandle, folder: PathBuf) -> Result<State, String> {
+    crate::remote::refuse(&folder)?;
     with(&app, move |engine| engine.set_folder(folder).map(|()| engine.state())).await
 }
 
 /// Gives the number of the transfer.
 #[tauri::command]
 pub async fn nearby_send(app: AppHandle, to: String, paths: Vec<PathBuf>) -> Result<u64, String> {
+    crate::remote::refuse_any(&paths)?;
     with(&app, move |engine| {
         // What is in an archive is unpacked for it.
         let paths = paths.iter().map(|path| crate::archive::real(path)).collect::<Result<Vec<_>, _>>()?;
@@ -105,6 +112,16 @@ pub async fn nearby_confirm(app: AppHandle, id: u64, is_same: bool) -> Result<()
 pub async fn nearby_cancel(app: AppHandle, id: u64) -> Result<(), String> {
     with(&app, move |engine| {
         engine.cancel(id);
+        Ok(())
+    })
+    .await
+}
+
+/// The connection broke, and the user does not want to wait for the next try.
+#[tauri::command]
+pub async fn nearby_try_again(app: AppHandle, id: u64) -> Result<(), String> {
+    with(&app, move |engine| {
+        engine.hurry(id);
         Ok(())
     })
     .await

@@ -3,8 +3,9 @@ import { invoke } from '@tauri-apps/api/core';
 /**
  * `waiting`: for the other computer, or for the answer of its user.
  * `confirming`: for the user here, who compares the code on both screens. Nothing of the files has gone out yet.
+ * `broken`: the connection is gone, and it goes on by itself as soon as there is a new one.
  */
-export type TransferState = 'waiting' | 'confirming' | 'running' | 'done' | 'failed' | 'cancelled' | 'refused';
+export type TransferState = 'waiting' | 'confirming' | 'running' | 'broken' | 'done' | 'failed' | 'cancelled' | 'refused';
 
 /** Files on their way to another computer, or from it. */
 export interface Transfer {
@@ -21,8 +22,11 @@ export interface Transfer {
   allFiles: number;
   bytes: number;
   allBytes: number;
+  /** So many of the files were there before this began, because the same had come in part before. */
+  here: number;
   /** Bytes a second. */
   speed: number;
+  /** Without the time when there was no connection. */
   ms: number;
   /** Also of one that is done, when something was left out. */
   problem: string;
@@ -39,6 +43,8 @@ export interface Ask {
   isReady: boolean;
   files: number;
   bytes: number;
+  /** So many of the files are here already, because the same has come in part before. */
+  here: number;
   /** The first five of what was chosen there. */
   names: string[];
 }
@@ -86,6 +92,8 @@ export const nearbyApi = {
   /** Whether both screens show the same code. If not, nothing is sent. */
   confirm: (id: number, isSame: boolean) => invoke<void>('nearby_confirm', { id, isSame }),
   cancel: (id: number) => invoke<void>('nearby_cancel', { id }),
+  /** After a break: does not wait for the next try. */
+  tryAgain: (id: number) => invoke<void>('nearby_try_again', { id }),
   /** Forgets a computer altogether: it is asked again before files go there, or come from it. */
   forgetTrusted: (key: string) => invoke<void>('nearby_forget_trusted', { key }),
   forgetTransfer: (id: number) => invoke<void>('nearby_forget_transfer', { id }),
