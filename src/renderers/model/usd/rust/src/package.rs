@@ -152,17 +152,24 @@ impl<'a> Package<'a> {
         entry.layer.get_or_init(read).as_ref()
     }
 
-    /// Where a file is that the one at `from` refers to.
-    pub fn find(&self, from: usize, file: &str) -> Option<usize> {
+    /// Where a file is that the one at `from` refers to. If it is not there,
+    /// its name as seen from the first file, or nothing if it has none.
+    pub fn find(&self, from: usize, file: &str) -> Result<usize, String> {
+        if file.starts_with('`') {
+            return Err(String::new()); // put together from settings of the scene
+        }
+        let file = file.split(":SDF_FORMAT_ARGS:").next().unwrap_or_default();
         // `package.usdz[scene.usdc]` is a file inside another.
-        let file: Cow<str> = match file.strip_suffix(']').and_then(|f| f.split_once('[')) {
-            Some((outer, inner)) => format!("{outer}/{inner}").into(),
-            None => file.into(),
+        let (outer, file): (_, Cow<str>) = match file.strip_suffix(']').and_then(|f| f.split_once('[')) {
+            Some((outer, inner)) => (outer, format!("{outer}/{}", inner.replace(['[', ']'], "/")).into()),
+            None => (file, file.into()),
         };
         let folder = self.entries[from].name.rsplit_once('/').map_or("", |(folder, _)| folder);
         let beside = join(folder, &file);
         // Without a leading dot a name may also start at the top.
-        self.by_name.get(&beside).or_else(|| self.by_name.get(&join("", &file))).copied()
+        let inside = |name: &str| name.trim_start_matches('/').trim_start_matches("../").to_owned();
+        let places = [&beside, &inside(&beside), &join("", &file)];
+        places.iter().find_map(|name| self.by_name.get(*name)).copied().ok_or_else(|| join(folder, outer))
     }
 
     /// Names of files that could not be read.
@@ -171,19 +178,23 @@ impl<'a> Package<'a> {
     }
 }
 
-/// A name as seen from a folder, without `.` and `..`.
+/// A name as seen from a folder, without `.` and with `..` only at its start.
 fn join(folder: &str, file: &str) -> String {
     let file = file.replace('\\', "/");
-    let mut steps: Vec<&str> = if file.starts_with('/') { Vec::new() } else { folder.split('/').collect() };
-    for step in file.split('/') {
+    if file.contains("://") {
+        return file;
+    }
+    let drive = file.as_bytes().get(1) == Some(&b':');
+    let mut steps: Vec<&str> = if file.starts_with('/') || drive { Vec::new() } else { folder.split('/').filter(|s| !s.is_empty()).collect() };
+    let top = file.starts_with('/') || !drive && folder.starts_with('/');
+    for step in file.split('/').filter(|step| !step.is_empty()) {
         match step {
-            ".." => drop(steps.pop()),
+            ".." if steps.last().is_some_and(|last| *last != "..") => drop(steps.pop()),
             "." => {}
             _ => steps.push(step),
         }
     }
-    steps.retain(|step| !step.is_empty());
-    steps.join("/")
+    format!("{}{}", if top { "/" } else { "" }, steps.join("/"))
 }
 
 #[cfg(test)]
@@ -193,7 +204,11 @@ mod tests {
     #[test]
     fn joins_names() {
         assert_eq!(join("a/b", "./c.usd"), "a/b/c.usd");
-        assert_eq!(join("a/b", "../../../c.usd"), "c.usd");
-        assert_eq!(join("a", "/b//c.usd"), "b/c.usd");
+        assert_eq!(join("a/b", "../../../c.usd"), "../c.usd");
+        assert_eq!(join("../a", "../../c.usd"), "../../c.usd");
+        assert_eq!(join("a", "/b//c.usd"), "/b/c.usd");
+        assert_eq!(join("/a/b", "../c.usd"), "/a/c.usd");
+        assert_eq!(join("a", "C:\\b\\c.usd"), "C:/b/c.usd");
+        assert_eq!(join("a", "https://b.c/d.usd"), "https://b.c/d.usd");
     }
 }

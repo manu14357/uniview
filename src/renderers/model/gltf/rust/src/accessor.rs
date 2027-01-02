@@ -4,7 +4,6 @@ use std::cell::{Cell, OnceCell};
 use std::ops::Range;
 
 use crate::error::ReadError;
-use crate::file;
 use crate::meshopt;
 use crate::schema::{Accessor, Buffer, Document, Meshopt, Shape};
 
@@ -140,6 +139,9 @@ pub struct Data<'a> {
     document: &'a Document<'a>,
     /// The binary chunk of a GLB file: the first buffer, if that names no other source.
     binary: Option<&'a [u8]>,
+    /// Files that the document names, in its order.
+    others: Vec<&'a [u8]>,
+    lacks_files: Cell<bool>,
     /// Buffers written into the document, decoded when first used.
     buffers: Vec<OnceCell<Vec<u8>>>,
     /// Views that are stored compressed.
@@ -165,11 +167,13 @@ fn cached(cell: &OnceCell<Vec<u8>>, make: impl FnOnce() -> Result<Vec<u8>, ReadE
 }
 
 impl<'a> Data<'a> {
-    pub fn new(document: &'a Document<'a>, binary: Option<&'a [u8]>) -> Self {
+    pub fn new(document: &'a Document<'a>, binary: Option<&'a [u8]>, others: Vec<&'a [u8]>) -> Self {
         Self {
             accessors: &document.accessors,
             document,
             binary,
+            others,
+            lacks_files: Cell::new(false),
             buffers: document.buffers.iter().map(|_| OnceCell::new()).collect(),
             views: document.buffer_views.iter().map(|_| OnceCell::new()).collect(),
             left: Cell::new(BUDGET),
@@ -194,7 +198,11 @@ impl<'a> Data<'a> {
             return binary.ok_or_else(|| ReadError::damaged("it does not hold its geometry"));
         };
         let Some(data) = uri.0.strip_prefix("data:") else {
-            return Err(self.missing_files());
+            let place = self.document.buffers[..index].iter().filter(|buffer| is_elsewhere(buffer)).count();
+            return self.others.get(place).copied().ok_or_else(|| {
+                self.lacks_files.set(true);
+                ReadError("This glTF file keeps its geometry in other files.".into())
+            });
         };
         cached(&self.buffers[index], || {
             let encoded = data.split_once(',').filter(|(kind, _)| kind.ends_with(";base64")).map(|(_, text)| text);
@@ -202,15 +210,11 @@ impl<'a> Data<'a> {
         })
     }
 
-    fn missing_files(&self) -> ReadError {
-        let external = |b: &'a Buffer| b.uri.as_ref().filter(|u| !u.0.starts_with("data:")).map(|u| file_name(&u.0));
-        let names: Vec<_> = self.document.buffers.iter().filter_map(external).collect();
-        let names: Vec<_> = names.iter().map(String::as_str).collect();
-        let (files, them) = if names.len() == 1 { ("another file", "it") } else { ("other files", "them") };
-        ReadError(format!(
-            "This glTF file keeps its geometry in {files} ({}) and cannot be shown without {them}. A .glb file holds everything in one.",
-            file::list(&names)
-        ))
+    /// The files that the document names, if one of them was needed and not
+    /// there: in its order, with their folders.
+    pub fn missing(&self) -> Vec<String> {
+        let named = self.document.buffers.iter().filter(|buffer| self.lacks_files.get() && is_elsewhere(buffer));
+        named.filter_map(|buffer| Some(file_name(&buffer.uri.as_ref()?.0))).collect()
     }
 
     pub fn view(&self, index: usize) -> Result<&[u8], ReadError> {
@@ -316,10 +320,15 @@ fn slice(data: &[u8], offset: usize, length: usize) -> Result<&[u8], ReadError> 
     offset.checked_add(length).and_then(|end| data.get(offset..end)).ok_or_else(outside)
 }
 
-/// The last part of an address, with `%20` and the like turned back.
+fn is_elsewhere(buffer: &Buffer) -> bool {
+    buffer.uri.as_ref().is_some_and(|uri| !uri.0.starts_with("data:"))
+}
+
+/// The path in an address, with `%20` and the like turned back.
 fn file_name(uri: &str) -> String {
-    let path = uri.split(['?', '#']).next().unwrap_or(uri);
-    let name = path.rsplit(['/', '\\']).next().filter(|n| !n.is_empty()).unwrap_or(uri);
+    let path = uri.split(['?', '#']).next().filter(|path| !path.is_empty()).unwrap_or(uri);
+    let path = path.replace('\\', "/");
+    let name = path.strip_prefix("./").unwrap_or(&path);
     let mut bytes = Vec::with_capacity(name.len());
     let mut rest = name.as_bytes();
     while let Some((first, after)) = rest.split_first() {
@@ -391,7 +400,7 @@ mod tests {
 
     #[test]
     fn names_the_file_of_an_address() {
-        assert_eq!(file_name("../a/big%20part.bin?x=1"), "big part.bin");
+        assert_eq!(file_name("../a/big%20part.bin?x=1"), "../a/big part.bin");
         assert_eq!(file_name("50%.bin"), "50%.bin");
     }
 }

@@ -1,4 +1,25 @@
 import type { SupportedFormat } from '../../../core/types';
+import type { ModelScene } from './protocol';
+
+/** What {@link Gather} is given to get the other files with. */
+export interface GatherTools {
+  /** The bytes of a file by the path that the scene names, or null if it is not there. */
+  read: (path: string) => Promise<ArrayBuffer | null>;
+  open: (bytes: ArrayBuffer) => Promise<ModelScene>;
+  onProgress?: (done: number, known: number) => void;
+}
+
+/**
+ * Reads a file again together with the others that it names. Gives the scene,
+ * and the paths of all files that were asked for. `name` and `own` are the
+ * file itself.
+ */
+export type Gather = (
+  scene: ModelScene,
+  name: string,
+  own: ArrayBuffer,
+  tools: GatherTools,
+) => Promise<{ scene: ModelScene; asked: ReadonlySet<string> }>;
 
 /** What the folder of a 3D format tells the rest of UniView about it. */
 export interface ModelFormat {
@@ -22,4 +43,6 @@ export interface ModelFormat {
    * engine reads, with their folders. Of a large file only those are given to it.
    */
   needs?: RegExp;
+  /** For a format whose files add to one another, and do not just hold parts of their own. */
+  gather?: () => Promise<Gather>;
 }

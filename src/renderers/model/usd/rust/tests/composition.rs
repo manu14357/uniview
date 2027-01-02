@@ -44,14 +44,70 @@ fn references_and_payloads_bring_parts_in() {
 fn names_parts_that_are_not_in_the_file() {
     let scene = read(&format!("{CUBE}\ndef Xform \"Wheel\" ( references = @../parts/wheel.usd@ ) {{}}"));
     let missing: Vec<_> = scene.nodes.iter().filter_map(|n| Some((&*n.name, n.missing.as_deref()?))).collect();
-    assert_eq!(missing, [("Wheel", "wheel.usd")]);
+    assert_eq!(missing, [("Wheel", "../parts/wheel.usd")]);
     // Materials are no parts.
     let scene = read(&format!("{CUBE}\ndef \"Looks\" ( references = @looks.mtlx@</Looks> ) {{}}"));
     assert!(scene.nodes.len() == 1 && scene.notes[0].contains("MaterialX"));
     let scene = read(&format!("{CUBE}\ndef \"Looks\" ( references = @looks.usd@</Looks> ) {{}}"));
-    assert!(scene.nodes.len() == 1 && scene.notes[0].contains("looks.usd"));
-    let scene = uniview_usd::read(format!("#usda 1.0\n(subLayers = [@other.usda@])\n{CUBE}").as_bytes()).unwrap();
-    assert!(scene.notes.iter().any(|n| n.contains("other.usda")), "{:?}", scene.notes);
+    assert!(parts(&scene).len() == 1 && scene.notes[0].contains("looks.usd"));
+    let hidden = &scene.nodes[1];
+    assert!(!hidden.visible && hidden.missing.as_deref() == Some("looks.usd"), "it is of use all the same");
+}
+
+#[test]
+fn names_layers_that_are_not_in_the_file() {
+    let missing = |scene: &uniview_model::Scene| scene.nodes.iter().filter_map(|n| n.missing.clone()).collect::<Vec<_>>();
+    let scene = uniview_usd::read(format!("#usda 1.0\n(subLayers = [@./a/other.usda@, @`\"${{X}}.usd\"`@])\n{CUBE}").as_bytes()).unwrap();
+    assert_eq!((missing(&scene), scene.nodes.len()), (vec!["a/other.usda".to_owned()], 2));
+    // They may hold everything.
+    let scene = uniview_usd::read(b"#usda 1.0\n(subLayers = [@../other.usda@, @/far/away.usd@])\n").unwrap();
+    assert_eq!((missing(&scene), scene.nodes.len()), (vec!["../other.usda".to_owned(), "/far/away.usd".to_owned()], 2));
+    // A file that is brought in names its own, as seen from the first one.
+    let inner = b"#usda 1.0\n(subLayers = [@../geo/shape.usd:SDF_FORMAT_ARGS:a=b@]\n defaultPrim = \"A\")\ndef Xform \"A\" {}";
+    let scene = uniview_usd::read(&zip(&[("root.usda", &text("def \"Here\" ( references = @parts/a.usda@ ) {}")), ("parts/a.usda", inner)])).unwrap();
+    assert_eq!(missing(&scene), ["geo/shape.usd"]);
+}
+
+#[test]
+fn files_around_a_scene_are_found_by_their_way_from_it() {
+    let box_file = format!("#usda 1.0\n(\n defaultPrim = \"Box\"\n)\n{CUBE}");
+    let pack = zip(&[("inner.usda", box_file.as_bytes())]);
+    for (arc, name, file) in [
+        ("@../lib/box.usda@", "../lib/box.usda", box_file.as_bytes()),
+        ("@@@./o@d/box.usd@@@</Box>", "o@d/box.usd", box_file.as_bytes()),
+        ("@/lib/box.usd@", "/lib/box.usd", box_file.as_bytes()),
+        ("@lib/pack.usdz@", "lib/pack.usdz", &pack),
+        ("@lib/pack.usdz[inner.usda]@", "lib/pack.usdz", &pack),
+    ] {
+        let root = text(&format!("def \"Here\" ( references = {arc} ) {{ double size = 4 }}"));
+        let alone = uniview_usd::read(&zip(&[("root.usda", &root)])).unwrap();
+        assert_eq!(alone.nodes[0].missing.as_deref(), Some(name));
+        let whole = uniview_usd::read(&zip(&[("root.usda", &root), (name, file)])).unwrap();
+        assert!(near(measure(&whole).1, [2.0; 3]), "{arc}");
+    }
+}
+
+#[test]
+fn references_inside_a_file_reach_all_of_it() {
+    let scene = read(
+        "def Xform \"Far\" { def Cube \"Shape\" { double size = 2 } }
+        over \"Model\" { def PointInstancer \"Copies\" {
+            rel prototypes = </Far>\n int[] protoIndices = [0, 0]\n point3f[] positions = [(10, 0, 0), (20, 0, 0)] } }
+        def Xform \"Here\" ( references = </Model> ) {}",
+    );
+    assert!(near(measure(&scene).1, [21.0, 1.0, 1.0]));
+}
+
+#[test]
+fn copies_keep_what_they_have_from_outside() {
+    let scene = read(
+        "class \"_Shape\" { def Cube \"Box\" {}\n def Cube \"Stand\" { uniform token purpose = \"proxy\" } }
+        def Xform \"A\" ( instanceable = true\n inherits = </_Shape> ) { color3f[] primvars:displayColor = [(1, 0, 0)] }
+        def Xform \"B\" ( instanceable = true\n inherits = </_Shape> ) { color3f[] primvars:displayColor = [(0, 1, 0)] }
+        def Xform \"C\" ( instanceable = true\n inherits = </_Shape> ) { uniform token purpose = \"guide\" }",
+    );
+    let colors: Vec<_> = parts(&scene).iter().map(|(n, _)| n.color.unwrap()).collect();
+    assert_eq!(colors, [[255, 0, 0, 255], [0, 255, 0, 255]]);
 }
 
 #[test]

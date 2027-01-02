@@ -648,7 +648,9 @@ impl Binary<'_> {
         })
     }
 
-    pub fn sample(&self, samples: Raw, time: f64) -> Option<Raw> {
+    /// The last sample before a time, or else the first of all, and the one
+    /// after it with its share at that time.
+    pub fn sample(&self, samples: Raw, time: f64) -> Option<(Raw, Option<(Raw, f64)>)> {
         let mut cursor = self.cursor(samples);
         cursor.jump()?;
         let times = Raw(cursor.u64()?);
@@ -661,8 +663,12 @@ impl Binary<'_> {
         };
         cursor.jump()?;
         let count = cursor.count(8)?.min(times.len());
-        let place = times[..count].partition_point(|t| *t <= time).saturating_sub(1);
-        (place < count).then(|| bytes::u64(self.data, cursor.at + place * 8).map(Raw))?
+        let times = &times[..count];
+        let place = times.partition_point(|t| *t <= time).saturating_sub(1);
+        let value = |place: usize| bytes::u64(self.data, cursor.at + place * 8).map(Raw);
+        let before = *times.get(place)?;
+        let next = times.get(place + 1).filter(|next| before < time && **next > time);
+        Some((value(place)?, next.and_then(|next| Some((value(place + 1)?, (time - before) / (next - before))))))
     }
 
     fn list<T>(&self, raw: Raw, size: usize, item: impl Fn(&mut Cursor) -> Option<T>) -> Option<ListOp<T>> {

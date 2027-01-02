@@ -59,5 +59,8 @@ describe('part folders', () => {
       file('a.ipt', 'job/a.ipt', 'top'),
     ])();
     expect(await text(await resolve('A.IPT', { path: 'A.IPT' }))).toBe('top');
+    // The folders that the assembly names count more.
+    expect(await text(await resolve('a.ipt', { path: 'C:\\work\\old\\a.ipt' }))).toBe('deep');
+    expect(await text(await resolve('a.ipt', { path: 'C:\\new\\a.ipt' }))).toBe('top');
   });
 });

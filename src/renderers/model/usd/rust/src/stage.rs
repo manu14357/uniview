@@ -99,7 +99,6 @@ struct Prim {
 /// What stands in the way of showing everything.
 #[derive(Debug, Default)]
 pub struct Trouble {
-    pub missing_layers: Vec<String>,
     /// Materials are in files of another kind (MaterialX).
     pub material_files: bool,
     /// A variant set without a choice.
@@ -111,6 +110,8 @@ pub struct Stage<'p, 'a> {
     package: &'p Package<'a>,
     /// The layers of each stack, the strongest first.
     stacks: Vec<Vec<u32>>,
+    /// The layers of each stack that are not there.
+    gaps: Vec<Vec<String>>,
     stack_of: HashMap<usize, u32>,
     maps: Vec<Map>,
     prims: Vec<Prim>,
@@ -129,9 +130,23 @@ pub struct Value<'p, 'a> {
     layer: &'p Layer<'a>,
     entry: u32,
     raw: Raw,
+    /// The next value in time, and how far it is already reached.
+    next: Option<(Raw, f64)>,
 }
 
-impl<'p> Value<'p, '_> {
+/// A value between two others.
+fn mixed<T: Real, const N: usize>(from: &mut [T; N], to: &[T; N], share: f64) {
+    // Two quaternions can mean the same turn with opposite signs.
+    let turned = N == 4 && from.iter().zip(to).map(|(a, b)| a.to_f64() * b.to_f64()).sum::<f64>() < 0.0;
+    let sign = if turned { -1.0 } else { 1.0 };
+    from.iter_mut().zip(to).for_each(|(a, b)| *a = T::from_f64(a.to_f64() * (1.0 - share) + sign * b.to_f64() * share));
+}
+
+impl<'p, 'a> Value<'p, 'a> {
+    fn new(layer: &'p Layer<'a>, entry: u32, raw: Raw) -> Self {
+        Self { layer, entry, raw, next: None }
+    }
+
     /// The same for the same stored value.
     pub fn key(&self) -> (u32, u64) {
         (self.entry, self.raw.0)
@@ -154,11 +169,27 @@ impl<'p> Value<'p, '_> {
     }
 
     pub fn numbers(&self) -> Option<Numbers> {
-        self.layer.numbers(self.raw)
+        let mut numbers = self.layer.numbers(self.raw)?;
+        if let Some((next, share)) = self.next.and_then(|(raw, share)| Some((self.layer.numbers(raw)?, share))) {
+            if numbers.count == 4 {
+                let [mut from, to] = [numbers, next].map(|n| [n.values[0], n.values[1], n.values[2], n.values[3]]);
+                mixed(&mut from, &to, share);
+                numbers.values[..4].copy_from_slice(&from);
+            } else if numbers.count == next.count {
+                mixed(&mut numbers.values, &next.values, share);
+            }
+        }
+        Some(numbers)
     }
 
     pub fn reals<T: Real, const N: usize>(&self) -> Option<Vec<[T; N]>> {
-        self.layer.reals(self.raw)
+        let mut values = self.layer.reals(self.raw)?;
+        if let Some((next, share)) = self.next.and_then(|(raw, share)| Some((self.layer.reals::<T, N>(raw)?, share))) {
+            if next.len() == values.len() {
+                values.iter_mut().zip(&next).for_each(|(from, to)| mixed(from, to, share));
+            }
+        }
+        Some(values)
     }
 
     pub fn integers(&self) -> Option<Vec<i32>> {
@@ -184,6 +215,7 @@ impl<'p, 'a> Stage<'p, 'a> {
         let mut stage = Self {
             package,
             stacks: Vec::new(),
+            gaps: Vec::new(),
             stack_of: HashMap::new(),
             maps: Vec::new(),
             prims: Vec::new(),
@@ -206,7 +238,7 @@ impl<'p, 'a> Stage<'p, 'a> {
     /// Something the scene's first layer states about the whole scene.
     pub fn setting(&self, field: Field) -> Option<Value<'p, 'a>> {
         let layer = self.package.layer(0)?;
-        layer.field(0, field).map(|raw| Value { layer, entry: 0, raw })
+        layer.field(0, field).map(|raw| Value::new(layer, 0, raw))
     }
 
     fn layer(&self, entry: u32) -> &'p Layer<'a> {
@@ -218,26 +250,37 @@ impl<'p, 'a> Stage<'p, 'a> {
         if let Some(stack) = self.stack_of.get(&entry) {
             return *stack;
         }
-        let mut layers = Vec::new();
-        self.add_layers(entry, &mut layers, 0);
+        let (mut layers, mut gaps) = (Vec::new(), Vec::new());
+        self.add_layers(entry, &mut layers, &mut gaps, 0);
         self.stacks.push(layers);
+        self.gaps.push(gaps);
         let stack = self.stacks.len() as u32 - 1;
         self.stack_of.insert(entry, stack);
         stack
     }
 
-    fn add_layers(&mut self, entry: usize, layers: &mut Vec<u32>, depth: u16) {
+    fn add_layers(&self, entry: usize, layers: &mut Vec<u32>, gaps: &mut Vec<String>, depth: u16) {
         let Some(layer) = self.package.layer(entry).filter(|_| depth < DEEPEST && !layers.contains(&(entry as u32))) else {
             return;
         };
         layers.push(entry as u32);
         for file in layer.field(0, Field::SubLayers).and_then(|raw| layer.words(raw)).unwrap_or_default() {
             match self.package.find(entry, &file) {
-                Some(below) => self.add_layers(below, layers, depth + 1),
-                None if !self.trouble.missing_layers.iter().any(|m| *m == file) => self.trouble.missing_layers.push(file.into_owned()),
-                None => {}
+                Ok(below) => self.add_layers(below, layers, gaps, depth + 1),
+                Err(name) if !name.is_empty() && !gaps.contains(&name) => gaps.push(name),
+                Err(_) => {}
             }
         }
+    }
+
+    /// Layers of the scene itself that are not there.
+    pub fn missing_layers(&self) -> &[String] {
+        &self.gaps[0]
+    }
+
+    /// All files that prims refer to and that are not there.
+    pub fn all_missing(&self) -> impl Iterator<Item = &String> {
+        self.prims.iter().flat_map(|prim| &prim.missing)
     }
 
     fn root_site(&self, stack: u32) -> Site {
@@ -360,7 +403,7 @@ impl<'p, 'a> Stage<'p, 'a> {
                 let place = match file.as_str() {
                     "" if prim.is_empty() => return None,
                     "" => Place::Here,
-                    _ => package.find(entry as usize, &file).map_or(Place::Missing(file), Place::File),
+                    _ => package.find(entry as usize, &file).map_or_else(Place::Missing, Place::File),
                 };
                 Some((place, prim))
             })
@@ -384,13 +427,19 @@ impl<'p, 'a> Stage<'p, 'a> {
                                 None => continue,
                             }
                         }
-                        self.stack(entry)
+                        let stack = self.stack(entry);
+                        for file in &self.gaps[stack as usize] {
+                            if !missing.contains(file) {
+                                missing.push(file.clone());
+                            }
+                        }
+                        stack
                     }
                     Place::File(_) => continue,
                     Place::Missing(file) => {
                         if file.ends_with(".mtlx") {
                             self.trouble.material_files = true;
-                        } else if !missing.contains(&file) {
+                        } else if !file.is_empty() && !missing.contains(&file) {
                             missing.push(file);
                         }
                         continue;
@@ -456,7 +505,8 @@ impl<'p, 'a> Stage<'p, 'a> {
         }
         let map = self.maps.len() as u32;
         self.maps[first_map..].iter_mut().filter(|m| m.parent == NONE).for_each(|m| m.parent = map);
-        let open = matches!(arc, Arc::Inherit | Arc::Specialize);
+        // In the same file, paths outside what is brought in lead to the same prims.
+        let open = stack == sites[i].stack;
         self.maps.push(Map { source: path, target: own.unwrap_or_default(), parent: sites[i].map, open });
         // What is specialized is weaker than everything else.
         let (level, at) = if arc == Arc::Specialize { (1, sites.len()) } else { (sites[i].level + 1, place_for(sites, i, arc, depth)) };
@@ -567,7 +617,7 @@ impl<'p, 'a> Stage<'p, 'a> {
     pub fn field(&self, prim: u32, field: Field) -> Option<Value<'p, 'a>> {
         self.specs(prim).find_map(|(_, (entry, spec))| {
             let layer = self.layer(entry);
-            layer.field(spec, field).map(|raw| Value { layer, entry, raw })
+            layer.field(spec, field).map(|raw| Value::new(layer, entry, raw))
         })
     }
 
@@ -578,6 +628,23 @@ impl<'p, 'a> Stage<'p, 'a> {
                 layer.word(layer.field(spec, Field::TypeName)?).filter(|name| !name.is_empty())
             })
             .unwrap_or_default()
+    }
+
+    /// Whether a prim is something in the scene, and not just a name. What is
+    /// missing may tell its type.
+    pub fn is_thing(&self, prim: u32) -> bool {
+        let may_miss = || self.lenient || !self.missing_layers().is_empty() || !self.prims[prim as usize].missing.is_empty();
+        !self.type_name(prim).is_empty() || may_miss()
+    }
+
+    /// Whether a prim can have a place of its own.
+    pub fn can_move(&self, prim: u32) -> bool {
+        self.type_name(prim) != "Scope" && self.is_thing(prim)
+    }
+
+    /// Whether a prim only adds to one that is not in the scene.
+    pub fn is_addition(&self, prim: u32) -> bool {
+        self.specs(prim).all(|(_, (entry, spec))| self.layer(entry).specifier(spec) == Specifier::Over)
     }
 
     /// Whether a prim is there for itself, and not just a model for others or
@@ -610,10 +677,11 @@ impl<'p, 'a> Stage<'p, 'a> {
                 continue;
             }
             let samples = layer.property(spec, name.as_bytes(), Field::TimeSamples).and_then(|s| layer.sample(s, self.time));
-            let raw = samples.or_else(|| layer.property(spec, name.as_bytes(), Field::Default));
+            let value = samples.or_else(|| layer.property(spec, name.as_bytes(), Field::Default).map(|raw| (raw, None)));
             // Changes to arrays are rare and not read.
-            if let Some(raw) = raw.filter(|raw| !layer.is_edit(*raw)) {
-                return (!layer.is_blocked(raw)).then_some(Value { layer, entry, raw });
+            if let Some((raw, next)) = value.filter(|(raw, _)| !layer.is_edit(*raw)) {
+                let next = next.filter(|(raw, _)| !layer.is_edit(*raw) && !layer.is_blocked(*raw));
+                return (!layer.is_blocked(raw)).then_some(Value { next, ..Value::new(layer, entry, raw) });
             }
         }
         None
@@ -629,6 +697,14 @@ impl<'p, 'a> Stage<'p, 'a> {
         self.specs(prim).find_map(|(_, (entry, spec))| {
             let layer = self.layer(entry);
             layer.word(layer.property(spec, name.as_bytes(), field)?)
+        })
+    }
+
+    /// Like [`Stage::about`], for a number.
+    pub fn number_about(&self, prim: u32, name: &str, field: Field) -> Option<f64> {
+        self.specs(prim).find_map(|(_, (entry, spec))| {
+            let layer = self.layer(entry);
+            layer.number(layer.property(spec, name.as_bytes(), field)?)
         })
     }
 

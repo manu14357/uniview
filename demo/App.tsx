@@ -88,7 +88,7 @@ function Badge({ sample }: { sample: Sample }) {
 }
 
 export default function App() {
-  const [source, setSource] = useState<{ file: FileSource; name?: string; sample?: string; parts?: FileSet['byName'] } | null>(null);
+  const [source, setSource] = useState<{ file: FileSource; name?: string; sample?: string; parts?: FileSet['find'] } | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [info, setInfo] = useState<DocumentInfo | null>(null);
   const [error, setError] = useState<ViewerError | null>(null);
@@ -104,7 +104,7 @@ export default function App() {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }, [theme, dark]);
 
-  const open = useCallback((file: FileSource, name?: string, sample?: string, parts?: FileSet['byName']) => {
+  const open = useCallback((file: FileSource, name?: string, sample?: string, parts?: FileSet['find']) => {
     setSource({ file, name, sample, parts });
     setInfo(null);
     setError(null);
@@ -114,7 +114,7 @@ export default function App() {
   const openAll = useCallback(
     (files: File[]) => {
       const set = fileSet(files);
-      if (set) open(set.main, undefined, undefined, set.byName);
+      if (set) open(set.main, undefined, undefined, set.find);
     },
     [open],
   );
@@ -365,7 +365,7 @@ export default function App() {
                 previewImg={previewImg}
                 onLoad={onLoad}
                 onError={onError}
-                resolveFile={(name, { path }) => source.parts?.get(name.toLowerCase()) ?? localPart(path, source.file, source.name)}
+                resolveFile={(name, { path }) => source.parts?.(name, path) ?? localPart(path, source.file, source.name)}
                 className="viewer"
               />
             </>

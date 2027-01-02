@@ -12,7 +12,7 @@ const PIECES: usize = 8;
 const MOST_ALONG: usize = 200;
 
 /// The curves of a prim as lines through `points`.
-pub fn lines(stage: &Stage, prim: u32, kind: &str, points: &[Point]) -> Vec<Vec<Point>> {
+pub fn lines(stage: &Stage, prim: u32, kind: &str, points: &[Point], unit: f64) -> Vec<Vec<Point>> {
     let list = |name: &str| stage.value(prim, name).and_then(|v| v.integers()).unwrap_or_default();
     let word = |name: &str| stage.value(prim, name).and_then(|v| v.word());
     let cubic = word("type").is_none_or(|t| t != "linear");
@@ -25,6 +25,10 @@ pub fn lines(stage: &Stage, prim: u32, kind: &str, points: &[Point]) -> Vec<Vec<
     let orders = list("order");
     let knots: Vec<f64> = stage.value(prim, "knots").and_then(|v| v.reals::<f64, 1>()).unwrap_or_default().into_iter().map(|[k]| k).collect();
     let (mut rest, mut knots) = (points, &knots[..]);
+    let unstated = knots.is_empty();
+    // Where each point of a Hermite curve leads, in units of the scene.
+    let tangents = stage.value(prim, "tangents").and_then(|v| v.reals::<f64, 3>()).unwrap_or_default();
+    let tangents: Vec<Point> = tangents.into_iter().map(|t| t.map(|c| c * unit)).collect();
     let mut lines = Vec::with_capacity(counts.len());
     for (i, count) in counts.iter().enumerate() {
         let Some((curve, others)) = rest.split_at_checked(usize::try_from(*count).unwrap_or(0)) else {
@@ -34,14 +38,23 @@ pub fn lines(stage: &Stage, prim: u32, kind: &str, points: &[Point]) -> Vec<Vec<
         let line = match kind {
             "NurbsCurves" => {
                 let order = orders.get(i).or(orders.first()).map_or(4, |o| usize::try_from(*o).unwrap_or(0));
-                let Some((own, others)) = knots.split_at_checked(curve.len().saturating_add(order)) else {
-                    break;
-                };
-                knots = others;
-                spline(curve, order, own)
+                if unstated {
+                    spline(curve, order, &even(curve.len(), order))
+                } else {
+                    let Some((own, others)) = knots.split_at_checked(curve.len().saturating_add(order)) else {
+                        break;
+                    };
+                    knots = others;
+                    spline(curve, order, own)
+                }
             }
-            // Each point has its direction next to it in another list.
-            "HermiteCurves" => curve.to_vec(),
+            "HermiteCurves" => {
+                let first = points.len() - rest.len() - curve.len();
+                match tangents.get(first..first + curve.len()) {
+                    Some(tangents) => led(curve, tangents),
+                    None => curve.to_vec(),
+                }
+            }
             _ if !cubic => {
                 let mut line = curve.to_vec();
                 if wrap == "periodic" {
@@ -49,6 +62,8 @@ pub fn lines(stage: &Stage, prim: u32, kind: &str, points: &[Point]) -> Vec<Vec<
                 }
                 line
             }
+            // Too few points for a bent curve.
+            _ if wrap == "nonperiodic" && curve.len() < 4 => curve.to_vec(),
             _ => bent(curve, basis, wrap),
         };
         if line.len() > 1 {
@@ -95,6 +110,26 @@ fn bent(points: &[Point], basis: &str, wrap: &str) -> Vec<Point> {
         }
     }
     line
+}
+
+/// A curve through points, in each of which it has a given direction.
+fn led(points: &[Point], tangents: &[Point]) -> Vec<Point> {
+    let mut line = vec![points[0]];
+    for (p, m) in points.windows(2).zip(tangents.windows(2)) {
+        for piece in 1..=PIECES {
+            let t = piece as f64 / PIECES as f64;
+            let (t2, t3) = (t * t, t * t * t);
+            let w = [2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2];
+            line.push([0, 1, 2].map(|k| w[0] * p[0][k] + w[1] * m[0][k] + w[2] * p[1][k] + w[3] * m[1][k]));
+        }
+    }
+    line
+}
+
+/// Knots for a spline that states none: it reaches its ends and is even in between.
+fn even(count: usize, order: usize) -> Vec<f64> {
+    let last = (count + 1).saturating_sub(order);
+    (0..count.saturating_add(order)).map(|i| (i + 1).saturating_sub(order).min(last) as f64).collect()
 }
 
 /// Where a spline is looked at: its span of control points and the parameter.
@@ -210,5 +245,15 @@ mod tests {
         assert_eq!(line.len(), 17);
         assert!(line.iter().all(|p| (p[1] - p[0] * p[0]).abs() < 1e-12), "{line:?}");
         assert!(spline(&points, 9, &[0.0; 7]).is_empty());
+        let line = spline(&points, 3, &even(4, 3));
+        assert!(line[0] == points[0] && line.last() == points.last() && line.len() == 17, "{line:?}");
+        assert!(spline(&points, 9, &even(4, 9)).is_empty() && spline(&points, 0, &even(4, 0)).is_empty());
+    }
+
+    #[test]
+    fn follows_directions() {
+        let line = led(&[[0.0; 3], [1.0, 0.0, 0.0]], &[[0.0, 1.0, 0.0]; 2]);
+        assert_eq!((line.len(), line[0], line[8]), (9, [0.0; 3], [1.0, 0.0, 0.0]));
+        assert!(line[2][1] > 0.09 && line[6][1] < -0.09);
     }
 }

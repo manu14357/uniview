@@ -243,3 +243,145 @@ fn bones_bend_their_mesh() {
     let (low, high, _) = measure(&scene);
     assert!(near(low, [0.0; 3]) && near(high, [1.0, 1.0, 7.0]), "{low:?} {high:?}");
 }
+
+#[test]
+fn bones_carry_whole_shapes_and_mix_in_others() {
+    let bones = "def Skeleton \"Bones\" {
+        uniform token[] joints = [\"a\"]
+        uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
+        uniform matrix4d[] restTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,7,1))]
+        rel skel:animationSource = <Moves>
+        def SkelAnimation \"Moves\" { uniform token[] blendShapes = [\"far\", \"up\"]\n float[] blendShapeWeights = [0, 0.5] }
+    }";
+    let scene = read(&format!(
+        "def SkelRoot \"Root\" {{ {bones}\n def Cube \"Eye\" {{ rel skel:skeleton = </Root/Bones>
+            int[] primvars:skel:jointIndices = [0] ( interpolation = \"constant\" )
+            float[] primvars:skel:jointWeights = [1] ( interpolation = \"constant\" ) }} }}"
+    ));
+    assert!(near(measure(&scene).1, [1.0, 1.0, 8.0]));
+    let scene = read(&format!(
+        "def SkelRoot \"Root\" {{ {bones}\n def Mesh \"Face\" {{ {SQUARE}\n rel skel:skeleton = </Root/Bones>
+            uniform token[] skel:blendShapes = [\"up\"]\n rel skel:blendShapeTargets = <Up>
+            def BlendShape \"Up\" {{ uniform vector3f[] offsets = [(0, 0, 4)]\n uniform int[] pointIndices = [2] }} }} }}"
+    ));
+    let (low, high, _) = measure(&scene);
+    assert!(near(low, [0.0; 3]) && near(high, [1.0, 1.0, 2.0]), "{low:?} {high:?}");
+    // On its way the shape comes by another one.
+    let scene = read(&format!(
+        "def SkelRoot \"Root\" {{ {bones}\n def Mesh \"Face\" {{ {SQUARE}\n rel skel:skeleton = </Root/Bones>
+            uniform token[] skel:blendShapes = [\"up\"]\n rel skel:blendShapeTargets = <Up>
+            def BlendShape \"Up\" {{ uniform vector3f[] offsets = [(0, 0, 4)]\n uniform int[] pointIndices = [2]
+                uniform point3f[] inbetweens:early = [(0, 0, 3)] ( weight = 0.25 ) }} }} }}"
+    ));
+    assert!((measure(&scene).1[2] - 10.0 / 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn clouds_are_small_solids() {
+    let points = "point3f[] points = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]";
+    let scene = read(&format!("def Points \"P\" {{ {points}\n float[] widths = [2, 2, 4] }}"));
+    let (low, high, _) = measure(&scene);
+    assert!(near(low, [-2.0, -1.0, -2.0]) && near(high, [11.0, 12.0, 2.0]), "{low:?} {high:?}");
+    let scene = read(&format!("def Points \"P\" {{ {points}\n color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1)] ( interpolation = \"vertex\" ) }}"));
+    assert_eq!((colors(&scene)[0], colors(&scene)[8], colors(&scene).len()), ([255, 0, 0, 255], [0, 255, 0, 255], 24));
+    // Of very many a part is enough.
+    let many: String = (0..250_000).map(|i| format!("({}, {}, 0),", i % 500, i / 500)).collect();
+    let scene = read(&format!("def Points \"P\" {{ point3f[] points = [{many}] }}"));
+    assert!(colors(&scene).len() <= 800_000 && scene.notes[0].contains("250000 points"), "{:?}", scene.notes);
+}
+
+#[test]
+fn bodies_of_tetrahedra_show_their_outside() {
+    let scene = read(
+        "def TetMesh \"T\" { point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)]
+            int4[] tetVertexIndices = [(0, 1, 2, 3), (1, 2, 3, 4)] }",
+    );
+    assert_eq!(scene.meshes[0].triangles.len(), 6);
+}
+
+#[test]
+fn values_between_two_moments_are_mixed() {
+    let body = format!(
+        "{PLACED}\n double3 xformOp:translate.timeSamples = {{ 0: (0, 0, 0), 4: (8, 0, 0), 9: None }}
+            uniform token[] xformOpOrder = [\"xformOp:translate\"] }}"
+    );
+    for (start, middle) in [("1", 2.0), ("4", 8.0), ("7", 8.0), ("-3", 0.0)] {
+        let data = format!("#usda 1.0\n(\n metersPerUnit = 1\n startTimeCode = {start}\n)\n{body}");
+        let scene = uniview_usd::read(data.as_bytes()).unwrap();
+        assert!(near(measure(&scene).1, [middle + 1.0, 1.0, 1.0]), "{start}");
+    }
+}
+
+#[test]
+fn only_what_can_move_has_a_place() {
+    let moved = "double3 xformOp:translate = (5, 0, 0)\n uniform token[] xformOpOrder = [\"xformOp:translate\"]";
+    for (kind, at) in [("Xform", 5.0), ("Scope", 0.0), ("", 0.0)] {
+        let scene = read(&format!("def {kind} \"A\" {{ {moved}\n {PLACED} }} }}"));
+        assert!(near(measure(&scene).1, [at + 1.0, 1.0, 1.0]), "{kind}");
+    }
+}
+
+#[test]
+fn guides_and_stand_ins_are_hidden() {
+    let scene = read(
+        "def Xform \"A\" { uniform token purpose = \"guide\"
+            def Cube \"Inside\" {}
+            def Xform \"B\" { def Cube \"Seen\" { uniform token purpose = \"render\" }\n def Cube \"Aside\" {} }
+            def Cube \"After\" {} }
+        def Cube \"Stand\" { uniform token purpose = \"proxy\" }",
+    );
+    assert_eq!(parts(&scene).iter().map(|(n, _)| &*n.name).collect::<Vec<_>>(), ["Seen"]);
+    // What is no thing by itself has no purpose either.
+    let scene = read(&format!("def \"A\" {{ uniform token purpose = \"guide\"\n {PLACED} }} }}"));
+    assert_eq!(parts(&scene).len(), 1);
+}
+
+#[test]
+fn a_ground_without_end_is_hidden() {
+    let body = |size: i32| format!("def Plane \"Ground\" {{ double width = {size}\n double length = {size} }}\n{PLACED} }}");
+    assert_eq!(parts(&read(&body(50))).len(), 2);
+    let scene = read(&body(500));
+    assert!(parts(&scene).len() == 1 && scene.nodes.len() == 2 && scene.notes[0].contains("ground"), "{:?}", scene.notes);
+    assert_eq!(parts(&read("def Plane \"Ground\" { double width = 9000 }")).len(), 1);
+    let wall = format!("def Plane \"Wall\" {{ uniform token axis = \"X\"\n double width = 500\n double length = 500 }}\n{PLACED} }}");
+    assert_eq!(parts(&read(&wall)).len(), 2);
+}
+
+#[test]
+fn leaves_have_no_lines() {
+    let leaves = |count: usize, apart: f64| {
+        let points: String = (0..count).map(|i| format!("({0}, 0, 0), ({1}, 0, 0), ({0}, 1, 0), ({1}, 1, 0),", i as f64 * apart, i as f64 * apart + 1.0)).collect();
+        let corners: String = (0..count).map(|i| i * 4).map(|i| format!("{}, {}, {}, {},", i, i + 1, i + 3, i + 2)).collect();
+        read(&format!("def Mesh \"M\" {{ point3f[] points = [{points}]\n int[] faceVertexCounts = [{}]\n int[] faceVertexIndices = [{corners}] }}", "4, ".repeat(count)))
+    };
+    assert!(leaves(1500, 2.0).meshes[0].edges.as_ref().is_some_and(Vec::is_empty));
+    assert!(leaves(5, 2.0).meshes[0].edges.is_none());
+}
+
+#[test]
+fn incomplete_curves_are_drawn_as_far_as_they_go() {
+    let length = |kind: &str, more: &str| {
+        let scene = read(&format!("def {kind} \"C\" {{ point3f[] points = [(0, 0, 0), (1, 0, 0), (2, 1, 0)]\n int[] curveVertexCounts = [3]\n {more} }}"));
+        scene.meshes[0].edges.as_ref().unwrap()[0].len()
+    };
+    assert_eq!(length("BasisCurves", ""), 3);
+    assert_eq!(length("NurbsCurves", "int[] order = [3]"), 9);
+    assert_eq!(length("HermiteCurves", "vector3f[] tangents = [(0, 1, 0), (0, 1, 0), (0, 1, 0)]"), 17);
+    assert_eq!(length("HermiteCurves", ""), 3);
+}
+
+#[test]
+fn old_files_may_say_more() {
+    let scene = read(
+        "def Cube \"A\" ( symmetryFunction = ) {
+            custom double a.connect = </B.c>
+            double a.mapper[ </B.c> ] = Mapper { double x = 1 } ( doc = \"d\" )
+            rel to = </B.c> { uniform int[] indices = [0, 1] }
+            rel many = [</B.c> { int x = 1 }, </B.d>]
+            double size = 4
+        }
+        __END__
+        } whatever {",
+    );
+    assert!(near(measure(&scene).1, [2.0; 3]));
+}

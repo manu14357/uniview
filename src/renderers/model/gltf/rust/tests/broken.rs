@@ -13,8 +13,33 @@ fn error_of(change: impl Fn(&mut Value)) -> String {
 
 #[test]
 fn names_the_files_that_are_missing() {
-    let error = error_of(|json| json["buffers"] = json!([{ "uri": "parts/big%20part.bin" }, { "uri": "b.bin" }]));
-    assert!(error.contains("in other files (big part.bin, b.bin)"), "{error}");
+    let mut file = File::square();
+    file.json["buffers"] = json!([{ "uri": "parts/big%20part.bin" }, { "uri": "data:;base64,AAAA" }, { "uri": "./b.bin" }]);
+    let scene = file.read();
+    let missing: Vec<_> = scene.nodes.iter().map(|node| (&*node.name, node.missing.as_deref().unwrap())).collect();
+    assert_eq!(missing, [("big part.bin", "parts/big part.bin"), ("b.bin", "b.bin")]);
+    assert!(scene.meshes.is_empty() && scene.notes[0].contains("other files"));
+}
+
+#[test]
+fn takes_named_files_from_behind_its_own_chunks() {
+    let mut file = File::square();
+    let data = std::mem::take(&mut file.data);
+    file.json["buffers"] = json!([{ "uri": "a.bin" }, { "uri": "data:;base64,AAAA" }, { "uri": "b.bin" }]);
+    let (first, second) = data.split_at(48);
+    file.json["bufferViews"][1]["buffer"] = json!(2);
+    file.json["bufferViews"][1]["byteOffset"] = json!(0);
+    let mut glb = file.glb();
+    for bytes in [first, second] {
+        glb.extend((bytes.len() as u32).to_le_bytes());
+        glb.extend(b"FILE");
+        glb.extend(bytes);
+    }
+    let scene = uniview_gltf::read(&glb).unwrap();
+    assert_eq!(corners(&scene), corners(&File::square().read()));
+    // One of them is not enough.
+    glb.truncate(glb.len() - second.len() - 8);
+    assert_eq!(uniview_gltf::read(&glb).unwrap().nodes.len(), 2);
 }
 
 #[test]

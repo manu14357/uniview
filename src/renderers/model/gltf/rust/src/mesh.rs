@@ -15,7 +15,8 @@ use crate::surface::Surface;
 #[derive(Debug, Default)]
 pub struct Lost {
     pub textures: bool,
-    pub points: bool,
+    /// Points that are not drawn, and all.
+    pub points: (usize, usize),
     pub faces: bool,
 }
 
@@ -32,7 +33,12 @@ pub struct Reader<'a> {
     pub document: &'a Document<'a>,
     pub data: &'a Data<'a>,
     pub lost: Lost,
+    /// Points that may still be drawn.
+    pub dots: usize,
 }
+
+/// Points of clouds that are drawn in the whole scene, each as a small solid.
+pub const MOST_POINTS: usize = 100_000;
 
 /// The vertices a primitive uses, from accessors or a Draco stream.
 struct Vertices<'a> {
@@ -55,11 +61,12 @@ impl Vertices<'_> {
 }
 
 impl Reader<'_> {
-    /// A mesh in up to three pieces: faces with and without normals of their
-    /// own, and lines. The viewer completes each piece in its own way.
+    /// A mesh in up to four pieces: faces with and without normals of their
+    /// own, lines and points. The viewer completes each piece in its own way.
     pub fn mesh(&mut self, index: usize, pose: Pose) -> Result<Vec<Mesh>, ReadError> {
-        let mut pieces: [Mesh; 3] = Default::default();
+        let mut pieces: [Mesh; 4] = Default::default();
         pieces[2].edges = Some(Vec::new());
+        pieces[3].edges = Some(Vec::new());
         for primitive in &entry(&self.document.meshes, index, "mesh")?.primitives {
             self.primitive(primitive, pose, &mut pieces)?;
         }
@@ -71,15 +78,11 @@ impl Reader<'_> {
         Ok(pieces.into_iter().filter(|piece| !piece.is_empty()).collect())
     }
 
-    fn primitive(&mut self, primitive: &Primitive, pose: Pose, pieces: &mut [Mesh; 3]) -> Result<(), ReadError> {
+    fn primitive(&mut self, primitive: &Primitive, pose: Pose, pieces: &mut [Mesh; 4]) -> Result<(), ReadError> {
         let Some(position) = primitive.attributes.position else {
             return Ok(());
         };
         let mode = primitive.mode.unwrap_or(4);
-        if mode == 0 {
-            self.lost.points = true;
-            return Ok(());
-        }
         let draco = primitive.extensions.draco.as_ref();
         let draco = draco.map(|d| Ok((Unpacked::new(self.data, d.buffer_view)?, &d.attributes))).transpose()?;
         let count = match &draco {
@@ -94,10 +97,13 @@ impl Reader<'_> {
             }
         };
         let lines = draco.is_none() && matches!(mode, 1..=3);
+        let dots = draco.is_none() && mode == 0;
         let mut links = Vec::new();
         let mut faces = Vec::new();
+        let mut points = Vec::new();
         match &draco {
             Some((stream, _)) => faces = stream.triangles(),
+            None if dots => points = corners()?,
             None if lines => links = segments(mode, &corners()?),
             None => faces = triangles(mode, &corners()?),
         }
@@ -118,6 +124,7 @@ impl Reader<'_> {
         };
         faces.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2] && check(t));
         links.retain(|l| check(l));
+        points.retain(|p| check(&[*p]));
         self.lost.faces |= lost;
         if first >= end {
             return Ok(());
@@ -132,7 +139,7 @@ impl Reader<'_> {
             range: first as usize..end as usize,
         };
         let positions = vertices.floats::<3>(|a| a.position)?.unwrap_or_default();
-        let normals = if lines { None } else { vertices.floats::<3>(|a| a.normal)? };
+        let normals = if lines || dots { None } else { vertices.floats::<3>(|a| a.normal)? };
         let (positions, normals) = bend(&vertices, primitive, pose, positions, normals)?;
 
         if lines {
@@ -141,7 +148,17 @@ impl Reader<'_> {
             return Ok(());
         }
         let surface = Surface::new(primitive.material.map(|m| entry(&self.document.materials, m, "material")).transpose()?);
-        self.lost.textures |= surface.textured;
+        self.lost.textures |= surface.textured && !dots;
+        if dots {
+            let colors = vertices.floats::<4>(|a| a.color_0)?.map(|colors| surface.tint(&colors));
+            let color = |i: usize| colors.as_ref().map_or_else(|| surface.flat(), |colors| colors[i]);
+            points.iter_mut().for_each(|point| *point -= first);
+            let drawn = cloud(&positions, &points, color, self.dots, &mut pieces[3]);
+            self.dots -= drawn;
+            self.lost.points.0 += points.len() - drawn;
+            self.lost.points.1 += points.len();
+            return Ok(());
+        }
         let piece = &mut pieces[usize::from(normals.is_none())];
         let base = piece.positions.len() as u32;
         for i in faces.iter_mut().flatten() {
@@ -156,6 +173,33 @@ impl Reader<'_> {
         append(&mut piece.triangles, faces);
         Ok(())
     }
+}
+
+/// Draws points as small solids, `left` at the most, and gives how many. They
+/// have no size in the file: they fill a part of the space between them.
+fn cloud(positions: &[[f64; 3]], points: &[u32], color: impl Fn(usize) -> [u8; 4], left: usize, mesh: &mut Mesh) -> usize {
+    const CORNERS: [[f32; 3]; 6] = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+    const FACES: [[u32; 3]; 8] = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]];
+    if left == 0 || points.is_empty() {
+        return 0;
+    }
+    let step = points.len().div_ceil(left);
+    let count = points.len().div_ceil(step);
+    let ends = points.iter().fold([[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]], |[low, high], point| {
+        let p = positions[*point as usize];
+        [[0, 1, 2].map(|k| low[k].min(p[k])), [0, 1, 2].map(|k| high[k].max(p[k]))]
+    });
+    let reach = (0..3).map(|k| (ends[1][k] - ends[0][k]).powi(2)).sum::<f64>().sqrt();
+    let radius = if reach > 0.0 { (0.3 * reach / (count as f64).sqrt()).clamp(reach / 500.0, reach / 40.0) } else { 1.0 };
+    for point in points.iter().step_by(step) {
+        let base = mesh.positions.len() as u32;
+        let center = positions[*point as usize];
+        mesh.positions.extend(CORNERS.map(|corner| [0, 1, 2].map(|k| center[k] + f64::from(corner[k]) * radius)));
+        mesh.normals.extend(CORNERS);
+        mesh.colors.extend([color(*point as usize); CORNERS.len()]);
+        mesh.triangles.extend(FACES.map(|face| face.map(|corner| corner + base)));
+    }
+    count
 }
 
 /// Most meshes have one primitive: its list then is the mesh's.

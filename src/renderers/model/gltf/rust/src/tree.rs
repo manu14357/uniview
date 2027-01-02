@@ -7,7 +7,7 @@ use uniview_model::{Node as Part, Placement, Scene, IDENTITY};
 use crate::accessor::{entry, Data};
 use crate::error::ReadError;
 use crate::matrix::{compose, from_columns, from_parts, inverse};
-use crate::mesh::{Pose, Reader};
+use crate::mesh::{Pose, Reader, MOST_POINTS};
 use crate::schema::{Document, Instancing, Node};
 
 /// Finding the edges of more triangles than this takes longer than everything
@@ -34,7 +34,7 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
     }
     let skinned = visits.iter().any(|v| document.nodes[v.node].skin.is_some());
     let worlds = if skinned { visits.iter().map(|v| (v.node, v.world)).collect() } else { HashMap::new() };
-    let mut reader = Reader { document, data, lost: Default::default() };
+    let mut reader = Reader { document, data, lost: Default::default(), dots: MOST_POINTS };
     let mut scene = Scene { version: "glTF 2.0".into(), y_up: true, ..Scene::default() };
     scene.pack_early();
     let mut triangles = 0;
@@ -95,8 +95,7 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
     }
     let lost = reader.lost;
     if scene.nodes.iter().all(|n| n.meshes.is_empty()) {
-        let only = if lost.points { "holds only points, which are not shown" } else { "holds no 3D shape that can be shown" };
-        return Err(ReadError(format!("This glTF file {only}.")));
+        return Err(ReadError("This glTF file holds no 3D shape that can be shown.".into()));
     }
     let mut note = |applies: bool, text: &str| {
         if applies {
@@ -106,7 +105,9 @@ pub fn build(document: &Document, data: &Data) -> Result<Scene, ReadError> {
     note(document.scenes.len() > 1, "The file holds several scenes; its main scene is shown.");
     note(lost.textures, "Textures are not shown: the parts that have them are in a flat colour.");
     note(!document.animations.is_empty(), "The animation is not played: the model is shown at rest.");
-    note(lost.points, "Points are not shown.");
+    if let (1.., all) = lost.points {
+        note(true, &format!("The file has {all} points; a part of them is shown."));
+    }
     note(many, "Edges are not drawn: the model has too many faces for them.");
     note(lost.faces, "Some faces refer to missing points and are left out.");
     Ok(scene)

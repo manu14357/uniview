@@ -117,6 +117,10 @@ impl<'a> Parser<'a> {
             if !self.eat(b'=') {
                 continue; // such as `permission` without a value
             }
+            self.space(true);
+            if self.peek() == b')' {
+                continue; // such as `symmetryFunction =`, which has none
+            }
             let mut value = self.value()?;
             // A reference has a file, a path and notes one after another.
             loop {
@@ -151,6 +155,7 @@ impl<'a> Parser<'a> {
             match self.word() {
                 b"def" | b"over" | b"class" => children.push(self.prim(0, start, 0)?),
                 b"reorder" => self.reorder()?,
+                b"__END__" => break, // whatever follows is not read
                 _ => {
                     self.at = start;
                     return Err(Stop);
@@ -287,15 +292,31 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        if self.peek() == b'[' && name.ends_with(b".mapper") {
+            // Old files say here how a connection changes values.
+            self.value()?;
+            self.need(b'=')?;
+            self.value()?;
+            self.notes()?;
+            self.metadata()?;
+            return Ok(Property { name: Span::new(begin, self.at), fields: first..first });
+        }
         let name = Span::new(begin, begin + name.len());
         self.space(false);
         if self.eat(b'=') {
             let value = self.value()?;
+            self.notes()?;
             let list = matches!(field, Field::Targets | Field::Connections);
             self.state(field, if list { Raw::span(start, self.at) } else { value });
         }
         self.metadata()?;
         Ok(Property { name, fields: first..self.tree.fields.len() as u32 })
+    }
+
+    /// Values in curly brackets that old files have behind a path.
+    fn notes(&mut self) -> Parsed<()> {
+        self.space(false);
+        if self.peek() == b'{' { self.value().map(drop) } else { Ok(()) }
     }
 }
 
@@ -621,21 +642,28 @@ pub fn integers(names: &[u8], raw: Raw) -> Option<Vec<i32>> {
     Some(all)
 }
 
-pub fn sample(names: &[u8], samples: Raw, time: f64) -> Option<Raw> {
+/// The last sample before a time, or else the first of all, and the one after
+/// it with its share at that time.
+pub fn sample(names: &[u8], samples: Raw, time: f64) -> Option<(Raw, Option<(Raw, f64)>)> {
     let text = cut(names, samples);
     let start = (samples.0 >> 32) as usize;
     let mut items = Items::new(text);
     let mut best: Option<(f64, Raw)> = None;
+    let mut next: Option<(f64, Raw)> = None;
     while let Some(key) = items.next() {
         let at = number(key)?.0;
         let value = items.next()?;
         let value = Raw::span(start + items.at - value.len(), start + items.at);
-        // The last before the time, or else the first of all.
         if best.is_none_or(|(b, _)| if at <= time { b > time || at >= b } else { b > time && at < b }) {
             best = Some((at, value));
         }
+        if at > time && next.is_none_or(|(n, _)| at < n) {
+            next = Some((at, value));
+        }
     }
-    best.map(|(_, value)| value)
+    let (at, value) = best?;
+    let next = next.filter(|_| at < time).map(|(after, next)| (next, (time - at) / (after - at)));
+    Some((value, next))
 }
 
 /// A list of references, payloads or paths, with the words before it that say
@@ -717,7 +745,9 @@ mod tests {
     #[test]
     fn finds_the_sample_for_a_time() {
         let text = "{ 1: 10, 5: 50, 9: None }";
-        let at = |time| cut(text.as_bytes(), sample(text.as_bytes(), Raw::span(0, text.len()), time).unwrap()).to_vec();
+        let at = |time| cut(text.as_bytes(), sample(text.as_bytes(), Raw::span(0, text.len()), time).unwrap().0).to_vec();
         assert_eq!([at(f64::NEG_INFINITY), at(1.0), at(6.0), at(99.0)], [&b"10"[..], b"10", b"50", b"None"]);
+        let next = |time| sample(text.as_bytes(), Raw::span(0, text.len()), time).unwrap().1.map(|(_, share)| share);
+        assert_eq!([next(f64::NEG_INFINITY), next(1.0), next(2.0), next(99.0)], [None, None, Some(0.25), None]);
     }
 }

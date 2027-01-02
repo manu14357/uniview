@@ -13,6 +13,10 @@ use crate::subdivide;
 /// Copies of a point with different normals or colours that are compared.
 const MOST_COPIES: usize = 32;
 
+/// With fewer triangles than this, the ends of leaves are worth a line. With
+/// more than the second number it takes too long to tell.
+const LEAVES: std::ops::Range<usize> = 2000..400_000;
+
 /// The colours of a mesh: one for all faces, and others for some of them.
 #[derive(Clone, Default)]
 pub struct Paint<'p, 'a> {
@@ -92,11 +96,12 @@ fn primvar<T: Real, const N: usize>(stage: &Stage, prim: u32, name: &str, counts
 /// Everything that decides what a mesh looks like: two meshes with the same
 /// key are one.
 pub fn key(stage: &Stage, prim: u32, paint: &Paint) -> Vec<u64> {
-    const NAMES: [&str; 18] = [
+    const NAMES: [&str; 19] = [
         "points",
         "faceVertexCounts",
         "faceVertexIndices",
         "surfaceFaceVertexIndices",
+        "tetVertexIndices",
         "holeIndices",
         "orientation",
         "normals",
@@ -151,6 +156,84 @@ impl Polygons {
     }
 }
 
+/// Whether a mesh is mostly ends, as grass and leaves are: with a line along
+/// each of them it would be all black. `points` is how many the file has.
+fn is_foliage(mesh: &Mesh, points: usize) -> bool {
+    // Faces that hang together share most of their points, and files in which
+    // no face shares any say nothing: a leaf has four points for two triangles.
+    if points < mesh.triangles.len() || points * 10 > mesh.triangles.len() * 21 {
+        return false;
+    }
+    let mix = |hash: u64, value: u64| (hash ^ value).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29);
+    let positions = &mesh.positions;
+    let same_place = |a: u32, b: u32| positions[a as usize] == positions[b as usize];
+    let mut places = Numbers::new(positions.len());
+    let welded: Vec<u32> = (0..positions.len() as u32)
+        .map(|i| {
+            let hash = positions[i as usize].iter().fold(0, |hash, c| mix(hash, c.to_bits()));
+            places.first(hash, i, |other| same_place(i, other))
+        })
+        .collect();
+    // Each side is there once for each triangle that has it.
+    let side = |i: u32| {
+        let triangle = mesh.triangles[i as usize / 3];
+        let [a, b] = [i as usize % 3, (i as usize + 1) % 3].map(|k| welded[triangle[k] as usize]);
+        (a.min(b), a.max(b))
+    };
+    let count = mesh.triangles.len() * 3;
+    let mut sides = Numbers::new(count);
+    let mut times = vec![0u8; count];
+    for i in 0..count as u32 {
+        let (a, b) = side(i);
+        let first = sides.first(mix(mix(0, u64::from(a)), u64::from(b)), i, |other| side(other) == (a, b));
+        times[first as usize] = times[first as usize].saturating_add(1);
+    }
+    times.iter().filter(|times| **times == 1).count() * 2 > mesh.triangles.len()
+}
+
+/// Numbers of things, found by what they are.
+struct Numbers {
+    table: Vec<u32>,
+}
+
+impl Numbers {
+    fn new(count: usize) -> Self {
+        Self { table: vec![u32::MAX; (count * 2).next_power_of_two()] }
+    }
+
+    /// The first of those that are the same as `number`, which may be itself.
+    fn first(&mut self, hash: u64, number: u32, is_same: impl Fn(u32) -> bool) -> u32 {
+        let last = self.table.len() - 1;
+        let mut at = hash as usize & last;
+        loop {
+            match self.table[at] {
+                u32::MAX => {
+                    self.table[at] = number;
+                    return number;
+                }
+                other if is_same(other) => return other,
+                _ => at = (at + 1) & last,
+            }
+        }
+    }
+}
+
+/// The triangles that only one of the tetrahedra has.
+fn outside(solids: &[[f64; 4]]) -> Option<Vec<i32>> {
+    let mut faces: Vec<([i32; 3], [i32; 3])> = Vec::with_capacity(solids.len() * 4);
+    for solid in solids {
+        let [a, b, c, d] = solid.map(|i| i as i32);
+        for face in [[a, c, b], [a, b, d], [b, c, d], [a, d, c]] {
+            let mut key = face;
+            key.sort_unstable();
+            faces.push((key, face));
+        }
+    }
+    faces.sort_unstable();
+    let alone = faces.chunk_by(|a, b| a.0 == b.0).filter(|same| same.len() == 1);
+    Some(alone.flat_map(|same| same[0].1).collect::<Vec<_>>()).filter(|corners| !corners.is_empty())
+}
+
 /// The points of a mesh in millimetres. `None` for a mesh without any.
 pub fn points(stage: &Stage, prim: u32, unit: f64) -> Option<Vec<[f64; 3]>> {
     let mut points: Vec<[f64; 3]> = stage.value(prim, "points")?.reals()?;
@@ -175,9 +258,10 @@ pub fn build(
     let corners = stage.value(prim, "faceVertexIndices").and_then(|v| v.integers());
     let (corners, sizes) = match corners {
         Some(corners) => (corners, stage.value(prim, "faceVertexCounts")?.integers()?),
-        // A body of tetrahedra states the triangles on its outside.
+        // A body of tetrahedra may state the triangles on its outside.
         None => {
-            let corners = stage.value(prim, "surfaceFaceVertexIndices")?.integers()?;
+            let stated = stage.value(prim, "surfaceFaceVertexIndices").and_then(|v| v.integers()).filter(|c| !c.is_empty());
+            let corners = stated.or_else(|| outside(&stage.value(prim, "tetVertexIndices")?.reals()?))?;
             let sizes = vec![3; corners.len() / 3];
             (corners, sizes)
         }
@@ -240,6 +324,8 @@ pub fn build(
         // The real surface has no edges but its ends.
         mesh.edges = Some(subdivide::ends(&polygons));
         mesh.normals = subdivide::normals(&mesh);
+    } else if LEAVES.contains(&mesh.triangles.len()) && is_foliage(&mesh, polygons.points.len()) {
+        mesh.edges = Some(Vec::new());
     }
     Some(mesh)
 }
@@ -275,6 +361,12 @@ fn colors(stage: &Stage, prim: u32, paint: &Paint, counts: &Counts) -> Option<Sp
         }
         _ => Some(Spread { values: colors.values.iter().map(|c| encode(*c, 1.0)).collect(), indices: colors.indices, per: colors.per }),
     }
+}
+
+/// The colour of each of the points of a cloud, if they have several.
+pub fn point_colors(stage: &Stage, prim: u32, paint: &Paint, count: usize) -> Option<Vec<[u8; 4]>> {
+    let colors = colors(stage, prim, paint, &Counts { faces: 0, points: count, corners: 0 })?;
+    (0..count).map(|i| colors.get(0, i, 0)).collect()
 }
 
 struct Normals<'t> {
