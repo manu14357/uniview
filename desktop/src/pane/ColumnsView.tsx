@@ -17,6 +17,10 @@ import { cellOf, scrollerOf, type ViewProps } from './views';
 
 /** A folder that the arrow keys only pass is not read. */
 const PAUSE_MS = 80;
+/** So long after the first click a second one can come. */
+const DOUBLE_MS = 600;
+/** So long the columns take to their new place. */
+const SLIDE_MS = 500;
 
 interface ColumnsViewProps extends ViewProps {
   separator: string;
@@ -41,6 +45,7 @@ interface ColumnProps {
 }
 
 const none = () => '';
+const isStill = () => document.documentElement.dataset.still !== undefined || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** One folder. That of the pane has what the pane knows, and the others read for themselves. */
 function FolderColumn({ pane, path, marked, isCurrent, isAbove }: ColumnProps) {
@@ -176,14 +181,33 @@ export function ColumnsView(props: ColumnsViewProps) {
   useLayoutEffect(() => {
     if (row.current?.contains(document.activeElement)) scroller.current?.focus();
   }, [path, scroller]);
-  // The last ones are in view.
+  /** When the pointer was pressed in here, and how far the columns were scrolled then. */
+  const pressed = useRef({ at: -Infinity, left: 0 });
+  /** Room behind the last column. */
+  const spare = useRef<HTMLDivElement>(null);
+  // The last ones are in view. After a click that waits: what was clicked has to stay below the pointer for a second one.
   useLayoutEffect(() => {
-    const element = row.current!;
-    element.scrollLeft = element.scrollWidth;
+    const [element, room] = [row.current!, spare.current!];
+    const { at, left } = pressed.current;
+    const rest = at + DOUBLE_MS - performance.now();
+    room.style.width = '0';
+    if (rest <= 0) {
+      element.scrollLeft = element.scrollWidth;
+      return;
+    }
+    // With fewer columns than before they would all move to the right.
+    const width = element.scrollWidth;
+    room.style.width = `${Math.max(0, left + element.clientWidth - width)}px`;
+    element.scrollLeft = left;
+    let timer = setTimeout(() => {
+      element.scrollTo({ left: width - element.clientWidth, behavior: isStill() ? 'auto' : 'smooth' });
+      timer = setTimeout(() => (room.style.width = '0'), SLIDE_MS);
+    }, rest);
+    return () => clearTimeout(timer);
   }, [path, only?.path]);
 
   return (
-    <div ref={row} className="pane-columns">
+    <div ref={row} className="pane-columns" onPointerDownCapture={() => (pressed.current = { at: performance.now(), left: row.current!.scrollLeft })}>
       {steps.map((step, i) => (
         <FolderColumn key={step.path} pane={props} path={step.path} marked={steps[i + 1]?.path ?? null} isCurrent={i === steps.length - 1} isAbove={i < steps.length - 1} />
       ))}
@@ -194,6 +218,7 @@ export function ColumnsView(props: ColumnsViewProps) {
           <p className="pane-column-note">{plural(selected.length, 'item')} selected</p>
         </section>
       )}
+      <div ref={spare} className="pane-columns-spare" />
     </div>
   );
 }
